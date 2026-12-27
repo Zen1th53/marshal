@@ -309,6 +309,7 @@ func TestNoOrderDuringARemoval(t *testing.T) {
 				"Send again":        window.SendAgain(t.Context(), id, "any"),
 				"another removal":   window.Install.Uninstall(),
 				"another folder":    window.Install.OpenFolder(t.Context(), t.TempDir()),
+				"another branch":    window.Work.Bring(t.Context(), "any"),
 			} {
 				if err == nil || !strings.HasPrefix(err.Error(), why) {
 					t.Errorf("%s: %v", what, err)
@@ -319,6 +320,11 @@ func TestNoOrderDuringARemoval(t *testing.T) {
 			}
 			if last.Kind != terminal.Failed || !strings.HasPrefix(last.Text, why) {
 				t.Errorf("the terminal took work: %+v", last)
+			}
+			for line := range window.Install.InstallUpdate(t.Context(), "v9.9.9") { // it would bring the program back
+				if !line.Failed || !strings.HasPrefix(line.Line, why) {
+					t.Errorf("an update: %+v", line)
+				}
 			}
 			if now, err := r.conversation.Open(id); err != nil || len(now.Turns) != 1 || now.Summary.Waiting != 0 {
 				t.Errorf("something was kept of it: %+v %v", now, err)

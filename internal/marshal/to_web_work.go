@@ -198,7 +198,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		},
 		BranchesHeld: r.work.BranchesHeld,
 		Bring: func(ctx context.Context, branch string) error {
-			_, err := r.work.Bring(ctx, branch)
+			_, err := delivers(r, func() (work.Run, error) { return r.work.Bring(ctx, branch) })
 			return err
 		},
 		JoinBranch: func(_ context.Context, run, join, decision string, connect bool) error {

@@ -21,7 +21,7 @@ func (r *root) installOfTerminal() terminal.Install {
 		LookForUpdate: func(ctx context.Context) terminal.Update { return terminal.Update(r.install.LookForUpdate(ctx)) },
 		NewVersion:    func(ctx context.Context) terminal.Update { return terminal.Update(r.install.NewVersion(ctx)) },
 		InstallUpdate: func(ctx context.Context, version string) <-chan terminal.UpdateLine {
-			return relay(r.install.InstallUpdate(ctx, version), func(p install.Progress) terminal.UpdateLine { return terminal.UpdateLine(p) })
+			return relay(r.update(ctx, version), func(p install.Progress) terminal.UpdateLine { return terminal.UpdateLine(p) })
 		},
 		PrepareReport: func(words, contact string) (terminal.Report, error) {
 			b, err := r.install.PrepareReportWithContact(words, contact)

@@ -223,7 +223,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			return toTerminalDiff(d), err
 		},
 		Bring: func(ctx context.Context, branch string) error {
-			_, err := r.work.Bring(ctx, branch)
+			_, err := delivers(r, func() (work.Run, error) { return r.work.Bring(ctx, branch) })
 			return err
 		},
 		StopJob:   r.stopJob,
