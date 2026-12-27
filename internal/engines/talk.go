@@ -183,7 +183,7 @@ func (h *Head) open(ctx context.Context, o Order, bare bool, say func(string)) (
 	if err != nil {
 		return nil, err
 	}
-	order := session.Order{Engine: o.Engine, Env: os.Environ(), Extra: extra, Commands: o.Env, Folder: o.Folder, Model: o.Model, Effort: o.Effort,
+	order := session.Order{Life: h.life, Engine: o.Engine, Env: os.Environ(), Extra: extra, Commands: o.Env, Folder: o.Folder, Model: o.Model, Effort: o.Effort,
 		Mode: o.Mode, Resume: o.Resume, Copy: o.Copy, Services: o.Services, Advises: o.Advises, ToolTitle: o.ToolTitle, Look: bare, Quiet: h.reach.quiet,
 		SignedIn: func(in bool, a *session.Account) { h.signed(who, in, a) }}
 	for _, a := range adapters.Table {
@@ -469,6 +469,10 @@ func (h *Head) Close(s Session) *Failure {
 	h.mu.Lock()
 	one := h.sessions[s]
 	delete(h.sessions, s)
+	if one != nil {
+		h.opening.Add(1)
+		defer h.opening.Done()
+	}
 	h.mu.Unlock()
 	if one != nil && one.end() != nil {
 		return &Failure{Text: "A program of the engine did not end."}

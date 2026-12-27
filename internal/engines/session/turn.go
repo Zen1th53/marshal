@@ -240,7 +240,7 @@ func (s *Session) stop(t *turn) {
 		s.gone = true
 		s.lost()
 		s.mu.Unlock()
-		_ = s.proc.Stop()
+		_ = s.stopProcess()
 	})
 }
 

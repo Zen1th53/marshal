@@ -32,7 +32,7 @@ type Head struct {
 	stopped  bool
 	life     context.Context // of everything that is being opened; ended by Stop
 	endLife  context.CancelFunc
-	opening  sync.WaitGroup
+	opening  sync.WaitGroup // sessions opening or closing outside the map
 }
 
 // Info is what this branch tells its father about itself.

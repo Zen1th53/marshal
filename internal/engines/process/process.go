@@ -178,11 +178,16 @@ func (p *Process) clear() error {
 // Stop closes the input, waits a moment for the program to end by itself, and
 // ends everything it started. It returns when nothing of it is left. Every call
 // waits for the same stop.
-func (p *Process) Stop() error {
+func (p *Process) Stop() error { return p.finish(patience) }
+
+// StopNow signals the process family immediately and still waits for cleanup.
+func (p *Process) StopNow() error { return p.finish(0) }
+
+func (p *Process) finish(grace time.Duration) error {
 	p.stop.Do(func() {
 		_, _ = p.look()
 		_ = p.input.Close()
-		if !p.quiet(patience) {
+		if grace == 0 || !p.quiet(grace) {
 			p.stopErr = p.clear()
 		}
 		select {
