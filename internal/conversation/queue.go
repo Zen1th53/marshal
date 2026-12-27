@@ -42,21 +42,22 @@ type Waiting struct {
 
 // written is what is kept of a waiting message.
 type written struct {
-	Sources        []string `json:"sources,omitempty"`
-	Text           string   `json:"text"`
-	Files          []File   `json:"files,omitempty"`
-	Engine         string   `json:"engine,omitempty"`
-	Model          string   `json:"model,omitempty"`
-	Effort         string   `json:"effort,omitempty"`
-	PermissionMode string   `json:"permissionMode,omitempty"`
-	About          string   `json:"about,omitempty"`
-	AboutName      string   `json:"aboutName,omitempty"`
-	Account        string   `json:"account,omitempty"`
-	WithAnswer     bool     `json:"withAnswer,omitempty"`
-	RetryOf        string   `json:"retryOf,omitempty"`
-	Again          bool     `json:"again,omitempty"`
-	Second         *Voice   `json:"second,omitempty"`
-	Who            Seat     `json:"who,omitempty"`
+	QueuedAt       time.Time `json:"queuedAt,omitzero"`
+	Sources        []string  `json:"sources,omitempty"`
+	Text           string    `json:"text"`
+	Files          []File    `json:"files,omitempty"`
+	Engine         string    `json:"engine,omitempty"`
+	Model          string    `json:"model,omitempty"`
+	Effort         string    `json:"effort,omitempty"`
+	PermissionMode string    `json:"permissionMode,omitempty"`
+	About          string    `json:"about,omitempty"`
+	AboutName      string    `json:"aboutName,omitempty"`
+	Account        string    `json:"account,omitempty"`
+	WithAnswer     bool      `json:"withAnswer,omitempty"`
+	RetryOf        string    `json:"retryOf,omitempty"`
+	Again          bool      `json:"again,omitempty"`
+	Second         *Voice    `json:"second,omitempty"`
+	Who            Seat      `json:"who,omitempty"`
 }
 
 func (h *Head) newLine(store Store) *waiting.Line {
@@ -173,7 +174,7 @@ func (h *Head) enqueue(m Message, first bool, flags written) (string, error) {
 	if err := h.linkSources(&m); err != nil {
 		return "", err
 	}
-	body, err := json.Marshal(written{Sources: m.Sources, RetryOf: flags.RetryOf, WithAnswer: flags.WithAnswer,
+	body, err := json.Marshal(written{QueuedAt: time.Now(), Sources: m.Sources, RetryOf: flags.RetryOf, WithAnswer: flags.WithAnswer,
 		Text: m.Text, Files: m.Files, Engine: m.Engine, Model: m.Model, Effort: m.Effort,
 		PermissionMode: m.PermissionMode, About: m.About, AboutName: m.AboutName, Account: m.Account, Again: flags.Again,
 		Second: m.Second, Who: m.Who,
@@ -291,7 +292,7 @@ func (h *Head) add(live *running, id string, w written) error {
 		return errNotAdds
 	}
 	p := h.replay(live.target.Engine)
-	if p.Revision == "" || p.Revision != live.revision || !p.May(id, toSaid(Turn{Text: w.Text, Files: w.Files}).User, "") || len(w.Sources) != 0 {
+	if p.Revision == "" || p.Revision != live.revision || !p.Check([]string{id}, w.QueuedAt, toSaid(Turn{Text: w.Text, Files: w.Files}).User, "") || len(w.Sources) != 0 {
 		return errNotAdds
 	}
 	if h.line.Mark(live.conversation, live.turn) != nil {
@@ -336,7 +337,7 @@ func (h *Head) send(conversation, id string) (sent bool, err error) {
 	// No window waits for this turn, so none can end it by going away.
 	stop, end := context.WithCancel(context.Background())
 	live := newRunning(item.ID, conversation, end)
-	live.queued, live.again = true, w.Again
+	live.queued, live.again, live.queuedAt = true, w.Again, w.QueuedAt
 	if w.Again && len(w.Sources) == 0 {
 		w.Sources = []string{w.RetryOf}
 	}

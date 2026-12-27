@@ -1,6 +1,9 @@
 package conversation
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 // sources includes messages added while a reply was streaming.
 func (t Turn) sources() []string {
@@ -14,30 +17,50 @@ func (t Turn) sources() []string {
 }
 
 // permitted checks both voices together before either reply is shortened.
-func permitted(p Replay, t Turn) bool {
+func permitted(p Replay, t Turn, oldest time.Time) bool {
 	second := t.SecondReply
 	t.SecondReply = nil
 	words := toSaid(t)
 	if second != nil {
 		words.Reply = inFront(words.Reply, spoken(second.Reply))
 	}
-	return p.All(t.sources(), words.User, words.Reply) && p.May(t.ID, words.User, words.Reply)
+	return p.Check(append([]string{t.ID}, t.sources()...), oldest, words.User, words.Reply)
 }
 
 func importsFor(p Replay, before []Said) []Said {
 	var allowed []Said
 	for _, s := range before {
-		if p.All(s.Sources, s.User, s.Reply) && p.May(s.Turn, s.User, s.Reply) {
+		if p.Check(append([]string{s.Turn}, s.Sources...), s.Oldest, s.User, s.Reply) {
 			allowed = append(allowed, s)
 		}
 	}
 	return allowed
 }
 
+// Dates are taken from the original stored turns, never from a copy's
+// creation date. Missing or pruned sources leave the age unknown.
+func sourceDates(turns []Turn) map[string]time.Time {
+	dates := make(map[string]time.Time, len(turns))
+	for _, t := range turns {
+		oldest := t.Facts.Sent
+		if !t.QueuedAt.IsZero() {
+			oldest = t.QueuedAt
+		}
+		for _, id := range t.sources() {
+			if at := dates[id]; at.Before(oldest) {
+				oldest = at
+			}
+		}
+		dates[t.ID] = oldest
+	}
+	return dates
+}
+
 func historyFor(p Replay, turns []Turn) []Turn {
+	dates := sourceDates(turns)
 	var allowed []Turn
 	for _, t := range turns {
-		if permitted(p, t) {
+		if permitted(p, t, dates[t.ID]) {
 			t.About = p.Text(t.About)
 			t.Before = importsFor(p, t.Before)
 			allowed = append(allowed, t)
@@ -60,10 +83,15 @@ func maySend(p Replay, live *running, m Message) bool {
 		return true
 	}
 	words := toSaid(Turn{Text: m.Text, Files: m.Files})
-	if !p.All(m.Sources, words.User, "") {
-		return false
+	ids := slices.Clone(m.Sources)
+	if live.queued {
+		ids = append(ids, live.turn)
 	}
-	return !live.queued || p.May(live.turn, words.User, "")
+	oldest := live.queuedAt
+	if len(m.Sources) > 0 {
+		oldest = time.Time{}
+	}
+	return p.Check(ids, oldest, words.User, "")
 }
 
 // ForEngine returns permitted turns for project history, workers and tools.
@@ -76,12 +104,14 @@ func (h *Head) ForEngine(conversation, engine string) ([]Said, error) {
 	}
 	p := h.replay(engine)
 	var out []Said
-	for _, t := range historyFor(p, c.Turns) {
-		if t.State == TurnRunning {
+	dates := sourceDates(c.Turns)
+	for _, t := range c.Turns {
+		if t.State == TurnRunning || !permitted(p, t, dates[t.ID]) {
 			continue
 		}
+		t.About = p.Text(t.About)
 		words := toSaid(t)
-		out = append(out, Said{Sources: t.sources(), Turn: t.ID, User: words.User, Reply: words.Reply})
+		out = append(out, Said{Oldest: dates[t.ID], Sources: t.sources(), Turn: t.ID, User: words.User, Reply: words.Reply})
 	}
 	return out, nil
 }

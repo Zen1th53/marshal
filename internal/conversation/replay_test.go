@@ -2,8 +2,10 @@ package conversation
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMissingReplayPermission(t *testing.T) {
@@ -26,7 +28,9 @@ func TestReplayCopyAndHandover(t *testing.T) {
 	d := newDuo()
 	denied := ""
 	d.ReplayFor = func(engine string) Replay {
-		return Replay{Revision: "current", Allow: func(id, user, answer string) bool { return engine == "a" || id != "" && id != denied }}
+		return Replay{Revision: "current", Allow: func(ids []string, _ time.Time, texts ...string) bool {
+			return engine == "a" || len(ids) > 0 && !slices.Contains(ids, denied)
+		}}
 	}
 	d.KnownFor = func(string, string) string { return "private title" }
 	d.Work = func() string { return "private work" }
@@ -63,8 +67,8 @@ func TestReplayBothSessions(t *testing.T) {
 		d := newDuo()
 		revision := "before"
 		d.ReplayFor = func(engine string) Replay {
-			return Replay{Revision: revision, Allow: func(id, user, answer string) bool {
-				return revision == "before" || id != "" && !strings.Contains(answer, "private")
+			return Replay{Revision: revision, Allow: func(ids []string, _ time.Time, texts ...string) bool {
+				return revision == "before" || len(ids) > 0 && !strings.Contains(texts[1], "private")
 			}}
 		}
 		d.KnownForSecond = func(string, string) string { return "private title" }
@@ -105,7 +109,9 @@ func TestReplayWaitingMessage(t *testing.T) {
 	s.Add = func(context.Context, Session, EngineMessage) error { added = true; return nil }
 	revision := "before"
 	h := connected(Needs{Engine: s.Engine, Store: memoryStore(), ReplayFor: func(string) Replay {
-		return Replay{Revision: revision, Allow: func(id, user, answer string) bool { return revision == "before" || user == "next" }}
+		return Replay{Revision: revision, Allow: func(ids []string, _ time.Time, texts ...string) bool {
+			return revision == "before" || texts[0] == "next"
+		}}
 	}})
 	defer h.Close()
 	events := h.Take(t.Context(), Message{Engine: "a", Text: "private"})
@@ -134,7 +140,7 @@ func TestReplayRetry(t *testing.T) {
 	eventually(t, "sent", func() bool { return len(s.received()) == 1 })
 	h.Close()
 	h = connected(Needs{Engine: scripted(Event{Kind: Finished}), Store: store, ReplayFor: func(string) Replay {
-		return Replay{Revision: "after", Allow: func(id, user, answer string) bool { return id != first.Turn }}
+		return Replay{Revision: "after", Allow: func(ids []string, _ time.Time, texts ...string) bool { return !slices.Contains(ids, first.Turn) }}
 	}})
 	defer h.Close()
 	must(t, h.SendAgain(first.Conversation, first.Turn))
@@ -148,7 +154,9 @@ func TestReplayLimit(t *testing.T) {
 	d := newDuo()
 	d.TakeOver = func(string, string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "Other"}} }
 	d.ReplayFor = func(engine string) Replay {
-		return Replay{Revision: "current", Allow: func(id, user, answer string) bool { return engine != "b" || !strings.Contains(answer, "private") }}
+		return Replay{Revision: "current", Allow: func(ids []string, _ time.Time, texts ...string) bool {
+			return engine != "b" || !strings.Contains(texts[1], "private")
+		}}
 	}
 	h := connected(d.Needs)
 	defer h.Close()
@@ -178,7 +186,9 @@ func TestReplayForEngine(t *testing.T) {
 	h := New()
 	id := ""
 	h.Connect(Needs{Engine: engine, Store: memoryStore(), ReplayFor: func(string) Replay {
-		return Replay{Revision: "current", Allow: func(turn, user, answer string) bool { return turn != "" && turn != blocked }}
+		return Replay{Revision: "current", Allow: func(ids []string, _ time.Time, texts ...string) bool {
+			return len(ids) > 0 && !slices.Contains(ids, blocked)
+		}}
 	}, Previous: func(conversation, engine string) []Said {
 		if conversation == id || id == "" {
 			return nil
@@ -219,7 +229,7 @@ func TestReplayChangesDuringOpening(t *testing.T) {
 	}
 	h := connected(Needs{Engine: s.Engine, Store: memoryStore(), ReplayFor: func(string) Replay {
 		current := revision
-		return Replay{Revision: current, Allow: func(string, string, string) bool { return current == "before" }}
+		return Replay{Revision: current, Allow: func([]string, time.Time, ...string) bool { return current == "before" }}
 	}})
 	defer h.Close()
 	events := h.Take(t.Context(), Message{Text: "next", Before: []Said{{User: "private"}}})
@@ -232,7 +242,7 @@ func TestReplayChangesDuringOpening(t *testing.T) {
 
 func TestReplayStoredContext(t *testing.T) {
 	h := connected(Needs{Store: memoryStore(), Engine: scripted(Event{Kind: Finished}), ReplayFor: func(engine string) Replay {
-		return Replay{Revision: "current", Allow: func(id, user, answer string) bool { return engine == "a" || id != "" }}
+		return Replay{Revision: "current", Allow: func(ids []string, _ time.Time, texts ...string) bool { return engine == "a" || len(ids) > 0 }}
 	}})
 	defer h.Close()
 	first := rest(t, h.Take(t.Context(), Message{Text: "public", Engine: "a", About: "private summary"}))[0]
@@ -247,7 +257,7 @@ func TestReplayForwardedAdvice(t *testing.T) {
 	d := newDuo()
 	blocked := ""
 	d.ReplayFor = func(string) Replay {
-		return Replay{Revision: "current", Allow: func(id, user, answer string) bool { return id != blocked }}
+		return Replay{Revision: "current", Allow: func(ids []string, _ time.Time, texts ...string) bool { return !slices.Contains(ids, blocked) }}
 	}
 	h := connected(d.Needs)
 	defer h.Close()
@@ -270,7 +280,7 @@ func TestReplayForwardedAdvice(t *testing.T) {
 func TestReplayDerivedCopy(t *testing.T) {
 	blocked := ""
 	h := connected(Needs{Store: memoryStore(), Engine: scripted(Event{Kind: Finished}), ReplayFor: func(string) Replay {
-		return Replay{Revision: "active", Allow: func(id, user, answer string) bool { return id != blocked }}
+		return Replay{Revision: "active", Allow: func(ids []string, _ time.Time, texts ...string) bool { return !slices.Contains(ids, blocked) }}
 	}})
 	defer h.Close()
 	first := rest(t, h.Take(t.Context(), Message{Text: "original"}))[0]
@@ -292,7 +302,7 @@ func TestReplayAddition(t *testing.T) {
 	s.Add = func(context.Context, Session, EngineMessage) error { return nil }
 	blocked := ""
 	h := connected(Needs{Store: memoryStore(), Engine: s.Engine, ReplayFor: func(string) Replay {
-		return Replay{Revision: "active", Allow: func(id, user, answer string) bool { return id != blocked }}
+		return Replay{Revision: "active", Allow: func(ids []string, _ time.Time, texts ...string) bool { return !slices.Contains(ids, blocked) }}
 	}})
 	defer h.Close()
 	events := h.Take(t.Context(), Message{Text: "first"})
@@ -347,5 +357,40 @@ func TestReplayRevisionAtDispatch(t *testing.T) {
 		s.ends <- Event{Kind: Finished}
 		rest(t, events)
 		h.Close()
+	}
+}
+
+func TestReplayOldestSource(t *testing.T) {
+	var original string
+	var sent time.Time
+	h := connected(Needs{Store: memoryStore(), Engine: scripted(Event{Kind: Finished}), ReplayFor: func(engine string) Replay {
+		return Replay{Revision: "active", Allow: func(ids []string, oldest time.Time, texts ...string) bool {
+			return engine != "worker" || len(ids) == 2 && slices.Contains(ids, original) && oldest.Equal(sent)
+		}}
+	}})
+	defer h.Close()
+	first := rest(t, h.Take(t.Context(), Message{Text: "original", Engine: "a"}))[0]
+	original = first.Turn
+	sent = last(t, h, first.Conversation).Facts.Sent
+	rest(t, h.Take(t.Context(), Message{Conversation: first.Conversation, Sources: []string{original}, Text: "later version"}))
+	words, err := h.ForEngine(first.Conversation, "worker")
+	must(t, err)
+	if len(words) != 1 || words[0].User != "later version" || !words[0].Oldest.Equal(sent) {
+		t.Fatal(words)
+	}
+}
+
+func TestReplayNewQueueAfterCutoff(t *testing.T) {
+	cutoff := time.Now()
+	h := connected(Needs{Store: memoryStore(), Engine: scripted(Event{Kind: Finished}), ReplayFor: func(string) Replay {
+		return Replay{Revision: "after", Allow: func(ids []string, oldest time.Time, texts ...string) bool { return oldest.After(cutoff) }}
+	}})
+	defer h.Close()
+	first := rest(t, h.Take(t.Context(), Message{Engine: "a", Text: "first"}))[0]
+	id, err := h.Queue(Message{Conversation: first.Conversation, Text: "fresh"})
+	must(t, err)
+	free(t, h, first.Conversation)
+	if got := last(t, h, first.Conversation); got.ID != id || got.State != TurnFinished {
+		t.Fatal("fresh queue was withheld")
 	}
 }

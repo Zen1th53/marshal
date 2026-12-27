@@ -27,7 +27,7 @@ func scripted(events ...Event) Engine {
 }
 
 func allowHistory(string) Replay {
-	return Replay{Revision: "unchanged", Allow: func(string, string, string) bool { return true }}
+	return Replay{Revision: "unchanged", Allow: func([]string, time.Time, ...string) bool { return true }}
 }
 
 func connected(n Needs) *Head {

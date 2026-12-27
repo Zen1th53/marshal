@@ -39,12 +39,13 @@ type running struct {
 	told         *follow.Told[Event] // what the windows read, each at its own pace
 	thinking     bool                // what they were told last
 
-	queued bool // the message waited; see Head.Queue
-	kept   bool // the turn is saved, so the message waits no more
-	again  bool // the message was sent before; see Head.SendAgain
-	free   bool // the turn failed, and what waits goes on nevertheless
-	holds  bool // the turn failed, and what waited then is held already
-	chose  bool // another lead was chosen meanwhile; needs Head.mu
+	queuedAt time.Time // when the waiting message was written
+	queued   bool      // the message waited; see Head.Queue
+	kept     bool      // the turn is saved, so the message waits no more
+	again    bool      // the message was sent before; see Head.SendAgain
+	free     bool      // the turn failed, and what waits goes on nevertheless
+	holds    bool      // the turn failed, and what waited then is held already
+	chose    bool      // another lead was chosen meanwhile; needs Head.mu
 
 	continuing bool   // the same request is going out after an interruption
 	arrived    string // what a limit left of the reply, for the engine
@@ -301,7 +302,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		m.Origin = &origin
 	}
 	turn := Turn{
-		ID: live.turn, Sources: m.Sources, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Origin: m.Origin, Files: m.Files,
+		ID: live.turn, QueuedAt: live.queuedAt, Sources: m.Sources, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Origin: m.Origin, Files: m.Files,
 		Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort,
 		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
 		State: TurnStopped, CutOff: true, EndedByMarshal: true, // what it is if Marshal itself ends before the turn does
