@@ -90,8 +90,6 @@
   #console-shell .pl-root :is(button,a.pl-button,summary) { min-height:44px; }
   #console-shell .pl-head { flex-wrap:wrap; }
   #console-shell .pl-search { max-width:none; }
-  #console-shell .pl-choices { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
-  #console-shell .pl-choices button { flex:none; }
   #console-shell .pl-drawer { width:100%; border-left:0; }
   #console-shell .pl-root button.pl-close { width:44px; }
 }

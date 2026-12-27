@@ -33,6 +33,10 @@ type room struct {
 	TreeSeen int
 	Column   int    // the height of what scrolls over the message box
 	Words    string // of the whole column
+
+	Title string // the heading of the place that was opened
+	Clear bool   // nothing lies over it
+	Cut   int    // choices of the place that end outside the screen
 }
 
 // Reads the page as a user sees it: a part counts only where it is on the screen and
@@ -62,9 +66,18 @@ const measureRoom = `(async () => {
   await wait(800);
   // The reader is at the beginning: the end of a page that stands on its end is 0.
   one("#console-chat").scrollTop = -99999;
-  if (STEP) {
-    await fetch("/step");
-      }
+  if (PLACE) {
+    one('[data-section="' + PLACE + '"]').click();
+    await wait(1500);
+    const title = [...document.querySelectorAll("h1")].find(h => h.getBoundingClientRect().height > 0), all = document.createRange();
+    all.selectNodeContents(title);
+    const r = all.getBoundingClientRect(), points = [];
+    for (let x = r.left + 2; x < r.right - 2; x += 4) for (let y = r.top + 6; y < r.bottom - 6; y += 6) points.push(document.elementFromPoint(x, y));
+    const choices = [...document.querySelectorAll(".pl-choices button")].map(b => b.getBoundingClientRect()).filter(b => b.width);
+    await fetch("/measure", {method: "POST", body: JSON.stringify({Title: title.textContent, Clear: points.length > 0 && points.every(n => n && (title.contains(n) || n.contains(title))), Cut: choices.filter(b => b.right > innerWidth).length})});
+    return;
+  }
+  if (STEP) await fetch("/step");
   await wait(1500);
   await fetch("/measure", {method: "POST", body: JSON.stringify(read())});
 })();`
@@ -73,6 +86,12 @@ const measureRoom = `(async () => {
 // called with the file of the picture, the address, width, height and milliseconds. The
 // pictures go into MARSHAL_PICTURES.
 func drawnIn(t *testing.T, name string, needs web.Needs, kept string, phone bool, step func()) room {
+	t.Helper()
+	return drawnAt(t, name, needs, kept, "", phone, step)
+}
+
+// drawnAt opens a place of the page before it measures, unless place is empty.
+func drawnAt(t *testing.T, name string, needs web.Needs, kept, place string, phone bool, step func()) room {
 	t.Helper()
 	program := os.Getenv("MARSHAL_PICTURE")
 	if program == "" {
@@ -116,7 +135,7 @@ func drawnIn(t *testing.T, name string, needs web.Needs, kept string, phone bool
 	mux.Handle("/", proxy)
 	mux.HandleFunc("/measure.js", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript")
-		_, _ = io.WriteString(w, strings.Replace(measureRoom, "STEP", strconv.FormatBool(step != nil), 1))
+		_, _ = io.WriteString(w, strings.NewReplacer("STEP", strconv.FormatBool(step != nil), "PLACE", strconv.Quote(place)).Replace(measureRoom))
 	})
 	mux.HandleFunc("/sleep", func(_ http.ResponseWriter, q *http.Request) {
 		ms, _ := strconv.Atoi(q.FormValue("ms"))
@@ -209,5 +228,34 @@ func TestReplyHasRoom(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestPlacesOnAPhone opens every place whose title or choices a small screen has cut: the title
+// stands clear of the menu button, and every choice of an engine with many models can be seen.
+func TestPlacesOnAPhone(t *testing.T) {
+	for _, place := range []string{"tasks", "reviews", "limits", "logs", "host", "architecture"} {
+		t.Run(place, func(t *testing.T) {
+			needs := talkedWithBoth()
+			engines := needs.Conversation.Engines
+			needs.Conversation.Engines = func(ctx context.Context) ([]web.Engine, error) {
+				all, err := engines(ctx)
+				for i := range all {
+					for _, more := range []string{"6.3 Astra", "6.2 Astra", "6.2 Sol", "6.1 Terra", "6.1 Sol", "6 Luna"} {
+						all[i].Models = append(all[i].Models, web.Model{ID: more, Name: more})
+					}
+				}
+				return all, err
+			}
+			never := func() <-chan web.WorkEvent { return make(chan web.WorkEvent) }
+			needs.Work.Plan = func(context.Context, string, []web.WorkFile, web.WorkWith) <-chan web.WorkEvent { return never() }
+			needs.Work.Build = func(context.Context, web.Task, web.WorkWith) <-chan web.WorkEvent { return never() }
+			needs.Work.Review = func(context.Context, string, web.WorkWith) <-chan web.WorkEvent { return never() }
+			r := drawnAt(t, place+"-phone", needs, "kept-1", place, true, nil)
+			t.Logf("%q clear %v, %d choices cut", r.Title, r.Clear, r.Cut)
+			if !r.Clear || r.Cut > 0 {
+				t.Errorf("something lies over the title %q, or %d choices end outside the screen", r.Title, r.Cut)
+			}
+		})
 	}
 }
