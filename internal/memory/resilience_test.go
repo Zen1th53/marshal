@@ -83,6 +83,9 @@ func TestDamagedRecords(t *testing.T) {
 	}
 	list := s.List
 	s.List = func(kind string) ([]Record, error) {
+		if kind != "memory" {
+			return list(kind)
+		}
 		all, _ := list(kind)
 		return all, errors.New("broken\n{\"path\":\"private\"}")
 	}
@@ -186,5 +189,20 @@ func TestDamagedImportAndDeletion(t *testing.T) {
 	}
 	if r, _, _ := s.Get("memory", m.ID); string(r.Bytes) != "{" {
 		t.Fatal("lost damaged record")
+	}
+}
+
+func TestUnreadableExclusionsWithholdContext(t *testing.T) {
+	s := inMemory()
+	h := openMemory(s)
+	kept(t, h, "Port", "8080")
+	if err := s.Put(Record{Kind: "memory-excluded", Key: "old", Bytes: []byte("{")}); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := h.ForNewSession(3000); err == nil || strings.Contains(text, "8080") {
+		t.Fatal(text, err)
+	}
+	if policy, err := h.Replay(); err == nil || policy.Allow != nil {
+		t.Fatal("unsafe replay")
 	}
 }

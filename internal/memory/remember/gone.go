@@ -36,12 +36,12 @@ func (b *Book) Delete(id, why string, seen time.Time) error {
 	if stale(m, seen) {
 		return errStale
 	}
-	return b.forget(m, why)
+	return b.removeWithTrace(m, why, true)
 }
 
-// forget writes down that a memory goes and removes it. Gone leaves out one that
+// removeWithTrace writes down that a memory goes and removes it. Gone leaves out one that
 // is still there, so it does not matter when only the first half happens.
-func (b *Book) forget(m Memory, why string) error {
+func (b *Book) removeWithTrace(m Memory, why string, forget bool) error {
 	// A previous attempt can have stopped before removing the note.
 	r, found, err := b.Store.Get(goneKind, m.ID)
 	if err != nil {
@@ -56,9 +56,15 @@ func (b *Book) forget(m Memory, why string) error {
 		return err
 	}
 	g := past.Gone{ID: m.ID, Title: m.Title, Kind: m.Kind, By: m.By, Conversation: m.Conversation, Kept: m.Kept, Why: why, At: after(m.Changed)}
-	m.include(nil, m.Past)
-	m.Earlier.add(m.Conversation, m.Title, m.Body)
-	g.Excluded = m.Earlier
+	if forget {
+		g.Forgotten = true
+		m.include(nil, m.Past)
+		m.Earlier.add(m.Title, m.Body)
+		for _, key := range m.Sources {
+			m.Earlier[key] = true
+		}
+		g.Excluded = m.Earlier
+	}
 	data, err := json.Marshal(g)
 	if err == nil {
 		err = b.Store.Put(Record{Kind: goneKind, Key: m.ID, Bytes: data, Time: g.At})
@@ -71,6 +77,10 @@ func (b *Book) forget(m Memory, why string) error {
 	}
 	all, _ := b.traces()
 	for _, old := range past.TooMany(all) {
+		// Do not archive a deletion interrupted before the note went away.
+		if _, there, bad := b.Store.Get(recordKind, old.ID); bad != nil || there {
+			continue
+		}
 		if b.archive(old) == nil { // retry at the next deletion on failure
 			_ = b.Store.Delete(goneKind, old.ID)
 		}
@@ -104,11 +114,18 @@ func (b *Book) wasForgotten(id string) bool {
 var errDamagedGone = errors.New("a part of the list of forgotten memories is damaged and cannot be read")
 
 func readGone(r Record) (past.Gone, bool) {
-	var g past.Gone
-	if r.Kind != goneKind || !utf8.Valid(r.Bytes) || json.Unmarshal(r.Bytes, &g) != nil || g.ID == "" || g.ID != r.Key || g.At.IsZero() {
+	var saved struct {
+		past.Gone
+		Kept *bool `json:"kept"`
+	}
+	g := &saved.Gone
+	if r.Kind != goneKind || !utf8.Valid(r.Bytes) || json.Unmarshal(r.Bytes, &saved) != nil || saved.Kept == nil || g.ID == "" || g.ID != r.Key || g.At.IsZero() {
 		return past.Gone{}, false
 	}
-	return g, validTitle(g.Title) && slices.Contains(kinds, g.Kind) && visible(g.Why) == g.Why
+	g.Kept = *saved.Kept
+	// Earlier records distinguished dropped proposals by Kept alone.
+	g.Forgotten = g.Forgotten || g.Kept || g.Why != ""
+	return *g, validTitle(g.Title) && slices.Contains(kinds, g.Kind) && visible(g.Why) == g.Why
 }
 
 func (b *Book) traces() ([]past.Gone, error) {

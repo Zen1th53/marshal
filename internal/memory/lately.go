@@ -41,24 +41,22 @@ func (h *Head) LastConversations(conversation, engine string, limit int) (string
 	if unread != nil {
 		unread = errors.New("the last conversations could not all be read")
 	}
-	allow, err := h.ConversationFilter()
+	policy, err := h.Replay()
 	if err != nil {
 		return "", err
 	}
 	var talks []recall.Talk
 	for _, t := range found {
-		if !allow(t.ID, t.Title) {
-			continue
-		}
 		talk := recall.Talk{ID: t.ID, Title: t.Title, Last: t.Last}
-		for i, turn := range t.Turns {
-			if !allow("", turn.Asked) || !allow("", turn.Answered) {
-				if i == 0 {
-					talk.Title = ""
-				}
+		// A title can combine fragments of several turns with no source IDs.
+		if policy.Revision != "" {
+			talk.Title = ""
+		}
+		for _, turn := range t.Turns {
+			if !policy.Allow(turn.Sources, turn.Oldest, turn.Asked, turn.Answered) {
 				continue
 			}
-			talk.Turns = append(talk.Turns, recall.TalkTurn(turn))
+			talk.Turns = append(talk.Turns, recall.TalkTurn{Engine: turn.Engine, Asked: turn.Asked, Answered: turn.Answered})
 		}
 		talks = append(talks, talk)
 	}
@@ -132,26 +130,32 @@ func (h *Head) choice() (recall.Choice, error) {
 	return recall.Choice(r.Bytes), nil
 }
 
-// ConversationFilter checks past messages for dropped or forgotten notes.
+// ConversationFilter withholds unclassified text after any Forget.
 // Get a fresh filter for each send, before shortening any text. On error
 // omit all replay. Sharing choices still apply separately.
 func (h *Head) ConversationFilter() (allow func(conversation, text string) bool, err error) {
-	if h.book == nil {
-		return nil, errNotConnected
-	}
-	excluded, err := h.book.Excluded()
+	policy, err := h.Replay()
 	if err != nil {
 		return nil, err
 	}
-	return func(conversation, text string) bool {
-		if len(excluded) == 0 {
-			return true
-		}
-		for _, id := range h.ownLine(conversation) {
-			if excluded.Matches(id, "") {
-				return false
-			}
-		}
-		return !excluded.Matches("", text)
-	}, nil
+	return func(conversation, text string) bool { return policy.Revision == "" }, nil
+}
+
+// Replay applies to one send. A live or saved session may be reused only
+// with the same Revision. Sharing choices still apply separately.
+type Replay struct {
+	Revision string
+	Allow    func(sources []string, oldest time.Time, texts ...string) bool
+}
+
+// Replay reads the current permissions. On error omit history and start fresh.
+func (h *Head) Replay() (Replay, error) {
+	if h.book == nil {
+		return Replay{}, errNotConnected
+	}
+	rules, err := h.book.Excluded()
+	if err != nil {
+		return Replay{}, err
+	}
+	return Replay{Revision: rules.Revision(), Allow: rules.Allows}, nil
 }

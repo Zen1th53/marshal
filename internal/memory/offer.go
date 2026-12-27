@@ -5,6 +5,10 @@ import "time"
 // Needs is what this branch gets from outside.
 type Needs struct {
 	Store Store
+	// SourceTurns returns all original project-wide turn IDs for a proposal,
+	// including copied or translated sources. Return nil if any are unknown.
+	// Oldest is the earliest creation time among those sources, or zero if unknown.
+	SourceTurns func(conversation string) (sources []string, oldest time.Time)
 	// Lock takes the project memory write lock across processes and returns its release.
 	// Without it only heads in this process serialize their changes.
 	Lock func() (unlock func(), err error)
@@ -29,7 +33,14 @@ type Talk struct {
 
 // TalkTurn is one message with its answer, as plain text. Answered is empty while
 // there is none.
-type TalkTurn struct{ Engine, Asked, Answered string }
+type TalkTurn struct {
+	Engine, Asked, Answered string
+	// Sources includes this turn and every original that contributed to either
+	// message. Leave empty if the lineage is incomplete.
+	Sources []string
+	// Oldest is the earliest creation time among all sources, or zero if unknown.
+	Oldest time.Time
+}
 
 // Store keeps this branch's records in the project. What another process put
 // must be there at the next List, because an engine's tools run beside the window.

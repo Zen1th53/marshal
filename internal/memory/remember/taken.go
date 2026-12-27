@@ -1,6 +1,7 @@
 package remember
 
 import (
+	"errors"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/memory/remember/past"
@@ -44,6 +45,13 @@ next:
 		}
 		if ids[m.ID] {
 			continue
+		}
+		if m.ID != "" {
+			if _, archived, bad := b.Store.Get(archiveKind, m.ID); bad != nil {
+				return added, errors.New("the earlier exclusions could not be read")
+			} else if archived {
+				continue
+			}
 		}
 		now := time.Now().UTC()
 		for i, k := range known {

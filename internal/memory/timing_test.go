@@ -168,7 +168,7 @@ func TestWhatAnEngineIsToldIsReadyAtOnce(t *testing.T) {
 		for i := range most {
 			talk := Talk{ID: fmt.Sprint("t", i), Title: "Prices", Last: time.Now()}
 			for range 200 {
-				talk.Turns = append(talk.Turns, TalkTurn{"claude", "What does it cost?", strings.Repeat("It costs three. ", 200)})
+				talk.Turns = append(talk.Turns, TalkTurn{Engine: "claude", Asked: "What does it cost?", Answered: strings.Repeat("It costs three. ", 200)})
 			}
 			all = append(all, talk)
 		}
