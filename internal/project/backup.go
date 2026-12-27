@@ -24,6 +24,15 @@ type Copy struct {
 	Size   int64  // bytes
 }
 
+// Stay names a kind of record that outlasts the restore of a copy. Each one that is
+// here now is here afterwards too, unless the copy has a later one with the same key.
+type Stay struct {
+	Kind string
+	// Removes is a kind, or "". A record of it that is gone now, while one of Kind with
+	// the same key says so, does not come back from the copy.
+	Removes string
+}
+
 var (
 	// ErrCopyDamaged refuses a copy that is not whole.
 	ErrCopyDamaged = backup.ErrDamaged
@@ -81,9 +90,12 @@ func (p *Project) CheckCopy(id string) error { return p.copies.Check(id) }
 // what is there now is first saved as a copy, which is returned. The journal
 // stays; a missing one is brought back.
 //
+// What stays names the records that outlast this, such as what the user has forgotten
+// since the copy was made: forgetting is not undone by an older copy.
+//
 // Stop work first and keep the Presence through restore and restart.
 // Reopen project data before accepting work again.
-func (p *Project) RestoreCopy(id string) (before Copy, err error) {
+func (p *Project) RestoreCopy(id string, stays ...Stay) (before Copy, err error) {
 	p.life.Lock()
 	defer p.life.Unlock()
 	if p.owner == nil {
@@ -113,7 +125,14 @@ func (p *Project) RestoreCopy(id string) (before Copy, err error) {
 			return Copy{}, ErrOpenElsewhere
 		}
 	}
-	saved, err := p.copies.Restore(id, p.home, backup.Manifest{Project: p.ID, Folder: p.Folder}, state.ValidRecord)
+	saved, err := p.copies.Restore(id, p.home, backup.Manifest{Project: p.ID, Folder: p.Folder}, state.ValidRecord, func(records string) error {
+		for _, s := range stays {
+			if err := p.records.Stay(state.Store{Dir: records}, s.Kind, s.Removes); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if saved.ID != "" {
 		before = p.outwardCopy(saved)
 	}

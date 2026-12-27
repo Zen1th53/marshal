@@ -21,8 +21,9 @@ import (
 // copy was made is not there afterwards either.
 //
 // The journal is brought back only when there is none: what happened since then
-// did happen. now says which project home belongs to.
-func (s *Shelf) Restore(id, home string, now Manifest, validRecord func(string) bool) (before Copy, err error) {
+// did happen. now says which project home belongs to. stay is given the folder with
+// the unpacked records, before they take their place, to put into it what outlasts this.
+func (s *Shelf) Restore(id, home string, now Manifest, validRecord func(string) bool, stay func(records string) error) (before Copy, err error) {
 	file, err := s.find(id)
 	if err != nil {
 		return Copy{}, plain(err, "Marshal could not find the copy.")
@@ -45,6 +46,9 @@ func (s *Shelf) Restore(id, home string, now Manifest, validRecord func(string) 
 	})
 	if err != nil {
 		return Copy{}, plain(err, "Marshal could not unpack the copy.")
+	}
+	if stay(filepath.Join(fresh, records)) != nil {
+		return Copy{}, errors.New("Marshal could not keep what has to outlast a restore, so nothing was brought back.")
 	}
 	named := slices.Concat(m.Places, m.Absent)
 	// A named directory also covers any missing children.
