@@ -47,7 +47,8 @@ type talk struct {
 
 // turn is a reply that is coming.
 type turn struct {
-	cut      bool // Marshal ended before the reply was complete
+	id       string // shared by both replies, including when only the second answers
+	cut      bool   // Marshal ended before the reply was complete
 	cancel   context.CancelFunc
 	closed   chan struct{} // the stream has ended
 	since    time.Time
@@ -195,12 +196,12 @@ func (w *window) stop(k *talk) {
 		return
 	}
 	var tell func() error
-	conversation := k.conversation
+	conversation, id := k.conversation, t.id
 	if t.followed && k.job == nil {
-		if w.needs.StopReply == nil {
+		if !w.stoppable(k) {
 			return
 		}
-		tell = func() error { return w.needs.StopReply(w.ctx, conversation) }
+		tell = func() error { return w.needs.StopReply(w.ctx, conversation, id) }
 	} else if k.job != nil && k.job.id != "" && w.needs.Work.StopJob != nil {
 		id := k.job.id
 		tell = func() error { w.needs.Work.StopJob(id); return nil }
@@ -215,13 +216,13 @@ func (w *window) stop(k *talk) {
 		w.setup = ""
 	}
 	if tell == nil {
-		if k.job != nil || conversation == "" || w.needs.StopReply == nil {
+		if k.job != nil || conversation == "" || id == "" || w.needs.StopReply == nil {
 			t.cancel()
 			return
 		}
 		// Said first, so that it is not taken for a window that was closed.
 		w.later(func() func() {
-			w.needs.StopReply(w.ctx, conversation) // the end of the context stops it in any case
+			w.needs.StopReply(w.ctx, conversation, id) // the end of the context stops it in any case
 			t.cancel()
 			return func() {}
 		})
@@ -230,7 +231,7 @@ func (w *window) stop(k *talk) {
 	w.later(func() func() {
 		err := tell()
 		return func() {
-			if err != nil {
+			if err != nil && k.turn == t {
 				t.stopped, w.first = false, ""
 				if k.beside != nil {
 					k.beside.turn.stopped = false
@@ -251,7 +252,7 @@ func (w *window) stoppable(k *talk) bool {
 	case k.job != nil:
 		return w.needs.Work.StopJob != nil
 	}
-	return w.needs.StopReply != nil
+	return w.needs.StopReply != nil && k.turn.id != "" && k.conversation != ""
 }
 
 func (w *window) add(k *talk, e screen.Entry) *screen.Entry {
@@ -306,6 +307,9 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	}
 	if e.Job != "" && k.job != nil {
 		k.job.id, k.job.told = e.Job, true
+	}
+	if e.Turn != "" {
+		t.id = e.Turn
 	}
 	k.name(t.you, e.Turn)
 	t.told = true

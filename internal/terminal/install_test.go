@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -183,4 +184,89 @@ func TestRemoveMarshal(t *testing.T) {
 	s.did(did, "removed")
 	s.sees("Marshal was removed.")
 	s.loses("Yes, remove Marshal")
+}
+
+func TestRemovalBlocksOrdersUntilRefused(t *testing.T) {
+	world, n := joined()
+	var removing atomic.Bool
+	changed := make(chan struct{}, 1)
+	n.Changed = func(context.Context) <-chan struct{} { return changed }
+	n.Removing = removing.Load
+	s := sit(t, n)
+	s.sees("Ready")
+	s.press("keep this draft")
+	s.sees("keep this draft")
+	removing.Store(true)
+	changed <- struct{}{}
+	const notice = "Marshal is being removed. No new work can start."
+	s.sees(notice)
+	s.tap("[ Send ]")
+	s.press("\r")
+	s.taken()
+	removing.Store(false)
+	changed <- struct{}{}
+	s.loses(notice)
+	s.sees("keep this draft")
+	select {
+	case <-world.sent:
+		t.Fatal("sent during removal")
+	default:
+	}
+	s.tap("[ Send ]")
+	select {
+	case m := <-world.sent:
+		if m.Text != "keep this draft" {
+			t.Fatal(m.Text)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("draft could not be sent after refusal")
+	}
+	close(world.stream)
+}
+
+func TestRemovalHoldsWaitingMessage(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		world, n := joined()
+		if shared {
+			world, n, _ = queuedElsewhere()
+		}
+		var removing atomic.Bool
+		n.Removing = removing.Load
+		s := sit(t, n)
+		s.say(world, "first")
+		s.press("second\r")
+		s.sees("Waits for the end")
+		removing.Store(true)
+		world.stream <- Event{Kind: Finished, Conversation: "c5"}
+		close(world.stream)
+		s.sees("Not sent yet")
+		s.sees("second")
+	}
+}
+
+func TestRemovalWhileOpeningConversation(t *testing.T) {
+	_, n := joined()
+	var removing atomic.Bool
+	n.Removing = removing.Load
+	n.OpenConversation = func(context.Context, string) ([]Past, error) {
+		removing.Store(true)
+		return []Past{{FromUser: true, Text: "Earlier message"}}, nil
+	}
+	ready := make(chan string, 2)
+	n.GetReady = func(_ context.Context, next Next) {
+		if next.Conversation != "" {
+			ready <- next.Conversation
+		}
+	}
+	s := sit(t, n)
+	s.open("Fix the date")
+	s.sees("Earlier message")
+	select {
+	case <-ready:
+		t.Fatal("opened an engine during removal")
+	case <-time.After(100 * time.Millisecond):
+	}
+	removing.Store(false)
+	s.press("draft")
+	s.did(ready, "c2")
 }

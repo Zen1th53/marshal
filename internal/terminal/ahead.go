@@ -10,7 +10,7 @@ func nextOf(m Message) Next {
 // called before each painting, so no place that changes a choice has to think of it. While a
 // reply is coming its engine is at work, and what is chosen then is told at the end.
 func (w *window) getReady() {
-	if w.needs.GetReady == nil || w.ahead || w.busy || w.main.turn != nil {
+	if w.needs.GetReady == nil || w.ahead || w.busy || w.main.turn != nil || w.removalPending() {
 		return
 	}
 	next := nextOf(w.withChoice(Message{Conversation: w.main.conversation}))
