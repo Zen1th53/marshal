@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -157,6 +158,34 @@ func (r *root) stopReply(id, turn string, who conversation.Seat) error {
 		return errors.New("The reply has already ended.")
 	}
 	return nil
+}
+
+// takeFromPage is take for the page. It ends a request by leaving it, as with "Stop and send
+// again"; that is a click of the user as long as Marshal itself is not being closed.
+func (r *root) takeFromPage(ctx context.Context, m conversation.Message) <-chan conversation.Event {
+	own, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	in, out := r.take(own, m), make(chan conversation.Event)
+	go func() {
+		defer close(out)
+		defer cancel()
+		id, turn, left := m.Conversation, "", ctx.Done()
+		for {
+			select {
+			case e, more := <-in:
+				if !more {
+					return
+				}
+				id, turn = cmp.Or(e.Conversation, id), cmp.Or(e.Turn, turn)
+				out <- e
+			case <-left:
+				left = nil
+				if r.life.Err() != nil || turn == "" || r.stopReply(id, turn, "") != nil {
+					cancel()
+				}
+			}
+		}
+	}()
+	return out
 }
 
 // questions are those that wait in any conversation, with the conversation's title.

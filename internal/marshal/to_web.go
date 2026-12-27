@@ -89,7 +89,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 	needs := web.ConversationNeeds{
 		Send: func(ctx context.Context, m web.Message) <-chan web.Event {
 			said := r.fromPage(fromWebMessage(m))
-			return r.withSilence(context.Background(), relay(r.withFunctions(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said))), one))
+			return r.withSilence(context.Background(), relay(r.withFunctions(r.eachEnd(context.Background(), r.takeFromPage(ctx, said), asksBoth(said))), one))
 		},
 		Uploads:    r.uploads,
 		GetReady:   func(m web.Message) { r.getReady(fromWebMessage(m)) },

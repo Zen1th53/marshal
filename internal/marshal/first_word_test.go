@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/web"
@@ -398,5 +399,34 @@ func TestLongSilenceIsTold(t *testing.T) {
 	visit(t, r).until("the same on another page", rawHas(`"processAlive":true`))
 	if f = p.until("the reply", ended(1)); strings.Contains(f.raw, `"processAlive"`) {
 		t.Fatal("still told after the reply")
+	}
+}
+
+// The page stops a silent reply by leaving its request. That is the user's click, and the message
+// does not say afterwards that Marshal was closed.
+func TestReplyLeftByThePageIsStopped(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "silent.play")
+	play := strings.Replace(slowPlay, "otherwise\n  wait: 300ms\n", "otherwise\n  wait: 4s\n", 1)
+	if play == slowPlay || os.WriteFile(script, []byte(play), 0o600) != nil {
+		t.Fatal("no script")
+	}
+	r, p := playedHere(t, script)
+	defer r.close()
+	p.until("the played engine", func(f frame) bool { return f.Conversation.Facts.Model.Current == "large" })
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	id := ""
+	for e := range r.needsOfWeb().Conversation.Send(ctx, web.Message{Text: "Hello"}) {
+		if id == "" && e.Conversation != "" && e.Turn != "" {
+			id = e.Conversation
+			leave()
+		}
+	}
+	c, err := r.conversation.Open(id)
+	if err != nil || len(c.Turns) != 1 {
+		t.Fatal(c, err)
+	}
+	if said := c.Turns[0]; said.State != conversation.TurnStopped || said.EndedByMarshal || said.CutOff || said.Engine == "" {
+		t.Fatalf("%+v", said)
 	}
 }
