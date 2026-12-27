@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -256,5 +257,56 @@ func TestNothingBeginsWhereThePlaceIsGone(t *testing.T) {
 	w.p.decide(f, "Grow this branch", "")
 	if f := w.p.shows("the end of the reply", ended(1)); !strings.Contains(said(f), "This place changed") {
 		t.Fatalf("it began for a place that is gone: %s", said(f))
+	}
+}
+
+// Work was sent back and stopped before it was repaired. Both versions break the rule; only the
+// later one can be accepted, in either window.
+func TestOnlyTheLaterVersionCanBeAccepted(t *testing.T) {
+	w := keptAsTree(t)
+	w.basket()
+	w.broken()
+	w.playing(leavesIt, strings.Replace(repairsIt, "4500ms", "20s", 1))
+	first := w.broken()
+	w.p.showsEnded(first.ID)
+	if why := w.decides(first, "fixtree", nil); why != "" {
+		t.Fatal(why)
+	}
+	job := ""
+	w.p.until("the repair", func(f frame) bool {
+		var d struct {
+			Places struct {
+				Work struct {
+					Jobs []struct{ ID, Run, State string }
+				}
+			}
+		}
+		_ = json.Unmarshal([]byte(f.raw), &d)
+		for _, j := range d.Places.Work.Jobs {
+			if j.Run != "" && j.Run != first.ID && w.r.savedRun(j.Run).From == first.ID {
+				job = j.ID
+			}
+		}
+		return job != ""
+	})
+	if got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "stop", "id": job}); got["status"] != "done" {
+		t.Fatalf("%v", got)
+	}
+	second := w.sentBackFrom(first)
+	if second.Tree == nil || !second.Tree.Refused || second.Next != "" || w.onGlass(second).GoneOn {
+		t.Fatalf("the later one does not ask: %+v", second)
+	}
+	if on := w.onGlass(first); !on.GoneOn {
+		t.Errorf("the terminal still asks about the earlier one: %+v", on)
+	}
+	all, err := w.r.needsOfWeb().Work.Runs()
+	if err != nil || !slices.ContainsFunc(all, func(k web.Run) bool { return k.ID == first.ID && k.Next == second.ID }) {
+		t.Errorf("the page still asks about the earlier one: %v", err)
+	}
+	if why := w.accept(first); why == "" {
+		t.Error("the earlier one was merged from the page")
+	}
+	if why := w.accept(second); why != "" || !strings.Contains(w.read("basket/index.js"), "../lists/goods.js") {
+		t.Errorf("the later one is not merged: %q", why)
 	}
 }
