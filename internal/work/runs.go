@@ -67,6 +67,10 @@ type kept struct {
 	Key      string            // names its session for the engine
 	AfterRun string            // as it was ordered
 
+	// When the words of the order were written, when this worker was ordered, and when the
+	// review was that is kept in Run. Zero: not known.
+	Said, Began, ReviewSaid time.Time `json:",omitzero"`
+
 	Reviewed    ReviewOrder // the last review as it was ordered
 	ReviewAgain bool        // it was cut off by the end of Marshal
 	ReviewTries int         // how often it has gone on by itself
@@ -77,9 +81,7 @@ type kept struct {
 }
 
 func (k *kept) accepted(into string) {
-	if k.Follow == acceptInTasks {
-		k.Follow = ""
-	}
+	k.dropMergeWords()
 	if k.PendingSource != "" {
 		k.Commit = k.PendingSource
 	}
@@ -259,6 +261,7 @@ func (h *Head) runs(look bool) ([]Run, error) {
 			k.Repair = &RepairChoice{Accept: "Accept", Fix: "Fix again", Decline: "Decline"}
 		}
 		k.Reopens = k.State != Running && k.State != RunAccepted && k.reopens()
+		k.said, k.began, k.reviewSaid = k.Said, k.Began, k.ReviewSaid
 		runs = append(runs, k.Run)
 	}
 	sort.SliceStable(runs, func(a, b int) bool { return runs[a].Started.After(runs[b].Started) })
@@ -358,6 +361,7 @@ func (h *Head) settleReview(k kept) kept {
 		if now.Reviewing && now.ReviewLock == k.ReviewLock && h.lostReview(*now) {
 			now.Reviewing, now.ReviewWhy = false, "Marshal was closed while the review was running."
 			now.ReviewAgain = now.ReviewTries == 0
+			now.endMergeOrder()
 			settled = true
 		}
 		k = *now

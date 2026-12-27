@@ -245,7 +245,16 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	if err != nil {
 		return fail(err)
 	}
-	message := "Order for context only: " + k.Task.Title + "\n" + k.Task.Do + "\nYou are in a detached copy of Git branch " + k.Branch + ". Connect the branch at " + k.Scope.Folder + " to existing code in this copy. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(k.Join, "\n")
+	told, left, _ := h.forEngine(*k)
+	where := "Git branch " + k.Branch
+	if left {
+		where = "the work" // the name of the branch has words of the order
+		j.step("forgotten", workerNotTold, ActivityDone)
+	}
+	message := "Order for context only: " + told.Task.Title + "\n" + told.Task.Do + "\nYou are in a detached copy of " + where + ". Connect the branch at " + k.Scope.Folder + " to existing code in this copy. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(told.Join, "\n")
+	if choose := connect.Choose(k.Scope.Folder, k.Join); choose != "" {
+		message += "\n" + choose
+	}
 	var joined string
 	check := func() error {
 		var err error
@@ -275,7 +284,7 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 			return j.repairOrder(k.joinFindings) + "\n" + message
 		}
 	}
-	_, last := h.converse(ctx, j, Worker, f.Work, choice, h.replyLanguage(k.Language), Message{Text: message})
+	_, last := h.converse(ctx, j, Worker, f.Work, choice, h.replyLanguage(told.Language), Message{Text: message})
 	if last.Kind != Finished || last.Stopped || ctx.Err() != nil {
 		return "", last
 	}

@@ -56,6 +56,12 @@ type Needs struct {
 	// Known is what an engine should know before it starts, for example the kept
 	// memories that fit the task. It is put into the message as it is.
 	Known func(task string) string
+	// MayTell reports whether an engine may be told words of earlier work now: an order, a
+	// report, a review, a failure. said is when the oldest of them was written, zero when
+	// that is not known. It is asked each time anew, from any goroutine, must not wait and
+	// must not call this head. False leaves these words out and keeps the rest. Return
+	// false when the permission cannot be read. Without it everything may be told.
+	MayTell func(said time.Time, texts ...string) bool
 	// ReplyLanguage returns the current kept preference for replies, or empty.
 	// It is independent of which memories match the task.
 	ReplyLanguage func() string
@@ -386,6 +392,8 @@ type Task struct {
 	Title     string
 	Do        string // what is to be done
 	Done      string // how one sees that it is done
+	// Said is when these words were written. It is kept with the task list; leave it empty.
+	Said time.Time `json:",omitzero"`
 }
 
 // TaskState is how far a task of the list is.
@@ -440,8 +448,9 @@ type BuildOrder struct {
 	AfterRun string
 	Terms    Terms // leave it empty
 
-	same    bool   // see ReworkOrder.Same
-	account string // see ReworkOrder.Account
+	said    time.Time // when the words of the task were written, for work that goes on
+	same    bool      // see ReworkOrder.Same
+	account string    // see ReworkOrder.Account
 }
 
 // Then is what follows by itself when a worker has finished well.
@@ -506,9 +515,12 @@ type RepairChoice struct{ Accept, Fix, Decline string }
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
-	connecting   bool   // a connection is in progress in a live Marshal
-	Origin       string // ordering page or window, empty for older runs
-	Conversation string // ordering conversation for merge notices, empty for work started outside chat
+	connecting bool // a connection is in progress in a live Marshal
+	// When the words were written; see kept.
+	said, began, reviewSaid time.Time
+	leftOut                 bool   // words are left out of it for an engine
+	Origin                  string // ordering page or window, empty for older runs
+	Conversation            string // ordering conversation for merge notices, empty for work started outside chat
 
 	Decision    string        `json:"-"` // opaque version returned by Runs and SavedRuns for Decide
 	Repair      *RepairChoice `json:"-"`

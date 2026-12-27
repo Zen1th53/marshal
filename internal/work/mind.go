@@ -330,6 +330,7 @@ type Job struct {
 	Title    string
 	Chat     bool // it was ordered in the chat, or goes on by itself, so no window has its stream yet
 	Started  time.Time
+	Ordered  time.Time    // when it was ordered, also when it had to wait since
 	Question *Question    // what it asks the user, or nil
 	Mode     Mode         // as Run.Mode
 	Paused   bool         // as Run.Paused
@@ -346,7 +347,7 @@ func (h *Head) Jobs() []Job {
 		mode := h.modeOf(j)
 		j.mu.Lock()
 		mode = cmp.Or(mode, j.terms.Mode)
-		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Mode: mode, With: j.with, Paused: j.paused, Asks: j.start != nil, Waits: j.waits}
+		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Ordered: j.began, Mode: mode, With: j.with, Paused: j.paused, Asks: j.start != nil, Waits: j.waits}
 		if !j.admitted.IsZero() {
 			one.Started = j.admitted
 		}

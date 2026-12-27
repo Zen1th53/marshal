@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/rework"
@@ -77,11 +78,15 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 	if k.Branch == "" && k.From != "" {
 		// It was to go on with earlier work and never began, so that is still to do.
 		o.Mode = o.Terms.Mode // not that of the run before
-		o.Run, o.Note = k.From, cmp.Or(strings.TrimSpace(o.Note), k.Note)
+		told, _, _ := h.forEngine(k)
+		o.Run, o.Note = k.From, cmp.Or(strings.TrimSpace(o.Note), told.Note)
 		o.Findings, o.Solve = o.Findings || k.AskFindings, o.Solve || k.AskSolve
 		return h.retry(ctx, o, chat, seen)
 	}
-	order := BuildOrder{Origin: k.Origin, Task: k.Task, Engine: o.Engine, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, Terms: o.Terms, same: o.Same, account: o.Account}
+	order := BuildOrder{Origin: k.Origin, Task: k.Task, Engine: o.Engine, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, Terms: o.Terms, said: k.Said, same: o.Same, account: o.Account}
+	if k.Said.IsZero() { // not known, and surely not now
+		order.said = time.Unix(0, 0).UTC()
+	}
 	if k.State == RunStopped {
 		order.AfterRun = k.AfterRun // else what it waited for will not come any more
 	}
@@ -90,15 +95,16 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 	}
 	note := strings.TrimSpace(o.Note)
 	merged := k.State == RunAccepted
-	told := rework.Told{Merged: merged, CutOff: !merged && (k.State == RunStopped || k.State == RunFailed), Report: k.Report, Note: note}
+	words, _, _ := h.forEngine(k)
+	told := rework.Told{Merged: merged, CutOff: !merged && (k.State == RunStopped || k.State == RunFailed), Report: words.Report, Note: note}
 	if k.needsRepair() {
-		told.Refusal = k.Why
+		told.Refusal = cmp.Or(words.Why, "The check refused the work. Run the tree check and repair what it finds.")
 	}
 	if !merged && len(k.Breaks) > 0 {
 		told.Findings = []string{k.Breaks.Error()}
 	}
 	if o.Findings {
-		told.Findings = append(told.Findings, found(k.Run)...)
+		told.Findings = append(told.Findings, found(words.Run)...)
 		if len(told.Findings) == 0 && note == "" {
 			return nil, errors.New("Neither a review nor the tests have found anything wrong with this work.")
 		}
@@ -186,6 +192,25 @@ func (h *Head) mergeAfter(run string, r *Review, chat bool, approved approval) {
 }
 
 const acceptInTasks = "Choose Accept in Tasks to merge this work."
+
+// mergeOrderEnded is told with work whose review the end of Marshal cut off.
+const mergeOrderEnded = "Marshal was closed during the review, so your earlier order to merge no longer counts. Nothing is merged until you choose Accept in Tasks."
+
+// endMergeOrder ends an order to merge after a review that was cut off. The review can
+// run again, but only a new click merges the work.
+func (k *kept) endMergeOrder() {
+	if k.Reviewed.Merge {
+		k.Reviewed.Merge = false
+		k.Follow = mergeOrderEnded
+	}
+}
+
+// dropMergeWords takes away what is said of a merge once the user has decided.
+func (k *kept) dropMergeWords() {
+	if k.Follow == acceptInTasks || k.Follow == mergeOrderEnded {
+		k.Follow = ""
+	}
+}
 
 func (h *Head) requestMerge(r Run, conversation string, chat bool) error {
 	return h.updateRun(r.ID, func(k *kept) error {

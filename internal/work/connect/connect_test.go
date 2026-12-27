@@ -3,6 +3,7 @@ package connect
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -152,5 +153,47 @@ func TestScriptConnectionNeedsRegistration(t *testing.T) {
 	code = "register(basket)"
 	if err := check(); err != nil {
 		t.Error(err)
+	}
+}
+
+// Only the card was asked for and the parent has several code files. The connection may use
+// the branch in one of them, and has to.
+func TestConnectionChoosesTheCaller(t *testing.T) {
+	changed, code := "M\x00price/node.json\x00M\x00price/total.go\x00", ""
+	git := func(_ context.Context, _ string, args ...string) (string, string, int) {
+		switch {
+		case args[0] == "diff-tree":
+			return changed, "", 0
+		case args[1] == "after:price/node.json":
+			return `{"children":["discount"]}`, "", 0
+		case args[1] == "after:price/total.go":
+			return code, "", 0
+		}
+		return "package price", "", 0
+	}
+	requests := []string{"price/node.json list discount"}
+	check := func() error {
+		return Check(t.Context(), git, ".", "", "price/discount", "before", "after", requests)
+	}
+	code = "package price\nimport \"shop/price/discount\"\nvar Off = discount.Off(1)"
+	if err := check(); err != nil {
+		t.Error(err)
+	}
+	if told := Choose("price/discount", requests); !strings.Contains(told, "price") {
+		t.Error(told)
+	}
+	if Choose("price/discount", append(requests, "price/total.go call discount")) != "" {
+		t.Error("the file was named already")
+	}
+	code = "package price"
+	if check() == nil {
+		t.Error("nothing calls the branch")
+	}
+	for _, more := range []string{"M\x00price/other.go\x00", "M\x00orders/orders.go\x00", "A\x00price/new.go\x00"} {
+		code = "package price\nimport \"shop/price/discount\"\nvar Off = discount.Off(1)"
+		changed = "M\x00price/node.json\x00M\x00price/total.go\x00" + more
+		if check() == nil {
+			t.Error("allowed more", more)
+		}
 	}
 }

@@ -15,11 +15,11 @@ const mostRuns = 15
 func (h *Head) Digest() (string, error) { return h.digest(false) }
 
 func (h *Head) digest(look bool) (string, error) {
-	tasks, err := h.TaskList()
+	tasks, err := h.toldTasks()
 	if err != nil {
 		return "", err
 	}
-	runs, err := h.runs(look)
+	runs, err := h.toldRuns(look)
 	if err != nil {
 		return "", err
 	}
@@ -45,7 +45,7 @@ func (h *Head) digest(look bool) (string, error) {
 		}
 		b.WriteString(runText(r))
 	}
-	for _, j := range h.Jobs() {
+	for _, j := range h.toldJobs(runs) {
 		if j.What == "plan" || j.What == "design" || j.What == "check" || j.What == "review" && j.Run == "" {
 			say("Also runs now: %s, %s", j.What, j.Title)
 		}
@@ -54,6 +54,12 @@ func (h *Head) digest(look bool) (string, error) {
 		}
 	}
 	if own, err := h.ReviewsOfChanges(); err == nil && len(own) > 0 {
+		for i := range own {
+			own[i].Review = *h.toldReview(&own[i].Review, own[i].Review.At)
+			if !h.mayTell(own[i].Review.At, own[i].Source.Title) {
+				own[i].Source.Title = "Earlier changes"
+			}
+		}
 		say("\nReviews of the user's own changes, the newest first:")
 		for _, one := range own[:min(3, len(own))] {
 			say("- %s, %s, by %s, found: %d", one.Source.Title, clock(one.Review.At), one.Review.Engine, len(one.Review.Findings))
@@ -63,10 +69,18 @@ func (h *Head) digest(look bool) (string, error) {
 		}
 	}
 	if g, err := h.Goal(); err == nil {
-		if g.Design != "" {
+		g.Review = h.toldReview(g.Review, g.ReviewSaid)
+		if !h.mayTell(g.DesignSaid, g.Design) {
+			say("\nThere is a design. %s", leftOut)
+		} else if g.Design != "" {
 			say("\nThere is a design:\n%s", oneLine(g.Design, 1500))
 		}
 		if g.Review != nil {
+			for i, f := range g.Review.Findings { // the place is the name of a task here
+				if !h.mayTell(g.ReviewSaid, f.Place) {
+					g.Review.Findings[i].Place = ""
+				}
+			}
 			say("\nFresh eyes on the plan found: %d", len(g.Review.Findings))
 			for _, f := range g.Review.Findings {
 				say("  %s %s: %s", f.Serious, f.Place, oneLine(f.Wrong, 300))
@@ -146,6 +160,9 @@ func runText(r Run) string {
 	}
 	if r.Report != "" && r.State != RunAccepted && r.Newer == "" {
 		say("  it wrote: %s", oneLine(r.Report, 600))
+	}
+	if r.leftOut {
+		say("  %s", leftOut)
 	}
 	return b.String()
 }

@@ -122,9 +122,9 @@ const guideEnd = "Before a worker starts, the user may be asked with a card; the
 
 func (h *Head) tools() []tools.Tool {
 	if h.needs.Engines == nil {
-		return h.toolsWith(nil)
+		return h.carefully(h.toolsWith(nil))
 	}
-	return h.toolsWith(h.needs.Engines())
+	return h.carefully(h.toolsWith(h.needs.Engines()))
 }
 
 func (h *Head) toolsWith(engines []Named) []tools.Tool {
@@ -608,7 +608,7 @@ func waitsForWord(r Run) bool {
 
 // pick finds the run a call means. Without an id it must be the only one that fits.
 func (h *Head) pick(c tools.Call, fits func(Run) bool) (Run, error) {
-	runs, err := h.Runs()
+	runs, err := h.toldRuns(true)
 	if err != nil {
 		return Run{}, err
 	}

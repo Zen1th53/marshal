@@ -999,7 +999,9 @@ func TestOutsideEditCanGoBackWithoutJoinLines(t *testing.T) {
 	}
 }
 
-func TestCardWithSeveralEntryFilesNeedsRepair(t *testing.T) {
+// The parent often has several code files. The one who connects chooses the file, so good
+// work is neither refused nor sent back for that.
+func TestCardWithSeveralEntryFilesIsConnected(t *testing.T) {
 	n := shop(t)
 	h := New()
 	h.Connect(n)
@@ -1011,8 +1013,73 @@ func TestCardWithSeveralEntryFilesNeedsRepair(t *testing.T) {
 	last := k.finishRequests(Event{Kind: Finished})
 	h.endRun(k, last)
 	runs, err := h.SavedRuns()
-	if err != nil || len(runs) != 1 || runs[0].Connection != nil || !strings.Contains(runs[0].Why, "Go on") {
-		t.Fatal("offered to connect only the card", runs, err)
+	if err != nil || len(runs) != 1 || runs[0].State != RunFinished || runs[0].Connection == nil || len(runs[0].Join) != 1 {
+		t.Fatal("not offered to connect", runs, err)
+	}
+}
+
+// One wrong name among the requests does not take the others away.
+func TestMissingFileIsLeftOutOfTheConnection(t *testing.T) {
+	n := shop(t)
+	h := connected(n)
+	defer h.Close()
+	put(t, n.Folder, "src/main.go", "package main")
+	k := kept{Run: Run{ID: "orders", Branch: "work", Commit: "tip"}, Path: n.Folder, Scope: TreeHead{Folder: "src/orders"}}
+	k.keepReport("Join: src/missing.go call orders\nJoin: src/main.go call orders")
+	h.endRun(k, k.finishRequests(Event{Kind: Finished}))
+	runs, err := h.SavedRuns()
+	if err != nil || len(runs) != 1 || runs[0].Connection == nil || strings.Contains(strings.Join(runs[0].Join, "\n"), "missing") || len(runs[0].Join) != 2 {
+		t.Fatal(runs, err)
+	}
+}
+
+// The only file named is not there. The branch can still be connected where its parent does
+// not know it, and nothing untrue is said where the parent does.
+func TestOnlyMissingFileNamed(t *testing.T) {
+	for _, listed := range []bool{false, true} {
+		n := shop(t)
+		h := connected(n)
+		defer h.Close()
+		put(t, n.Folder, "src/main.go", "package main")
+		if listed {
+			put(t, n.Folder, "src/node.json", `{"children":["orders"]}`)
+		}
+		k := kept{Run: Run{ID: "orders", Branch: "work", Commit: "tip"}, Path: n.Folder, Scope: TreeHead{Folder: "src/orders"}}
+		k.keepReport("Join: src/missing.go call orders")
+		h.endRun(k, k.finishRequests(Event{Kind: Finished}))
+		runs, err := h.SavedRuns()
+		if err != nil || len(runs) != 1 || runs[0].State != RunFinished || strings.Contains(runs[0].Why, "found no code file") {
+			t.Fatal(runs, err)
+		}
+		join := strings.Join(runs[0].Join, "\n")
+		if !listed && (runs[0].Connection == nil || !strings.Contains(join, "src/node.json ") || !strings.Contains(join, "src/main.go ")) {
+			t.Error("not offered", join)
+		}
+		if listed && (runs[0].Connection != nil || !strings.Contains(runs[0].Why, "named a file that is not there")) {
+			t.Error(join, runs[0].Why)
+		}
+	}
+}
+
+// Nothing in the parent can call the branch, so there is nothing to connect and the work
+// still waits for the user's word.
+func TestNothingCanCallTheBranch(t *testing.T) {
+	n := shop(t)
+	h := connected(n)
+	defer h.Close()
+	k := kept{Run: Run{ID: "orders", Branch: "work", Commit: "tip"}, Path: n.Folder, Scope: TreeHead{Folder: "src/orders"}}
+	k.keepReport("Join: src/node.json add orders")
+	h.endRun(k, k.finishRequests(Event{Kind: Finished}))
+	runs, err := h.SavedRuns()
+	if err != nil || len(runs) != 1 || runs[0].State != RunFinished || runs[0].Connection != nil || len(runs[0].Join) > 0 {
+		t.Fatal(runs, err)
+	}
+	if !strings.Contains(runs[0].Why, "Nothing uses this work yet") {
+		t.Error(runs[0].Why)
+	}
+	saved, _ := h.load(k.ID)
+	if got, err := h.checkedTree(t.Context(), &saved, "target", "combined", true); err != nil || got != "combined" {
+		t.Error("the work cannot be accepted", got, err)
 	}
 }
 

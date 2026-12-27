@@ -58,6 +58,14 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 	if err != nil {
 		return nil, err
 	}
+	if from == nil {
+		if o.said.IsZero() {
+			o.said = h.saidOf(task)
+		}
+		if !h.mayTellTask(task, o.said) {
+			return nil, errors.New(orderTooOld)
+		}
+	}
 	var scope TreeHead
 	if held {
 		scope, err = h.resolve(ctx, task)
@@ -114,7 +122,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		Run: Run{Origin: o.Origin, Conversation: o.Terms.conversation, ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Mode: mode, Account: o.account, State: Running,
 			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
 		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, Terms: o.Terms, AfterRun: o.AfterRun,
-		Language: h.languageOf(task),
+		Language: h.languageOf(task), Said: o.said, Began: j.began.UTC().Round(0),
 	}
 	if from != nil {
 		k.From, k.Top, k.Sub = from.ID, from.Top, from.Sub
@@ -170,6 +178,32 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	h.note(j.id, j.about, "started")
 	h.tell(j.about, "started")
 
+	// A memory can have been forgotten during the wait.
+	words, left, noted := h.forEngine(k)
+	if from == nil && left {
+		return h.endRun(k, Event{Kind: Failed, Text: orderTooOld})
+	}
+	if noted {
+		told.Note = ""
+	}
+	if from != nil {
+		before, _, silent := h.forEngine(*from)
+		if silent {
+			told.Report = ""
+			if told.Refusal != "" {
+				told.Refusal = "The check refused the work. Run the tree check and repair what it finds."
+			}
+		}
+		for i, finding := range found(from.Run) {
+			if at := slices.Index(told.Findings, finding); at >= 0 {
+				told.Findings[at] = found(before.Run)[i]
+			}
+		}
+		if left || silent {
+			j.step("forgotten", workerNotTold, ActivityDone)
+		}
+	}
+
 	// The user's branch can have moved on during the wait.
 	mine, err := h.tipOf(whole, k.Top, k.Into)
 	if err != nil {
@@ -203,7 +237,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	place = workers.Place{Top: k.Top, Sub: k.Sub, Base: start}
 	folder, key := workers.Folder{}, ""
 	if o.same && from != nil && !told.Merged {
-		folder, key = h.reopen(whole, j, &k, from.ID, place, choice.Engine, o.account, task.Title)
+		folder, key = h.reopen(whole, j, &k, from.ID, place, choice.Engine, o.account, words.Task.Title)
 	}
 	if key == "" {
 		k.Path, k.Branch = "", ""
@@ -246,8 +280,8 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return h.endRun(k, fail(err))
 	}
 
-	spoken := h.replyLanguage(k.Language)
-	text := brief(task, spoken) + h.besideText(k.TaskFiles)
+	spoken := h.replyLanguage(words.Language)
+	text := brief(words.Task, spoken) + h.besideText(k.TaskFiles)
 	if from != nil {
 		told.Own = k.Met != ""
 		text += rework.Brief(told)
@@ -421,9 +455,22 @@ func (k *kept) finishRequests(last Event) Event {
 	if len(k.Join) == 0 {
 		return last
 	}
-	edit, err := connect.MissingEdit(k.folder().In(k.Sub), k.Scope.Folder, k.Join)
+	project, edit, err := k.folder().In(k.Sub), "", error(nil)
+	k.Join = slices.DeleteFunc(k.Join, func(request string) bool { return connect.Missing(project, request) })
+	if len(k.Join) == 0 {
+		card := connect.CardEdit(project, k.Scope.Folder)
+		if card == "" {
+			k.Why = strings.TrimSpace(k.Why + " Marshal does not offer to connect this work, because the worker named a file that is not there.")
+			return last
+		}
+		k.Join = []string{card} // who connects can still find the file that is to use the branch
+	}
+	edit, err = connect.MissingEdit(project, k.Scope.Folder, k.Join)
 	if err != nil {
-		return Event{Kind: Failed, Text: "Marshal could not identify both the parent card and the file that should call the branch.", Facts: last.Facts}
+		// Connecting cannot help where no file can use the branch.
+		k.Join = nil
+		k.Why = strings.TrimSpace(k.Why + " Nothing uses this work yet, and Marshal found no code file directly above " + k.Scope.Folder + " that could be connected to it.")
+		return last
 	}
 	if edit != "" {
 		k.Join = append(k.Join, edit)
@@ -522,7 +569,8 @@ The task: ` + t.Title
 
 // createFolder records both names before worktree creation can leave either behind.
 func (h *Head) createFolder(ctx context.Context, k *kept, place workers.Place) (workers.Folder, error) {
-	plan := h.workers.Plan(ctx, place, k.ID, k.Task.Title)
+	words, _, _ := h.forEngine(*k) // an engine reads the name of the branch
+	plan := h.workers.Plan(ctx, place, k.ID, words.Task.Title)
 	k.Path, k.Branch = plan.Path, plan.Branch
 	if err := h.save(*k); err != nil {
 		k.Path, k.Branch = "", ""

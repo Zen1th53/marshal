@@ -3,6 +3,7 @@ package work
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,8 +31,8 @@ func (h *Head) newReview(ctx context.Context, o ReviewOrder, chat bool) (*job, e
 }
 
 // ResumeReviews starts the reviews of workers' work again that were cut off because
-// Marshal was closed or killed, with any requested merge choice, and says how
-// many. Call it once after Connect, when the engines can be used. Each goes on by itself
+// Marshal was closed or killed, and says how many. An order to merge after such a
+// review has ended; the user decides anew. Call it once after Connect, when the engines can be used. Each goes on by itself
 // only once; a review that the user stopped stays stopped, and so does one of work that
 // has been decided since. No window has its stream, so its Job has Chat set.
 func (h *Head) ResumeReviews() (n int) {
@@ -45,6 +46,7 @@ func (h *Head) ResumeReviews() (n int) {
 		if h.change(r.ID, func(k *kept) {
 			mine = k.ReviewAgain && !k.Reviewing
 			k.ReviewAgain = false // so that no other Marshal takes it too
+			k.endMergeOrder()
 			o, tries = k.Reviewed, k.ReviewTries+1
 			o.Terms.conversation = k.ReviewConversation
 		}) != nil || !mine {
@@ -110,7 +112,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 			}
 			r, last = h.review(ctx, j, k, o.Engine, reviewTip)
 		}
-		reviewJoin := k.Joined
+		reviewJoin, closed := k.Joined, false
 		err = h.change(k.ID, func(k *kept) {
 			if k.ReviewID != j.id {
 				return
@@ -119,10 +121,14 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 			switch {
 			case r != nil:
 				k.Review, k.ReviewTip, k.ReviewJoin = r, tip, reviewJoin
+				k.ReviewSaid = j.began.UTC().Round(0)
 				k.checkReview()
 			case last.Stopped:
 				k.ReviewWhy = cmp.Or(j.why(), "The review was stopped.")
-				k.ReviewAgain = j.why() != "" && tries == 0 // only the end of Marshal gives a review a why
+				if closed = j.why() != ""; closed { // only the end of Marshal gives a review a why
+					k.ReviewAgain = tries == 0
+					k.endMergeOrder()
+				}
 			default:
 				k.ReviewWhy = last.Text
 			}
@@ -130,7 +136,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
-		if o.Merge {
+		if o.Merge && !closed {
 			j.then = func() { h.mergeAfter(k.ID, r, j.chat, approval{j.id, tip}) }
 		}
 		last.Review = r
@@ -143,10 +149,22 @@ func (h *Head) review(ctx context.Context, j *job, k kept, choice EngineChoice, 
 	if spoken == (language.Language{}) && !k.Brought { // a run of an earlier version
 		spoken = h.languageOf(k.Task)
 	}
-	task := k.Task
+	told, left, _ := h.forEngine(k)
+	task, where := told.Task, "Git branch "+k.Branch
+	if left {
+		spoken.First, where = "", "the work" // the name of the branch has words of the order
+		j.step("forgotten", reviewNotTold, ActivityDone)
+	}
 	if k.Scope.Folder != "" {
-		task.Do += "\nReview Git branch " + k.Branch + " in this detached copy. Read the branch card in " + k.Scope.Folder + ". Files explicitly named in the order are in scope."
-		if files := k.orderedFiles(); len(files) > 0 {
+		task.Do += "\nReview " + where + " in this detached copy. Read the branch card in " + k.Scope.Folder + ". Files explicitly named in the order are in scope."
+		files := k.orderedFiles()
+		if left { // some of them can be other words of the order
+			changed, _ := deliver.Names(ctx, deliver.Git(h.workers.Git), k.Top, k.Base, tip)
+			files = slices.DeleteFunc(files, func(f string) bool {
+				return !slices.Contains(k.TaskFiles, f) && !slices.Contains(changed, k.Sub+f)
+			})
+		}
+		if len(files) > 0 {
 			task.Do += "\nOrdered files: " + strings.Join(files, ", ")
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/goal"
 	"github.com/Zen1th53/marshal/internal/work/language"
@@ -20,7 +21,9 @@ type Goal struct {
 	Requirements string   // what always holds; every planner, designer and worker is told
 	Design       string   // the design, which the user can change; they are told it too
 	DesignFor    string   // the order that the design was written for, in the user's words; may be empty
-	Review       *Review  // what fresh eyes found in the plan, or nil
+	// When the design and the review were written.
+	DesignSaid, ReviewSaid time.Time `json:",omitzero"`
+	Review                 *Review   // what fresh eyes found in the plan, or nil
 }
 
 func (g Goal) notes() string { return goal.Notes(g.Requirements, g.Design) }
@@ -40,7 +43,10 @@ func (h *Head) Goal() (Goal, error) {
 // SaveNotes keeps the requirements and the design as the user has written them.
 func (h *Head) SaveNotes(requirements, design string) error {
 	return h.changeGoal(func(g *Goal) {
-		g.Requirements, g.Design = strings.TrimSpace(requirements), strings.TrimSpace(design)
+		if design = strings.TrimSpace(design); design != g.Design {
+			g.DesignSaid = now()
+		}
+		g.Requirements, g.Design = strings.TrimSpace(requirements), design
 		if g.Design == "" {
 			g.DesignFor = ""
 		}
@@ -115,7 +121,9 @@ func (h *Head) newDesign(ctx context.Context, o PlanOrder, chat bool) (*job, err
 		if design == "" {
 			return Event{Kind: Failed, Text: "The engine ended without a design."}
 		}
-		if err := h.changeGoal(func(g *Goal) { g.Design, g.DesignFor = design, strings.TrimSpace(o.Text) }); err != nil {
+		if err := h.changeGoal(func(g *Goal) {
+			g.Design, g.DesignFor, g.DesignSaid = design, strings.TrimSpace(o.Text), j.began.UTC().Round(0)
+		}); err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		last.Design = design
@@ -145,16 +153,23 @@ func (h *Head) newPlanReview(ctx context.Context, engine EngineChoice, terms Ter
 	if len(open) == 0 && g.Design == "" {
 		return nil, errors.New("There is no plan to look at yet.")
 	}
+	if err = h.mayPlan(open); err != nil {
+		return nil, err
+	}
 	return h.begin(ctx, about{what: "review", title: "The plan", chat: chat, terms: terms}, func(ctx context.Context, j *job) Event {
 		choice, err := h.chosenFor(j, Reviewer, engine)
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
-		text := plan.Write(toPlan(open)) + g.notes()
+		text := plan.Write(toPlan(open)) + h.toldNotes(g)
 		var spoken language.Language
 		if len(g.Orders) > 0 {
 			spoken = language.Of(g.Orders[len(g.Orders)-1])
-			text = "The user's orders:\n" + strings.Join(g.Orders, "\n") + "\n\n" + text
+			if h.mayTell(time.Time{}, g.Orders...) { // nobody kept when they were given
+				text = "The user's orders:\n" + strings.Join(g.Orders, "\n") + "\n\n" + text
+			} else {
+				spoken.First = ""
+			}
 		}
 		j.named = h.named(h.needs.Folder, "")
 		spoken = h.replyLanguage(spoken)
@@ -166,7 +181,7 @@ func (h *Head) newPlanReview(ctx context.Context, engine EngineChoice, terms Ter
 			return Event{Kind: Failed, Text: "The reviewer ended without an answer."}
 		}
 		r := h.found(answer, choice, last, j.named)
-		if err := h.changeGoal(func(g *Goal) { g.Review = r }); err != nil {
+		if err := h.changeGoal(func(g *Goal) { g.Review, g.ReviewSaid = r, j.began.UTC().Round(0) }); err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		last.Review = r
