@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -290,6 +291,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		text += rework.Brief(told)
 	}
 	checked := false
+	var sentBack TreeFindings
 	settle := func() {
 		checked = true
 		if k.Caches {
@@ -321,7 +323,8 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 			if k.Caches {
 				caches.Make(folder.Work, folder.Path)
 			}
-			return j.repairOrder(k.Breaks)
+			sentBack = k.Breaks
+			return j.repairOrder(k.Breaks) + "\n" + orderedStays
 		}
 	}
 	if k.Scope.Folder != "" {
@@ -359,6 +362,8 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	if err != nil {
 		last = Event{Kind: Failed, Text: err.Error(), Facts: last.Facts}
+	} else if gone := takenOut(sentBack, k.Breaks); gone != "" && last.Kind == Finished && !last.Stopped {
+		k.Why = strings.TrimSpace(k.Why + " " + gone)
 	}
 	k.Dropped, k.ComparisonFailed = h.missing(whole, k)
 	if marked, check := rework.Marked(whole, git.Run, k.Top, k.Commit, k.Solve); check != nil && last.Kind == Finished && !last.Stopped {
@@ -385,6 +390,25 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		}
 	}
 	return h.endRun(k, last)
+}
+
+// orderedStays goes with work that is sent back: what the user ordered is not for a check to undo.
+const orderedStays = "Where the user's order, or a later word of the user, asks for exactly what is found above, leave it as it is and say so at the end with its file. The user then decides about it. Put everything else right."
+
+// takenOut tells the user what a worker changed only because its work was sent back. The line of a
+// finding can move in the repair.
+func takenOut(before, after TreeFindings) string {
+	gone := slices.DeleteFunc(slices.Clone(before), func(b TreeBreak) bool {
+		return slices.ContainsFunc(after, func(a TreeBreak) bool { return a.File == b.File && a.Rule == b.Rule })
+	})
+	if len(gone) == 0 {
+		return ""
+	}
+	also := ""
+	if len(gone) > 1 {
+		also = fmt.Sprintf(" The same goes for %d more.", len(gone)-1)
+	}
+	return "Marshal sent this work back once: " + gone[0].String() + " That is not in the work any more." + also + " If you ordered it, send the work back and say so."
 }
 
 // stoppedBefore is the Why of a run that the user stopped while it waited for its start.

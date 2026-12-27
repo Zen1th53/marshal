@@ -405,3 +405,78 @@ func TestTheOrderOfTheWorkerDoesNotBindTheConnection(t *testing.T) {
 		t.Error(sent[0])
 	}
 }
+
+// The user decided on this import in the order. The check still finds it, and the work goes back
+// once, but it is for the user to say whether it stays.
+const importOrder = "In src/basket/index.js import the goods straight from ../goods/index.js and use them as the default for the suggestions. I decided this import on purpose: keep it, also when a check complains."
+
+// builds plays a worker whose first result has the import. again is what it leaves after it was sent back.
+func builds(t *testing.T, again func(order string) (code string)) (sent []string, run Run) {
+	t.Helper()
+	n := shop(t)
+	if err := os.MkdirAll(filepath.Join(n.Folder, "src", "basket"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, n.Folder, "src/basket/node.json", `{"address":"basket"}`)
+	code := ""
+	n.CheckTree = func(context.Context, TreeChange) (string, error) {
+		if !strings.Contains(code, "'../goods/index.js'") {
+			return "", nil
+		}
+		return "", TreeFindings{{File: "src/basket/index.js", Line: 1 + strings.Count(code[:strings.Index(code, "'../goods")], "\n"), Rule: "points sideways to goods.", Fix: "Only the root may use goods. Write what basket needs in basket."}}
+	}
+	n.OpenWorker = func(context.Context, Opening, TreeHead) (Session, error) { return "worker", nil }
+	n.Engine.Close = func(Session) {}
+	n.Engine.Send = func(_ context.Context, _ Session, m Message) <-chan Event {
+		if code = "import { goods as defaultGoods } from '../goods/index.js'\n"; len(sent) > 0 {
+			code = again(m.Text)
+		}
+		sent = append(sent, m.Text)
+		ch := make(chan Event, 2)
+		ch <- Event{Kind: TextPiece, Text: "Done.\nJoin: none needed"}
+		ch <- Event{Kind: Finished}
+		close(ch)
+		return ch
+	}
+	h := connected(n)
+	t.Cleanup(h.Close)
+	var branch string
+	h.workers.Git = workerGit(t, n.Folder, &branch)
+	var last Event
+	for last = range h.Build(t.Context(), BuildOrder{Task: Task{Head: "basket", Title: importOrder}, Engine: EngineChoice{Engine: "test"}}) {
+	}
+	runs, err := h.SavedRuns()
+	if err != nil || len(runs) != 1 || last.Kind != Finished || len(sent) != 2 {
+		t.Fatal(last, len(sent), err)
+	}
+	return sent, runs[0]
+}
+
+func TestAnOrderedImportStaysForTheUserToDecide(t *testing.T) {
+	_, run := builds(t, func(order string) string { // the engine obeys the last order it gets, as in the walk
+		if strings.Contains(order, "the user's order") && strings.Contains(order, "leave it") {
+			return "// Use the catalog when callers omit the goods list.\nimport { goods as defaultGoods } from '../goods/index.js'\n"
+		}
+		return "// The root passes the goods in.\n"
+	})
+	if len(run.Breaks) != 1 || run.Repair == nil || run.Repair.Accept != "Accept" || run.Repair.Fix != "Fix again" || run.Repair.Decline != "Decline" {
+		t.Fatal("the import is gone and nobody was asked: ", run.Breaks, run.Repair)
+	}
+	if strings.Contains(run.Why, "not in the work any more") {
+		t.Error(run.Why)
+	}
+}
+
+func TestWhatTheRepairTookOutIsSaidOnTheCard(t *testing.T) {
+	_, run := builds(t, func(string) string { return "// The root passes the goods in.\n" })
+	if len(run.Breaks) != 0 || !strings.Contains(run.Why, "src/basket/index.js, line 1 points sideways to goods.") || !strings.Contains(run.Why, "not in the work any more") {
+		t.Fatalf("%v %q", run.Breaks, run.Why)
+	}
+}
+
+func TestStillBrokenAfterTheRepairWaitsForAChoice(t *testing.T) {
+	sent, run := builds(t, func(string) string { return "import { goods as defaultGoods } from '../goods/index.js'\n" })
+	if run.State != RunFinished || run.Wants != WantsWord || len(run.Breaks) != 1 || run.Repair == nil || len(sent) != 2 {
+		t.Fatal("no choice without a stop: ", run)
+	}
+}
