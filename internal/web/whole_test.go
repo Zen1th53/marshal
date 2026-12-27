@@ -192,13 +192,19 @@ func TestWholePage(t *testing.T) {
 	open("team", "The Marshal")
 	open("limits", "No engine reported yet")
 	open("architecture", "Store")
-	b.run(`press(document.querySelector("#console-map"), "Select Store"); press(document.querySelector("#console-map"), "Ask the Marshal about this: Store")`)
+	b.run(`press(document.querySelector("#console-map"), "Select Store");
+	  const question=document.querySelector(".ca-beside textarea"); question.value="Which files belong here?"; question.oninput(); press(document.querySelector("#console-map"), "Ask the Marshal about this: Store")`)
 	feed()
 	b.says(`String(document.querySelector("#console-chat").hidden)`, "false")
 	b.says(`document.querySelector("#console-about").textContent`, "About Store")
+	b.says(`document.querySelector(".cc-input").value`, "session", "Which files belong here?")
 	b.run(`press(document.querySelector("#console-about"), "Do not send this place")`)
 	feed()
 	b.says(`String(document.querySelector("#console-about").hidden)`, "true")
+	open("architecture", "Store")
+	if b.run(`document.querySelector(".ca-beside textarea")?.value`).String() != "" {
+		t.Error("the transferred question remains on the map")
+	}
 	b.calm()
 }
 
@@ -236,5 +242,40 @@ func TestRemoveMarshal(t *testing.T) {
 	p.says(p.do("install", "uninstall", fields{"confirmed": true}), "refused")
 	if attempts.get() != 2 {
 		t.Fatal(attempts.get())
+	}
+}
+
+func TestChoosePlaceAgain(t *testing.T) {
+	n := newOutside().needs()
+	updates := make(chan web.TreeState, 1)
+	updates <- web.TreeState{Version: 1, Stale: true, StaleRun: "price", Failure: "This place changed. Choose it again."}
+	n.Tree.Watch = func(context.Context) <-chan web.TreeState { return updates }
+	n.Tree.Act = func(context.Context, web.TreeAction) error { return nil }
+	n.Work.Runs = func() ([]web.Run, error) {
+		return []web.Run{{ID: "other", Decision: "other-version", State: web.RunFinished}, {ID: "price", Decision: "reviewed", State: web.RunFinished, Task: web.Task{Title: "Tax"}}}, nil
+	}
+	n.Map.Show = func(web.MapLook) (web.Drawing, error) {
+		return web.Drawing{Revision: 2, Digest: "map", Accepted: true, Parts: []web.MapBox{{ID: "price", Name: "Price calculation"}}}, nil
+	}
+	selected := make(chan web.Selection, 1)
+	n.Map.Point = func(_ context.Context, s web.Selection, _ string) (web.Pointed, error) {
+		selected <- s
+		return web.Pointed{Text: "Tax"}, nil
+	}
+	_, p := openWith(t, n)
+	p.shows("places.map.state", "map")
+	p.shows("places.tree.Stale", true)
+	p.shows("places.work.loaded", true)
+	b, draw := drawn(t, p)
+	b.run(`press(document.querySelector("#console-tree"),"Open the map")`)
+	draw()
+	b.run(`const map=document.querySelector("#console-map");press(map,"Select Price calculation");press(map,"Ask the Marshal about this: Price calculation")`)
+	select {
+	case s := <-selected:
+		if s.Run != "price" || s.Decision != "reviewed" || s.Revision != 2 {
+			t.Fatalf("selection %+v", s)
+		}
+	default:
+		t.Fatal("no place chosen")
 	}
 }

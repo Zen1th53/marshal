@@ -80,3 +80,23 @@ func TestPageHoldsTogether(t *testing.T) {
 		}
 	}
 }
+
+func TestConversationHeadingFocus(t *testing.T) {
+	style, err := fs.ReadFile(web.New().Describe().Nodes, "shell/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`#console-lead:focus[^{}]*\{[^}]*outline:\s*none`).Match(style) {
+		t.Error("the conversation heading inherits the blue outline of interactive controls")
+	}
+}
+
+func TestNarrowHeadings(t *testing.T) {
+	style, err := fs.ReadFile(web.New().Describe().Nodes, "shell/console-nav.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if regexp.MustCompile(`(\.cv h1|\.ca-title|#console-lead)[^{]*\{[^}]*(padding|margin)-left:`).Match(style) {
+		t.Error("the phone menu indents the heading alone")
+	}
+}

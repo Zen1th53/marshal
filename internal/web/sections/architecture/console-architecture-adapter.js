@@ -39,6 +39,13 @@ export function mountConsoleArchitecture(slot, component, controller) {
     return d;
   });
 
+  function selection(place) {
+    const tree = frame.places?.tree;
+    const run = tree?.Stale && tree.StaleRun && frame.places.work?.runs?.find(r => r.id === tree.StaleRun);
+    const work = run ? {run: run.id, decision: run.decision} : {};
+    return {...place, ...work, revision: snapshot.revision, digest: snapshot.digest};
+  }
+
   // What the map can be asked for now. A thing that is not offered has no button.
   function actions() {
     const can = state.can || {}, out = {layers: keptLayers(), keepLayers, reload: () => { press(null, "reload"); load(true); }};
@@ -47,13 +54,13 @@ export function mountConsoleArchitecture(slot, component, controller) {
       out.compare = value => { compared = null; if (value) fetchRevision(value, found => { compared = found; }); else render(); };
       if (can.restore) out.restore = (number, button) => press(button, "restore", {revision: number}).then(d => { if (d && !disposed) { past = compared = null; render(); } });
     }
-    if (can.point) out.ask = (place, button) => press(button, "point", {...place, revision: snapshot.revision, digest: snapshot.digest}).then(d => {
+    if (can.point) out.ask = (place, button, draft) => press(button, "point", selection(place)).then(d => {
       if (!d || disposed) return;
       if (d.gone?.length) controller.feedback("bad", d.gone.length === 1 ? "One file of this place is not there any more." : d.gone.length + " files of this place are not there any more.");
       map.leave?.();
-      controller.chat();
+      controller.chat(draft);
     });
-    const hand = action => (place, button) => press(button, action, {parts: [], lines: [], ...place, revision: snapshot.revision, digest: snapshot.digest});
+    const hand = action => (place, button) => press(button, action, selection({parts: [], lines: [], ...place}));
     if (can.talk) out.talk = hand("talk");
     if (can.order) out.order = hand("order");
     if (can.accept) out.accept = event => press(event.currentTarget, "accept", {revision: snapshot.revision, digest: snapshot.digest});

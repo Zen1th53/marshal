@@ -328,6 +328,13 @@ export function mountConsoleView(slot, board) {
       const limit = run.state === "failed" && goes && run.limit, until = Date.parse(limit?.until), holds = limit && !(until <= at);
       if (holds || (run.accountGone && goes)) acts.push(...alternatives(run, limit || {engine: run.engine, accounts: run.accounts}, until, busy));
       if (["stopped", "failed"].includes(run.state) && goes && !(run.cut && !run.branch) && !(holds && until) && !run.accountGone) acts.push({text: "Go on" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, ...chosen()})});
+      const connection = !past && ["finished", "failed"].includes(run.state) && !run.held && !run.cut;
+      if (connection && run.canUndoJoin) {
+        acts.push({text: "Choose again", off: busy, run: b => send(b, "undojoin", {id: run.id, decision: run.decision})});
+      } else if (connection && run.join && !run.joining && !run.tree?.Refused) {
+        for (const on of [true, false]) acts.push({text: on ? "Connect the branch" : "Keep separate", first: on, off: busy,
+          run: b => send(b, "joinbranch", {id: run.id, decision: run.decision, question: run.joinID, on})});
+      }
       // The user's own files are in the way: either press settles that and accepts.
       const eligible = !run.joining && !run.tree?.Refused && (!run.join || run.canUndoJoin);
       const settles = () => { if (eligible && run.inWay && run.myFiles?.length && can("settle")) for (const [words, aside] of [["Commit my changes, then accept", false], ["Put my changes aside, then accept", true]]) acts.push({text: words, off: busy, files: run.myFiles, run: b => deliver(b, "settle", run, {on: aside, files: run.myFiles})}); };
@@ -355,7 +362,7 @@ export function mountConsoleView(slot, board) {
       const why = run.joining ? "Connecting the branch…" : run.tree?.Refused ? run.tree.First : past ? words(next ? "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”." : "A worker goes on with it.", whyOf(run)) : run.refused ? words(blocked, "It could not be taken in: " + run.refused + (repairs || run.refused.includes("No worker") ? "" : " No worker can settle this. Settle it, then accept the work again.")) : words(blocked, clash && "It could not be taken in: there are other changes at the same places in " + run.conflict.join(", ") + ".", whyOf(run) || run.waits, mixed && "It was brought together with other changes at the same places in " + mixed.conflict.join(", ") + ". Read its changes before you accept it.", next && "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”" + ({stopped: ", but that was stopped. This one counts again.", failed: ", but that failed. This one counts again.", declined: ", but that was declined. This one counts again."}[next.state] || "."), run.follow, run.reviewWhy && "The review did not come to its end: " + run.reviewWhy);
       const web = run.button?.title && /^https?:\/\//.test(run.button.address || "") && run.button;
       const took = run.ended && Date.parse(run.ended) > Date.parse(run.started) ? span((Date.parse(run.ended) - Date.parse(run.started)) / 1000) : "";
-      return {mark: run.waits ? "wait" : mark, name: run.title || "Work", result: run.waits ? "Waits" : run.empty && run.state === "finished" && !past ? "Nothing was changed" : result, why, acts, link: web, engine: run.engine,
+      return {mark: run.waits ? "wait" : mark, name: run.title || "Work", result: run.waits ? "Waits" : run.empty && run.state === "finished" && !past ? "Nothing was changed" : result, why: words(connection && run.join, why), acts, link: web, engine: run.engine,
         who: words(run.brought ? "A branch that you took in" : engineName(run.engine), modelName(run.model), levelName(run.effort), run.mode, run.tokensIn + run.tokensOut > 0 && tokens(run.tokensIn + run.tokensOut) + " tokens", run.files && plural(run.files, "file"), run.added + run.removed > 0 && "+" + run.added + " −" + run.removed, ago(run.ended || run.started, at), took, run.reviewed ? run.findings ? plural(run.findings, "finding") : "Reviewed, nothing found" : "", tests[run.check], triesBefore(run.id).length > 0 && plural(triesBefore(run.id).length, "earlier try", "earlier tries"), run.dropped && "takes out or rewrites lines of yours in " + plural(run.dropped, "file")),
         run: run.id};
     }

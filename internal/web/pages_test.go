@@ -289,3 +289,15 @@ func pressMap(t *testing.T, m fields) {
 	b.run(`map.deepLink("#arch-price"); map.dispose()`)
 	b.calm()
 }
+
+func TestEditImmediatelyAfterKeep(t *testing.T) {
+	b := newBrowser(t)
+	b.section("memory", "console-memory.js")
+	b.run(`const proposal = {id:"fact",kind:"fact",title:"Warehouse",body:"4417",changed:"2026-01-01T09:00:00Z",choices:[{id:"keep",label:"Keep"}]};
+	const memory = {ready:true,version:1,waiting:[proposal],can:{choose:true,edit:true}};
+	answers["/api/places/memory"]={entries:[]}; show({memory})`)
+	b.run(`press(slot,"Keep: Warehouse")`)
+	b.run(`answers["/api/places/memory"]={entries:[{...proposal,changed:"2026-01-01T09:00:01Z"}]}; show({memory:{...memory,waiting:[],version:2}})`)
+	b.run(`press(slot,"Open Warehouse"); press(slot,"Edit"); const area=slot.querySelector("textarea"); area.value="5528"; area.oninput(); press(slot,"Save")`)
+	b.last(`"edit"`, `"body":"5528"`, `"seen":"2026-01-01T09:00:01Z"`)
+}

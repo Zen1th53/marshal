@@ -77,10 +77,12 @@
 #console-nav .cn-quick .cn-note { position:absolute; top:5px; left:29px; padding:0 3px; border-radius:4px; background:var(--bg); font-size:10px; }
 #console-nav[data-mode="rail"] .cn-note:not(.cn-needs,.cn-warn,.cn-count) { display:none; }
 
-/* Leave room beside the heading for the menu on narrow screens. */
-@media (max-width:959px) { #console-shell[data-sections="sheet"] :is(.cv h1,.ca-title) { padding-left:30px; } }
+/* Keep the whole heading below the menu button on narrow screens. */
+@media (max-width:959px) {
+  #console-shell[data-sections="sheet"] :is(#console-section,#console-map) { margin-top:44px; }
+}
 @media (max-width:820px) {
-  #console-shell[data-sections="sheet"]:not([data-start]) #console-lead { padding-left:30px; }
+  #console-shell[data-sections="sheet"]:not([data-start]) .console-column { padding-top:48px; }
 }
 #console-shell #console-nav[data-mode="sheet"] .cn-opener {
   position:absolute; z-index:24; left:0; top:0; box-sizing:border-box; width:44px; height:44px; background:var(--bg); border-radius:var(--radius); padding:0;

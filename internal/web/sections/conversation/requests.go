@@ -428,7 +428,13 @@ func (c *Chat) pick(t *talk, id string, f func() (why string)) reply {
 }
 
 func (c *Chat) pickModel(t *talk, engine, id string) reply {
-	return c.pick(t, id, func() string { return c.setModel(t, engine, id) })
+	out := c.pick(t, id, func() string { return c.setModel(t, engine, id) })
+	if out.Status == "done" {
+		c.mu.Lock()
+		c.lastPick = Voice{Engine: t.engine, Model: t.model}
+		c.mu.Unlock()
+	}
+	return out
 }
 
 // setModel says why it did not. It needs mu.

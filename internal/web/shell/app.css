@@ -242,6 +242,7 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell a:active { transform:scale(.98); }
 
 #console-shell :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+#console-shell #console-lead:focus { outline:none; }
 @media (max-width:640px) {
   #console-shell .console-column { padding:18px 14px 20px; }
   #console-composer { padding-inline:14px; }
