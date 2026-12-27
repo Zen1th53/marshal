@@ -789,7 +789,7 @@
     });
   }
 
-  function closed() {
+  function closed(removed = false) {
     if (!token) return;
     token = null;
     retrying = resting = false;
@@ -797,7 +797,7 @@
     clearTimeout(asksFrames);
     leaveStream?.();
     downAt = performance.now() || 1;
-    offlineMessage = "Marshal is closed. Start it again in this folder to go on.";
+    offlineMessage = removed ? "Marshal was removed." : "Marshal is closed. Start it again in this folder to go on.";
     $("console-again").hidden = true;
     $("offline").hidden = false;
     $("offline").textContent = offlineMessage;
@@ -1145,7 +1145,12 @@
     if (place === "work" && (action === "accept" || action === "settle")) target.conversation = displayed?.conversation?.kept;
     if (place === "map" && (action === "talk" || action === "point")) target.conversation = displayed?.conversation?.id;
     return postJSON("/api/do", Object.assign({}, fields, target)).then(function (r) {
-      if (r.ok && r.d.status === "done") { feedback("", ""); forgetFailure(); return r.d; }
+      if (r.ok && r.d.status === "done") {
+        feedback("", "");
+        forgetFailure();
+        if (place === "install" && action === "uninstall") closed(true);
+        return r.d;
+      }
       if ((place === "tree" || action === "joinbranch" || action === "undojoin") && r.d?.text) return r.d;
       if (!r.d?.state) feedback("bad", r.d?.text || "Marshal is not answering.");
       return r.d?.state ? r.d : null;
@@ -1731,11 +1736,15 @@
     var f;
     try { f = JSON.parse(data); } catch (e) { return; }
     if (!f || f.v !== 1) { disconnected("This page is older than Marshal. Reload it."); return; }
-    if (f.closing) return closed();
+    if (f.closing) return closed(f.removed);
     if (f.sequence <= frame?.sequence) return;
     retrying = false;
     frame = f; lastOK = new Date(); retry = 0; downAt = 0;
-    $("offline").hidden = true;
+    $("offline").hidden = !f.removing;
+    if (f.removing) {
+      downAt = performance.now() || 1;
+      $("offline").textContent = offlineMessage = f.removing;
+    }
     live("live");
     render(f, true);
 

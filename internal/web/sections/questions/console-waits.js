@@ -87,6 +87,7 @@ function result(words, w) {
     }, "cv-act quiet", {"aria-expanded": "false"}));
     for (const limit of tree.Limits || []) words.append(make("small", "tree-note", limit));
   }
+  if (run.joining) words.append(make("span", "cw-body", "Connecting the branch…"));
   if (run.join) words.append(make("span", "cw-body", run.join));
   if (run.canUndoJoin) add("Choose again", "undojoin");
   else if (run.join) {
@@ -112,7 +113,7 @@ function result(words, w) {
     }
     if (can.build) add("Build it anew", "again");
   }
-  if (can.accept && !tree?.Refused && (!run.join || run.canUndoJoin) && !run.empty && (finished || run.branch)) {
+  if (can.accept && !run.joining && !tree?.Refused && (!run.join || run.canUndoJoin) && !run.empty && (finished || run.branch)) {
     if (run.myFiles?.length) words.append(make("span", "", "Your uncommitted changes are in " + run.myFiles.join(", ")));
     if (run.inWay && run.myFiles?.length && can.settle) {
       add("Commit my changes, then accept", "settle", {on: false, files: run.myFiles});

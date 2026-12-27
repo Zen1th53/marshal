@@ -213,3 +213,31 @@ func TestChooseAgain(t *testing.T) {
 		t.Fatal("the choice is open again")
 	}
 }
+
+func TestAcceptWaitsForConnection(t *testing.T) {
+	n := newOutside().needs()
+	var finished kept[bool]
+	n.Work.Runs = func() ([]web.Run, error) {
+		return []web.Run{{ID: "r", Task: web.Task{Title: "Cart"}, State: web.RunFinished, CanUndoJoin: true, Joining: !finished.get(), InTheWay: []string{"cart.go"}}}, nil
+	}
+	n.Work.UndoJoin = func(context.Context, string, string) error { return nil }
+	n.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+	n.Work.Settle = func(context.Context, string, string, []string, bool) (string, error) { return "", nil }
+	_, p := openWith(t, n)
+	p.shows("waits.0.id", "r")
+	b, draw := drawn(t, p)
+	b.run(`document.querySelector('[data-section="tasks"]').click()`)
+	draw()
+	for _, id := range []string{"console-waits", "console-section"} {
+		if strings.Contains(strings.ToLower(b.says(`document.querySelector("#`+id+`").textContent`, "Cart", "Connecting the branch…")), "accept") {
+			t.Errorf("%s offers acceptance while connecting", id)
+		}
+	}
+	finished.set(true)
+	p.says(p.do("work", "reload", nil), "done")
+	p.shows("places.work.runs.0.joining", false)
+	draw()
+	for _, id := range []string{"console-waits", "console-section"} {
+		b.says(`document.querySelector("#`+id+`").textContent`, "Accept", "Put my changes aside, then accept")
+	}
+}
