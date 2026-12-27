@@ -365,3 +365,28 @@ func TestCodexReadOnlyNotice(t *testing.T) {
 	}
 	same(t, h.Notes(s))
 }
+
+func TestSkipMiddleQuestion(t *testing.T) {
+	var got object
+	h, _ := headWith(t, "codex", func(f *fake, _ <-chan struct{}) object {
+		if len(f.told) > 1 {
+			return object{"stopReason": "end_turn"}
+		}
+		field := object{"type": "boolean"}
+		got = f.ask("elicitation/create", object{"mode": "form", "message": "Choose.", "requestedSchema": object{"properties": object{
+			"q1": field, "q2": field, "q3": field,
+		}}})
+		return object{"stopReason": "end_turn"}
+	})
+	s := start(t, h, "codex")
+	answers := []string{"Yes", "Skip this question", "No"}
+	seen(t, h, s, h.Send(t.Context(), s, Message{Text: "Go."}), func(Question) string {
+		answer := answers[0]
+		answers = answers[1:]
+		return answer
+	})
+	content, _ := got["content"].(object)
+	if got["action"] != "accept" || len(content) != 2 || content["q1"] != true || content["q3"] != false {
+		t.Errorf("the engine got %v, not asked: %q", got, answers)
+	}
+}

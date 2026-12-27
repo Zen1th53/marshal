@@ -55,7 +55,7 @@ func (s *Session) SetModel(ctx context.Context, model, effort string, usual func
 	switch {
 	case errors.As(err, &known):
 	case ctx.Err() != nil:
-		known = &Problem{Text: s.kind.title + " did not change its model in time."}
+		known = &Problem{Text: s.kind.title + " did not confirm the new settings in time."}
 	case s.gone || s.closing:
 		known = &Problem{Text: "This conversation with " + s.kind.title + " has ended."}
 	default:
