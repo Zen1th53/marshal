@@ -100,8 +100,7 @@ func TestDiscountIsConnectedInAnOldFolder(t *testing.T) {
 	}
 }
 
-// Work that reaches sideways is not offered to be connected, in neither window, and the one who
-// goes on with it is told why it was refused.
+// Work that reaches sideways is not offered to be connected before the user has taken it as it is.
 func TestSidewaysWorkIsNotConnected(t *testing.T) {
 	w := keptAsTree(t)
 	const there = "  say: The basket is there.\n"
@@ -112,7 +111,18 @@ func TestSidewaysWorkIsNotConnected(t *testing.T) {
 	if on := w.onGlass(k); k.JoinID != "" || k.Join != "" || len(on.Connections) != 0 {
 		t.Fatalf("connecting is offered: %+v %+v", k, on.Connections)
 	}
-	if why := w.accept(k); why != "" {
+	// The first Accept takes the break. The connection is asked only then, with its buttons.
+	if why := w.accept(k); !strings.Contains(why, "Choose whether to connect the branch") {
+		t.Fatalf("%q", why)
+	}
+	k = w.later("the question about the connection", "basket", asksAgain)
+	if on := w.onGlass(k); len(on.Connections) != 1 {
+		t.Fatalf("not in the terminal: %+v", on)
+	}
+	if why := w.connects(k, false); why != "" {
+		t.Fatal(why)
+	}
+	if why := w.accept(w.later("the choice", "basket", chosenOnce)); why != "" {
 		t.Fatalf("not merged: %s", why)
 	}
 }
@@ -238,7 +248,7 @@ func TestConnectedAfterTheProjectMoved(t *testing.T) {
 }
 
 // Two workers are connected before the first Accept. When the second connection does not fit any
-// more, connecting is offered again at once, and both are in at the end.
+// more, it is written again without a click, both windows say so, and both are in at the end.
 func TestTwoConnectedBeforeTheFirstAccept(t *testing.T) {
 	w := keptAsTree(t)
 	const shop, counter, refunds = "import './screens/shop.js'\n", "import * as screens from './screens/counter.js'\nopen(screens)\n", "import * as refunds from './refunds/index.js'\nopen(refunds)\n"
@@ -263,11 +273,16 @@ func TestTwoConnectedBeforeTheFirstAccept(t *testing.T) {
 	}
 	k := w.run("the second", "Give refunds", connected)
 	if why := w.accept(k); why != "" {
-		k = w.later("connecting is offered again", "Give refunds", asksAgain)
-		if why := w.connects(k, true); why != "" {
+		if !strings.Contains(why, "Marshal is rebuilding it") {
 			t.Fatal(why)
 		}
-		if why := w.accept(w.isConnected("Give refunds")); why != "" {
+		shown := k.Decision
+		k = w.later("the connection written again", "Give refunds", func(k web.Run) bool { return connected(k) && k.Decision != shown })
+		if on := w.onGlass(k); on.Decision != k.Decision || !on.CanUndoJoin {
+			t.Fatalf("not in the terminal: %+v", on)
+		}
+		w.p.until("the news of it", rawHas("The branch of “Give refunds” is connected. Look at the changes"))
+		if why := w.accept(k); why != "" {
 			t.Fatal(why)
 		}
 	}

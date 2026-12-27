@@ -35,6 +35,7 @@ type root struct {
 	life     context.Context   // ends when the root closes
 	end      context.CancelFunc
 	beside   sync.WaitGroup // what is done beside the turns, and ends with life
+	joining  sync.Map       // the runs that a click connects now
 	marks    sync.Mutex     // one look at the user's folder at a time
 	gate     gate           // counts what the windows have begun, and lets nothing begin while Marshal is being removed
 	removals moved          // tells the terminal window when a removal begins or was refused

@@ -55,6 +55,9 @@ func (r *root) needsOfWork(state string) work.Needs {
 				r.mergedAlone(h.Run, h.Conversation)
 				return
 			}
+			if h.What == "join" {
+				r.connectedAgain(h)
+			}
 			if h.What == "decline" && h.Text == "finished" {
 				r.sayOfRun(h.Run, "")
 			}

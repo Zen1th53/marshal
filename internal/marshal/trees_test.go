@@ -267,7 +267,7 @@ func TestNewProjectBeginsAsATree(t *testing.T) {
 	if files := w.says("diff", "--name-only", k.Branch+"~1", k.Branch); files != "src/accounts/customers.go" {
 		t.Errorf("it changed %q", files)
 	}
-	if order := w.heard.message("Keep customers"); !strings.Contains(order, "This tree begins in the folder src") || !strings.Contains(order, "Card: src/accounts/node.json") {
+	if order := w.heard.message("Keep customers"); !strings.Contains(order, `Your folder is "src/accounts". Your card is "src/accounts/node.json".`) {
 		t.Errorf("the worker was not told the protocol: %s", order)
 	}
 	all, err := w.r.conversation.Conversations()

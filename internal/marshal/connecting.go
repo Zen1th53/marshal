@@ -88,6 +88,8 @@ func (r *root) joinBranch(run, decision, shown string, connect bool) error {
 func (r *root) connect(run, decision string, begins *beginning) {
 	title := r.titleOf(run)
 	what := "The branch" + named(title)
+	r.joining.Store(run, true)
+	defer r.joining.Delete(run)
 	began := false
 	for e := range r.job("build", "Connection", "Connection"+named(title), func() <-chan work.Event {
 		return r.work.JoinTreeAt(ofRun(r.untilClosed(r.life), run), run, decision)
@@ -105,11 +107,36 @@ func (r *root) connect(run, decision string, begins *beginning) {
 		case e.Kind == work.Failed:
 			r.sayOfRun(run, what+" was not connected. "+sentence(e.Text))
 		case e.Job == "":
-		case e.Kind == work.Finished && !e.Stopped && len(r.savedRun(run).Breaks) > 0:
-			r.sayOfRun(run, "The connection of"+named(title)+" still breaks a rule of the tree. Choose on its card.")
 		case e.Kind == work.Finished && !e.Stopped:
-			r.sayOfRun(run, what+" is connected. Look at the changes, then accept the work.")
+			r.sayConnected(run)
 		}
+	}
+}
+
+func (r *root) sayConnected(run string) {
+	k := r.savedRun(run)
+	if len(k.Breaks) > 0 {
+		r.sayOfRun(run, "The connection of"+named(k.Task.Title)+" still breaks a rule of the tree. Choose on its card.")
+		return
+	}
+	r.sayOfRun(run, "The branch"+named(k.Task.Title)+" is connected. Look at the changes, then accept the work.")
+}
+
+// connectedAgain tells how a connection goes on that the work branch writes again by itself,
+// because an Accept found that it no longer fits. A click on Connect tells of its own.
+func (r *root) connectedAgain(h work.Happening) {
+	if _, clicked := r.joining.Load(h.Run); clicked || h.Run == "" {
+		return
+	}
+	why, failed := strings.CutPrefix(h.Text, "failed: ")
+	switch {
+	case h.Text != "started" && r.before.textOf("run/"+h.Run) != "": // a click has just told it
+	case failed:
+		r.sayOfRun(h.Run, "The branch"+named(h.Title)+" was not connected. "+sentence(why))
+	case h.Text == "finished":
+		r.beside.Go(func() { r.sayConnected(h.Run) }) // it reads the runs, and Happened must not wait
+	default:
+		r.sayOfRun(h.Run, "")
 	}
 }
 

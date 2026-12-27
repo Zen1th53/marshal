@@ -30,6 +30,9 @@ func TestOrderSaysWhereItBelongs(t *testing.T) {
 	} {
 		question := ""
 		for e := range window.Build(t.Context(), terminal.Task{Title: c.title, Do: c.do}, terminal.Choice{}) {
+			if e.Kind == terminal.Progress && strings.HasPrefix(e.Text, "Waits until the work on this branch") {
+				break // "more goods" has it now
+			}
 			if e.Kind != terminal.Question || e.Withdrawn {
 				continue
 			}
