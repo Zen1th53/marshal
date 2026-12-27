@@ -80,15 +80,16 @@ func TestCheckWork(t *testing.T) {
 	base := commit(nil)
 	p := must(New().Open(n))
 	defer p.Close()
-	work := func(files map[string]string) TreeCheck {
+	work := func(files map[string]string, named ...string) TreeCheck {
 		t.Helper()
 		result := commit(files)
 		git("reset", "-q", "--hard", base)
-		return must(p.CheckWork(t.Context(), TreeChange{Folder: "src/orders", Base: base, Result: result}))
+		return must(p.CheckWork(t.Context(), TreeChange{Named: named, Folder: "src/orders", Base: base, Result: result}))
 	}
+	clean(t, work(map[string]string{"shop/src/accounts/index.ts": "export const n = 1\n"}, "src/accounts/index.ts"))
 	clean(t, work(map[string]string{"shop/src/orders/index.ts": "export const n = 1\n"}))
-	refused(t, work(map[string]string{"shop/src/orders/index.ts": "import '../accounts'\n"}),
+	finding(t, work(map[string]string{"shop/src/orders/index.ts": "import '../accounts'\n"}),
 		"src/orders/index.ts, line 1: orders points sideways to accounts. Only the root may use accounts. Write what orders needs in orders.")
-	refused(t, work(map[string]string{"other/x.txt": "x"}), "other/x.txt: This file was changed, but it lies outside the project's folder.")
-	refused(t, work(map[string]string{"shop/src/accounts/.env": "A=1"}), "src/accounts/.env: This file was added, but it lies outside orders, the branch of this work.")
+	finding(t, work(map[string]string{"other/x.txt": "x"}), "other/x.txt: This file was changed, but it lies outside the project's folder.")
+	finding(t, work(map[string]string{"shop/src/accounts/.env": "A=1"}), "src/accounts/.env: This file was added, but it lies outside orders, the branch of this work.")
 }

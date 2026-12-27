@@ -40,17 +40,38 @@ type TreeStart struct {
 	Made []string // every new file, to be committed before a worker starts
 }
 
-// PlanTreeWith asks an engine for the first tree of a project without code. It comes
-// with the same events as CreateWith; the plan is TreePlan. After "Change the plan"
-// the user's next sentence comes here as the request, and the engine changes the plan.
+// Check names below the top level only on request. A folder of notes can
+// accompany a new project. Recheck before writing in case code arrived meanwhile.
+func (p *Project) checkFirstTree(ctx context.Context) error {
+	s, err := p.Tree()
+	if err != nil {
+		return err
+	}
+	if s.Held {
+		return errors.New("This project already has a tree. You can grow a branch instead.")
+	}
+	return fs.WalkDir(os.DirFS(p.folder), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if name != "." && (strings.HasPrefix(d.Name(), ".") || files.Hidden(name+"/")) {
+				return fs.SkipDir
+			}
+		} else if files.Source(name) || d.Name() == tree.CardName {
+			return errors.New("This project already has code or a tree. You can study it instead.")
+		}
+		return ctx.Err()
+	})
+}
+
+// PlanTreeWith runs on an explicit request from the lead or the user.
+// It sends the same events as CreateWith. TreePlan returns the proposal.
+// After "Change the plan", pass the user's changes as the request.
 func (p *Project) PlanTreeWith(ctx context.Context, request string, who Worker) <-chan Event {
 	return p.streamOr(ctx, Event{Kind: KindFinished, Finished: Finished{ContinueChat: true}}, func(tell func(Event)) (Finished, string, error) {
-		s, err := p.Tree()
-		if err != nil {
+		if err := p.checkFirstTree(ctx); err != nil {
 			return Finished{}, "", err
-		}
-		if !s.Empty {
-			return Finished{}, "", errors.New("this project has code or a tree already")
 		}
 		who, ask := p.worker(who)
 		if ask == nil {
@@ -118,12 +139,8 @@ func (p *Project) StartTree(ctx context.Context) (TreeStart, error) {
 	} else if err != nil {
 		return TreeStart{}, err
 	}
-	s, err := p.Tree()
-	if err != nil {
+	if err := p.checkFirstTree(ctx); err != nil {
 		return TreeStart{}, err
-	}
-	if !s.Empty {
-		return TreeStart{}, errors.New("this project has code or a tree already")
 	}
 	made, err := tree.Start(ctx, p.folder, plan, checkStarter)
 	if err != nil {
@@ -358,7 +375,7 @@ func (p *Project) follow(ctx context.Context, title string) (Map, error) {
 		return Map{}, err
 	}
 	if !first && revisions.Digest(m) == was.Digest {
-		return outward(was), nil
+		return p.withAccepted(outward(was))
 	}
 	why := "Drawn from the cards of the tree"
 	if m.Limit != "" {
@@ -374,7 +391,7 @@ func (p *Project) follow(ctx context.Context, title string) (Map, error) {
 		}
 		saved.Accepted = true
 	}
-	return outward(saved), nil
+	return p.withAccepted(outward(saved))
 }
 
 // prune takes away parts that have no file left, and what pointed at them.

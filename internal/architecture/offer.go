@@ -68,15 +68,16 @@ type Launch struct {
 
 // Map is one revision of the map.
 type Map struct {
-	imports  map[string]string
-	Revision int
-	Digest   string
-	Made     time.Time
-	Accepted bool
-	Title    string
-	Parts    []Part
-	Lines    []Line
-	Areas    []Area
+	AcceptedBreaks []AcceptedBreak
+	imports        map[string]string
+	Revision       int
+	Digest         string
+	Made           time.Time
+	Accepted       bool
+	Title          string
+	Parts          []Part
+	Lines          []Line
+	Areas          []Area
 }
 
 // DrawnBy is the engine and the model that drew a map, as the engine itself told it
@@ -121,13 +122,14 @@ type Look struct {
 
 // Drawing is one level of the map, ready to be placed and drawn by a window.
 type Drawing struct {
-	Revision int
-	Digest   string
-	Title    string
-	Accepted bool
-	Parts    []Box
-	Lines    []Edge
-	Areas    []Group
+	AcceptedBreaks []AcceptedBreak
+	Revision       int
+	Digest         string
+	Title          string
+	Accepted       bool
+	Parts          []Box
+	Lines          []Edge
+	Areas          []Group
 }
 
 // Box is a part as it is drawn.

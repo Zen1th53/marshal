@@ -9,7 +9,7 @@ import (
 
 // File is one entry of a snapshot. ID changes with its bytes. Foreign files,
 // such as installed packages and the folders of tools, are no part of the
-// tree; only the reserved folder counts for them.
+// tree; only the scope of the order counts for them.
 type File struct {
 	ID, Data        string
 	Mode            fs.FileMode
@@ -31,14 +31,15 @@ type Snapshot struct {
 
 // The kinds of finding. Only a direction has From and To.
 const (
-	Sideways = "sideways"
-	Upward   = "upward"
-	Skipped  = "skipped"
-	Boundary = "boundary" // to or from a place outside the tree
-	Card     = "card"
-	External = "external"
-	Outside  = "outside" // changed outside the reserved folder
-	Unknown  = "unknown"
+	Sideways  = "sideways"
+	Upward    = "upward"
+	Skipped   = "skipped"
+	Boundary  = "boundary" // to or from a place outside the tree
+	Card      = "card"
+	Placement = "placement"
+	External  = "external"
+	Outside   = "outside" // changed outside the reserved folder
+	Unknown   = "unknown"
 )
 
 // Finding is one break, or with Unknown one import that could not be followed.
@@ -80,7 +81,7 @@ type identity struct{ kind, file, detail string }
 // Check holds after against the rules and tells which breaks were there before.
 // worker is what the writer of reserved made of before; it differs from after only
 // when somebody else added agreed changes elsewhere.
-func Check(root, reserved string, before, worker, after Snapshot, growing bool) []Finding {
+func Check(root, reserved string, before, worker, after Snapshot, growing bool, named ...string) []Finding {
 	var out []Finding
 	old := map[identity]int{}
 	// Only folders already present without a card may remain outside
@@ -124,7 +125,7 @@ func Check(root, reserved string, before, worker, after Snapshot, growing bool) 
 	}
 	// Both names of a rename are seen: one is gone, the other is new.
 	outside := func(p, did string) {
-		if !within(p, reserved) || p == reserved {
+		if (!within(p, reserved) || p == reserved) && !slices.Contains(named, p) {
 			out = append(out, Finding{Kind: Outside, File: p, Text: "This file was " + did + ", but it lies outside " + Name(root, reserved) + ", the branch of this work."})
 		}
 	}
@@ -160,7 +161,7 @@ func order(all []Finding) {
 			return 3
 		case f.Kind == Unknown:
 			return 2
-		case f.Kind == Card:
+		case f.Kind == Card || f.Kind == Placement:
 			return 1 // the code first: that is what somebody has to rewrite
 		}
 		return 0

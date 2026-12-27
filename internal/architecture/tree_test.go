@@ -156,7 +156,7 @@ func TestShopGrows(t *testing.T) {
 	}
 	clean(t, check("src", otp.Folder, base, disk(t, folder)))
 	written(t, folder, map[string]string{"src/orders/otp/index.ts": "import '../../accounts'\n"})
-	refused(t, check("src", otp.Folder, base, disk(t, folder)),
+	finding(t, check("src", otp.Folder, base, disk(t, folder)),
 		"src/orders/otp/index.ts, line 1: orders/otp points sideways to accounts. Only the root may use accounts. Write what orders/otp needs in orders/otp.")
 
 	// Joined work comes onto the map without an engine.
@@ -351,7 +351,7 @@ func TestTangledProjectGrows(t *testing.T) {
 	if len(c.Findings) != 2 || !c.Findings[0].Existing {
 		t.Fatal("the old breaks are hidden:", c.Findings)
 	}
-	refused(t, check(".", "cart", base, with(base, "cart/index.js", "import '../b/list.js'\n")), "cart/index.js, line 1: cart points sideways to b. Only the root may use b. Write what cart needs in cart.")
+	finding(t, check(".", "cart", base, with(base, "cart/index.js", "import '../b/list.js'\n")), "cart/index.js, line 1: cart points sideways to b. Only the root may use b. Write what cart needs in cart.")
 	clean(t, check(".", "a", base, with(base, "a/ui.js", "import '../b/list.js'\nexport const ok = 1\n")))
 	clean(t, check(".", ".", base, with(base, "main.js", "import './a/ui.js'\nimport './cart'\n"))) // the click that connects it
 }

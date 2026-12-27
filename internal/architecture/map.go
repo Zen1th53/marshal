@@ -29,7 +29,7 @@ func (p *Project) Map() (Map, error) {
 	if err != nil {
 		return Map{}, err
 	}
-	return outward(r), nil
+	return p.withAccepted(outward(r))
 }
 
 // History returns all revisions, the newest first; empty when there is no map.
@@ -51,7 +51,7 @@ func (p *Project) MapAt(revision int) (Map, error) {
 	if err != nil {
 		return Map{}, err
 	}
-	return outward(r), nil
+	return p.withAccepted(outward(r))
 }
 
 // Restore makes an earlier revision the newest one again, as a new revision that
@@ -120,7 +120,7 @@ func draw(m Map, l Look) (Drawing, error) {
 	if err != nil {
 		return Drawing{}, err
 	}
-	out := Drawing{Revision: m.Revision, Digest: m.Digest, Title: m.Title, Accepted: m.Accepted}
+	out := Drawing{AcceptedBreaks: m.AcceptedBreaks, Revision: m.Revision, Digest: m.Digest, Title: m.Title, Accepted: m.Accepted}
 	for _, x := range d.Parts {
 		out.Parts = append(out.Parts, Box(x))
 	}

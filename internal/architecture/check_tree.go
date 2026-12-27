@@ -15,24 +15,32 @@ import (
 	"github.com/Zen1th53/marshal/internal/architecture/tree"
 )
 
-// TreeChange is finished work: two commits, and the one folder that it may change.
+// TreeChange is finished work: two commits, and the scope of the order.
 type TreeChange struct {
-	Folder       string // of the branch, in the project's folder; "." for all of it
-	Base, Result string // commits
+	Folder       string   // of the branch, in the project's folder; "." for all of it
+	Named        []string // exact project-relative file paths named in the order
+	Base, Result string   // commits
 	// BeforeJoin is set when agreed changes elsewhere were added to the work: up to
-	// this commit only Folder may change, after it anything.
+	// this commit only Folder and Named may change, after it anything.
 	BeforeJoin string
 }
 
-// TreeCheck is what the check of a result found. Refused says that the work breaks
-// the tree in a new place. Unclear says that it does not, but that something new in
-// it could not be followed; such work must not be called checked. Neither is set
-// for clean work.
+// TreeCheck reports new findings first. Unclear means only unknowns are new.
 type TreeCheck struct {
-	Refused, Unclear bool
-	First            string        // the first new finding, a sentence with its file and line
-	Findings         []TreeFinding // the new ones first, then the breaks that were there before
-	Limits           []string      // what no reading of imports can tell about the changed files
+	Unclear  bool
+	First    string        // the first new finding, a sentence with its file and line
+	Findings []TreeFinding // the new ones first, then the breaks that were there before
+	Limits   []string      // what no reading of imports can tell about the changed files
+}
+
+// NeedsRepair reports whether there is a new, definite break to send back.
+func (c TreeCheck) NeedsRepair() bool {
+	for _, f := range c.Findings {
+		if !f.Existing && !f.Unknown {
+			return true
+		}
+	}
+	return false
 }
 
 // TreeFinding is one break of the tree. From, To and Father are folders, set when it
@@ -41,6 +49,7 @@ type TreeFinding struct {
 	File              string
 	Line              int    // or 0
 	Text              string // whole sentences
+	Rule, Instead     string
 	From, To, Father  string
 	Existing, Unknown bool // it was there before; it could not be followed
 }
@@ -54,7 +63,7 @@ func (f TreeFinding) String() string {
 }
 
 // CheckWork holds finished work against the rules of the project's tree. Breaks that
-// were there before are told and refuse nothing. It finds nothing in a project that
+// were there before are marked Existing. It finds nothing in a project that
 // is not held to a tree. Nothing of the project is run.
 func (p *Project) CheckWork(ctx context.Context, c TreeChange) (TreeCheck, error) {
 	state, err := p.Tree()
@@ -76,14 +85,15 @@ func (p *Project) CheckWork(ctx context.Context, c TreeChange) (TreeCheck, error
 			return TreeCheck{}, err
 		}
 	}
-	out := checkTree(state, c.Folder, at[0], at[1], at[2])
+	out := checkTree(state, c.Folder, at[0], at[1], at[2], c.Named...)
 	beside, err := files.Beside(ctx, p.folder, c.Base, worked)
 	if err != nil {
 		return TreeCheck{}, err
 	}
 	for _, file := range beside {
 		f := TreeFinding{File: file, Text: "This file was changed, but it lies outside the project's folder."}
-		out.Refused = true
+		f.Rule, f.Instead = advice(guard.Outside)
+		out.Unclear = false
 		out.Findings = slices.Insert(out.Findings, 0, f)
 		out.First = f.String()
 	}
@@ -179,14 +189,14 @@ func snapshot(all map[string]treeFile) guard.Snapshot {
 	return s
 }
 
-func checkTree(state TreeState, reserved string, before, worked, after map[string]treeFile) TreeCheck {
+func checkTree(state TreeState, reserved string, before, worked, after map[string]treeFile, named ...string) TreeCheck {
 	var out TreeCheck
 	was, is := snapshot(before), snapshot(after)
 	did := is
 	if c := after; len(worked) != len(c) || !sameFiles(worked, c) {
 		did = snapshot(worked)
 	}
-	out.Findings = treeFindings(guard.Check(state.Folder, reserved, was, did, is, state.Choice == tree.Growing))
+	out.Findings = treeFindings(guard.Check(state.Folder, reserved, was, did, is, state.Choice == tree.Growing, named...))
 	for _, f := range out.Findings {
 		if f.Existing {
 			break // the new ones come first
@@ -194,10 +204,9 @@ func checkTree(state TreeState, reserved string, before, worked, after map[strin
 		if out.First == "" {
 			out.First = f.String()
 		}
-		out.Refused = out.Refused || !f.Unknown
 		out.Unclear = out.Unclear || f.Unknown
 	}
-	out.Unclear = out.Unclear && !out.Refused
+	out.Unclear = out.Unclear && !out.NeedsRepair()
 	out.Limits = limits(after, func(file string) bool {
 		b, ok := before[file]
 		return !ok || b.id != after[file].id
@@ -217,13 +226,14 @@ func sameFiles(a, b map[string]treeFile) bool {
 func treeFindings(all []guard.Finding) []TreeFinding {
 	var out []TreeFinding
 	for _, f := range all {
-		out = append(out, TreeFinding{File: f.File, Line: f.Line, Text: f.Text, From: f.From, To: f.To, Father: f.Father, Existing: f.Existing, Unknown: f.Kind == guard.Unknown})
+		rule, instead := advice(f.Kind)
+		out = append(out, TreeFinding{Rule: rule, Instead: instead, File: f.File, Line: f.Line, Text: f.Text, From: f.From, To: f.To, Father: f.Father, Existing: f.Existing, Unknown: f.Kind == guard.Unknown})
 	}
 	return out
 }
 
 // limits says what the imports of these files cannot tell. It is said beside the
-// result and refuses nothing, because nobody could mend it.
+// result separately from findings.
 func limits(all map[string]treeFile, asked func(string) bool) []string {
 	var endings []string
 	components := false
@@ -246,4 +256,25 @@ func limits(all map[string]treeFile, asked func(string) bool) []string {
 		out = append(out, "In Vue and Svelte components only the scripts are checked, not what the build adds to them.")
 	}
 	return out
+}
+
+func advice(kind string) (rule, instead string) {
+	switch kind {
+	case guard.Sideways, guard.Upward:
+		return "A folder may use only its direct children.", "Keep a local copy of what you need or ask the common parent to pass it in."
+	case guard.Skipped:
+		return "Only the direct parent may call this folder.", "Call through the intervening child."
+	case guard.Boundary:
+		return "Project links stay inside the tree.", "Move the needed code into your branch."
+	case guard.External:
+		return "The branch head or root must list its external packages.", "Add the package to imports on the indicated card or remove the dependency."
+	case guard.Outside:
+		return "Changes stay in the assigned folder and the files named in the order.", "Leave this file unchanged and report any edits needed here."
+	case guard.Placement:
+		return "Each file needs one valid address in the tree.", "Put the file itself at a valid path inside the tree."
+	case guard.Unknown:
+		return "The dependency could not be verified.", "Explain what this file loads for the user's review."
+	default:
+		return "Each tree folder needs a card that matches its contents.", "Correct the card's address, one-line description and child list. Keep package lists on branch heads or the root."
+	}
 }

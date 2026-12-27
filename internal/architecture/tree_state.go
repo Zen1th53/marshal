@@ -15,12 +15,12 @@ import (
 
 // TreeState says how the project stands to the tree.
 type TreeState struct {
-	Empty   bool   // no code yet: its first request is for PlanTreeWith
+	Empty   bool   // eligible for a plan if requested
 	Studied bool   // LastStudy has a result
 	Held    bool   // new work is held to the tree; else nothing is told and nothing is checked
 	Folder  string // where the tree begins, "." for the project's own folder; "" when not Held
 	Choice  string // the button that the user chose, "" before
-	Rule    string // what everyone who plans or writes code is told, "" when not Held
+	Rule    string // rules common to both protocols, "" when not Held
 }
 
 // treeKept is what is remembered outside the project.
@@ -60,15 +60,7 @@ func (p *Project) Tree() (TreeState, error) {
 	}
 	if s.Held {
 		s.Folder = k.Folder
-		root := "the folder " + k.Folder
-		if k.Folder == "." {
-			root = "the project's folder"
-		}
-		s.Rule = "This project is kept as a tree that begins in " + root + ". Fix behavior where it lives. Grow a new feature under the father that fits best, or as a new branch at the root. " +
-			"A folder uses only its own children, never one beside or above it. What two branches need is written in each. Leave old code as it is unless you are asked to change it."
-		if k.Choice == tree.Growing {
-			s.Rule += " To connect a branch, request the missing node.json of its parent even if the parent is the root. Use address for the folder path from the tree root (empty at the root), does for one line about its job, and children for the names of all direct folders with cards, including the new one. Leave old folders without cards out. Only the root and each branch's top card list external packages in imports."
-		}
+		s.Rule = treeRules(k.Folder)
 		return s, nil
 	}
 	s.Empty, err = p.empty()
