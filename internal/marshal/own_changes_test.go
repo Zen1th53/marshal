@@ -54,16 +54,23 @@ func beginInTheWay(t *testing.T, mine string) inTheWay {
 		t.Fatalf("not one run: %+v %v", runs, err)
 	}
 	w.run = runs[0].ID
-	soonTrue(t, "the run on the page", func() bool { _, there := w.shown(); return there })
+	soonTrue(t, "the run on the page", func() bool { return w.stands().ID != "" })
 	return w
 }
 
 // press is a press under Tasks that may be refused.
 func (w inTheWay) press(action string, aside bool) (status, text string) {
 	w.t.Helper()
-	what := map[string]any{"section": "work", "action": action, "id": w.run, "on": aside}
-	if action == "settle" { // it goes with the names that stand on the page
-		what["files"] = w.inWay()
+	on := w.stands() // the version and the names go with the click as they stand on the page
+	return w.pressAt(on.Decision, on.MyFiles, action, aside)
+}
+
+// pressAt is press on a page that showed this version and these files.
+func (w inTheWay) pressAt(version string, files []string, action string, aside bool) (status, text string) {
+	w.t.Helper()
+	what := map[string]any{"section": "work", "action": action, "id": w.run, "decision": version, "on": aside}
+	if action == "settle" {
+		what["files"] = files
 	}
 	got := w.p.ask("/api/do", what)
 	status, _ = got["status"].(string)
@@ -75,35 +82,25 @@ func (w inTheWay) press(action string, aside bool) (status, text string) {
 func (w inTheWay) offers(want bool) {
 	w.t.Helper()
 	soonTrue(w.t, map[bool]string{true: "the two buttons", false: "the end of the two buttons"}[want], func() bool {
-		buttons, there := w.shown()
-		return there && buttons == want
+		on := w.stands()
+		return on.ID != "" && on.InWay == want
 	})
 }
 
-func (w inTheWay) shown() (buttons, there bool) {
-	w.t.Helper()
-	buttons, there, _ = w.stands()
-	return buttons, there
+// onBoard is the run as it stands on the page.
+type onBoard struct {
+	ID, Decision string
+	InWay        bool     // with the two buttons
+	MyFiles      []string // the user's own files that are named beside them
 }
 
-// inWay are the user's own files that the page names beside the two buttons.
-func (w inTheWay) inWay() []string {
-	w.t.Helper()
-	_, _, files := w.stands()
-	return files
-}
-
-func (w inTheWay) stands() (buttons, there bool, files []string) {
+func (w inTheWay) stands() (on onBoard) {
 	w.t.Helper()
 	var d struct {
 		Places struct {
 			Work struct {
 				Can  struct{ Settle bool }
-				Runs []struct {
-					ID      string
-					InWay   bool
-					MyFiles []string
-				}
+				Runs []onBoard
 			}
 		}
 	}
@@ -112,10 +109,11 @@ func (w inTheWay) stands() (buttons, there bool, files []string) {
 	}
 	for _, k := range d.Places.Work.Runs {
 		if k.ID == w.run {
-			buttons, there, files = k.InWay && d.Places.Work.Can.Settle, true, k.MyFiles
+			on = k
+			on.InWay = k.InWay && d.Places.Work.Can.Settle
 		}
 	}
-	return buttons, there, files
+	return on
 }
 
 func (w inTheWay) file(name string) string {
@@ -215,10 +213,10 @@ func TestOwnChangesInTwoVersionsStay(t *testing.T) {
 				}
 			}
 			// As the page does it for its button. The page itself can look at any moment.
-			needs := w.r.needsOfWeb().Work
-			_, err := needs.Settle(t.Context(), w.run, []string{"list.txt"}, false)
+			needs, version := w.r.needsOfWeb().Work, w.stands().Decision
+			_, err := needs.Settle(t.Context(), w.run, version, []string{"list.txt"}, false)
 			if err == nil {
-				_, err = needs.Accept(t.Context(), w.run, "")
+				_, err = needs.Accept(t.Context(), w.run, "", version)
 			}
 			if err == nil || strings.Count(err.Error(), "Nothing was merged") != 1 || !strings.Contains(err.Error(), "list.txt") {
 				t.Fatalf("it says %v", err)
@@ -248,7 +246,7 @@ func TestOwnChangesArePutAside(t *testing.T) {
 			w.refusedFirst()
 			said := ""
 			if where == "terminal" {
-				d, text, err := w.window.Work.AcceptPast(t.Context(), w.run, "", []string{"list.txt"}, true)
+				d, text, err := w.window.Work.AcceptPast(t.Context(), w.run, versionIn(t, w.window.Work, w.run), "", []string{"list.txt"}, true)
 				if err != nil || d.Into != "main" {
 					t.Fatalf("not merged: %+v %v", d, err)
 				}
@@ -279,9 +277,9 @@ func TestOnlyFilesThatThePageShowedAreSettled(t *testing.T) {
 	w := beginInTheWay(t, "mine\n2\n3\n4\n5\n6\n7\n")
 	defer w.r.close()
 	w.offers(true)
-	needs := w.r.workOfWeb()
+	needs, version := w.r.workOfWeb(), w.stands().Decision
 	for _, aside := range []bool{false, true} {
-		if said, err := needs.Settle(t.Context(), w.run, []string{"other.txt"}, aside); said != "" || err != nil {
+		if said, err := needs.Settle(t.Context(), w.run, version, []string{"other.txt"}, aside); said != "" || err != nil {
 			t.Fatalf("it says %q %v", said, err)
 		}
 		if w.file("list.txt") != "mine\n2\n3\n4\n5\n6\n7\n" || w.file("other.txt") != "also mine\n" {
@@ -291,18 +289,15 @@ func TestOnlyFilesThatThePageShowedAreSettled(t *testing.T) {
 		w.o.run("diff", "--quiet", "main", "worked~1") // nothing is committed
 	}
 	// The same in the terminal, where the refusal names them all.
-	if _, err := w.window.Work.Runs(); err != nil { // the refusals on the page are in the list of the terminal
-		t.Fatal(err)
-	}
 	for _, aside := range []bool{false, true} {
-		if d, said, err := w.window.Work.AcceptPast(t.Context(), w.run, "", []string{"other.txt"}, aside); d.Into != "" || said != "" || err == nil || !strings.Contains(err.Error(), "list.txt") {
+		if d, said, err := w.window.Work.AcceptPast(t.Context(), w.run, version, "", []string{"other.txt"}, aside); d.Into != "" || said != "" || err == nil || !strings.Contains(err.Error(), "list.txt") {
 			t.Fatalf("the terminal: %+v %q %v", d, said, err)
 		}
 		if w.file("list.txt") != "mine\n2\n3\n4\n5\n6\n7\n" {
 			t.Fatalf("the folder has %q", w.file("list.txt"))
 		}
 	}
-	if said, err := needs.Settle(t.Context(), w.run, []string{"list.txt"}, false); said == "" || err != nil {
+	if said, err := needs.Settle(t.Context(), w.run, version, []string{"list.txt"}, false); said == "" || err != nil {
 		t.Fatalf("not settled with the list of now: %q %v", said, err)
 	}
 }
@@ -317,4 +312,58 @@ func TestOwnFilesInTheWayAreKnownOnThePage(t *testing.T) {
 		t.Fatalf("not settled: %q %q", status, text)
 	}
 	w.offers(false)
+}
+
+// Every click counts for the version that stood on its page. A refused merge changes nothing of
+// the work, so a page that has not read it again since can still press the next button, on a
+// busy computer too. A real change makes the click too old, in both windows.
+func TestLateListingKeepsTheNextClick(t *testing.T) {
+	t.Run("settled", func(t *testing.T) {
+		w := beginInTheWay(t, "mine\n2\n3\n4\n5\n6\n7\n")
+		defer w.r.close()
+		w.offers(true)
+		old := w.stands()
+		if status, text := w.pressAt(old.Decision, nil, "accept", false); status != "refused" || !strings.Contains(text, "list.txt") {
+			t.Fatalf("not refused: %q %q", status, text)
+		}
+		if _, _, err := w.window.Work.AcceptPast(t.Context(), w.run, "", "", old.MyFiles, false); err == nil {
+			t.Fatal("a click without a version")
+		}
+		if status, text := w.pressAt(old.Decision, old.MyFiles, "settle", false); status != "done" {
+			t.Fatalf("a late page is refused: %q", text)
+		}
+	})
+	t.Run("in the other window", func(t *testing.T) {
+		w := beginInTheWay(t, "mine\n2\n3\n4\n5\n6\n7\n")
+		defer w.r.close()
+		w.offers(true)
+		old := versionIn(t, w.window.Work, w.run)
+		w.press("accept", false)
+		if d, _, err := w.window.Work.AcceptPast(t.Context(), w.run, old, "", []string{"list.txt"}, true); err != nil || d.Into != "main" {
+			t.Fatalf("a late terminal is refused: %+v %v", d, err)
+		}
+	})
+	t.Run("the first click meets a conflict", func(t *testing.T) {
+		w := beginInTheWay(t, "1\n2\n3\n4\n5\n6\nmine\n")
+		defer w.r.close()
+		w.offers(true)
+		if status, text := w.press("settle", false); status != "refused" || !strings.Contains(text, "both changed the same places") {
+			t.Fatalf("it says %q %q", status, text)
+		}
+	})
+	t.Run("changed", func(t *testing.T) {
+		w := beginInTheWay(t, "mine\n2\n3\n4\n5\n6\n7\n")
+		defer w.r.close()
+		w.offers(true)
+		old := w.stands()
+		if _, err := w.window.Work.Decline(t.Context(), w.run, old.Decision); err != nil {
+			t.Fatal(err)
+		}
+		if status, _ := w.pressAt(old.Decision, nil, "accept", false); status != "refused" || w.file("list.txt") != "mine\n2\n3\n4\n5\n6\n7\n" {
+			t.Fatalf("an old click on work that was put aside: %q", status)
+		}
+		if _, err := w.window.Work.Accept(t.Context(), w.run, old.Decision, ""); err == nil {
+			t.Fatal("the same in the terminal")
+		}
+	})
 }

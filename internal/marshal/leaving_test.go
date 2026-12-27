@@ -108,7 +108,7 @@ func TestClosingWaitsForAMerge(t *testing.T) {
 		r.close()
 	}()
 	soonTrue(t, "the refusal of another one", func() bool {
-		_, err := r.decline(t.Context(), &r.onGlass, "none")
+		_, err := r.decline(t.Context(), "none", "")
 		return err != nil && strings.Contains(err.Error(), "being closed")
 	})
 	select {

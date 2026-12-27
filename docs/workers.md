@@ -16,7 +16,7 @@ Your branch changes when you accept the result or when a merge you ordered in th
 
 Workers need a Git repository with at least one commit and a name and email address Git can use. If either setting is missing, Marshal refuses the order immediately, before a start card or worktree appears. One sentence tells you which settings to supply. [Set the missing Git details](troubleshooting.md#git-does-not-know-your-name-or-email-address) and retry without restarting Marshal.
 
-For a new folder, check which files Git will ignore, then click **Prepare** on **Tasks** or under **Functions**. That click creates a repository if needed and makes the first commit with every file Git includes. If Git does not know your name, the card on the Web has a field for the name and one for the email address, and the terminal offers a button for each name it can use. The name counts only for this folder.
+For a new folder, check which files Git will ignore, then click **Prepare** on **Tasks** or under **Functions**. That click creates a repository if needed and makes the first commit with every file Git includes. If Git does not know your name, both windows have a field for the name and one for the email address, and the terminal also offers a button for each name it can use. The name counts only for this folder.
 
 ## Three places to start
 

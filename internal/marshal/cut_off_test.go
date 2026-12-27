@@ -207,7 +207,7 @@ func TestFirstPageNamesACutOffBuild(t *testing.T) {
 	}
 	p = visit(t, r)
 	p.until("the build on the first page", func(f frame) bool { return strings.Contains(waiting(f)[runs[0].ID], "Marshal was closed") })
-	p.do("work", "decline", map[string]any{"id": runs[0].ID})
+	p.do("work", "decline", map[string]any{"id": runs[0].ID, "decision": p.version(runs[0].ID)})
 	p.until("nothing that waits", func(f frame) bool { _, there := waiting(f)[runs[0].ID]; return !there })
 	if inTerminal().CutOff {
 		t.Fatal("it still waits in the terminal")

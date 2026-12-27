@@ -185,7 +185,7 @@ func finished(k web.Run) bool { return k.State == web.RunFinished }
 
 func (w *wood) accept(k web.Run) (refused string) {
 	w.Helper()
-	got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "accept", "id": k.ID})
+	got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "accept", "id": k.ID, "decision": k.Decision})
 	if got["status"] == "done" {
 		return ""
 	}

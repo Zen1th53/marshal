@@ -46,7 +46,11 @@ What you need besides:
 A browser on a Mac marks what it downloads, and macOS may then refuse to open the
 program. A download with `curl`, which `install.sh` uses, has no such mark.
 
-To remove Marshal, delete the program. What 1.1.0 keeps of you and your projects lies in
+To remove Marshal, close it in every other project, then click **Remove Marshal from this
+computer** at the end of **Settings**, on the Web or in the terminal, and confirm. It removes
+the program, the lines that `install.sh` wrote into the start files of your shell, and the
+local problem and crash reports, then Marshal ends. Your projects stay as they are. If the
+program file is not named `marshal`, delete it yourself. What 1.1.0 keeps of you and your projects lies in
 `~/Library/Application Support/Marshal/tree` on a Mac and in `~/.local/state/marshal/tree`
 on Linux (or `$XDG_STATE_HOME/marshal/tree` when that is set). Deleting that folder deletes
 your conversations with Marshal too. 1.0.8 keeps its data in `.marshal/` inside each project.

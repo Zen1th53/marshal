@@ -353,8 +353,8 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 }
 
 // paced lets do run at once and then once in each interval at most; the last call counts.
-// A page draws its buttons anew with each state, and a click on one of the state before is
-// refused. So Stop needs a moment in which it stands still.
+// Each state is a new version, and most clicks count only for the version that was shown. So
+// what can be clicked beside a study needs moments in which it stands still.
 func paced(each time.Duration, do func()) func() {
 	var mu sync.Mutex
 	var last time.Time

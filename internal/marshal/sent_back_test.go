@@ -49,7 +49,7 @@ func TestLastVersionWaits(t *testing.T) {
 	first, second := runs()
 	p.showsEnded(second.ID)
 	p.shows("which one is the last", rawHas(`"next":"`+second.ID+`"`))
-	p.do("work", "decline", map[string]any{"id": second.ID})
+	p.do("work", "decline", map[string]any{"id": second.ID, "decision": p.version(second.ID)})
 	p.until("the first one again", func(f frame) bool { return !rawHas(`"next":"`+second.ID+`"`)(f) && rawHas(first.ID)(f) })
 
 	p.do("work", "build", map[string]any{"text": "Stay at it"})
@@ -91,14 +91,15 @@ func TestDeclinedLaterVersion(t *testing.T) {
 				if err := os.WriteFile(own, []byte("my own\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				p.ask("/api/do", map[string]any{"section": "work", "action": "accept", "id": first})
+				p.ask("/api/do", map[string]any{"section": "work", "action": "accept", "id": first, "decision": p.version(first)})
 				p.until("why it cannot be taken in", rawHas("No worker can repair that"))
 				if all, _ := r.work.Runs(); all[0].State != work.RunFinished {
 					t.Fatalf("it was merged: %+v", all[0])
 				}
 			}
 			p.do("work", "goon", map[string]any{"id": first, "text": "Greet louder"})
-			p.do("work", "decline", map[string]any{"id": built(2)})
+			second := built(2)
+			p.do("work", "decline", map[string]any{"id": second, "decision": p.version(second)})
 			check := func(when string) {
 				t.Helper()
 				all, err := r.needsOfTerminal(nil).Work.Runs() // the newest first

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/install"
 	"github.com/Zen1th53/marshal/internal/project"
 )
 
@@ -92,9 +93,8 @@ func (p program) once(ctx context.Context, o opening) (*opening, error) {
 	}()
 	last := false
 	err = func() error {
-		if stopWatching, err := r.install.WatchCrashes(); err == nil { // without it Marshal works all the same
-			defer stopWatching()
-		}
+		r.crashes.watch(r.install)
+		defer r.crashes.stop()
 		defer func() {
 			end()
 			<-heard
@@ -178,6 +178,66 @@ func (e *ending) ask(is string) error {
 		return errors.New(e.asked)
 	}
 	e.asked = is
+	return nil
+}
+
+// takeBack lets a window ask again, after what was asked for could not be done.
+func (e *ending) takeBack() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.asked = ""
+}
+
+// crashWatch is the record of a crash of this start. Removing Marshal has to end it first,
+// because it is one of the files that go.
+type crashWatch struct {
+	mu  sync.Mutex
+	end func()
+}
+
+func (c *crashWatch) watch(i *install.Head) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if end, err := i.WatchCrashes(); err == nil { // without it Marshal works all the same
+		c.end = end
+	}
+}
+
+func (c *crashWatch) stop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.end != nil {
+		c.end()
+		c.end = nil
+	}
+}
+
+// uninstall takes Marshal off this computer after the user's click, and then ends it. The
+// projects stay as they are. Nothing is removed while anything runs, here or in another
+// project: the program would go away under it.
+func (r *root) uninstall() error {
+	if r.atWork() {
+		return errors.New("Something still runs in this Marshal. Wait for its end or stop it, then press again.")
+	}
+	all, err := r.opened.Running()
+	if err != nil {
+		return errors.New("Marshal could not see whether it is open in another project too, so nothing was removed.")
+	}
+	for _, m := range all {
+		if !m.Self {
+			return errors.New("Marshal is open in " + m.Name + " too. Close it there first.")
+		}
+	}
+	if err := r.ending.ask("Marshal is being removed."); err != nil {
+		return err
+	}
+	r.crashes.stop()
+	if err := r.remove(); err != nil {
+		r.crashes.watch(r.install)
+		r.ending.takeBack()
+		return err
+	}
+	close(r.quit)
 	return nil
 }
 

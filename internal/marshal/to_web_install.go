@@ -12,7 +12,8 @@ import (
 // answered by the install and the project branch.
 func (r *root) installOfWeb() web.InstallNeeds {
 	return web.InstallNeeds{
-		Version: version,
+		Version:   version,
+		Uninstall: r.uninstall,
 		FirstUse: func(ctx context.Context) []web.Check {
 			return convert(r.checks(ctx), func(c install.Check) web.Check {
 				out := web.Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence, CanWait: c.CanWait}

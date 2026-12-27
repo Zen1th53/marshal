@@ -20,7 +20,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return convert(r.work.Functions(ctx), func(f work.Function) web.Function {
 				out := web.Function{ID: f.ID, Name: f.Name, Does: f.Does, Ready: f.Ready, Why: f.Why}
 				if p := f.Prepare; p != nil {
-					out.Prepare = &web.Preparable{NeedsIdentity: r.nameless(ctx), Button: p.Button, Does: p.Does}
+					out.Prepare = &web.Preparable{NeedsIdentity: p.NeedsIdentity, Button: p.Button, Does: p.Does}
 				}
 				return out
 			})
@@ -47,11 +47,11 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return relay(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}), toWebWorkEvent)
 		},
 		Runs: func() ([]web.Run, error) {
-			all, err := r.runsShown(&r.onPage)
+			all, err := r.runsShown()
 			return convert(all, func(k work.Run) web.Run {
 				out := toWebRun(k)
 				out.Accounts, out.Tree = r.accountsFor(k), toWebTreeCheck(r.checkOf(k))
-				out.JoinID, out.Join = r.connectionOf(k)
+				out.JoinID, out.Join, out.CanUndoJoin = r.connectionOf(k)
 				return out
 			}), err
 		},
@@ -66,18 +66,18 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			d, err := r.work.Diff(ctx, run)
 			return toWebDiff(d), err
 		},
-		Accept: func(ctx context.Context, run, conversation string) (web.Delivery, error) {
-			d, err := r.accept(ctx, &r.onPage, run, conversation)
+		Accept: func(ctx context.Context, run, conversation, decision string) (web.Delivery, error) {
+			d, err := r.accept(ctx, run, decision, conversation)
 			if files := r.runNamed(run).InTheWay; err != nil && d.Into == "" && len(files) > 0 {
 				err = &web.WorkInTheWay{Files: files, Text: err.Error()}
 			}
 			return web.Delivery(d), err
 		},
-		Settle: func(ctx context.Context, run string, files []string, aside bool) (string, error) {
-			return r.settle(ctx, &r.onPage, run, files, aside)
+		Settle: func(ctx context.Context, run, decision string, files []string, aside bool) (string, error) {
+			return r.settle(ctx, run, decision, files, aside)
 		},
-		Decline: func(ctx context.Context, run string) (web.Delivery, error) {
-			d, err := r.decline(ctx, &r.onPage, run)
+		Decline: func(ctx context.Context, run, decision string) (web.Delivery, error) {
+			d, err := r.decline(ctx, run, decision)
 			return web.Delivery(d), err
 		},
 		GoOn: func(ctx context.Context, run, note string, with web.WorkWith) <-chan web.WorkEvent {
@@ -200,9 +200,12 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			_, err := r.work.Bring(ctx, branch)
 			return err
 		},
-		JoinBranch: func(_ context.Context, run, join string, connect bool) error { return r.joinBranch(run, join, connect) },
-		StopJob:    r.stopJob,
-		AnswerJob:  r.answerJob,
+		JoinBranch: func(_ context.Context, run, join, decision string, connect bool) error {
+			return r.joinBranch(run, decision, join, connect)
+		},
+		UndoJoin:  func(_ context.Context, run, decision string) error { return r.undoJoin(run, decision) },
+		StopJob:   r.stopJob,
+		AnswerJob: r.answerJob,
 		AnswerJobWith: func(job, question, choice string, with web.WorkWith) error {
 			return r.answerJobWith(job, question, choice, fromWebWith(with), r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode))
 		},
@@ -308,7 +311,7 @@ func (r *root) accountsFor(k work.Run) []web.WorkAccount {
 
 func toWebRun(k work.Run) web.Run {
 	return web.Run{
-		ID: k.ID, Task: toWebTask(k.Task), Engine: toWebEngineID(cmp.Or(k.Ordered.Engine, k.Engine)), Model: k.Model, State: toWebRunState[k.State], Why: k.Why,
+		ID: k.ID, Decision: k.Decision, Task: toWebTask(k.Task), Engine: toWebEngineID(cmp.Or(k.Ordered.Engine, k.Engine)), Model: k.Model, State: toWebRunState[k.State], Why: k.Why,
 		Button: toWebWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Added: k.Added, Removed: k.Removed,
 		Review: toWebReview(k.Review), ReviewWhy: k.ReviewWhy, Check: toWebCheck(k.Check), Files: k.Files, Mode: web.WorkMode(k.Mode),

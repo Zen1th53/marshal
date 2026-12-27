@@ -60,7 +60,7 @@ func TestNoToolIsNamedInTheUsersBranch(t *testing.T) {
 		t.Fatalf("not finished: %+v", run)
 	}
 	p.showsEnded(run.ID)
-	p.do("work", "accept", map[string]any{"id": run.ID})
+	p.do("work", "accept", map[string]any{"id": run.ID, "decision": p.version(run.ID)})
 	log := o.says("log", "--format=%an %ae %cn %ce%n%B", "main")
 	for _, word := range []string{"claude", "anthropic", "generated with", "🤖"} {
 		if strings.Contains(strings.ToLower(log), word) {

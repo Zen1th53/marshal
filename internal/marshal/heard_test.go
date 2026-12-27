@@ -143,18 +143,18 @@ func TestWindowsHearEachOther(t *testing.T) {
 	}
 	run := build("Greet")
 	onPage("a result of the terminal", run, true, false)
-	p.do("work", "decline", map[string]any{"id": run})
+	p.do("work", "decline", map[string]any{"id": run, "decision": p.version(run)})
 	hears("the decline on the page", inTerminal(run, is(terminal.RunDeclined)))
 	run = build("Greet")
 	onPage("the next result", run, true, false)
 	hears("the next result", inTerminal(run, is(terminal.RunFinished)))
-	if _, err := window.Work.Decline(t.Context(), run); err != nil {
+	if _, err := window.Work.Decline(t.Context(), run, versionIn(t, window.Work, run)); err != nil {
 		t.Fatal(err)
 	}
 	onPage("the decline in the terminal", run, false, false)
 	run = build("Greet")
 	onPage("the last result", run, true, false)
-	p.do("work", "accept", map[string]any{"id": run})
+	p.do("work", "accept", map[string]any{"id": run, "decision": p.version(run)})
 	hears("the accept on the page", inTerminal(run, is(terminal.RunAccepted)))
 
 	for _, args := range [][]string{{"rm", "-q", "made.txt"}, {"commit", "-q", "-m", "Without it"}} { // else the next one changes nothing
@@ -167,7 +167,7 @@ func TestWindowsHearEachOther(t *testing.T) {
 	run = build("Greet")
 	onPage("one more result", run, true, false)
 	hears("one more result", inTerminal(run, is(terminal.RunFinished)))
-	if _, err := window.Work.Accept(t.Context(), run, ""); err != nil {
+	if _, err := window.Work.Accept(t.Context(), run, versionIn(t, window.Work, run), ""); err != nil {
 		t.Fatal(err)
 	}
 	onPage("the accept in the terminal", run, false, false)
@@ -175,7 +175,7 @@ func TestWindowsHearEachOther(t *testing.T) {
 	// A worker that met a limit.
 	run = build("Use it up")
 	onPage("the worker at its limit", run, false, true)
-	p.do("work", "decline", map[string]any{"id": run})
+	p.do("work", "decline", map[string]any{"id": run, "decision": p.version(run)})
 	hears("that nobody waits for it any more", inTerminal(run, func(k terminal.Run) bool { return k.Limit != nil && k.Settled }))
 	p.do("work", "build", map[string]any{"text": "Use it up once more"})
 	limited := func(k terminal.Run) bool {
@@ -186,7 +186,7 @@ func TestWindowsHearEachOther(t *testing.T) {
 		all, _ := window.Work.Runs()
 		return slices.ContainsFunc(all, limited)
 	})
-	if _, err := window.Work.Decline(t.Context(), run); err != nil {
+	if _, err := window.Work.Decline(t.Context(), run, versionIn(t, window.Work, run)); err != nil {
 		t.Fatal(err)
 	}
 	onPage("that it was put aside", run, false, false)

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -184,62 +185,56 @@ func (d *deliveries) later(run string) {
 	d.unsaid[run] = true
 }
 
-// shownRuns is which version of each run a window was given last. A click counts for that
-// one; when it is another by now, the work branch refuses.
-type shownRuns struct {
-	mu sync.Mutex
-	of map[string]string
+// versions are the versions of runs as the windows know them. A window sends the one that it
+// showed back with a click, and the work branch refuses the click when the run is another one
+// by now. A refused merge makes another version too, though the work is the same: it must not
+// make the next click too old, however late a window reads the runs again.
+type versions struct {
+	mu    sync.Mutex
+	shown map[string]string // what the windows are given for a version that such a refusal made
 }
 
-func (s *shownRuns) keep(all []work.Run) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.of = map[string]string{}
-	for _, k := range all {
-		s.of[k.ID] = k.Decision
+func (v *versions) of(decision string) string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return cmp.Or(v.shown[decision], decision)
+}
+
+func (v *versions) same(before, now string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.shown == nil {
+		v.shown = map[string]string{}
 	}
-}
-
-func (s *shownRuns) now(run string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.of[run]
+	v.shown[now] = cmp.Or(v.shown[before], before)
 }
 
 // runsShown are the runs for a window.
-func (r *root) runsShown(on *shownRuns) ([]work.Run, error) {
+func (r *root) runsShown() ([]work.Run, error) {
 	all, err := r.work.Runs()
-	if err == nil {
-		on.keep(all)
+	for i := range all {
+		all[i].Decision = r.versions.of(all[i].Decision)
 	}
 	return all, err
 }
 
-// sees lets do change a run by a click of the user. A window that showed the run as it was
-// just before counts as showing what the click made of it.
-func (r *root) sees(run string, do func() error) error {
-	before := r.savedRun(run).Decision
-	err := do()
-	now := r.savedRun(run).Decision
-	for _, on := range []*shownRuns{&r.onPage, &r.onGlass} {
-		on.mu.Lock()
-		if before != "" && on.of[run] == before {
-			on.of[run] = now
-		}
-		on.mu.Unlock()
-	}
-	return err
+// sameWork says that nothing about a run changed for which a user would look again before a
+// click on its result.
+func sameWork(a, b work.Run) bool {
+	return a.State == b.State && a.Commit == b.Commit && a.Branch == b.Branch && a.Newer == b.Newer && a.Next == b.Next &&
+		a.Reviewing == b.Reviewing && a.CanUndoJoin == b.CanUndoJoin && reflect.DeepEqual(a.Review, b.Review) &&
+		reflect.DeepEqual(a.Check, b.Check) && reflect.DeepEqual(a.Connection, b.Connection)
 }
 
-// decide carries out a click on a result as the window showed it. What the click itself
-// changes of the run is known to the window that made it.
-func (r *root) decide(ctx context.Context, on *shownRuns, run string, accept bool, own work.OwnWay, files []string) (d work.Delivery, said string, merged bool, err error) {
-	shown, before := on.now(run), r.savedRun(run)
+// decide carries out a click on a result. shown is the version that the window showed.
+func (r *root) decide(ctx context.Context, run, shown string, accept bool, own work.OwnWay, files []string) (d work.Delivery, said string, merged bool, err error) {
+	before := r.savedRun(run)
+	if shown != "" && shown == r.versions.of(before.Decision) {
+		shown = before.Decision
+	}
 	d, said, err = r.work.Decide(ofRun(ctx, run), run, shown, accept, own, files)
-	if shown != "" && before.Decision == shown {
-		on.mu.Lock()
-		on.of[run] = r.savedRun(run).Decision
-		on.mu.Unlock()
+	if now := r.savedRun(run); accept && err != nil && shown == before.Decision && now.Decision != shown && sameWork(before, now) {
+		r.versions.same(shown, now.Decision)
 	}
 	return d, said, before.State == work.RunAccepted, err
 }
@@ -279,9 +274,9 @@ func delivers[A any](r *root, do func() (A, error)) (out A, err error) {
 }
 
 // accept merges a run. The conversation from which the click came keeps a line about it.
-func (r *root) accept(ctx context.Context, on *shownRuns, run, conversation string) (work.Delivery, error) {
+func (r *root) accept(ctx context.Context, run, shown, conversation string) (work.Delivery, error) {
 	return delivers(r, func() (work.Delivery, error) {
-		d, _, merged, err := r.decide(ctx, on, run, true, "", nil)
+		d, _, merged, err := r.decide(ctx, run, shown, true, "", nil)
 		r.noteMerge(run, conversation, merged, d, err)
 		return d, err
 	})
@@ -289,10 +284,10 @@ func (r *root) accept(ctx context.Context, on *shownRuns, run, conversation stri
 
 // acceptPast merges a run after the user's own changes were taken out of its way. files are
 // those that the window named beside the click; no others are touched.
-func (r *root) acceptPast(ctx context.Context, on *shownRuns, run, conversation string, files []string, aside bool) (work.Delivery, string, error) {
+func (r *root) acceptPast(ctx context.Context, run, shown, conversation string, files []string, aside bool) (work.Delivery, string, error) {
 	said := ""
 	d, err := delivers(r, func() (work.Delivery, error) {
-		d, words, merged, err := r.pastOwn(ctx, on, run, files, aside)
+		d, words, merged, err := r.pastOwn(ctx, run, shown, files, aside)
 		said = words
 		r.noteMerge(run, conversation, merged, d, err)
 		return d, err
@@ -303,9 +298,9 @@ func (r *root) acceptPast(ctx context.Context, on *shownRuns, run, conversation 
 // settle is acceptPast for the page, which accepts the run by itself afterwards and then
 // tells how that ended. So this only says what the page does not hear there. After an error
 // the page does not accept it. The work branch touches no other files than those it has named.
-func (r *root) settle(ctx context.Context, on *shownRuns, run string, files []string, aside bool) (string, error) {
+func (r *root) settle(ctx context.Context, run, shown string, files []string, aside bool) (string, error) {
 	return delivers(r, func() (string, error) {
-		d, said, merged, err := r.pastOwn(ctx, on, run, files, aside)
+		d, said, merged, err := r.pastOwn(ctx, run, shown, files, aside)
 		if d.Into != "" && !merged {
 			r.merges.later(run)
 		}
@@ -322,12 +317,12 @@ func (r *root) settle(ctx context.Context, on *shownRuns, run string, files []st
 	})
 }
 
-func (r *root) pastOwn(ctx context.Context, on *shownRuns, run string, files []string, aside bool) (d work.Delivery, said string, merged bool, err error) {
+func (r *root) pastOwn(ctx context.Context, run, shown string, files []string, aside bool) (d work.Delivery, said string, merged bool, err error) {
 	own := work.OwnCommit
 	if aside {
 		own = work.OwnAside
 	}
-	d, said, merged, err = r.decide(ctx, on, run, true, own, files)
+	d, said, merged, err = r.decide(ctx, run, shown, true, own, files)
 	if said != "" {
 		r.noteOwn(said)
 	}
@@ -357,9 +352,9 @@ func (r *root) noteMerge(run, conversation string, merged bool, d work.Delivery,
 	}
 }
 
-func (r *root) decline(ctx context.Context, on *shownRuns, run string) (work.Delivery, error) {
+func (r *root) decline(ctx context.Context, run, shown string) (work.Delivery, error) {
 	return delivers(r, func() (work.Delivery, error) {
-		d, _, _, err := r.decide(ctx, on, run, false, "", nil)
+		d, _, _, err := r.decide(ctx, run, shown, false, "", nil)
 		if d.Branch != "" { // as above
 			r.noteHere("decline", "The work of a build was declined.", "The work"+named(r.titleOf(run))+" was declined.")
 		} else if err != nil {

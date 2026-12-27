@@ -100,14 +100,12 @@ func TestMergeWithoutANameInGit(t *testing.T) {
 			t.Errorf("%s on the page: %q %q", press, status, text)
 		}
 	}
-	if _, err := w.window.Work.Runs(); err != nil { // the refusals on the page are in the list of the terminal
-		t.Fatal(err)
-	}
-	if _, err := w.window.Work.Accept(t.Context(), w.run, ""); err == nil || err.Error() != "Nothing was merged, "+noName {
+	version := versionIn(t, w.window.Work, w.run)
+	if _, err := w.window.Work.Accept(t.Context(), w.run, version, ""); err == nil || err.Error() != "Nothing was merged, "+noName {
 		t.Errorf("Accept in the terminal: %v", err)
 	}
 	for _, aside := range []bool{false, true} {
-		if _, said, err := w.window.Work.AcceptPast(t.Context(), w.run, "", []string{"list.txt"}, aside); said != "" || err == nil || err.Error() != "Nothing was merged, "+noName {
+		if _, said, err := w.window.Work.AcceptPast(t.Context(), w.run, version, "", []string{"list.txt"}, aside); said != "" || err == nil || err.Error() != "Nothing was merged, "+noName {
 			t.Errorf("AcceptPast in the terminal: %q %v", said, err)
 		}
 	}

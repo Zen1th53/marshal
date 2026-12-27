@@ -33,8 +33,8 @@ func remarks(f frame) (all [][]string) {
 	return all
 }
 
-// A merge is one lasting line in the conversation from which it was accepted. The window
-// where it was accepted shows it at once, the terminal also when that was the page.
+// A merge is one lasting line in the conversation from which it was accepted. Both
+// windows show it at once, also the one in which nobody clicked.
 func TestMergeIsALineInItsConversation(t *testing.T) {
 	for _, from := range []string{"page", "terminal"} {
 		t.Run(from, func(t *testing.T) {
@@ -51,10 +51,9 @@ func TestMergeIsALineInItsConversation(t *testing.T) {
 			accept := func() {
 				t.Helper()
 				if from == "page" {
-					w.p.ask("/api/do", map[string]any{"section": "work", "action": "accept", "id": k.ID, "conversation": all[0].ID})
+					w.p.ask("/api/do", map[string]any{"section": "work", "action": "accept", "id": k.ID, "decision": k.Decision, "conversation": all[0].ID})
 				} else {
-					w.onGlass(k)
-					_, _ = w.r.needsOfTerminal(nil).Work.Accept(t.Context(), k.ID, all[0].ID)
+					_, _ = w.r.needsOfTerminal(nil).Work.Accept(t.Context(), k.ID, k.Decision, all[0].ID)
 				}
 			}
 			line := "The work of “" + k.Task.Title + "” was merged into main."
@@ -73,9 +72,7 @@ func TestMergeIsALineInItsConversation(t *testing.T) {
 			holds("after the merge")
 			for n := next(t, news); n.Kind != terminal.Remarked; n = next(t, news) {
 			}
-			if from == "page" {
-				w.p.shows("the line below the message", once)
-			}
+			w.p.shows("the line below the message", once)
 			w.run("the merged work", "greeting", func(k web.Run) bool { return k.State == web.RunAccepted })
 			accept() // it is merged already
 			holds("after a second click")
@@ -90,9 +87,9 @@ func TestMergeIsALineInItsConversation(t *testing.T) {
 }
 
 // A folder without a repository, on a computer where Git knows nobody: one click gives the
-// name and prepares the folder. The page has two fields, the terminal two names to choose.
+// name and prepares the folder. Both windows have two fields, the terminal two names to choose too.
 func TestNameForGitIsOneClick(t *testing.T) {
-	for _, from := range []string{"page", "terminal"} {
+	for _, from := range []string{"page", "terminal", "terminal, written"} {
 		t.Run(from, func(t *testing.T) {
 			git, folder := gitHere(t), t.TempDir()
 			r, _ := begin(t, folder, t.TempDir())
@@ -128,6 +125,13 @@ func TestNameForGitIsOneClick(t *testing.T) {
 					return false
 				})
 				p.do("work", "prepareAs", map[string]any{"id": offer.Button, "text": offer.Does, "name": "Ann Smith", "email": "ann@example.org"})
+			} else if from == "terminal, written" {
+				if all := window.Functions(t.Context()); !slices.ContainsFunc(all, func(f terminal.Function) bool { return f.NeedsIdentity && f.Prepare != nil }) {
+					t.Fatalf("no name is asked for: %+v", all)
+				}
+				if err := window.PrepareWithIdentity(t.Context(), "Ann Smith", "ann@example.org"); err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				all := window.Functions(t.Context())
 				at := slices.IndexFunc(all, func(f terminal.Function) bool { return len(f.GitNames) > 0 })
@@ -488,6 +492,16 @@ func TestLostAccountIsToldToTheTerminal(t *testing.T) {
 // toolsOf are the names of what the server of a session offers now, as an engine asks for them.
 func (w *wood) toolsOf(server string) string {
 	w.Helper()
+	all := w.askTools(server, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	if !strings.Contains(all, "project_map") {
+		w.Fatalf("no answer: %s", all)
+	}
+	return all
+}
+
+// askTools sends one request to the server of a session, as its engine does.
+func (w *wood) askTools(server, request string) string {
+	w.Helper()
 	w.heard.mu.Lock()
 	at := slices.IndexFunc(w.heard.orders, func(o engines.Order) bool {
 		return o.Folder == w.r.opened.Folder && slices.ContainsFunc(o.Tools, func(t engines.ToolServer) bool { return t.Name == server })
@@ -499,13 +513,10 @@ func (w *wood) toolsOf(server string) string {
 	args := tools[slices.IndexFunc(tools, func(t engines.ToolServer) bool { return t.Name == server })].Args
 	w.heard.mu.Unlock()
 	asks := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}` + "\n" +
-		`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" + `{"jsonrpc":"2.0","id":2,"method":"tools/list"}` + "\n"
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" + request + "\n"
 	var out strings.Builder
 	if _, err := serveTools(args, strings.NewReader(asks), &out); err != nil {
 		w.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "project_map") {
-		w.Fatalf("no answer: %s", out.String())
 	}
 	return out.String()
 }
