@@ -116,7 +116,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
       return (turn, body) => {
         of = turn;
         back.hidden = !!turn.added || !!turn.old || !createConsoleThread.goBack;
-        label(time, [turn.added && "added", clock(turn.startedAt)].filter(Boolean).join(" "));
+        label(time, [turn.added && "added to the running reply", clock(turn.startedAt)].filter(Boolean).join(" "));
         label(about, turn.about ? "About " + turn.about : "");
         if (turn.about && about.parentNode !== body.parentNode) body.after(about);
         else if (!turn.about) about.remove();

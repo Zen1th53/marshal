@@ -13,7 +13,7 @@ func TestCopyIsNotToldWhatItLeft(t *testing.T) {
 	h.needs.Conversations = func(most int) ([]Talk, error) {
 		var all []Talk
 		for i, id := range []string{"third", "second", "first", "other"} { // the newest first
-			all = append(all, Talk{ID: id, Last: day.Add(-time.Duration(i) * time.Hour), Turns: []TalkTurn{{"claude", "Ask", "the " + id + " way"}}})
+			all = append(all, Talk{ID: id, Last: day.Add(-time.Duration(i) * time.Hour), Turns: []TalkTurn{{Engine: "claude", Asked: "Ask", Answered: "the " + id + " way"}}})
 		}
 		return all[:min(most, len(all))], nil
 	}
@@ -57,9 +57,9 @@ func TestLastConversationsAreTold(t *testing.T) {
 	day := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	h.needs.Conversations = func(int) ([]Talk, error) {
 		return []Talk{
-			{"c1", "Login form", day, []TalkTurn{{"claude", "Build the login form", "Done: login.go"}, {"codex", "Test it", strings.Repeat("log ", 900) + "all green"}}},
-			{"c2", "Parser", day.Add(time.Hour), []TalkTurn{{"codex", "Fix the parser", "Fixed in parse.go"}}},
-			{"c3", "Now", day.Add(2 * time.Hour), []TalkTurn{{"claude", "No answer yet", ""}}},
+			{"c1", "Login form", day, []TalkTurn{{Engine: "claude", Asked: "Build the login form", Answered: "Done: login.go"}, {Engine: "codex", Asked: "Test it", Answered: strings.Repeat("log ", 900) + "all green"}}},
+			{"c2", "Parser", day.Add(time.Hour), []TalkTurn{{Engine: "codex", Asked: "Fix the parser", Answered: "Fixed in parse.go"}}},
+			{"c3", "Now", day.Add(2 * time.Hour), []TalkTurn{{Engine: "claude", Asked: "No answer yet", Answered: ""}}},
 		}, nil
 	}
 	told := func(conversation, engine string) string {

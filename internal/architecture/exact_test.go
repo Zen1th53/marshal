@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -157,7 +158,15 @@ func TestDraftEvidence(t *testing.T) {
 			return says(parts+claim+"]}")(ctx, w, s)
 		}
 		last := lastOf(p.CreateWith(t.Context(), "", Worker{}))
-		if last.Kind != KindFailed || len(must(p.History())) != 0 || strings.ContainsAny(last.Text, "{}") {
+		if claim != "stale" {
+			if last.Kind != KindFinished || len(must(p.History())) != 1 || strings.ContainsAny(last.Text, "{}") {
+				t.Fatal(claim, last)
+			}
+			m := must(p.Map())
+			if len(m.Lines) != 1 || m.Lines[0].ID != "a>b" || m.Lines[0].Stated {
+				t.Fatal(claim, m.Lines)
+			}
+		} else if last.Kind != KindFailed || len(must(p.History())) != 0 || strings.ContainsAny(last.Text, "{}") {
 			t.Errorf("claim %s: %+v", claim, last)
 		}
 	}
@@ -202,5 +211,271 @@ func TestDraftWithRestoredTimestamp(t *testing.T) {
 	}
 	if last := lastOf(p.CreateWith(t.Context(), "", Worker{})); last.Kind != KindFailed || len(must(p.History())) != 0 {
 		t.Fatal(last)
+	}
+}
+
+func TestPartialDrawing(t *testing.T) {
+	files := map[string]string{"cli/main.js": "import '../lib/core'", "lib/core.js": "export const n=1", "tests/run.js": "import '../lib/core'"}
+	for i := 0; i < 297; i++ {
+		files[fmt.Sprintf("lib/item%d.js", i)] = "export {}"
+	}
+	for name, defect := range map[string]string{
+		"wrong line":   `],"lines":[{"from":"tests","to":"cli","label":"runs the built program as a separate process in tests"}]`,
+		"unknown part": `],"lines":[{"from":"packaging","to":"cli"}]`,
+		"missing file": `,{"id":"old","name":"Old","files":["gone.js"]}]`,
+		"duplicate":    `,{"id":"copy","name":"Copy","files":["cli/main.js"]}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := holding(t, files)
+			reply := says(`{"title":"Commands","parts":[{"id":"cli","name":"Commands","files":["cli/main.js"]},{"id":"lib","name":"Library","files":["lib/"]},{"id":"tests","name":"Tests","files":["tests/"]}` + defect + "}")
+			p.converseWith = func(ctx context.Context, w Worker, text string) (<-chan Event, func(string, string) error) {
+				if strings.Contains(text, "add only labeled connections") || strings.Contains(text, `"lines":`) {
+					t.Error("asked the engine to supply links")
+				}
+				if !strings.Contains(text, "imports") || !strings.Contains(text, "one part is inside the other") {
+					t.Error("missing rule for imports between nested parts")
+				}
+				return reply(ctx, w, text)
+			}
+			finished(t, p.CreateWith(t.Context(), "", Worker{}))
+			m := must(p.Map())
+			var got []string
+			for _, part := range m.Parts {
+				got = append(got, part.Files...)
+			}
+			slices.Sort(got)
+			if len(m.Parts) != 3 || !slices.Equal(got, slices.Sorted(maps.Keys(files))) || len(m.Lines) != 2 || m.Lines[0].ID != "cli>lib" || m.Lines[1].ID != "tests>lib" || m.Lines[0].Stated || m.Lines[1].Stated {
+				t.Fatal(len(got), m.Lines)
+			}
+			if err := p.Accept(m.Revision, m.Digest); err != nil {
+				t.Fatal(err)
+			}
+			finished(t, p.StudyWith(t.Context(), Worker{}))
+			if must(p.LastStudy()).Revision != m.Revision {
+				t.Fatal("study changed the map")
+			}
+		})
+	}
+}
+
+func TestForgottenFolders(t *testing.T) {
+	files := map[string]string{"cli/main.js": "import '../lib/core'", "lib/core.js": "import '../shared/value'", "shared/value.js": "export {}"}
+	for i := 0; i < 297; i++ {
+		files[fmt.Sprintf("lib/item%d.js", i)] = "export {}"
+	}
+	p := holding(t, files)
+	p.converseWith = says(`{"title":"Commands","parts":[{"id":"cli","name":"Commands","files":["cli/","lost.js"]},{"id":"old","name":"Old","files":["old/"]}],"areas":[{"id":"tools","name":"Tools","parts":["cli","old"]}]}`)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	m := must(p.Map())
+	names := map[string]string{}
+	for _, part := range m.Parts {
+		names[part.ID] = part.Name
+		if part.Name == "lib" && len(part.Files) != 298 {
+			t.Fatal(len(part.Files))
+		}
+	}
+	var links []string
+	for _, l := range m.Lines {
+		links = append(links, names[l.From]+">"+names[l.To])
+	}
+	slices.Sort(links)
+	if len(m.Parts) != 3 || len(m.Areas) != 1 || !slices.Equal(m.Areas[0].Parts, []string{"cli"}) || !slices.Equal(links, []string{"Commands>lib", "lib>shared"}) {
+		t.Fatal(names, links, m.Areas)
+	}
+}
+
+func TestUnusableDrawing(t *testing.T) {
+	p := holding(t, map[string]string{"main.js": "export {}"})
+	p.converseWith = says(`{"parts":[{"id":"private-id","files":["gone.js"]},{"id":"empty","name":"Empty"}],"lines":[{"from":"private-id","to":"unknown"}]}`)
+	last := lastOf(p.CreateWith(t.Context(), "", Worker{}))
+	if last.Kind != KindFailed || strings.ContainsAny(last.Text, "{}") || strings.Contains(last.Text, "private-id") {
+		t.Fatal(last)
+	}
+	for _, reason := range []string{"title", "name", "missing files", "no files", "unknown parts"} {
+		if !strings.Contains(last.Text, reason) {
+			t.Error(last.Text, reason)
+		}
+	}
+}
+
+func TestUsableGrouping(t *testing.T) {
+	p := holding(t, map[string]string{"main.js": "import './lib/run'", "lib/run.js": "export {}"})
+	p.converseWith = says(`{"parts":[{"id":"app","name":"App","files":["main.js"],"parent":"gone"},{"id":"lib","name":"Library","files":["lib/"]}],"lines":["app uses library"]}`)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	m := must(p.Map())
+	if len(m.Lines) != 1 || m.Lines[0].ID != "app>lib" || m.Title == "" {
+		t.Fatal(m)
+	}
+}
+
+func TestNestedImports(t *testing.T) {
+	p := holding(t, map[string]string{
+		"go.mod":                          "module hooks\n",
+		"internal/run/run.go":             "package run\nimport _ \"hooks/internal/run/controller\"\nimport _ \"hooks/internal/run/result\"",
+		"internal/run/controller/jobs.go": "package controller",
+		"internal/run/result/result.go":   "package result",
+		"internal/git/repo.go":            "package git\nimport _ \"hooks/internal/git/wrapper\"",
+		"internal/git/wrapper/git.go":     "package wrapper",
+		"templates/install.go":            "package templates",
+		"cmd/main.go":                     "package main\nfunc main() {}",
+	})
+	p.converseWith = says(`{"title":"Hooks","parts":[
+		{"id":"runner","name":"Hook execution","files":["internal/run/"]},
+		{"id":"scheduler","name":"Scheduler","parent":"runner","files":["internal/run/controller/"]},
+		{"id":"results","name":"Results","parent":"runner","files":["internal/run/result/"]},
+		{"id":"repository","name":"Repository","files":["internal/git/"]},
+		{"id":"git-commands","name":"Git commands","parent":"repository","files":["internal/git/wrapper/"]},
+		{"id":"templates","name":"Templates","files":["templates/"]},
+		{"id":"cli","name":"Command line","files":["cmd/","go.mod"]}
+	],"lines":[
+		{"from":"templates","to":"cli","label":"launch hooks from Git"},
+		{"from":"repository","to":"git-commands","label":"perform Git operations"},
+		{"from":"runner","to":"scheduler","label":"coordinate hook jobs"},
+		{"from":"runner","to":"results","label":"return job outcomes"}
+	]}`)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	m := must(p.Map())
+	want := map[string]string{
+		"repository>git-commands": "perform Git operations",
+		"runner>scheduler":        "coordinate hook jobs",
+		"runner>results":          "return job outcomes",
+	}
+	for _, l := range m.Lines {
+		if label, ok := want[l.ID]; !ok || l.Stated || label != l.Label {
+			t.Fatalf("unexpected link: %+v", l)
+		}
+		delete(want, l.ID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing imports: %v", want)
+	}
+	if err := p.Accept(m.Revision, m.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if r := must(p.Conform(t.Context(), "")); !r.Matches {
+		t.Fatalf("unchanged imports: %+v", r.Findings)
+	}
+
+	// Moving the import to a sibling removes one link and adds another.
+	change(t, p, "internal/run/run.go", `import _ "hooks/internal/run/result"`, "")
+	change(t, p, "internal/run/controller/jobs.go", "package controller", "package controller\nimport _ \"hooks/internal/run/result\"")
+	r := must(p.Conform(t.Context(), ""))
+	if len(r.Findings) != 2 || r.Findings[0].File != "internal/run/controller/jobs.go" ||
+		r.Findings[0].At != 2 || r.Findings[1].Line != "runner>results" {
+		t.Fatalf("moved import: %+v", r.Findings)
+	}
+
+	// A new import in the opposite direction also crosses a part boundary.
+	change(t, p, "internal/git/repo.go", `import _ "hooks/internal/git/wrapper"`, "")
+	change(t, p, "internal/git/wrapper/git.go", "package wrapper", "package wrapper\nimport _ \"hooks/internal/git\"")
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	redrawn := must(p.Map())
+	var ids []string
+	for _, l := range redrawn.Lines {
+		if l.Stated {
+			t.Fatalf("unverified link: %+v", l)
+		}
+		ids = append(ids, l.ID)
+	}
+	if !slices.Equal(ids, []string{"git-commands>repository", "runner>scheduler", "scheduler>results"}) {
+		t.Fatalf("redrawn imports: %v", ids)
+	}
+}
+
+// A directory-only answer leaves every link for the code reader to find.
+func TestNestedDirectoryClaims(t *testing.T) {
+	type group struct{ id, parent, file, source string }
+	groups := []group{
+		{"part-5", "", "internal/git/code.go", `package git
+import _ "sample/internal/git/wrapper"`},
+		{"part-6", "part-5", "internal/git/wrapper/code.go", `package wrapper`},
+		{"part-8", "", "internal/run/code.go", `package run
+import _ "sample/internal/run/result"
+import _ "sample/internal/run/controller"`},
+		{"part-9", "part-8", "internal/run/controller/code.go", `package controller
+import _ "sample/internal/run/controller/command"
+import _ "sample/internal/run/controller/command/replacer"
+import _ "sample/internal/run/controller/exec"
+import _ "sample/internal/run/controller/filter"
+import _ "sample/internal/run/controller/utils"`},
+		{"part-10", "part-9", "internal/run/controller/command/code.go", `package command
+import _ "sample/internal/run/controller/command/replacer"`},
+		{"part-11", "part-10", "internal/run/controller/command/replacer/code.go", `package replacer`},
+		{"part-12", "part-9", "internal/run/controller/exec/code.go", `package exec`},
+		{"part-13", "part-9", "internal/run/controller/filter/code.go", `package filter`},
+		{"part-14", "part-9", "internal/run/controller/utils/code.go", `package utils`},
+		{"part-15", "part-8", "internal/run/result/code.go", `package result`},
+		{"part-21", "", "packaging/registries/npm-bundled/index.js", `export {}`},
+		{"part-22", "part-21", "packaging/registries/npm-bundled/bin/index.js", `import '../index.js'
+export {}`},
+		{"part-25", "", "packaging/registries/npm/lefthook/index.js", `export {}`},
+		{"part-26", "part-25", "packaging/registries/npm/lefthook/bin/index.js", `import '../index.js'
+export {}`},
+		{"part-29", "", "taskfile/code.go", `package taskfile
+import _ "sample/taskfile/ast"`},
+		{"part-30", "part-29", "taskfile/ast/code.go", `package ast`},
+		{"part-31", "", "taskrc/code.go", `package taskrc
+import _ "sample/taskrc/ast"`},
+		{"part-32", "part-31", "taskrc/ast/code.go", `package ast`},
+		{"part-35", "", "website/index.js", `import './.vitepress/index.js'
+import './.vitepress/plugins/index.js'
+export {}`},
+		{"part-36", "part-35", "website/.vitepress/index.js", `import './plugins/index.js'
+import './sidebar/index.js'
+export {}`},
+		{"part-37", "part-36", "website/.vitepress/components/index.js", `import '../index.js'
+export {}`},
+		{"part-38", "part-36", "website/.vitepress/plugins/index.js", `export {}`},
+		{"part-39", "part-36", "website/.vitepress/sidebar/index.js", `export {}`},
+	}
+	files := map[string]string{"go.mod": "module sample\n"}
+	parts := []map[string]any{{"id": "root", "name": "Project", "files": []string{""}}}
+	for _, g := range groups {
+		files[g.file] = g.source
+		dir := filepath.ToSlash(filepath.Dir(g.file))
+		parts = append(parts, map[string]any{"id": g.id, "name": dir, "parent": g.parent, "files": []string{dir + "/"}})
+	}
+	p := holding(t, files)
+	p.converseWith = says(string(must(json.Marshal(map[string]any{"title": "Project", "parts": parts}))))
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	m := must(p.Map())
+	want := []string{
+		"part-10>part-11", "part-22>part-21", "part-26>part-25", "part-29>part-30", "part-31>part-32",
+		"part-35>part-36", "part-35>part-38", "part-36>part-38", "part-36>part-39", "part-37>part-36",
+		"part-5>part-6", "part-8>part-15", "part-8>part-9", "part-9>part-10", "part-9>part-11",
+		"part-9>part-12", "part-9>part-13", "part-9>part-14",
+	}
+	var got []string
+	for _, line := range m.Lines {
+		if line.Stated {
+			t.Fatal(line)
+		}
+		got = append(got, line.ID)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("nested links: %v, want %v", got, want)
+	}
+	if err := p.Accept(m.Revision, m.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if r := must(p.Conform(t.Context(), "")); !r.Matches {
+		t.Fatal(r.Findings)
+	}
+	for _, g := range groups {
+		if strings.HasSuffix(g.file, ".go") {
+			files[g.file] = strings.Split(g.source, "\n")[0]
+		} else {
+			files[g.file] = "export {}"
+		}
+	}
+	written(t, p.folder, files)
+	var removed []string
+	for _, f := range must(p.Conform(t.Context(), "")).Findings {
+		removed = append(removed, f.Line)
+	}
+	slices.Sort(removed)
+	if !slices.Equal(removed, want) {
+		t.Fatalf("removed links: %v", removed)
 	}
 }

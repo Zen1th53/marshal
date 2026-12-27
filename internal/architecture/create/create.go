@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -63,22 +66,40 @@ const rounds = 3
 func Draft(ctx context.Context, o Order, n Needs) (Map, error) {
 	question := write(o)
 	text := question
+	var fallback Map
+	var reasons []string
 	for round := 1; ; round++ {
 		answer, err := n.Ask(ctx, text)
 		if err != nil {
+			if len(fallback.Parts) > 0 && ctx.Err() == nil {
+				return fallback, nil
+			}
 			return Map{}, err
 		}
-		m, wrong := build(o, answer)
-		if len(wrong) == 0 {
-			wrong = n.Check(m)
-		}
-		if len(wrong) == 0 {
+		m, wrong := build(o, answer, n.Check)
+		if len(m.Parts) == 0 {
+			for _, reason := range wrong {
+				if !slices.Contains(reasons, reason) {
+					reasons = append(reasons, reason)
+				}
+			}
+		} else if invalid := n.Check(m); len(invalid) > 0 {
+			wrong = invalid
+			if !slices.Contains(reasons, "the parts do not form a valid map") {
+				reasons = append(reasons, "the parts do not form a valid map")
+			}
+		} else if len(wrong) == 0 {
 			return m, nil
+		} else {
+			fallback = m
 		}
 		if round == rounds {
-			return Map{}, errors.New("The engine could not match the parts and links to the project.")
+			if len(fallback.Parts) > 0 {
+				return fallback, nil
+			}
+			return Map{}, errors.New("I could not draw the map because " + strings.Join(reasons, ", and ") + ".")
 		}
-		n.Tell(fmt.Sprintf("The draft was not exact yet (%d things); the engine corrects it.", len(wrong)))
+		n.Tell("I asked the engine to clarify how the files fit together.")
 		if len(wrong) > 60 {
 			wrong = append(wrong[:60:60], fmt.Sprintf("and %d more", len(wrong)-60))
 		}
@@ -107,15 +128,19 @@ type answered struct {
 	} `json:"areas"`
 }
 
+var validID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
 // build makes the map from an answer, or says what is wrong with the answer.
-func build(o Order, text string) (Map, []string) {
+func build(o Order, text string, check func(Map) []string) (Map, []string) {
 	begin, end := strings.Index(text, "{"), strings.LastIndex(text, "}")
 	if begin < 0 || end < begin {
-		return Map{}, []string{"the answer has no JSON object"}
+		return Map{}, []string{"the engine returned no drawing"}
 	}
 	var a answered
-	if err := json.Unmarshal([]byte(text[begin:end+1]), &a); err != nil {
-		return Map{}, []string{"the JSON cannot be read: " + err.Error()}
+	// A field of the wrong type leaves the other fields available.
+	var mismatch *json.UnmarshalTypeError
+	if err := json.Unmarshal([]byte(text[begin:end+1]), &a); err != nil && !errors.As(err, &mismatch) {
+		return Map{}, []string{"the drawing could not be read"}
 	}
 	m := Map{Title: a.Title}
 	at := map[string]int{}
@@ -129,11 +154,49 @@ func build(o Order, text string) (Map, []string) {
 			}
 		}
 	}
-	var wrong []string
+	var problems []string
+	problem := func(s string) {
+		if !slices.Contains(problems, s) {
+			problems = append(problems, s)
+		}
+	}
+	if mismatch != nil {
+		problem("some details could not be read")
+	}
+	if strings.TrimSpace(m.Title) == "" {
+		problem("the drawing has no title")
+		m.Title = "Project"
+	}
+	if len(a.Parts) == 0 {
+		problem("the drawing has no parts")
+	}
+	claimed := map[string]bool{}
+	nextPart := 1
 	for _, p := range a.Parts {
+		if _, exists := at[p.ID]; exists || !validID.MatchString(p.ID) {
+			problem("some parts lack distinct references")
+			for {
+				p.ID = fmt.Sprintf("part-%d", nextPart)
+				nextPart++
+				if _, used := at[p.ID]; !used {
+					break
+				}
+			}
+		}
+		if strings.TrimSpace(p.Name) == "" {
+			problem("some parts have no name")
+			p.Name = fmt.Sprintf("Part %d", len(m.Parts)+1)
+		}
+		if len(p.Files) == 0 {
+			problem("some parts list no files")
+		}
+		claimed[p.ID] = len(p.Files) > 0
 		at[p.ID] = len(m.Parts)
 		m.Parts = append(m.Parts, Part{ID: p.ID, Name: p.Name, Does: p.Does, Parent: p.Parent})
 		for _, claim := range p.Files {
+			if claim == "" {
+				continue
+			}
 			claim = strings.TrimPrefix(claim, "./")
 			if !files[claim] {
 				claim = strings.TrimSuffix(claim, "/") + "/"
@@ -141,21 +204,18 @@ func build(o Order, text string) (Map, []string) {
 					claim = ""
 				}
 				if !folders[claim] {
-					wrong = append(wrong, fmt.Sprintf("%s of the part %q is neither a file nor a folder of the project", strings.TrimSuffix(claim, "/"), p.ID))
+					problem("some parts refer to missing files")
 					continue
 				}
 			}
 			if other, ok := claims[claim]; ok && other != p.ID {
-				wrong = append(wrong, fmt.Sprintf("%q is claimed by two parts, %q and %q", claim, other, p.ID))
 				continue
 			}
 			claims[claim] = p.ID
 		}
 	}
-	if len(wrong) > 0 {
-		return Map{}, wrong
-	}
 
+	var free []string
 	for _, f := range o.Files {
 		id, ok := claims[f]
 		for i := len(f) - 1; i >= 0 && !ok; i-- { // the nearest folder wins
@@ -169,18 +229,120 @@ func build(o Order, text string) (Map, []string) {
 		if ok {
 			p := &m.Parts[at[id]]
 			p.Files = append(p.Files, f)
+		} else {
+			free = append(free, f)
 		}
 	}
-	m.Lines = Lines(m.Parts, o.Uses)
+	if len(free) == len(o.Files) {
+		for _, l := range a.Lines {
+			_, from := at[l.From]
+			_, to := at[l.To]
+			if !from || !to {
+				problem("some links refer to unknown parts")
+			} else if l.From == l.To {
+				problem("some links point back to the same part")
+			}
+		}
+		problem("no part names a file in the project")
+		return Map{}, problems
+	}
+	full := occupied(m.Parts, at)
+	// An empty group and unassigned files may belong together. Ask for
+	// clarification while keeping the complete drawing in reserve.
+	var retry []string
+	for _, p := range m.Parts {
+		if !full[p.ID] && !claimed[p.ID] && len(free) > 0 {
+			retry = check(m)
+			break
+		}
+	}
+	m.Parts = slices.DeleteFunc(m.Parts, func(p Part) bool { return !full[p.ID] })
+	m.Parts = addFolders(m.Parts, free, at)
+	m.connect(o.Uses, a, full)
+	areas := map[string]bool{}
+	for _, area := range a.Areas {
+		area.Parts = slices.DeleteFunc(area.Parts, func(id string) bool { return !full[id] })
+		if len(area.Parts) == 0 || area.ID == "" || areas[area.ID] || strings.TrimSpace(area.Name) == "" {
+			continue
+		}
+		areas[area.ID] = true
+		m.Areas = append(m.Areas, Area{ID: area.ID, Name: area.Name, Parts: area.Parts})
+	}
+	return m, retry
+}
+
+// occupied keeps groups with files at any depth.
+func occupied(parts []Part, at map[string]int) map[string]bool {
+	// Detach dangling parents and break cycles before following ancestors.
+	for i := range parts {
+		seen := map[string]bool{}
+		for j := i; parts[j].Parent != ""; {
+			seen[parts[j].ID] = true
+			parent := parts[j].Parent
+			k, ok := at[parent]
+			if !ok || seen[parent] {
+				parts[j].Parent = ""
+				break
+			}
+			j = k
+		}
+	}
+	full := map[string]bool{}
+	for _, p := range parts {
+		if len(p.Files) == 0 {
+			continue
+		}
+		for id := p.ID; id != "" && !full[id]; {
+			index, ok := at[id]
+			if !ok {
+				break
+			}
+			full[id] = true
+			id = parts[index].Parent
+		}
+	}
+	return full
+}
+
+func addFolders(parts []Part, free []string, at map[string]int) []Part {
+	byFolder := map[string]int{}
+	next := 1
+	for _, f := range free {
+		dir := path.Dir(f)
+		i, ok := byFolder[dir]
+		if !ok {
+			id := ""
+			for {
+				id = fmt.Sprintf("folder-%d", next)
+				next++
+				if _, used := at[id]; !used {
+					break
+				}
+			}
+			name := dir
+			if dir == "." {
+				name = "Project files"
+			}
+			i = len(parts)
+			byFolder[dir] = i
+			parts = append(parts, Part{ID: id, Name: name})
+		}
+		parts[i].Files = append(parts[i].Files, f)
+	}
+	return parts
+}
+
+func (m *Map) connect(uses []Use, a answered, full map[string]bool) {
+	m.Lines = Lines(m.Parts, uses)
 	atLine := map[string]int{}
 	for i, l := range m.Lines {
 		atLine[l.ID] = i
 	}
 	for _, said := range a.Lines {
-		_, from := at[said.From]
-		_, to := at[said.To]
+		from := full[said.From]
+		to := full[said.To]
 		if !from || !to || said.From == said.To {
-			return Map{}, []string{"A line must join two different parts of the map."}
+			continue
 		}
 		id := said.From + ">" + said.To
 		if i, ok := atLine[id]; ok {
@@ -192,32 +354,16 @@ func build(o Order, text string) (Map, []string) {
 			m.Lines = append(m.Lines, Line{ID: id, From: said.From, To: said.To, Label: said.Label, Stated: true})
 		}
 	}
-	for _, area := range a.Areas {
-		m.Areas = append(m.Areas, Area{ID: area.ID, Name: area.Name, Parts: area.Parts})
-	}
-	return m, nil
+	filterStatements(m)
 }
 
-// Lines draws uses between distinct parts, excluding their ancestors.
+// Lines draws uses between distinct file owners, even when one contains the other.
 func Lines(parts []Part, uses []Use) []Line {
 	owner := map[string]string{}
-	parent := map[string]string{}
 	for _, p := range parts {
 		for _, file := range p.Files {
 			owner[file] = p.ID
 		}
-		parent[p.ID] = p.Parent
-	}
-	inside := func(id, other string) bool {
-		for range len(parent) + 1 { // a circle of parents is refused later
-			if id == other {
-				return true
-			}
-			if id = parent[id]; id == "" {
-				return false
-			}
-		}
-		return true
 	}
 	var out []Line
 	at := map[string]int{}
@@ -235,7 +381,7 @@ func Lines(parts []Part, uses []Use) []Line {
 		seen := map[string]bool{}
 		for _, f := range u.To {
 			to := owner[f]
-			if from == "" || to == "" || seen[to] || inside(from, to) || inside(to, from) {
+			if from == "" || to == "" || seen[to] || from == to {
 				continue
 			}
 			seen[to] = true
@@ -247,4 +393,35 @@ func Lines(parts []Part, uses []Use) []Line {
 		}
 	}
 	return out
+}
+
+// A stated connection can describe communication between runtimes, such as
+// a browser calling a server. Within a runtime, require evidence in the code.
+func filterStatements(m *Map) {
+	families := map[string]map[string]bool{}
+	for _, part := range m.Parts {
+		set := map[string]bool{}
+		for _, file := range part.Files {
+			switch path.Ext(file) {
+			case ".go":
+				set["go"] = true
+			case ".py":
+				set["python"] = true
+			case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
+				set["script"] = true
+			}
+		}
+		families[part.ID] = set
+	}
+	m.Lines = slices.DeleteFunc(m.Lines, func(l Line) bool {
+		if !l.Stated {
+			return false
+		}
+		for family := range families[l.From] {
+			if families[l.To][family] {
+				return true
+			}
+		}
+		return strings.TrimSpace(l.Label) == "" || len(families[l.From]) == 0 || len(families[l.To]) == 0
+	})
 }

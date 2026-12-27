@@ -22,10 +22,10 @@ export function mountConsoleView(slot, board) {
   head.side.append(add);
   const bands = make("div"), body = make("div", "me-body"), beside = make("div", "me-do me-beside");
   root.append(bands, body, beside);
-  const side = drawer(root, "One memory", () => { open = ""; record = null; mode = ""; paint(); });
+  const side = drawer(root, "One memory", () => { open = ""; record = pending = null; mode = ""; paint(); });
 
   let state = null, offline = false, now = Date.now(), entries = [], phase = "loading", trouble = "", wanted = "", asked = 0, timer = null, gone = false;
-  let open = "", record = null, mode = "", kind = "", draft = null, wish = "", drawn = "";
+  let open = "", record = null, pending = null, mode = "", kind = "", draft = null, wish = "", drawn = "";
   let engines = [], steps = null, file = null; // the engines of the window; the history of the open memory; a file that is looked at
   // An answered card keeps its place with its answer until the next look, so
   // that the next card's button does not slide under a second click.
@@ -44,7 +44,11 @@ export function mountConsoleView(slot, board) {
       phase = list ? "" : "failed";
       trouble = why || "";
       if (list) entries = list;
-      if (record && mode !== "edit") {
+      if (mode === "answered" && list) {
+        record = keptCopy(pending);
+        if (record) { pending = null; mode = ""; past(record.id); }
+        else if (!query && !state.waiting?.some(w => w.id === pending.e.id)) side.close(false);
+      } else if (record && mode !== "edit") {
         const still = entries.find(e => e.id === record.id) || (state.waiting || []).find(e => e.id === record.id);
         if (still) record = still;
         else if (list && !query) side.close(false);
@@ -58,7 +62,9 @@ export function mountConsoleView(slot, board) {
   function answer(b, e, choice) {
     return send(b, "choose", {id: e.id, choice: choice.id, seen: e.changed, target: e.replaces?.id, targetSeen: e.replaces?.changed}).then(d => {
       if (!d || gone) return;
-      settled.set(e.id, {e, text: choice.label + " ✓"});
+      // A replacement keeps the earlier memory's identity and history.
+      const kept = choice.id === "keep" ? e.replaces?.id || e.id : "";
+      settled.set(e.id, {e, kept, text: choice.label + " ✓"});
       if (open === e.id) side.close(false);
       paint();
       setTimeout(() => { settled.delete(e.id); if (!gone) paint(); }, 2600);
@@ -89,7 +95,7 @@ export function mountConsoleView(slot, board) {
     if (cards.length) groups.push({id: "waits", name: "Waits for your word", about: "Nothing is remembered before you say so", items: cards, waits: true});
     for (const k of Object.keys(kinds)) {
       // One that was only just answered stands on its card until that goes.
-      const items = entries.filter(e => !cards.some(w => w.id === e.id) && kindOf(e) === k && (!kind || kind === k));
+      const items = entries.filter(e => !cards.some(w => w.id === e.id || settled.get(w.id)?.kept === e.id) && kindOf(e) === k && (!kind || kind === k));
       if (items.length) groups.push({id: k, name: kinds[k][0], about: "", items});
     }
     if (!groups.length) groups.push({id: "+none"});
@@ -136,8 +142,8 @@ export function mountConsoleView(slot, board) {
     top.setAttribute("aria-label", "Open " + e.title);
     set(top.children[0], e.title || "A memory");
     set(top.children[1], e.body || "");
-    set(node.querySelector(".me-from"), [waits && e.replaces ? "takes the place of “" + (e.replaces.title || "a memory") + "”" : "", waits ? kinds[kindOf(e)][1] : "", by(e), ago(e.changed || e.made, now)].filter(Boolean).join(" · "));
-    const acts = node.querySelector(".me-acts"), done = settled.get(e.id), key = done ? "=" + done.text : waits ? JSON.stringify([e.choices, can("choose"), e.changed]) : "";
+    set(node.querySelector(".me-from"), [waits && e.replaces ? "takes the place of “" + (e.replaces.title || "a memory") + "”" + (e.replaces.body ? " — " + e.replaces.body : "") : "", waits ? kinds[kindOf(e)][1] : "", by(e), ago(e.changed || e.made, now)].filter(Boolean).join(" · "));
+    const acts = node.querySelector(".me-acts"), done = settled.get(e.id), key = done ? "=" + done.text : waits ? JSON.stringify([e.choices, can("choose"), e.changed, e.replaces?.id, e.replaces?.changed]) : "";
     if (acts.dataset.key === key) return;
     acts.dataset.key = key;
     acts.replaceChildren();
@@ -147,15 +153,19 @@ export function mountConsoleView(slot, board) {
   const answers = e => (e.choices || []).map((c, i) => press(c.label, b => answer(b, e, c), i ? "pl-edge" : "pl-main", {"aria-label": c.label + ": " + e.title}));
 
   // ---- one memory
+  // Search can still hold the old wording while the new list is on its way.
+  const keptCopy = answer => entries.find(item => item.id === answer.kept && (!answer.e.replaces || item.changed !== answer.e.replaces.changed));
   function show(e, trigger) {
-    open = e.id;
-    record = e;
-    mode = "";
+    const answered = settled.get(e.id);
+    open = answered?.kept || e.id;
+    record = answered ? keptCopy(answered) : entries.find(item => item.id === open) || e;
+    pending = record ? null : answered;
+    mode = pending ? "answered" : "";
     steps = null;
     side.open(trigger);
     paint();
     paintRecord();
-    past(e.id);
+    if (record) past(open);
   }
   // What happened to a memory, once Marshal has told it.
   function past(id) {
@@ -267,8 +277,15 @@ export function mountConsoleView(slot, board) {
     const host = side.inside, e = record;
     host.replaceChildren();
     if (mode === "new" || mode === "edit") return paintForm(host);
+    if (mode === "answered") return host.append(make("p", "", pending.text));
     if (!e) return;
     const waits = (state.waiting || []).some(w => w.id === e.id);
+    // An answered card stays in place briefly. Only the kept copy has the
+    // version needed for an edit or a deletion.
+    if (!waits && settled.has(e.id) && !entries.some(item => item.id === e.id)) {
+      host.append(make("p", "", settled.get(e.id).text));
+      return;
+    }
     host.append(make("p", "me-state me-is-" + (waits ? "waits" : "confirmed"), waits ? "Waits for your word" : kinds[kindOf(e)][1]), make("h2", "", e.title || "A memory"), make("p", "me-words", e.body || ""));
     if (waits && e.replaces) host.append(make("h3", "", "It takes the place of"), make("p", "me-words", [e.replaces.title, e.replaces.body].filter(Boolean).join("\n")));
     const acts = make("div", "me-do");

@@ -326,13 +326,15 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 	d := newDuo()
 	h := connected(d.Needs)
 	id := ""
+	var started Event
 	ask := func(text string) <-chan Event {
 		m := Message{Conversation: id, Text: text}
 		if id == "" {
 			m.Engine, m.Model, m.Second = "a", "a1", &Voice{Engine: "a", Model: "a2"}
 		}
 		events := h.Take(context.Background(), m)
-		id = until(t, events, VoiceStarted)[0].Conversation
+		started = until(t, events, VoiceStarted)[0]
+		id = started.Conversation
 		return events
 	}
 	events := ask("one")
@@ -356,7 +358,9 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 	events = ask("two")
 	_, _ = d.got(t, "lead a", 2)
 	_, _ = d.got(t, "second a", 2)
-	h.StopOne(id, SeatLead)
+	if !h.StopOneTurn(id, started.Turn, SeatLead) {
+		t.Fatal("lead did not stop")
+	}
 	all = until(t, events, VoiceEnded)
 	if end = all[len(all)-1]; end.Voice != SeatLead || !end.Stopped || end.EndedByMarshal {
 		t.Fatalf("%+v", end)
@@ -371,7 +375,7 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 	events = ask("three")
 	_, _ = d.got(t, "lead a", 3)
 	_, _ = d.got(t, "second a", 3)
-	h.Stop(id)
+	h.StopTurn(id, started.Turn)
 	rest(t, events)
 	if turn := last(t, h, id); turn.State != TurnStopped || turn.SecondReply.State != TurnStopped || turn.SecondReply.EndedByMarshal {
 		t.Fatalf("%+v %+v", turn, turn.SecondReply)

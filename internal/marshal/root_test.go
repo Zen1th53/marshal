@@ -820,5 +820,11 @@ func gitHere(t *testing.T) string {
 	if err != nil {
 		t.Skip("there is no git here")
 	}
+	// On a Mac this one only looks for the real one at each start, which takes longer than most
+	// of what the tests ask of it.
+	const direct = "/Library/Developer/CommandLineTools/usr/bin/git"
+	if _, err := os.Stat(direct); err == nil && git == "/usr/bin/git" {
+		return direct
+	}
 	return git
 }

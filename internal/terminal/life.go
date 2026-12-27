@@ -34,6 +34,21 @@ func (t *turn) hears(k *talk, e Event, now time.Time) {
 	}
 }
 
+const retryWait = "retryWait"
+
+// A followed reply needs a named turn that this window can stop.
+func (w *window) longWait() bool {
+	k := w.main
+	t := k.turn
+	if !w.stoppable(k) || t.stopped || !t.wrote.IsZero() || k.asking() != nil || w.now().Sub(t.since) < 20*time.Second {
+		return false
+	}
+	if b := k.beside; b != nil {
+		return (!t.ended || !b.turn.ended) && b.turn.wrote.IsZero()
+	}
+	return !t.ended
+}
+
 // word is what is happening now.
 func (t *turn) word(k *talk, now time.Time) string {
 	switch {

@@ -113,7 +113,7 @@ func (h *Head) ToolTitle(tool string) string {
 const guideStart = "With these tools you order work in this project for the user: other engines plan, build, review and test it, each beside the user's folder on a branch of its own. "
 const guide = guideStart +
 	"Find the place before changing code. Send every change, even a small one, through the checked work path. Keep project files read-only yourself. Use tree_find and give work_build one head per task and the lookup reference. " + guideEnd
-const guideEnd = "Before a worker starts, the user may be asked with a card; then nothing runs until the user has said Yes. When you have started something, name the engine, the model and the permission mode that the answer tells you. " +
+const guideEnd = "Before a worker starts, the user may be asked with a card; then nothing runs until the user chooses Start. When you have started something, name the engine, the model and the permission mode that the answer tells you. " +
 	"Do exactly what the user ordered and nothing beyond it: never merge, put aside, stop or drop anything that the user did not ask for. " +
 	"Work takes minutes or hours. Starting it returns at once; the user sees it in Marshal's own window. When the user orders several steps, such as build, review and then merge, give them all with the start by its arguments, and do not wait. " +
 	"Work that is to begin after another piece is merged gets that piece's id as after_run and can be ordered at once: for “review it, merge it, then build the next” call work_review with then_merge, and work_build with after_run. " +
@@ -238,13 +238,22 @@ func begun(ctx context.Context, j *job, err error, sentence string) (string, err
 			return "", errors.New(last.Text)
 		}
 		if last.Stopped && last.Text == saidNo {
-			return "The user said No, so nothing was started. Do not order it again unless the user asks for it.", nil
+			return "The user chose Not now, so nothing was started. Do not order it again unless the user asks for it.", nil
 		}
 	case <-time.After(2 * time.Second):
 	case <-ctx.Done():
 	}
-	if j.notAgreed() {
-		sentence = "Nothing has started yet: the user is asked first, with a card that has Yes and No. With the Yes it starts by itself, so do not order it again, do not do it yourself, and do not wait for it. Tell the user that the card waits."
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	switch {
+	case j.terms.ask && !j.agreed:
+		sentence = "Nothing has started yet. Tell the user the worker card offers Start and Not now. Start approves this order. Do not order it again, do it yourself or wait for it."
+	case j.what == "build" && j.ended:
+		sentence = "The worker order has ended. Check work_status for its result."
+	case j.what == "build" && j.paused:
+		sentence = pausedWords
+	case j.what == "build" && j.waits != "":
+		sentence = "The worker is waiting. " + j.waits + " Do not count it as running or order it again."
 	}
 	if j.terms.who != "" {
 		sentence += " Who does it: " + j.terms.who + "."
@@ -585,7 +594,7 @@ func (h *Head) toolWait(ctx context.Context, c tools.Call) (string, error) {
 		case <-time.After(500 * time.Millisecond):
 		case <-end:
 			text, err := h.Digest()
-			return "It still runs.\n" + text, err
+			return "The work has not ended yet.\n" + text, err
 		case <-ctx.Done():
 			return "", ctx.Err()
 		}

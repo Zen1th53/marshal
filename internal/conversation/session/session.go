@@ -11,10 +11,11 @@ import (
 // Choice is the engine a session was opened with. Another one needs another
 // session.
 type Choice struct {
-	Engine  string
-	Account string
-	Model   string
-	Effort  string
+	Revision string // reuse only under the same replay permissions
+	Engine   string
+	Account  string
+	Model    string
+	Effort   string
 }
 
 // Resume is an earlier session of the engine to go on with, or empty. Copy leaves that

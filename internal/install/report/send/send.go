@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -30,40 +31,53 @@ func Address(given string) string {
 	return strings.TrimRight(set, "/")
 }
 
-// Post sends one report. Nothing but the report itself is sent with it.
-func Post(ctx context.Context, address, path string, body []byte) error {
+// Answer is what the server said to a report. Its own words are not in it.
+type Answer struct {
+	Status int           // the HTTP status, or 0 when there was no answer
+	Wait   time.Duration // how long it asks to wait before the next report, or 0
+}
+
+// Taken says that the server has the report.
+func (a Answer) Taken() bool { return a.Status == http.StatusAccepted }
+
+// maxWait is the longest wait that is believed.
+const maxWait = 7 * 24 * time.Hour
+
+// Post sends one report, once. Nothing but the report itself is sent with it.
+func Post(ctx context.Context, address, path string, body []byte) (Answer, error) {
 	if Address(address) != address || address == "" {
-		return errors.New("sending is disabled or the address changed")
+		return Answer{}, errors.New("sending is disabled or the address changed")
 	}
 	u, err := url.Parse(address)
 	if err != nil {
-		return err
+		return Answer{}, err
 	}
 	if u.User != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("invalid report address")
+		return Answer{}, errors.New("invalid report address")
 	}
 	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
 	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
-		return errors.New("the address is not https")
+		return Answer{}, errors.New("the address is not https")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, address+path, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return Answer{}, err
 	}
 	request.Header.Set("Content-Type", "application/json")
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
-		return err
+		return Answer{}, err
 	}
 	defer response.Body.Close()
 	io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
-	if response.StatusCode != http.StatusAccepted { // the only answer of a server that has it
-		return errors.New(response.Status)
+	answer := Answer{Status: response.StatusCode}
+	if seconds, err := strconv.Atoi(response.Header.Get("Retry-After")); err == nil && seconds > 0 && seconds <= int(maxWait/time.Second) {
+		answer.Wait = time.Duration(seconds) * time.Second
 	}
-	return nil
+	return answer, nil
 }
 
 // Write puts a report into a file of its own and returns its path.

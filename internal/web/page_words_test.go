@@ -22,7 +22,7 @@ func TestWaitingOnThePage(t *testing.T) {
 	b.run(`press(document.getElementById("console-composer"), "Send after this reply")`)
 	p.waitFor("a waiting message", func() bool { return p.waits() == "and then this" })
 	feed()
-	b.says(`document.querySelector(".console-delivery").textContent`, "1 message waits", "and then this", "Send now", "Edit", "Remove")
+	b.says(`document.querySelector(".console-delivery").textContent`, "1 message waits until this reply ends", "and then this", "Send now", "Edit", "Remove")
 	b.run(`press(document.querySelector(".console-delivery"), "Send now: and then this")`)
 	if id := <-now; id != "m1" {
 		t.Errorf("%q goes out", id)

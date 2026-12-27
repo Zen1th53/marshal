@@ -1,0 +1,243 @@
+package remember
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/memory/remember/past"
+)
+
+// Exclusions holds fingerprints of earlier wordings and their source turns.
+type Exclusions map[string]bool
+
+// A duplicate or replacement may bring another source for the same fact.
+// Keep every known ID even if one version cannot be traced.
+func (m *Memory) addSources(keys []string, oldest time.Time) bool {
+	if len(keys) == 0 && len(m.Sources) == 0 {
+		return false
+	}
+	earlier := oldest.Before(m.Oldest)
+	if earlier {
+		m.Oldest = oldest
+	}
+	before := len(m.Sources)
+	if before == 0 || len(keys) == 0 {
+		keys = append(slices.Clone(keys), "unknown")
+	}
+	for _, key := range keys {
+		if !slices.Contains(m.Sources, key) {
+			m.Sources = append(m.Sources, key)
+		}
+	}
+	return earlier || before != len(m.Sources)
+}
+
+func sourceKeys(ids []string) []string {
+	var keys []string
+	for _, id := range ids {
+		if strings.TrimSpace(id) == "" {
+			return nil
+		}
+		keys = append(keys, "turn:"+digest(id))
+	}
+	return keys
+}
+
+// Rules collects forgotten sources and the last deletion without a known source.
+type Rules struct {
+	excluded Exclusions
+	unknown  time.Time
+	ids      map[string]bool
+}
+
+// AllowsMemory applies the same source checks to other notes in engine context.
+func (r Rules) AllowsMemory(m Memory) bool {
+	if len(r.ids) == 0 {
+		return true
+	}
+	return !slices.Contains(m.Sources, "unknown") && r.allowsKeys(m.Sources, m.Oldest, m.Title, m.Body)
+}
+
+// Revision changes on Forget and stays stable when the visible list is pruned.
+func (r Rules) Revision() string {
+	if len(r.ids) == 0 {
+		return ""
+	}
+	return digest(strings.Join(slices.Sorted(maps.Keys(r.ids)), ""))
+}
+
+// Allows checks the full lineage and text before an excerpt is cut.
+func (r Rules) Allows(sources []string, oldest time.Time, texts ...string) bool {
+	if len(r.ids) == 0 {
+		return true
+	}
+	return r.allowsKeys(sourceKeys(sources), oldest, texts...)
+}
+
+func (r Rules) allowsKeys(keys []string, oldest time.Time, texts ...string) bool {
+	if len(keys) == 0 || !r.unknown.IsZero() && !oldest.After(r.unknown) {
+		return false
+	}
+	for _, key := range keys {
+		if r.excluded[key] {
+			return false
+		}
+	}
+	for _, text := range texts {
+		if r.excluded.matches(text) {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Rules) merge(id string, at time.Time, saved Exclusions) {
+	r.ids[digest(id)] = true
+	linked := false
+	for key, value := range saved {
+		if value {
+			r.excluded[key] = true
+			linked = linked || strings.HasPrefix(key, "turn:")
+		}
+	}
+	if !linked || saved["unknown"] {
+		if at.IsZero() {
+			at = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+		}
+		if at.After(r.unknown) {
+			r.unknown = at
+		}
+	}
+}
+
+func digest(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+// Keep word pairs, numbers and longer words. A short word counts on its
+// own when it is the whole title, body or reply.
+func scan(text string, visit func(string, bool) bool) bool {
+	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.Is(unicode.So, r)
+	})
+	for i, w := range words {
+		standalone := len(words) == 1 || utf8.RuneCountInString(w) >= 6 || strings.IndexFunc(w, unicode.IsNumber) >= 0
+		if visit(w, standalone) || i > 0 && visit(words[i-1]+" "+w, true) {
+			return true
+		}
+	}
+	return false
+}
+
+func (e Exclusions) add(title, body string) {
+	for _, text := range []string{title, body} {
+		scan(text, func(part string, save bool) bool {
+			if !save {
+				part = "short:" + part
+			}
+			e[digest(part)] = true
+			return false
+		})
+	}
+}
+
+func (m *Memory) record(step past.Step) {
+	var discarded []past.Step
+	m.Past, discarded = past.Add(m.Past, step)
+	if len(discarded) > 0 {
+		m.include(nil, discarded)
+	}
+}
+
+// Retain fingerprints when a replacement or the history limit removes steps.
+func (m *Memory) include(earlier Exclusions, steps []past.Step) {
+	if m.Earlier == nil {
+		m.Earlier = Exclusions{}
+	}
+	maps.Copy(m.Earlier, earlier)
+	for _, s := range steps {
+		m.Earlier.add(s.Title, s.Body)
+	}
+}
+
+func (e Exclusions) matches(text string) bool {
+	return scan(text, func(part string, standalone bool) bool {
+		return e[digest(part)] || standalone && e[digest("short:"+part)]
+	})
+}
+
+// Excluded returns the fingerprints without exposing the removed bodies.
+func (b *Book) Excluded() (Rules, error) {
+	// Read recent deletions first so concurrent pruning cannot skip a record.
+	gone, err := b.Gone()
+	if err != nil {
+		return Rules{}, err
+	}
+	e := Rules{excluded: Exclusions{}, ids: map[string]bool{}}
+	drops := map[string]bool{}
+	for _, g := range gone {
+		if !g.Forgotten {
+			drops[g.ID] = true
+			continue
+		}
+		e.excluded.add(g.Title, "")
+		e.merge(g.ID, g.At, g.Excluded)
+	}
+	records, err := b.Store.List(archiveKind)
+	if err != nil {
+		return Rules{}, errors.New("the earlier exclusions could not be read")
+	}
+	for _, r := range records {
+		if drops[r.Key] {
+			continue
+		}
+		var saved archivedForget
+		if r.Kind != archiveKind || r.Key == "" || json.Unmarshal(r.Bytes, &saved) != nil {
+			return Rules{}, errDamagedGone
+		}
+		if saved.Excluded == nil {
+			// Older archives contain only fingerprints and can include drops.
+			if json.Unmarshal(r.Bytes, &saved.Excluded) != nil || saved.Excluded == nil {
+				return Rules{}, errDamagedGone
+			}
+			saved.At = r.Time
+		} else if saved.At.IsZero() {
+			return Rules{}, errDamagedGone
+		}
+		e.merge(r.Key, saved.At, saved.Excluded)
+	}
+	return e, nil
+}
+
+// Keep the deletion time inside the record even in stores without timestamps.
+type archivedForget struct {
+	At       time.Time  `json:"forgottenAt"`
+	Excluded Exclusions `json:"excluded"`
+}
+
+const archiveKind = "memory-excluded"
+
+func (b *Book) archive(old past.Gone) error {
+	if !old.Forgotten {
+		return b.Store.Delete(archiveKind, old.ID)
+	}
+	e := Exclusions(old.Excluded)
+	if e == nil {
+		e = Exclusions{}
+	}
+	e.add(old.Title, "")
+	data, err := json.Marshal(archivedForget{At: old.At, Excluded: e})
+	if err != nil {
+		return err
+	}
+	return b.Store.Put(Record{Kind: archiveKind, Key: old.ID, Bytes: data, Time: old.At})
+}

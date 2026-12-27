@@ -163,3 +163,71 @@ func TestRestingLine(t *testing.T) {
 		t.Errorf("%+v %q", m, w.state(k))
 	}
 }
+
+func TestWorkerClockAfterBranchWait(t *testing.T) {
+	c := newCrew()
+	const wait = "Waits until the work on this branch is merged or put aside."
+	c.jobs[0].Waits = wait
+	_, needs := c.needs()
+	s := c.sit(t, needs)
+	s.tap("[ A worker waits ]")
+	s.sees(wait)
+	s.pass(17 * time.Minute)
+	start := s.clock
+	s.pass(3 * time.Second)
+	c.change(func() {
+		c.jobs[0].Waits = ""
+		c.jobs[0].Started = start
+		c.runs[0].Started = start
+	})
+	s.gone(wait)
+	s.sees("  3 s")
+}
+
+func TestWaitingWorkerHasNoWorkClock(t *testing.T) {
+	c := newCrew()
+	c.jobs[0].Waits = "Waits for a free place."
+	c.jobs[0].Started = time.Date(2026, 1, 5, 13, 45, 0, 0, time.Local)
+	_, needs := c.needs()
+	s := c.sit(t, needs)
+	s.tap("[ A worker waits ]")
+	s.sees("Waits for a free place.")
+	if strings.Contains(s.glass.text(), "1021 s") {
+		t.Fatal("a waiting worker shows elapsed work")
+	}
+}
+
+func TestWorkerClockAfterPause(t *testing.T) {
+	c := newCrew()
+	c.jobs[0].Started = time.Date(2026, 1, 5, 14, 1, 57, 0, time.Local)
+	_, needs := c.needs()
+	s := c.sit(t, needs)
+	s.tap("[ 1 at work ]")
+	s.sees("  4 s")
+	s.tap("[ Pause it ]")
+	s.sees("[ Let it go on ]")
+	s.pass(17 * time.Minute)
+	s.tap("[ Let it go on ]")
+	s.sees("[ Pause it ]")
+	s.sees("  5 s")
+}
+
+func TestReplyClockAfterQuestion(t *testing.T) {
+	w, needs := newWorld("garden")
+	s := sit(t, needs)
+	defer close(w.stream)
+	s.sees("Engine One Large high")
+	s.press("Write the list")
+	s.tap("[ Send ]")
+	<-w.sent
+	s.pass(2 * time.Second)
+	w.stream <- Event{Kind: Question, QuestionID: "q", Text: "Save the list?",
+		Choices: []QuestionChoice{{ID: "yes", Label: "Save it"}}}
+	s.sees("[ Save it ]")
+	s.pass(17 * time.Minute)
+	s.tap("[ Save it ]")
+	s.sees("✓ Save it")
+	s.pass(time.Second)
+	w.stream <- Event{Kind: Thinking, On: true, Text: "Saving"}
+	s.sees("Thinking  3 s")
+}

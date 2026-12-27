@@ -1,6 +1,7 @@
 package install
 
 import (
+	"encoding/json"
 	"net/url"
 	"os"
 	"strings"
@@ -79,5 +80,46 @@ func TestCrashIsAmongTheEarlierReports(t *testing.T) {
 	h.AnswerCrash(t.Context(), q.ID, "once")
 	if all := h.EarlierReports(); len(all) != 1 || !all[0].Sent || all[0].About == "" {
 		t.Errorf("earlier reports: %+v", all)
+	}
+}
+
+// Signs that nobody can see go out of the words, and a blank line can be left where
+// they stood.
+func TestReportBeginsWithItsFirstWords(t *testing.T) {
+	h, _, got := connected(t, new(string))
+	d, err := h.PrepareReportWithContact("\x00\n \x1b[31m\x1b[0m\nThe window stays empty\nand white\n\x07\n", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := h.SendBugReport(t.Context(), d.ID); !o.Sent {
+		t.Fatalf("outcome %+v", o)
+	}
+	var body struct{ Summary, Details string }
+	if err := json.Unmarshal([]byte((*got)[0].body), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Summary != "The window stays empty" || body.Details != "The window stays empty\nand white" || d.Fields[0].Value != body.Details {
+		t.Errorf("shown %q, sent %+v", d.Fields[0].Value, body)
+	}
+}
+
+func TestReportWithoutVisibleWordsStaysHere(t *testing.T) {
+	h, n, got := connected(t, new(string))
+	for _, words := range []string{"\x00", "\x1b[31m\x1b[0m\n\x07", " \u202e \n\t"} {
+		d, err := h.PrepareReportWithContact(words, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range []Outcome{h.SendBugReport(t.Context(), d.ID), h.KeepBugReport(d.ID)} {
+			if o.Sent || o.File != "" || o.Sentence != "Write what happened first." {
+				t.Errorf("%q: %+v", words, o)
+			}
+		}
+		if _, _, err := h.BugReportFile(d.ID); err == nil {
+			t.Errorf("%q was given out", words)
+		}
+	}
+	if files, _ := os.ReadDir(n.Folder); len(*got) != 0 || len(files) != 0 {
+		t.Errorf("%d sent, %d files", len(*got), len(files))
 	}
 }

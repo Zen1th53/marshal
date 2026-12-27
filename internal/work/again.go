@@ -56,6 +56,7 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 		o.Terms.Exact, o.Terms.Mode = k.Terms.Exact, cmp.Or(k.Mode, k.Terms.Mode) // it stays as it was
 	}
 	o.Terms = o.Terms.in(o.Mode)
+	o.Terms.conversation = cmp.Or(k.Conversation, o.Terms.conversation)
 	if k.Branch == "" && k.From != "" {
 		// It was to go on with earlier work and never began, so that is still to do.
 		o.Mode = o.Terms.Mode // not that of the run before
@@ -63,7 +64,7 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 		o.Findings, o.Solve = o.Findings || k.AskFindings, o.Solve || k.AskSolve
 		return h.retry(ctx, o, chat, seen)
 	}
-	order := BuildOrder{Task: k.Task, Engine: o.Engine, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, Terms: o.Terms, same: o.Same, account: o.Account}
+	order := BuildOrder{Origin: k.Origin, Task: k.Task, Engine: o.Engine, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, Terms: o.Terms, same: o.Same, account: o.Account}
 	if k.State == RunStopped {
 		order.AfterRun = k.AfterRun // else what it waited for will not come any more
 	}
@@ -73,6 +74,9 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 	note := strings.TrimSpace(o.Note)
 	merged := k.State == RunAccepted
 	told := rework.Told{Merged: merged, CutOff: !merged && (k.State == RunStopped || k.State == RunFailed), Report: k.Report, Note: note}
+	if k.State == RunFailed && len(k.Join) > 0 {
+		told.Refusal = k.Why
+	}
 	if o.Findings {
 		told.Findings = found(k.Run)
 		if len(told.Findings) == 0 && note == "" {

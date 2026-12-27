@@ -66,7 +66,7 @@ func TestAMemoryThatReplacesAnother(t *testing.T) {
 	b := newBrowser(t)
 	b.section("memory", "console-memory.js")
 	b.run(`show({memory: {ready: true, version: 1, can: {choose: true}, waiting: [{id: "2", title: "Use tabs", body: "New", kind: "decision", replaces: {id: "1", title: "Use spaces", body: "Old"}, choices: [{id: "keep", label: "Keep"}]}]}})`)
-	b.says("slot.textContent", "takes the place of “Use spaces”")
+	b.says("slot.textContent", "takes the place of “Use spaces”", "Old")
 	b.calm()
 }
 

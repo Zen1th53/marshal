@@ -151,7 +151,7 @@ func TestConnectingIsStopped(t *testing.T) {
 		t.Fatal(why)
 	}
 	k = w.later("the job", "counter", func(k web.Run) bool { return k.Joining })
-	if on := w.onGlass(k); len(on.Connections) != 0 || k.JoinID != "" || k.Join != "" {
+	if on := w.onGlass(k); !on.Joining || len(on.Connections) != 0 || k.JoinID != "" || k.Join != "" {
 		t.Fatalf("asked while an engine writes it: %+v %+v", on.Connections, k)
 	}
 	w.p.until("that the page knows it and offers no Accept", rawHas(`"joining":true`))
@@ -159,7 +159,7 @@ func TestConnectingIsStopped(t *testing.T) {
 		w.r.needsOfTerminal(nil).Work.StopJob(j.ID)
 	}
 	k = w.later("the question again", "counter", asksAgain)
-	if k.Joining {
+	if k.Joining || w.onGlass(k).Joining {
 		t.Fatalf("still written: %+v", k)
 	}
 	w.p.until("the same on the page", func(f frame) bool { return !rawHas(`"joining":true`)(f) && rawHas(`"joining":false`)(f) })

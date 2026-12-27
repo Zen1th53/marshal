@@ -10,6 +10,15 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/workers"
 )
 
+const repairFirst = "In Tasks, choose Go on to send the work back for repair, or choose Decline."
+
+func (k kept) failedJoin() error {
+	if k.State == RunFailed && len(k.Join) > 0 {
+		return errors.New(strings.TrimSpace(k.Why + " " + repairFirst))
+	}
+	return nil
+}
+
 // JoinTreeAt starts a connection only for the Run.Decision shown by the window.
 func (h *Head) JoinTreeAt(ctx context.Context, run, decision string) <-chan Event {
 	if decision == "" {
@@ -22,6 +31,9 @@ func (h *Head) JoinTreeAt(ctx context.Context, run, decision string) <-chan Even
 	if k.decision() != decision {
 		return refuse(staleDecision.Error())
 	}
+	if k.State == RunFailed {
+		return refuse(repairFirst)
+	}
 	if len(k.Join) == 0 || k.Commit == "" || k.Scope.Folder == "" || k.State == RunAccepted || k.State == RunDeclined || k.JoinJob != "" || k.ConnectBranch != nil && !*k.ConnectBranch {
 		return refuse("There is no branch waiting to be connected.")
 	}
@@ -30,7 +42,7 @@ func (h *Head) JoinTreeAt(ctx context.Context, run, decision string) <-chan Even
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		k.JoinJob, k.ConnectBranch = j.id, new(true)
-		joined, last := h.prepareJoin(ctx, j, k)
+		joined, last := h.prepareJoin(ctx, j, &k)
 		if ctx.Err() != nil {
 			joined = ""
 			last = Event{Kind: Finished, Stopped: true}
@@ -68,7 +80,20 @@ func (h *Head) UndoJoin(run, decision string) error {
 }
 
 func (k *kept) clearJoin() {
-	k.JoinJob, k.Joined, k.ConnectBranch = "", "", nil
+	k.JoinJob, k.Joined, k.JoinBase, k.ConnectBranch = "", "", "", nil
+	k.checkReview()
+}
+
+// A review of a different connection cannot authorize an automatic merge.
+func (k *kept) checkReview() {
+	if k.Review == nil || k.ReviewJoin == k.Joined {
+		return
+	}
+	k.Review, k.ReviewTip, k.ReviewJoin = nil, "", ""
+	if !k.Reviewing {
+		k.ReviewID = ""
+	}
+	k.ReviewWhy = "The review covered an earlier version of the work."
 }
 
 // A replacement is recorded on another run. Call under the project lock.
@@ -91,25 +116,32 @@ func (h *Head) setJoin(k kept, jobID, result string) error {
 		return err
 	}
 	defer unlock()
-	if jobID != "" && k.JoinJob == "" {
+	if jobID != "" {
 		if err := h.checkReplacement(k.ID); err != nil {
 			return err
 		}
 	}
 	return h.updateRun(k.ID, func(now *kept) error {
+		// The click checks the full decision. Publishing the same job can
+		// cross a review, but never an undo or a change of source or place.
+		if k.JoinJob != "" {
+			k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin = now.ReviewID, now.Reviewing, now.ReviewTip, now.ReviewJoin
+		}
 		if now.decision() != k.decision() || now.State == RunAccepted || now.State == RunDeclined || now.PendingSource != "" {
 			return staleDecision
 		}
 		if jobID == "" {
 			now.clearJoin()
 		} else {
+			now.JoinBase = k.JoinBase
 			now.JoinJob, now.Joined, now.ConnectBranch = jobID, result, new(true)
+			now.checkReview()
 		}
 		return nil
 	})
 }
 
-func (h *Head) prepareJoin(ctx context.Context, j *job, k kept) (string, Event) {
+func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept) (string, Event) {
 	fail := func(err error) (string, Event) { return "", Event{Kind: Failed, Text: err.Error()} }
 	held, _, err := h.tree()
 	if err != nil {
@@ -127,6 +159,20 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k kept) (string, Event) 
 	if err != nil || tip != k.Commit {
 		return fail(deliver.SourceChanged)
 	}
+	into, err := deliver.Into(ctx, deliver.Git(git), k.Top, k.Into)
+	if err != nil {
+		return fail(err)
+	}
+	k.JoinBase, err = deliver.Tip(ctx, deliver.Git(git), k.Top, into)
+	if err != nil {
+		return fail(err)
+	}
+	if k.JoinBase != k.Base {
+		tip, err = deliver.Combine(ctx, deliver.Git(git), k.Top, into, k.Branch, k.Task.Title, k.JoinBase, tip)
+		if err != nil {
+			return fail(err)
+		}
+	}
 	h.folders.Lock()
 	f, err := h.workers.Show(ctx, workers.Place{Top: k.Top, Sub: k.Sub}, j.id, tip)
 	h.folders.Unlock()
@@ -140,8 +186,8 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k kept) (string, Event) 
 	if err != nil {
 		return fail(err)
 	}
-	message := "Connect the branch at " + k.Scope.Folder + " to existing code. Edit only the named existing files outside that branch, in this copy. Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(k.Join, "\n")
-	_, last := h.converse(ctx, j, Worker, f.Work, choice, k.Language, Message{Text: message})
+	message := "Connect the branch at " + k.Scope.Folder + " to existing code in this copy. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(k.Join, "\n")
+	_, last := h.converse(ctx, j, Worker, f.Work, choice, h.replyLanguage(k.Language), Message{Text: message})
 	if last.Kind != Finished || last.Stopped || ctx.Err() != nil {
 		return "", last
 	}
@@ -149,10 +195,10 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k kept) (string, Event) 
 	if err != nil {
 		return fail(err)
 	}
-	if err = h.checkJoin(ctx, k, tip, joined); err != nil {
+	if err = h.checkJoin(ctx, *k, tip, joined); err != nil {
 		return fail(err)
 	}
-	unclear, err := h.needs.CheckTree(ctx, TreeChange{Scope: k.Scope, Repository: k.Top, Sub: k.Sub, Base: k.Base, BeforeJoin: tip, Result: joined, Joining: true})
+	unclear, err := h.needs.CheckTree(ctx, TreeChange{Scope: k.Scope, Repository: k.Top, Sub: k.Sub, Base: k.JoinBase, BeforeJoin: tip, Result: joined, Joining: true})
 	if err != nil {
 		return fail(err)
 	}

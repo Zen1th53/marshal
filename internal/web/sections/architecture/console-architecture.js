@@ -1012,7 +1012,7 @@ export function architecture(root, actions = {}) {
     foot = element("div", null, { class: "ca-foot" });
     stage.append(svg, small, peek);
     field.append(stage, foot);
-    drawFoot();
+    drawFoot(layout);
     inspector = element("aside", null, { "aria-label": "Component details", "aria-live": "polite" });
     if (typeof ResizeObserver === "function") {
       let size = "";
@@ -1037,13 +1037,14 @@ export function architecture(root, actions = {}) {
     for (const edge of layout.edges || []) {
       const d = softPath(edge.points), connection = ends(edge.id);
       const wire = shape("path", { d, "marker-end": "url(#" + arrow + ")" });
+      if (connection?.stated) wire.setAttribute("stroke-dasharray", "2 4");
       if (!connection) wire.append(shape("title", {}, edge.caption || edge.id));
       const edgeProblems = !logic && connection ? problemsOf(edge.id) : [];
       const g = shape("g", {
         class: "ca-edge", style: "--at:" + (edge.points[0][0] / later * 8 + 2).toFixed(1),
         "data-change": connection && !logic && changeOf(edge.id) || "",
         "data-problem": edgeProblems.length ? worstSeverity(edgeProblems) : "",
-        "aria-label": connection ? nameOf(connection.from) + " to " + nameOf(connection.to) : edge.caption || edge.id
+        "aria-label": connection ? nameOf(connection.from) + " to " + nameOf(connection.to) + (connection.stated ? ", added by the engine" : "") : edge.caption || edge.id
       });
       // A thin line is hard to hit: a wide one, unseen, takes the press.
       const hit = shape("path", { d, class: "ca-hit" });
@@ -1217,7 +1218,7 @@ export function architecture(root, actions = {}) {
     canvas.setAttribute("data-layers", logic ? "edges" : on.join(" "));
     canvas.setAttribute("data-edges", logic || on.includes("edges") ? "all" : "linked");
   }
-  function drawFoot() {
+  function drawFoot(layout) {
     paintLayers();
     const row = element("div", null, { class: "ca-layers", role: "group", "aria-label": "Shown on the map" });
     const there = { logic: [...diagrams.keys()].some(id => logicLinksOf(id).length), functions: hasFunctions(), problems: allProblems().length, changes: changedParts().length };
@@ -1242,6 +1243,7 @@ export function architecture(root, actions = {}) {
       item.onpointerleave = () => { if (pointed) look(""); };
       row.append(item);
     }
+    if (!logic && layout.edges?.some(edge => ends(edge.id)?.stated)) row.append(element("small", "The engine added the dotted lines."));
     const area = button("Pick an area", () => { framing = !framing; frameMode(); }, { "aria-label": "Pick an area", title: "Draw a frame around the parts you mean", "aria-pressed": String(framing), class: "ca-layer ca-area" });
     const hint = element("p", null, { class: "ca-hint" });
     foot.append(row, hint, area);
@@ -1511,7 +1513,8 @@ export function architecture(root, actions = {}) {
   // goes with the revision of the map that is on screen.
   function askButton(host, label, place, text = "Ask the Marshal about this", cls = "ca-ask", words = "") {
     if (!live.canAsk || !actions.ask || !place) return;
-    const item = button(null, event => actions.ask({ parts: [], lines: [], ...place, name: label, words }, event.currentTarget),
+    const item = button(null, event => actions.ask({ parts: [], lines: [], ...place, name: label, words }, event.currentTarget,
+      place.kind === "part" && !words ? besideWords.get(place.id) : ""),
       { "aria-label": text + ": " + label, title: "It goes with your next message", class: cls });
     const icon = shape("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", class: "ca-icon" });
     icon.append(shape("path", { d: "M2.500 3.500h11v7.500H7L4 13.500V11H2.500z" }));

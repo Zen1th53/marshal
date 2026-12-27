@@ -71,7 +71,7 @@ func TestAMemoryIsAnsweredOnTheCard(t *testing.T) {
 				return nil, nil
 			}
 			return []web.Candidate{{Memory: web.Memory{ID: "m1", Title: "Shipping", Body: "We ship on Mondays.", Changed: changed},
-				Choices: []web.MemoryChoice{{ID: "keep", Label: "Keep"}, {ID: "drop", Label: "Drop"}}, Replaces: &web.Memory{ID: "old", Title: "Old days", Changed: changed.Add(-time.Hour)}}}, nil
+				Choices: []web.MemoryChoice{{ID: "keep", Label: "Keep"}, {ID: "drop", Label: "Drop"}}, Replaces: &web.Memory{ID: "old", Title: "Old days", Body: "We ship on Fridays.", Changed: changed.Add(-time.Hour)}}}, nil
 		},
 		ChooseSeen: func(id, choice string, seen time.Time, target string, targetSeen time.Time) error {
 			if target != "old" || !targetSeen.Equal(changed.Add(-time.Hour)) {
@@ -90,7 +90,7 @@ func TestAMemoryIsAnsweredOnTheCard(t *testing.T) {
 	b.module("cards", "console-waits.js")
 	b.run(`globalThis.host = document.createElement("div"); document.body.append(host); globalThis.sent = null;
 		cards.mountWaits(host, () => {}, (b, wait, choice) => { sent = {id: wait.id, choice: choice.id, seen: wait.seen, target: wait.target, targetSeen: wait.targetSeen}; }).update(` + p.text("/api/board") + `.waits)`)
-	b.says(`host.textContent`, "Shipping", "We ship on Mondays.", "takes the place of “Old days”", "Keep", "Drop", "Open Memory")
+	b.says(`host.textContent`, "Shipping", "We ship on Mondays.", "takes the place of “Old days”", "We ship on Fridays.", "Keep", "Drop", "Open Memory")
 	b.run(`press(host, "Keep")`)
 	var answer fields
 	if err := json.Unmarshal([]byte(b.says(`JSON.stringify(sent)`)), &answer); err != nil {

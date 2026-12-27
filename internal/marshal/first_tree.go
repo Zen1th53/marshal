@@ -53,12 +53,14 @@ func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan co
 	}
 	turn := c.Turns[len(c.Turns)-1]
 	first := firstWork{Message: conversation.Message{Conversation: t.conversation, Text: turn.Text, Files: turn.Files,
-		Engine: turn.Engine, Model: turn.Model, Effort: turn.Effort, PermissionMode: turn.PermissionMode, Second: turn.Second, Who: turn.Who}}
+		Engine: turn.Engine, Model: turn.Model, Effort: turn.Effort, PermissionMode: turn.PermissionMode, Second: turn.Second, Who: turn.Who, Sources: []string{turn.ID}}}
 	var before firstWork
 	changed := false
 	if there, _ := r.keptTree(treeFirst, &before); there {
-		if _, err := r.mapped.TreePlan(); err == nil { // the request is still the first one, with what was said since
+		_, err := r.mapped.TreePlan()
+		if from := before.Message.Sources; err == nil && r.replayFor("").Check(from, oldestOf(from), before.Message.Text, "") { // the request is still the first one, with what was said since
 			changed = true
+			first.Message.Sources = append(first.Message.Sources, from...)
 			first.Message.Text = before.Message.Text + "\n\n" + turn.Text
 			first.Message.Files = append(before.Message.Files, turn.Files...)
 		}

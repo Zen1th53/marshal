@@ -44,7 +44,10 @@ func (h *Head) Since(told Told, conversation string, limit int) (text string, no
 		}
 		news.Kept = append(news.Kept, m)
 		if knew && before.title != m.Title {
-			news.Renamed = append(news.Renamed, recall.Renamed{Old: before.title, New: m.Title})
+			// The cursor holds only the old title, without its sources.
+			if allow, bad := h.ConversationFilter(); bad == nil && allow(conversation, before.title) {
+				news.Renamed = append(news.Renamed, recall.Renamed{Old: before.title, New: m.Title})
+			}
 		}
 	}
 	for _, g := range gone {
@@ -54,10 +57,10 @@ func (h *Head) Since(told Told, conversation string, limit int) (text string, no
 		here := conversation != "" && g.Conversation == conversation
 		switch {
 		case told.gone[g.ID]:
-		case g.Kept && (knew || here):
-			news.Gone = append(news.Gone, g.Title)
-		case !g.Kept && here:
-			news.Refused = append(news.Refused, g.Title)
+		case g.Forgotten && (knew || here):
+			news.Gone = true
+		case !g.Forgotten && here:
+			news.Refused = true
 		}
 	}
 	if badGone != nil { // what could not be read this time is not new the next time
@@ -73,7 +76,7 @@ func (h *Head) Since(told Told, conversation string, limit int) (text string, no
 		}
 	}
 	text, left := news.Tell(limit)
-	if text == "" && (len(news.Kept) > 0 || len(news.Gone) > 0 || len(news.Refused) > 0 || news.Emptied) {
+	if text == "" && (len(news.Kept) > 0 || news.Gone || news.Refused || news.Emptied) {
 		return "", told, err
 	}
 	for _, m := range left {

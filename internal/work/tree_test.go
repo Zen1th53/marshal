@@ -132,13 +132,15 @@ func TestConcurrentAdmission(t *testing.T) {
 
 func TestShopPlanAndChat(t *testing.T) {
 	n := shop(t)
+	n.ReplyLanguage = func() string { return "Answer in Russian." }
 	n.Conversation = func(string) (Conversation, bool) { return Conversation{}, false }
 	answer := "Task: Sign in\nHead: accounts\nDo: sign in\nTask: Pay\nHead: orders\nDo: pay"
 	n.Engine = Engine{
 		OpenFor: func(context.Context, Opening) (Session, error) { return "planner", nil },
 		Close:   func(Session) {},
 		Send: func(_ context.Context, _ Session, m Message) <-chan Event {
-			if !strings.Contains(m.Text, "Keep old code in place.") || !strings.Contains(m.Text, "exactly one head") {
+			checkReplyLanguage(t, m.Text)
+			if strings.HasPrefix(m.Text, "You plan") && (!strings.Contains(m.Text, "Keep old code in place.") || !strings.Contains(m.Text, "exactly one head")) {
 				t.Error(m.Text)
 			}
 			ch := make(chan Event, 2)
@@ -153,12 +155,25 @@ func TestShopPlanAndChat(t *testing.T) {
 	defer h.Close()
 	run := func() Event {
 		var last Event
-		for last = range h.Plan(t.Context(), PlanOrder{Text: "Open a shop", Engine: EngineChoice{Engine: "test"}, Reference: "selection"}) {
+		for last = range h.Plan(t.Context(), PlanOrder{Text: "Open the shop with a catalog", Engine: EngineChoice{Engine: "test"}, Reference: "selection"}) {
 		}
 		return last
 	}
 	if last := run(); last.Kind != Finished {
 		t.Fatal(last)
+	}
+	choice := EngineChoice{Engine: "test"}
+	answer = "Use a catalog."
+	for last := range h.Design(t.Context(), PlanOrder{Text: "Open the shop with a catalog", Engine: choice}) {
+		if last.Kind == Failed {
+			t.Fatal(last)
+		}
+	}
+	answer = "No findings."
+	for last := range h.ReviewPlan(t.Context(), choice, Mode{}) {
+		if last.Kind == Failed {
+			t.Fatal(last)
+		}
 	}
 	for _, answer = range []string{"Task: Missing", "Task: Both\nHead: orders\nHead: accounts", "Task: Bad\nHead: ../orders"} {
 		if run().Kind != Failed {
@@ -181,6 +196,7 @@ func TestShopPlanAndChat(t *testing.T) {
 
 func TestShopWorkerMessages(t *testing.T) {
 	n := shop(t)
+	n.ReplyLanguage = func() string { return "Answer in Russian." }
 	h := New()
 	var sent []string
 	n.OpenWorker = func(_ context.Context, o Opening, b TreeHead) (Session, error) {
@@ -206,7 +222,7 @@ func TestShopWorkerMessages(t *testing.T) {
 	for _, old := range []earlier{{}, {key: "session", text: "Open again"}} {
 		j := &job{about: about{what: "build"}, scope: scope, grown: make(chan struct{}), heard: time.Now()}
 		j.words = []said{{text: "One more"}}
-		_, last := h.converseFrom(t.Context(), j, old, Worker, n.Folder, EngineChoice{}, language.Language{}, Message{Text: "Fresh"})
+		_, last := h.converseFrom(t.Context(), j, old, Worker, n.Folder, EngineChoice{}, h.replyLanguage(language.Of("Open the shop with a catalog")), Message{Text: "Fresh"})
 		if last.Kind != Finished {
 			t.Fatal(last)
 		}
@@ -215,7 +231,8 @@ func TestShopWorkerMessages(t *testing.T) {
 		t.Fatal(sent)
 	}
 	for _, m := range sent {
-		if !strings.Contains(m, "Your branch starts at orders. Read its card, if it has one. Revision 4 (shop).") || !strings.Contains(m, "Import only your direct children") {
+		checkReplyLanguage(t, m)
+		if !strings.Contains(m, "Your branch starts at orders. Read its card, if it has one. Revision 4 (shop).") || !strings.Contains(m, "Import only your direct children") || !strings.Contains(m, "add or update node.json") {
 			t.Error(m)
 		}
 	}
@@ -224,15 +241,34 @@ func TestShopWorkerMessages(t *testing.T) {
 	}
 }
 
+func connectionGit(t *testing.T, files ...string) func(context.Context, string, ...string) (string, string, int) {
+	return func(_ context.Context, _ string, args ...string) (string, string, int) {
+		switch args[0] {
+		case "merge-tree":
+			if args[2] == "combined" && args[3] == "prepared" {
+				return "applied", "", 0
+			}
+		case "commit-tree":
+			if args[1] == "applied" && args[3] == "combined" {
+				return "joined", "", 0
+			}
+		case "diff-tree":
+			if args[len(args)-2] == "combined" && args[len(args)-1] == "joined" {
+				var out string
+				for _, file := range files {
+					out += "M\x00" + file + "\x00"
+				}
+				return out, "", 0
+			}
+		}
+		t.Fatalf("unexpected connection step %v", args)
+		return "", "", 1
+	}
+}
+
 func TestCombinedTreeBeforeDelivery(t *testing.T) {
 	n := shop(t)
 	outside := errors.New("The worker changed accounts outside orders.")
-	n.JoinTree = func(_ context.Context, c TreeChange, requests []string) (string, error) {
-		if c.Result != "combined" || len(requests) != 2 || requests[0] != "card" || requests[1] != "entry" {
-			t.Fatal(c, requests)
-		}
-		return "joined", nil
-	}
 	n.CheckTree = func(_ context.Context, c TreeChange) (string, error) {
 		if c.Scope.Folder != "src/orders" || !c.Joining || c.Base != "target" || c.BeforeJoin != "combined" || c.Result != "joined" {
 			t.Error(c)
@@ -242,7 +278,8 @@ func TestCombinedTreeBeforeDelivery(t *testing.T) {
 	h := New()
 	h.Connect(n)
 	defer h.Close()
-	k := kept{Run: Run{Join: []string{"card", "entry"}}, ConnectBranch: new(true), Scope: TreeHead{Folder: "src/orders"}}
+	h.workers.Git = connectionGit(t, "card", "entry")
+	k := kept{Joined: "prepared", Run: Run{Join: []string{"card", "entry"}}, ConnectBranch: new(true), Scope: TreeHead{Folder: "src/orders"}}
 	git := func(_ context.Context, _ string, args ...string) (string, string, int) {
 		switch args[0] {
 		case "rev-parse":
@@ -262,7 +299,7 @@ func TestCombinedTreeBeforeDelivery(t *testing.T) {
 		}
 	}
 	_, err := deliver.Merge(t.Context(), git, n.Folder, "work", "main", "Join", "worker", func(base, result string) (string, error) { return h.checkedTree(t.Context(), &k, base, result, true) })
-	if !errors.Is(err, outside) {
+	if !errors.Is(err, outside) || len(k.Join) != 2 || k.Join[0] != "card" || k.Join[1] != "entry" {
 		t.Fatal(err)
 	}
 }
@@ -388,12 +425,6 @@ func TestChoosePlaceAfterRefusal(t *testing.T) {
 func TestEntryChoice(t *testing.T) {
 	for _, connect := range []bool{false, true} {
 		n := shop(t)
-		n.JoinTree = func(_ context.Context, c TreeChange, lines []string) (string, error) {
-			if !connect || len(lines) != 1 || lines[0] != "main.go calls orders" {
-				t.Fatal(lines)
-			}
-			return "connected", nil
-		}
 		h := New()
 		h.Connect(n)
 		defer h.Close()
@@ -419,9 +450,17 @@ func TestEntryChoice(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if len(saved.Join) != 1 || saved.Join[0] != "main.go calls orders" || saved.ConnectBranch == nil || *saved.ConnectBranch != connect {
+			t.Fatal("wrong saved request", saved.Join)
+		}
 		want := "combined"
 		if connect {
-			want = "connected"
+			if _, err := h.checkedTree(t.Context(), &saved, "target", "combined", true); err == nil {
+				t.Fatal("accepted a connection without a prepared result")
+			}
+			h.workers.Git = connectionGit(t, "main.go")
+			saved.Joined = "prepared"
+			want = "joined"
 		}
 		if got, err := h.checkedTree(t.Context(), &saved, "target", "combined", true); err != nil || got != want {
 			t.Fatal(got, err)
@@ -488,16 +527,68 @@ func TestPostponedBranchAndWithdrawnQuestion(t *testing.T) {
 }
 
 func TestConnectBeforeDelivery(t *testing.T) {
+	playConnection(t, "src/orders", "main.go", "calls orders", "M")
+}
+
+func TestReviewEndsDuringConnection(t *testing.T) {
+	playConnection(t, "src/catalog", "src/main.go", "display catalog.List", "M")
+}
+
+func TestConnectCards(t *testing.T) {
+	t.Run("root", func(t *testing.T) {
+		playConnection(t, "src", "src/node.json", `add "imports": ["catalog"] to the root card`, "M")
+	})
+	t.Run("parent", func(t *testing.T) {
+		playConnection(t, "site/give_discount_ten", "site/node.json", "add child give_discount_ten", "A")
+	})
+}
+
+func playConnection(t *testing.T, folder, path, change, status string) {
+	request := path + " " + change
+	base, before := "target", "worker"
+	content := "connected"
+	if path == "main.go" {
+		base, before = "old", "preview"
+		content = "basket and orders"
+	}
+	switch path {
+	case "src/node.json":
+		content = `{"imports":["catalog"]}`
+	case "site/node.json":
+		content = `{"children":["give_discount_ten"]}`
+	}
 	n := shop(t)
+	n.ReplyLanguage = func() string { return "Answer in Russian." }
 	h := New()
+	review := func() Event {
+		var last Event
+		for last = range h.Review(t.Context(), ReviewOrder{Run: "pay", Engine: EngineChoice{Engine: "played"}}) {
+		}
+		return last
+	}
+	during := path == "src/main.go"
 	n.Engine = Engine{
 		OpenFor: func(_ context.Context, o Opening) (Session, error) {
+			if o.Role == Reviewer {
+				return Reviewer, nil
+			}
 			if o.Role != Worker || o.Engine.Engine != "played" || o.Folder == n.Folder {
 				t.Error(o)
 			}
 			return o.Folder, nil
 		},
 		Send: func(_ context.Context, s Session, m Message) <-chan Event {
+			checkReplyLanguage(t, m.Text)
+			if s == Reviewer {
+				if strings.Contains(m.Text, "+catalog.List()") && (!strings.Contains(m.Text, "authorized connection") || !strings.Contains(m.Text, "src/main.go")) {
+					t.Error("review attributes the root edit to the catalog worker")
+				}
+				ch := make(chan Event, 2)
+				ch <- Event{Kind: TextPiece, Text: "No findings."}
+				ch <- Event{Kind: Finished}
+				close(ch)
+				return ch
+			}
 			if !h.folders.TryLock() {
 				t.Error("folder lock held")
 			} else {
@@ -509,10 +600,24 @@ func TestConnectBeforeDelivery(t *testing.T) {
 			} else {
 				unlock()
 			}
-			if !strings.Contains(m.Text, "main.go calls orders") {
+			if !strings.Contains(m.Text, request) || !strings.Contains(m.Text, "add or update node.json") {
 				t.Error(m.Text)
 			}
-			put(t, s.(string), "main.go", "connected")
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(s.(string), path)), 0700); err != nil {
+				t.Error(err)
+			}
+			if path == "main.go" {
+				if data, err := os.ReadFile(filepath.Join(s.(string), path)); err != nil || string(data) != "basket" {
+					t.Error("missing accepted basket connection", string(data), err)
+				}
+			}
+			put(t, s.(string), path, content)
+			if during {
+				during = false
+				if last := review(); last.Kind != Finished {
+					t.Error(last)
+				}
+			}
 			ch := make(chan Event, 1)
 			ch <- Event{Kind: Finished}
 			close(ch)
@@ -526,7 +631,7 @@ func TestConnectBeforeDelivery(t *testing.T) {
 		if c.BeforeJoin == "" && c.Result == "combined" {
 			return "", nil
 		}
-		if c.BeforeJoin == "worker" && c.Result == "prepared" || c.BeforeJoin == "combined" && c.Result == "final" {
+		if c.Base == "target" && c.BeforeJoin == before && c.Result == "prepared" || c.BeforeJoin == "combined" && c.Result == "final" {
 			return "", nil
 		}
 		t.Error(c)
@@ -534,30 +639,64 @@ func TestConnectBeforeDelivery(t *testing.T) {
 	}
 	h.Connect(n)
 	defer h.Close()
-	file := "main.go"
+	file := path
 	h.workers.Git = func(_ context.Context, dir string, args ...string) (string, string, int) {
 		switch args[0] {
+		case "diff":
+			if strings.Contains(strings.Join(args, " "), "--name-only") {
+				if args[len(args)-2] == "prepared" {
+					if args[len(args)-3] == "prepared^" {
+						return "src/main.go\x00", "", 0
+					}
+					return "src/catalog/catalog.go\x00src/main.go\x00", "", 0
+				}
+				return "src/catalog/catalog.go\x00", "", 0
+			}
+			if args[len(args)-2] == "prepared" {
+				return "+func List() {}\n+catalog.List()", "", 0
+			}
+			return "+func List() {}", "", 0
 		case "rev-parse":
+			if args[3] == "refs/heads/main^{commit}" {
+				return "target", "", 0
+			}
 			return "worker", "", 0
 		case "worktree":
+			if args[1] == "add" && status == "M" {
+				copyDir := args[len(args)-2]
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(copyDir, path)), 0700); err != nil {
+					t.Error(err)
+				}
+				data := "{}"
+				if args[len(args)-1] == "preview" {
+					data = "basket"
+				}
+				put(t, copyDir, path, data)
+			}
 			return "", "", 0
 		case "add":
-			if data, err := os.ReadFile(filepath.Join(dir, "main.go")); err != nil || string(data) != "connected" {
+			if data, err := os.ReadFile(filepath.Join(dir, path)); err != nil || string(data) != content {
 				t.Error(err)
 			}
 			return "", "", 0
 		case "write-tree":
 			return "edits", "", 0
 		case "commit-tree":
-			if args[1] == "edits" && args[3] == "worker" {
+			if args[1] == "both" && args[3] == "target" && args[5] == "worker" {
+				return "preview", "", 0
+			}
+			if args[1] == "edits" && args[3] == before {
 				return "prepared", "", 0
 			}
 			if args[1] == "applied" && args[3] == "combined" {
 				return "final", "", 0
 			}
 		case "diff-tree":
-			return "M\x00" + file + "\x00", "", 0
+			return status + "\x00" + file + "\x00", "", 0
 		case "merge-tree":
+			if args[len(args)-2] == "target" && args[len(args)-1] == "worker" {
+				return "both", "", 0
+			}
 			if args[2] == "combined" && args[3] == "prepared" {
 				return "applied", "", 0
 			}
@@ -565,7 +704,8 @@ func TestConnectBeforeDelivery(t *testing.T) {
 		t.Error(args)
 		return "", "", 1
 	}
-	k := kept{Run: Run{ID: "pay", Branch: "work", State: RunFinished, Commit: "worker", Join: []string{"main.go calls orders"}}, Scope: TreeHead{Folder: "src/orders"}, Choice: EngineChoice{Engine: "played"}, Top: n.Folder, Owner: "pay"}
+	k := kept{Run: Run{ID: "pay", Base: base, Into: "main", Branch: "work", State: RunFinished, Commit: "worker"}, Scope: TreeHead{Folder: folder}, Choice: EngineChoice{Engine: "played"}, Top: n.Folder, Owner: "pay"}
+	k.keepReport("Done.\nJoin: " + request)
 	if err := h.save(k); err != nil {
 		t.Fatal(err)
 	}
@@ -591,6 +731,14 @@ func TestConnectBeforeDelivery(t *testing.T) {
 	}
 	if got, err := h.checkedTree(t.Context(), &saved, "target", "combined", true); err != nil || got != "final" || checked != 2 {
 		t.Fatal(got, err, checked)
+	}
+	if path == "src/main.go" {
+		if saved.Review != nil || saved.ReviewWhy == "" {
+			t.Fatal("the review of the worker alone still covers the connection")
+		}
+		if last := review(); last.Kind != Finished {
+			t.Fatal(last)
+		}
 	}
 	saved.Review = &Review{}
 	saved.ReviewTip = "worker"
@@ -711,5 +859,67 @@ func TestReviewDuringPlaceLookup(t *testing.T) {
 	view, err = h.SavedRuns()
 	if err != nil || len(view) != 1 || view[0].Task.Reference != "old" {
 		t.Fatal(view, err)
+	}
+}
+
+func TestBasketRootRequestAfterSidewaysImport(t *testing.T) {
+	const why = "src/basket/basket.go, line 6: basket points sideways to catalog. Only the root may use catalog. Write what basket needs in basket."
+	checkSideways(t, why, "Join: src/main.go Initialize the basket with the agreed whole-soʻm conversion rate using basket.New.")
+	checkSideways(t, "The connection must change only the existing files named in the request.", "Join: src/main.go Initialize the basket with basket.New.")
+}
+
+func TestSidewaysWorkNeedsRepair(t *testing.T) {
+	const why = "src/basket/basket.go, line 8: basket points sideways to catalog. Only the root may use catalog."
+	checkSideways(t, why, "Join: src/node.json add catalog to the imports of the root card\nJoin: src/basket/basket.go accept the catalog import")
+}
+
+func checkSideways(t *testing.T, why, report string) {
+	n := shop(t)
+	h := New()
+	h.Connect(n)
+	defer h.Close()
+	k := kept{Owner: "basket", Run: Run{ID: "basket", Branch: "work", State: RunFailed, Commit: "worker", Why: why}, Scope: TreeHead{Folder: "src/basket"}}
+	k.keepReport(report)
+	if err := h.save(k); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := h.SavedRuns()
+	if err != nil || len(runs) != 1 {
+		t.Fatal(runs, err)
+	}
+	r := runs[0]
+	if r.Connection != nil || len(r.Join) != 0 || !strings.Contains(r.Why, why) || !strings.Contains(r.Why, "Go on") {
+		t.Error("unusable choice", r.Join, r.Why)
+	}
+	_, err = h.checkedTree(t.Context(), &k, "base", "combined", true)
+	check := func(err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), why) || !strings.Contains(err.Error(), "Go on") || !strings.Contains(err.Error(), "Decline") || strings.Contains(err.Error(), "Choose whether to connect") {
+			t.Error("wrong refusal", err)
+		}
+	}
+	check(err)
+	h.workers.Git = func(context.Context, string, ...string) (string, string, int) {
+		t.Error("attempted delivery of failed work")
+		return "", "", 1
+	}
+	_, _, err = h.Decide(t.Context(), r.ID, r.Decision, true, "", nil)
+	check(err)
+	if h.AnswerJoin(r.ID, r.Decision, false) == nil {
+		t.Error("accepted Keep separate")
+	}
+	var last Event
+	for last = range h.JoinTreeAt(t.Context(), r.ID, r.Decision) {
+	}
+	if last.Kind != Failed || !strings.Contains(last.Text, "Go on") {
+		t.Error(last.Text)
+	}
+}
+
+func checkReplyLanguage(t *testing.T, text string) {
+	t.Helper()
+	last := text[strings.LastIndex(text, "\n")+1:]
+	if strings.Contains(text, "language of the user's order") || strings.Contains(text, "Write to the user in English") || !strings.Contains(last, "Answer in Russian.") {
+		t.Error("missing or conflicting reply preference", last)
 	}
 }

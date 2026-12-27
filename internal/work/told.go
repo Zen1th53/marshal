@@ -168,7 +168,7 @@ func (h *Head) hands() string {
 		b.WriteString("Nobody works now.\n")
 		return b.String()
 	}
-	b.WriteString("At work now:\n")
+	b.WriteString("Current orders:\n")
 	for _, j := range jobs {
 		who := cmp.Or(names[j.With.Engine], j.With.Engine, "nobody chosen yet")
 		if j.What == "check" {
@@ -178,7 +178,13 @@ func (h *Head) hands() string {
 		if j.Paused {
 			b.WriteString(", paused")
 		} else if j.Asks {
-			b.WriteString(", has not started: it waits for the user's Yes")
+			b.WriteString(", has not started. The card offers Start and Not now.")
+		} else if j.Waits != "" {
+			b.WriteString(", waiting. " + j.Waits)
+		} else if j.Question != nil {
+			b.WriteString(", waiting for an answer")
+		} else {
+			b.WriteString(", running")
 		}
 		fmt.Fprintf(&b, " (id %s)\n", j.ID)
 	}

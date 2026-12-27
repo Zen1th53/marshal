@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -704,6 +705,9 @@ func (r *root) goingOn(m conversation.Message) (conversation.Message, error) {
 	if o, known, is := r.onlyIn(m.Conversation); is && !known {
 		return m, errors.New("Look for the conversations held outside Marshal again, and open this one there.")
 	} else if is {
+		if !r.lastForgotten().IsZero() { // nobody can look whether it was said there
+			return m, errors.New("You have forgotten a memory, and Marshal cannot read what was said in this conversation. So no engine goes on with it. Begin a new conversation.")
+		}
 		m.Conversation, m.Origin = "", &o
 		return m, nil
 	}
@@ -711,13 +715,14 @@ func (r *root) goingOn(m conversation.Message) (conversation.Message, error) {
 	if err != nil {
 		return m, err
 	}
+	id := m.Conversation
 	m.Conversation = ""
-	m.Before = convert(turns, func(t conversation.Turn) conversation.Said {
+	for i, t := range turns { // the conversation asks for each whether an engine may be told of it
 		var said []string
 		for _, p := range t.Reply {
 			said = append(said, p.Text)
 		}
-		return conversation.Said{User: t.Text, Reply: strings.Join(said, "\n\n")}
-	})
+		m.Before = append(m.Before, conversation.Said{Turn: fmt.Sprint(id, "/", i), Oldest: t.Facts.Sent, User: t.Text, Reply: strings.Join(said, "\n\n")})
+	}
 	return m, nil
 }

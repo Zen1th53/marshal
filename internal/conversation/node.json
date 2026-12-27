@@ -12,6 +12,7 @@
     "history",
     "waiting",
     "limit",
-    "pair"
+    "pair",
+    "replay"
   ]
 }

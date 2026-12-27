@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/architecture/files"
 	"github.com/Zen1th53/marshal/internal/architecture/guard"
 	"github.com/Zen1th53/marshal/internal/architecture/links"
+	"github.com/Zen1th53/marshal/internal/architecture/tree"
 )
 
 // TreeChange is finished work: two commits, and the one folder that it may change.
@@ -75,7 +76,7 @@ func (p *Project) CheckWork(ctx context.Context, c TreeChange) (TreeCheck, error
 			return TreeCheck{}, err
 		}
 	}
-	out := checkTree(state.Folder, c.Folder, at[0], at[1], at[2])
+	out := checkTree(state, c.Folder, at[0], at[1], at[2])
 	beside, err := files.Beside(ctx, p.folder, c.Base, worked)
 	if err != nil {
 		return TreeCheck{}, err
@@ -178,14 +179,14 @@ func snapshot(all map[string]treeFile) guard.Snapshot {
 	return s
 }
 
-func checkTree(root, reserved string, before, worked, after map[string]treeFile) TreeCheck {
+func checkTree(state TreeState, reserved string, before, worked, after map[string]treeFile) TreeCheck {
 	var out TreeCheck
 	was, is := snapshot(before), snapshot(after)
 	did := is
 	if c := after; len(worked) != len(c) || !sameFiles(worked, c) {
 		did = snapshot(worked)
 	}
-	out.Findings = treeFindings(guard.Check(root, reserved, was, did, is))
+	out.Findings = treeFindings(guard.Check(state.Folder, reserved, was, did, is, state.Choice == tree.Growing))
 	for _, f := range out.Findings {
 		if f.Existing {
 			break // the new ones come first

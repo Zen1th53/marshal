@@ -23,6 +23,8 @@ Open **Memory** in the Web window.
 - **Search and filter:** search by text or filter by kind (such as **Decision**).
 - Click a kept memory to **Edit** it. **Open the conversation** appears only if the memory links to one. To remove it permanently, click **Forget it** and then **Yes, forget it**.
 - **See what was forgotten:** **What was forgotten** lists the names of forgotten memories. Their words are gone.
+- **What you forget is told to no engine again.** The same thing can have been said in other words, in another language or by the engine itself, and Marshal cannot recognise all of that. So after **Forget it** no engine is told anything that was said in this project before that moment: not a new conversation, not one that you go on with, not a copy, a second model or a worker. Your other kept memories are still told, and you still see all your conversations. An engine that you go on with starts anew and knows only what you write from then on. A worker that was open gets nothing more; click **Go on** and a new one takes over. What was sent to a provider before cannot be taken back. Bringing back a saved copy from before does not bring the forgotten memory back.
+- **What you drop is only not kept.** The conversation in which it was said is passed on as before.
 - **Bring back an earlier wording:** open a kept memory that was changed. Under **Where it comes from**, open **What it said until then** and click **Bring this back**.
 - **Choose what engines tell each other:** a new conversation starts with a few lines about what was done in the last ones. Under **What engines tell each other** you choose, for each engine, which engines are told what it did.
 

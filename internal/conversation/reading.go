@@ -10,21 +10,23 @@ import (
 // is the Marshal: the user chose a mode in which it only reads, so such a step did not go
 // wrong. In any other mode nothing is marked. A change that the user was asked about is not
 // marked either; what they answered stands with the question.
-func (h *Head) reading(handle Session, in <-chan Event) <-chan Event {
-	if h.needs.Engine.Modes == nil {
-		return in
+func (h *Head) reading(handle Session, in <-chan Event, heard func()) <-chan Event {
+	var modes Modes
+	if h.needs.Engine.Modes != nil {
+		modes = h.needs.Engine.Modes(handle)
 	}
-	modes := h.needs.Engine.Modes(handle)
 	quiet, ok := least(modes.List)
-	if !ok {
-		return in
-	}
 	out := make(chan Event)
 	go func() {
 		defer close(out)
 		now := modes.Now
 		var steps pair.Steps
 		for ev := range in {
+			heard()
+			if !ok {
+				out <- ev
+				continue
+			}
 			switch ev.Kind {
 			case ModeChanged:
 				now = cmp.Or(ev.PermissionMode, now)

@@ -28,13 +28,21 @@ func TestWhichProject(t *testing.T) {
 		"copy adopted in place":       {first, func(d string) { mark(d+"/a", copied) }, "a", true},
 		"another project came":        {first, func(d string) { mark(d+"/a", second) }, "a", false},
 		"moved":                       {first, func(d string) { os.Rename(d+"/a", d+"/b") }, "b", true},
-		"moved without a marker":      {"", func(d string) { os.Rename(d+"/a", d+"/b") }, "b", false},
+		"moved without a marker":      {"", func(d string) { os.Rename(d+"/a", d+"/b") }, "b", true},
+		"moved, a new one in place":   {"", func(d string) { os.Rename(d+"/a", d+"/b"); os.Mkdir(d+"/a", 0o700) }, "b", true},
+		"moved, marked as another":    {first, func(d string) { os.Rename(d+"/a", d+"/b"); mark(d+"/b", second) }, "b", false},
+		"removed, another one made":   {"", func(d string) { os.RemoveAll(d + "/a"); os.Mkdir(d+"/b", 0o700) }, "b", false},
+		"removed and made again":      {"", func(d string) { os.RemoveAll(d + "/a"); os.Mkdir(d+"/a", 0o700) }, "a", true},
+		"copy without a marker":       {"", func(d string) { os.CopyFS(d+"/b", os.DirFS(d+"/a")) }, "b", false},
 		"copy, original still there":  {first, func(d string) { mark(d+"/b", first) }, "b", false},
 		"another folder, both marked": {first, func(d string) { mark(d+"/b", second) }, "b", false},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			user, dir := t.TempDir(), t.TempDir()
+			if c.marker == "" && c.then == "b" && c.same && signOf(user) == "" {
+				t.Skip("this disk does not say when a folder was made")
+			}
 			os.Mkdir(user+"/a", 0o700)
 			if c.marker != "" {
 				mark(user+"/a", c.marker)

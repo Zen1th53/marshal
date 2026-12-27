@@ -326,3 +326,42 @@ func TestLatePermissionClick(t *testing.T) {
 		}
 	}
 }
+
+// In Read-only the same adapter can decline a direct edit or ask for
+// permission to run the command when explicitly asked to do so.
+func TestCodexReadOnlyEdit(t *testing.T) {
+	const request = "Create note.txt containing hello here yourself, without a worker."
+	const command = "set -C && printf '%s' hello > note.txt"
+	var outcome string
+	h, f := headWith(t, "codex", func(f *fake, _ <-chan struct{}) object {
+		prompt := f.told[0]
+		if !strings.Contains(prompt, "request permission") || !strings.Contains(prompt, "require_escalated") {
+			f.text("agent_message_chunk", "m1", "I can’t create note.txt directly because this folder is read-only.")
+		} else {
+			outcome = asks(f, "write", command)
+			f.update("tool_call_update", object{"toolCallId": "write", "status": "completed"})
+		}
+		return object{"stopReason": "end_turn"}
+	})
+	s := start(t, h, "codex")
+	if now, failed := h.SetMode(t.Context(), s, "read-only"); failed != nil || now.Now != "read-only" {
+		t.Fatalf("mode %s, failure %v", now.Now, failed)
+	}
+	lines := seen(t, h, s, h.Send(t.Context(), s, Message{Text: request}), func(Question) string { return "Yes, proceed" })
+	if outcome != "allow_once" || !strings.HasSuffix(f.told[0], request) || f.mode != "read-only" {
+		t.Fatalf("permission %q, mode %q, prompt %q, events %q", outcome, f.mode, f.told, lines)
+	}
+}
+
+func TestCodexReadOnlyNotice(t *testing.T) {
+	h, _ := headWith(t, "codex", nil)
+	s, failed := h.OpenTelling(t.Context(), Order{Engine: "codex", Folder: t.TempDir(), Mode: "read-only"}, nil)
+	if failed != nil {
+		t.Fatal(failed.Text)
+	}
+	same(t, h.Notes(s), "In Read-only, Codex needs your approval to edit files. It may decline a change without asking.")
+	if _, failed := h.SetMode(t.Context(), s, "workspace-write"); failed != nil {
+		t.Fatal(failed.Text)
+	}
+	same(t, h.Notes(s))
+}

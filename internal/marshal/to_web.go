@@ -89,7 +89,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 	needs := web.ConversationNeeds{
 		Send: func(ctx context.Context, m web.Message) <-chan web.Event {
 			said := fromWebMessage(m)
-			return relay(r.withFunctions(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said))), one)
+			return r.withSilence(context.Background(), relay(r.withFunctions(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said))), one))
 		},
 		Uploads:    r.uploads,
 		GetReady:   func(m web.Message) { r.getReady(fromWebMessage(m)) },
@@ -141,10 +141,10 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			if !runs {
 				return nil, false
 			}
-			return relayUntil(ctx, r.withFunctions(r.eachEnd(ctx, events, false)), one), true
+			return r.withSilence(ctx, relayUntil(ctx, r.withFunctions(r.eachEnd(ctx, events, false)), one)), true
 		},
 		Start: func() (engine, model, effort string) {
-			start := r.start()
+			start := r.lead()
 			return toWebEngineID(start.Engine), start.Model, start.Effort
 		},
 		StartModes: func() map[string]string {

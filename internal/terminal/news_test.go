@@ -233,3 +233,27 @@ func TestStepWords(t *testing.T) {
 		}
 	}
 }
+
+func TestLongWaitOnPage(t *testing.T) {
+	b, w, s := together(t)
+	events := make(chan Event)
+	defer close(b.news)
+	b.set(events, Past{FromUser: true, Running: true, Text: "Compare", Files: []File{{Path: "report.txt", Name: "report.txt"}}, Choice: Choice{EngineID: "one", ModelID: "small"}, Turn: "from-page"})
+	s.open("Fix the date")
+	s.sees("[ Stop ]")
+	s.pass(21 * time.Second)
+	s.tap("[ Stop and send again ]")
+	s.sees("Stopping")
+	events <- Event{Kind: Finished, Stopped: true}
+	close(events)
+	select {
+	case m := <-w.sent:
+		if m.Conversation != "c2" || m.Text != "Compare" || m.Model != "small" || len(m.Files) != 1 || m.Files[0].Path != "report.txt" {
+			t.Fatalf("resent %+v", m)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no retry")
+	}
+	<-w.turn
+	s.ends(w, Event{Kind: Finished})
+}

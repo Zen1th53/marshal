@@ -41,17 +41,18 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return convert(all, toWebTask), err
 		},
 		Build: func(ctx context.Context, t web.Task, with web.WorkWith) <-chan web.WorkEvent {
-			return relay(r.build(ctx, work.BuildOrder{Task: r.placed(fromWebTask(t)), Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}), toWebWorkEvent)
+			return relay(r.build(ctx, work.BuildOrder{Origin: "tasks", Task: r.placed(fromWebTask(t)), Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}), toWebWorkEvent)
 		},
 		Review: func(ctx context.Context, run string, with web.WorkWith) <-chan web.WorkEvent {
 			return relay(r.review(ctx, work.ReviewOrder{Run: run, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}), toWebWorkEvent)
 		},
 		Runs: func() ([]web.Run, error) {
+			connects := r.connects()
 			all, err := r.work.Runs()
 			return convert(all, func(k work.Run) web.Run {
 				out := toWebRun(k)
 				out.Accounts, out.Tree = r.accountsFor(k), toWebTreeCheck(r.checkOf(k))
-				out.JoinID, out.Join, out.Joining = r.connectionOf(k)
+				out.JoinID, out.Join, out.Joining = connectionOf(k, connects)
 				out.CanUndoJoin = k.CanUndoJoin
 				return out
 			}), err

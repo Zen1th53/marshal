@@ -258,6 +258,8 @@ func (c *Chat) carryOut(ctx context.Context, part string, q request) reply {
 		return c.queue(t, q)
 	case "provider second", "provider swap", "provider alone", "provider who", "provider act-on":
 		return c.two(t, q)
+	case "provider resend":
+		return outcome(c.resend(t, q.Turn))
 	case "provider stop":
 		if who, one := pair.Of(q.Value); one && who != Both {
 			return outcome(c.stopOne(t, who, q.Turn))
@@ -428,7 +430,13 @@ func (c *Chat) pick(t *talk, id string, f func() (why string)) reply {
 }
 
 func (c *Chat) pickModel(t *talk, engine, id string) reply {
-	return c.pick(t, id, func() string { return c.setModel(t, engine, id) })
+	out := c.pick(t, id, func() string { return c.setModel(t, engine, id) })
+	if out.Status == "done" {
+		c.mu.Lock()
+		c.lastPick = Voice{Engine: t.engine, Model: t.model}
+		c.mu.Unlock()
+	}
+	return out
 }
 
 // setModel says why it did not. It needs mu.

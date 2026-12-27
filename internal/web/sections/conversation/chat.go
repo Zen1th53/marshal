@@ -59,6 +59,7 @@ type Chat struct {
 	ended    func() // called after every reply
 	metLimit func(engine string)
 	signs    func(SignIn) (Signing, bool)
+	lastPick Voice    // last lead model chosen in this window
 	start    start    // what a new conversation starts with, as it was told last
 	notices  []string // sentences that belong to no reply, until they are closed
 	told     []*told  // those that Needs.Told gives
@@ -134,6 +135,11 @@ type question struct {
 }
 
 type turn struct {
+	original     *Message // only while following a message sent by this window
+	resend       bool
+	silentSince  time.Time
+	processAlive *bool
+
 	after    []string
 	id       string
 	kept     string // its kept ID, once it is known
@@ -457,12 +463,22 @@ func (c *Chat) begin(t *talk) {
 	s := c.starts()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if s.engine != c.start.engine || s.model != c.start.model || s.effort != c.start.effort {
+		c.lastPick = Voice{}
+	}
 	c.start = s
-	if c.needs.Start == nil || len(t.turns) > 0 || t.picked {
+	if len(t.turns) > 0 || t.picked {
 		return
 	}
-	t.engine, t.model, t.effort = s.engine, s.model, s.effort
-	t.chosen, t.leveled = s.model != "", s.effort != ""
+	if c.needs.Start != nil {
+		t.engine, t.model, t.effort = s.engine, s.model, s.effort
+		t.chosen, t.leveled = s.model != "", s.effort != ""
+	}
+	if last := c.lastPick; last.Engine != "" {
+		if _, ok := c.offered(last.Engine, last.Model); ok {
+			t.engine, t.model, t.chosen = last.Engine, last.Model, true
+		}
+	}
 }
 
 // modeOf is the permission mode a message of t goes out with, when e answers.
@@ -663,10 +679,15 @@ func (c *Chat) leave(t *talk, text string, with goods) {
 	message.Text, message.About, message.AboutName, message.Files = text, with.about, with.name, with.files
 	t.setMode(t.engine, mode{id: message.Mode})
 	c.addTwo(t, &message, with)
+	c.startMessage(t, message, with)
+}
+
+func (c *Chat) startMessage(t *talk, message Message, with goods) {
+	text := message.Text
 	ctx, cancel := context.WithCancel(c.ctx)
 	now := time.Now()
 	r := &turn{id: c.number("turn"), prompt: text, engine: t.engine, model: t.model, real: realModel(c.engineOf(t), t.model),
-		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with}
+		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with, original: &message}
 	c.askSecond(t, r, message)
 	t.turns = append(t.turns, r)
 	if t == c.open {
@@ -748,6 +769,14 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 	}
 	delete(c.replying, t)
 	c.keepEnd(t, r)
+	// Wait for the old sender to close before starting another turn.
+	if r.resend && r.original != nil && (r.absent || !r.heard && r.state != "complete") &&
+		(r.second == nil || !r.second.heard && r.second.state != "complete") && c.ctx.Err() == nil {
+		message := *r.original
+		message.Conversation = t.kept
+		c.startMessage(t, message, r.with)
+	}
+	r.original = nil
 	c.nudge()
 	c.mu.Unlock()
 	c.askProject()
@@ -838,6 +867,10 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			r.dropProgress()
 		}
 	case Progress:
+		if event.SilentFor > 0 {
+			r.silentSince = time.Now().Add(-event.SilentFor)
+			r.processAlive = event.ProcessAlive
+		}
 		if event.Text == "" {
 			return
 		}
@@ -912,6 +945,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		}
 	case Added:
 		if event.Added != nil {
+			r.original = nil
 			r.addWords(*event.Added, c.number("part"))
 		}
 	case Finished:

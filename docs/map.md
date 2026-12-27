@@ -4,7 +4,7 @@
 
 The **Architecture** page in the Web window draws a map of your project's parts and how they depend on each other, directly from your source code.
 
-*(The drawn map is in the Web window only.)*
+*(The drawn map is in the Web window only. In a project that is built as a tree, the terminal lists its parts and connections under **Open the map**.)*
 
 ![An accepted map of a small shop](img/map.png)
 
@@ -21,7 +21,11 @@ Marshal reads real import statements from your source files in:
 - **JavaScript** and **TypeScript**
 - **Vue** and **Svelte**
 
-An engine helps group those files into readable **parts** and **areas**, while the file lists and connections come straight from the code.
+An engine helps group those files into readable **parts** and **areas**, while the file lists and connections come straight from the code. **Every import between two parts is a connection on the map, and only imports are shown as read from the code.**
+
+Some parts depend on each other without an import: a script starts a program, a package contains it, a page asks a server. When the engine names such a connection it is kept as a kind of its own. On the page it is a **dotted line**, and its details say **Stated, not proved by the code**. In the terminal it stands in a list of its own, **Said by the engine, not found in the code**. If the engine names a connection between two parts in the same language and the code has no such import, it is left out.
+
+Files that the engine forgets stand in a part named after their folder.
 
 ## Accepting or changing the map
 
@@ -36,7 +40,7 @@ Click **Revision** for details of the displayed map. In **History**, click **Ope
 
 Click any **part**, **connection**, or **area** on the map to open its details panel:
 
-- For a part you see how many files it has, and which parts it receives from and sends to.
+- For a part you see how many files it has, and which parts it receives from and sends to. The page draws one level at a time, so a connection between a part and one inside it is not drawn; the terminal lists it.
 - On a part, click **Read what happens in it** to ask an engine for a short explanation of the functions and steps inside that part.
 - Click **Ask the Marshal about this** to add the place to your next message. The engine then gets the files and the revision of what you chose, so you do not have to paste paths.
 - On a part you can also write in the box beside it and click **Ask here** or **Give it to a worker**. Check the [Git requirements for workers](workers.md#before-the-first-worker) first.

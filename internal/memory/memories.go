@@ -16,7 +16,7 @@ func (h *Head) Connect(n Needs) {
 	n.Store = h.counted(n.Store)
 	h.needs = n
 	put, get, list := n.Store.Put, n.Store.Get, n.Store.List
-	h.book = &remember.Book{Store: remember.Store{
+	h.book = &remember.Book{SourceTurns: n.SourceTurns, Store: remember.Store{
 		Put: func(r remember.Record) error { return put(Record(r)) },
 		Get: func(kind, key string) (remember.Record, bool, error) {
 			r, ok, err := get(kind, key)
@@ -65,7 +65,7 @@ func (h *Head) Waiting() ([]Candidate, error) {
 		c := Candidate{Memory: shown(m), Choices: []Choice{{keep, "Keep"}, {drop, "Drop"}}}
 		if m.Replaces != "" {
 			if kept == nil {
-				_, kept, _ = h.kept() // one that cannot be read is not shown beside it
+				_, kept, _ = h.notes(false) // one that cannot be read is not shown beside it
 			}
 			if old, ok := kept[m.Replaces]; ok {
 				c.Replaces = &old
@@ -129,6 +129,9 @@ func (h *Head) EditSeen(id string, t Text, seen time.Time) error {
 	return h.book.Edit(id, t.Title, t.Body, string(t.Kind), seen)
 }
 
+// ForgetNotice is shown after Forget succeeds.
+const ForgetNotice = "Marshal will not send this fact again, but it cannot take back what it already sent to a provider."
+
 // Forget removes a candidate or a kept memory with all its earlier texts. Its title
 // stays in Gone, with the user's reason, which may be empty. seen is as in ChooseSeen.
 func (h *Head) Forget(id, why string, seen time.Time) error {
@@ -144,7 +147,7 @@ func (h *Head) Forget(id, why string, seen time.Time) error {
 // Search returns the kept memories that have all words of the text, the newest
 // first, and every kept memory for an empty text.
 func (h *Head) Search(text string) ([]Memory, error) {
-	kept, byID, err := h.kept()
+	kept, byID, err := h.notes(false)
 	return pick(recall.Search(kept, text), byID), err
 }
 
@@ -186,13 +189,28 @@ func (h *Head) ForSecond(limit int) (string, error) {
 
 // kept returns the kept memories as recall takes them, and by ID as they are.
 func (h *Head) kept() ([]recall.Memory, map[string]Memory, error) {
+	return h.notes(true)
+}
+
+func (h *Head) notes(forEngine bool) ([]recall.Memory, map[string]Memory, error) {
 	if h.book == nil {
 		return nil, nil, errNotConnected
 	}
 	list, err := h.book.All(true)
+	var rules remember.Rules
+	if forEngine {
+		var bad error
+		rules, bad = h.book.Excluded()
+		if bad != nil {
+			return nil, nil, bad
+		}
+	}
 	var kept []recall.Memory
 	byID := map[string]Memory{}
 	for _, m := range list {
+		if !rules.AllowsMemory(m) {
+			continue
+		}
 		kept = append(kept, recall.Memory{ID: m.ID, Title: m.Title, Body: m.Body, Kind: m.Kind, Changed: m.Changed})
 		byID[m.ID] = shown(m)
 	}

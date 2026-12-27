@@ -42,7 +42,8 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 			return result
 		}
 		arrived = append(arrived, withPlans(result.Parts, live.given)...)
-		live.arrived = reply.Limited(arrived)
+		live.continuing = true
+		live.arrived = reply.Arrived(arrived)
 		turn.Reply = append(turn.Reply, convertParts(result.Parts, live.given)...)
 		result.Parts = nil
 

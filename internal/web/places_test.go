@@ -513,3 +513,27 @@ func TestInstall(t *testing.T) {
 		t.Errorf("the outcome is %v", at(board, "places.install.outcome"))
 	}
 }
+
+func TestNewConversationKeepsChosenModel(t *testing.T) {
+	n := newOutside().needs()
+	n.Conversation.Start = func() (string, string, string) { return "claude", "opus", "" }
+	n.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
+		return []web.Engine{{ID: "claude", Models: []web.Model{{ID: "opus", Name: "Opus 5.6"}, {ID: "haiku", Name: "Haiku 5.5"}}}}, nil
+	}
+	n.Conversation.Send = func(_ context.Context, m web.Message) <-chan web.Event {
+		out := make(chan web.Event, 2)
+		out <- web.Event{Kind: web.TextPiece, Conversation: "kept-1", Text: "The first tree is planned."}
+		out <- web.Event{Kind: web.Finished, Conversation: "kept-1", Facts: web.Facts{Engine: m.Engine, Model: m.Model}}
+		close(out)
+		return out
+	}
+	_, p := openWith(t, n)
+	p.shows("conversation.facts.model.current", "opus")
+	p.says(p.press(fields{"action": "model", "provider": "claude", "value": "haiku"}), "done")
+	p.act(p.until("chosen", func(f frame) bool { return f.Conversation.Facts.Model.Current == "haiku" }), "say", fields{"action": "say", "text": "Make a small shop."})
+	p.until("end", func(f frame) bool { return len(f.Thread.Turns) == 1 && f.Thread.Turns[0].State == "complete" })
+	p.says(p.json("POST", "/api/conversation", fields{"action": "new"}), "done")
+	if got := at(p.json("GET", "/api/board", nil), "conversation.facts.model.current"); got != "haiku" {
+		t.Fatalf("new conversation uses %v", got)
+	}
+}

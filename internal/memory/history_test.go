@@ -115,3 +115,22 @@ func TestAProposalTakesThePlaceOfAnOlderMemory(t *testing.T) {
 		t.Fatal("not kept by itself")
 	}
 }
+
+func TestEditImmediatelyAfterKeep(t *testing.T) {
+	h := connected()
+	p := must[Memory](t)(h.Propose(Text{"Guard", "Extension 6641", Fact}, User, ""))
+	if err := h.KeepSeen(p.ID, p.Changed, "", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	next := Text{"Guard", "Extension 5528", Fact}
+	if err := h.EditSeen(p.ID, next, p.Changed); err == nil {
+		t.Fatal("the proposal revision survived Keep")
+	}
+	shown := one(t, h)
+	if err := h.EditSeen(shown.ID, next, shown.Changed); err != nil {
+		t.Fatal(err)
+	}
+	if got := one(t, h); got.Text != next || !got.Changed.After(shown.Changed) {
+		t.Fatal(got)
+	}
+}

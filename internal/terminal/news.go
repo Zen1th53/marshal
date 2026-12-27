@@ -235,6 +235,9 @@ func (w *window) goOn(s standing) {
 		if asked.Asked.EngineID != "" {
 			lead, second = asked.Asked, asked.AskedSecond
 		}
+		w.main.last = Message{Text: asked.Text, Files: asked.Files, Conversation: w.main.conversation,
+			Engine: lead.EngineID, Model: lead.ModelID, Effort: lead.Effort, Permission: lead.Permission,
+			Second: second, To: asked.To}
 		w.asks(w.main, t, lead, second, asked.To)
 	case s.running >= 0:
 		w.add(w.main, screen.Entry{Kind: screen.Facts, Text: "The reply to this is still coming, in another window."})

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/install/report/clean"
+	"github.com/Zen1th53/marshal/internal/install/report/crash"
 	"github.com/Zen1th53/marshal/internal/install/report/issue"
 	"github.com/Zen1th53/marshal/internal/install/report/send"
 )
@@ -63,7 +64,9 @@ type problem struct {
 // if the user wants that, or "". It sends nothing. What the fields show is what
 // SendDraft sends.
 func (r *Reporter) Prepare(words, contact string) (Draft, error) {
-	words = strings.ToValidUTF8(clean.Text(strings.TrimSpace(words)), "")
+	// Cleaning can leave blank lines where signs that nobody can see stood, so the
+	// blank edges go after it. What is left begins with the summary.
+	words = strings.TrimSpace(strings.ToValidUTF8(clean.Text(words), ""))
 	if len(words) > maxWords {
 		const note = "\n[cut here]"
 		words = strings.ToValidUTF8(words[:maxWords-len(note)], "") + note
@@ -75,8 +78,10 @@ func (r *Reporter) Prepare(words, contact string) (Draft, error) {
 	first, _, _ := strings.Cut(words, "\n")
 	first = strings.TrimSpace(cut(first, maxSummary))
 	contact = strings.TrimSpace(cut(strings.ToValidUTF8(clean.Line(contact), ""), maxContact))
+	version := crash.Build{Version: r.Version}.Clean().Version
+	system, processor := crash.Platform(runtime.GOOS, runtime.GOARCH)
 	p := problem{
-		ID: newID(), Kind: "manual", Version: r.Version, OS: runtime.GOOS, Arch: runtime.GOARCH,
+		ID: newID(), Kind: "manual", Version: version, OS: system, Arch: processor,
 		Edition: "default", Summary: first, Details: words, Report: last, Contact: contact,
 	}
 	var body bytes.Buffer
@@ -89,14 +94,14 @@ func (r *Reporter) Prepare(words, contact string) (Draft, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	address := send.Address(r.Address)
-	r.drafts = append(r.drafts, draft{address: address, id: p.ID, empty: words == "", body: bytes.TrimSpace(body.Bytes()), summary: first})
+	r.drafts = append(r.drafts, draft{address: address, id: p.ID, empty: first == "", body: bytes.TrimSpace(body.Bytes()), summary: first})
 	if len(r.drafts) > maxDrafts {
 		r.drafts = r.drafts[1:]
 	}
-	system := runtime.GOOS + "/" + runtime.GOARCH
-	d := Draft{ID: p.ID, Button: "Send", Issue: issue.Address(r.Pages, r.Version, system, p.ID), Fields: []Field{
+	system += "/" + processor
+	d := Draft{ID: p.ID, Button: "Send", Issue: issue.Address(r.Pages, version, system, p.ID), Fields: []Field{
 		{"What happened", words},
-		{"Marshal", r.Version},
+		{"Marshal", version},
 		{"System", system},
 		{"Last lines of the journal", last},
 	}}

@@ -90,7 +90,7 @@ function result(words, w) {
   if (run.joining) words.append(make("span", "cw-body", "Connecting the branch…"));
   if (run.join) words.append(make("span", "cw-body", run.join));
   if (run.canUndoJoin) add("Choose again", "undojoin");
-  else if (run.join) {
+  else if (run.join && !run.joining && !tree?.Refused) {
     add("Connect the branch", "joinbranch", {question: run.joinID, on: true});
     add("Keep separate", "joinbranch", {question: run.joinID, on: false});
   }
@@ -170,6 +170,7 @@ export function mountWaits(slot, open, choose) {
       if (w.choices?.length && !w.start) {
         if (w.replaces) asked.textContent += " It takes the place of “" + w.replaces + "”.";
         if (w.body && w.body !== w.name) words.append(make("p", "cw-body", w.body));
+        if (w.previous) words.append(make("p", "cw-body", "Previously — " + w.previous));
         // Whoever says Yes here has to see what it is said to.
         const shown = w.question ? consoleAsk.show(consoleAsk.read(w.text, w.plan)) : [];
         if (shown.length) words.append(make("div", "cw-asked"));

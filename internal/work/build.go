@@ -109,8 +109,11 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	if err != nil {
 		return fail(err)
 	}
+	if o.Origin == "" && o.Terms.conversation != "" {
+		o.Origin = "conversation"
+	}
 	k := kept{Scope: j.scope,
-		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Mode: mode, Account: o.account, State: Running,
+		Run: Run{Origin: o.Origin, Conversation: o.Terms.conversation, ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Mode: mode, Account: o.account, State: Running,
 			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
 		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, Terms: o.Terms, AfterRun: o.AfterRun,
 		Language: h.languageOf(task),
@@ -166,6 +169,8 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return h.neverBegan(k, j)
 	}
 	defer h.leave(j.id)
+	h.note(j.id, j.about, "started")
+	h.tell(j.about, "started")
 
 	// The user's branch can have moved on during the wait.
 	mine, err := h.tipOf(whole, k.Top, k.Into)
@@ -235,13 +240,14 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return h.endRun(k, fail(err))
 	}
 
-	text := brief(task, k.Language) + h.besideText(task.ID)
+	spoken := h.replyLanguage(k.Language)
+	text := brief(task, spoken) + h.besideText(task.ID)
 	if from != nil {
 		told.Own = k.Met != ""
 		text += rework.Brief(told)
 	}
 	ended := h.mind(j)
-	report, last := h.converseFrom(ctx, j, earlier{key, rework.Again(told)}, Worker, folder.Work, choice, k.Language, Message{Text: text}, env...)
+	report, last := h.converseFrom(ctx, j, earlier{key, rework.Again(told)}, Worker, folder.Work, choice, spoken, Message{Text: text}, env...)
 	ended()
 	if k.Caches {
 		caches.Drop(folder.Work)
@@ -249,7 +255,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	j.mu.Lock()
 	k.Mode, k.Key, k.CutAt = cmp.Or(j.mode, k.Mode), j.key, j.cutAt
 	j.mu.Unlock()
-	if from != nil && !told.Merged && k.Scope.Folder != "" {
+	if from != nil && from.State != RunFailed && !told.Merged && k.Scope.Folder != "" {
 		k.Join = slices.Clone(from.Join)
 	}
 	k.keepReport(plain.Text(report, h.named(folder.Path, k.Sub)))
@@ -385,6 +391,9 @@ func shortened(report string) string {
 // endRun saves how a run ended and returns the last event of its stream.
 func (h *Head) endRun(k kept, last Event) Event {
 	k.Ended = time.Now()
+	if k.Branch == "" && k.Owner == "" {
+		k.Started = k.Ended
+	}
 	switch {
 	case last.Kind == Failed:
 		k.AccountGone = last.AccountGone

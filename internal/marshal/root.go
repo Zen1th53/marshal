@@ -29,6 +29,7 @@ type root struct {
 	next     nextNew           // what was chosen for the next new conversation
 	firsts   atomic.Int32      // how many replies to a first message run
 	heard    turnNews          // what the conversations tell without a window
+	quiet    time.Duration     // an engine that says nothing for so long is told of
 	computer computer          // the last reading of this computer
 	here     *project.Presence // holds the project, so that no other Marshal opens it
 	life     context.Context   // ends when the root closes
@@ -44,6 +45,7 @@ type root struct {
 	crashes  crashWatch
 	merges   deliveries
 	places   newPlaces
+	forgot   forgetting
 	asked    asking // the question to all engines that is under way
 	begun    begunInTerminal
 	held     heldUp
@@ -56,7 +58,7 @@ type root struct {
 // where everything is kept, or empty for the project branch's own place. Nothing is
 // connected before the project is held by this Marshal alone.
 func openAfter(h *heads, o opening, state string, port int) (*root, error) {
-	r := &root{heads: h, previous: o.previous, talks: newTalks(), again: make(chan after, 1), quit: make(chan struct{}), computer: computer{there: make(chan struct{})}}
+	r := &root{heads: h, previous: o.previous, talks: newTalks(), again: make(chan after, 1), quit: make(chan struct{}), computer: computer{there: make(chan struct{})}, quiet: 20 * time.Second}
 	r.life, r.end = context.WithCancel(context.Background())
 	if state != "" {
 		h.project.KeepIn(state)
@@ -75,6 +77,7 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 		}
 	}
 	r.before.records = r.opened
+	r.readForgetting()
 	r.remove = h.install.Uninstall
 	h.engines.Connect(engines.Needs{
 		AdapterFolder: filepath.Join(r.place, "adapters"),
@@ -147,6 +150,8 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 		close(out)
 		return out
 	}
+	r.leadChosen(m.Conversation, leadOf(m))
+	r.makes(m.About)
 	if m.Conversation == "" { // it takes the engine that waits
 		r.next.forget()
 		r.firsts.Add(1)

@@ -122,6 +122,19 @@ func (p *Page) reopen(q request) any {
 // is the one that worked on it before.
 func (p *Page) anew(q request, begin func(ctx context.Context, note string, with With) <-chan Event) any {
 	run, there := p.run(q.ID)
+	// The worker can finish before the next reading of the task list.
+	if !there && p.needs.Runs != nil {
+		runs, err := p.needs.Runs()
+		if err != nil {
+			return refused(err)
+		}
+		for _, current := range runs {
+			if current.ID == q.ID {
+				run, there = current, true
+				break
+			}
+		}
+	}
 	if !there {
 		return refused(errors.New("This work is not kept any more."))
 	}

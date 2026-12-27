@@ -35,6 +35,7 @@ type Page struct {
 	functions      []Function
 	tasks          []Task
 	runs           []Run
+	queued         map[string]time.Time // original request times of runs seen waiting
 	trouble        string
 	loaded         bool
 	loading, again bool
@@ -188,7 +189,15 @@ func (p *Page) read() {
 	slices.SortStableFunc(runs, func(a, b Run) int { return b.Started.Compare(a.Started) })
 	var met []Run
 	p.mu.Lock()
+	// Started changes from request time to work time on admission.
+	// Keep only waits observed here, for as long as the run is listed.
+	queued := make(map[string]time.Time)
 	for _, r := range runs {
+		if since, ok := p.queued[r.ID]; ok {
+			queued[r.ID] = since
+		} else if r.State == RunRunning && r.Waits != "" && !r.Paused && !r.Started.IsZero() {
+			queued[r.ID] = r.Started
+		}
 		known := slices.ContainsFunc(p.runs, func(k Run) bool { return k.ID == r.ID && k.State == r.State })
 		if p.loaded && !known && r.State == RunFailed && r.Limit != nil {
 			met = append(met, r)
@@ -199,6 +208,7 @@ func (p *Page) read() {
 			delete(p.refused, r.ID)
 		}
 	}
+	p.queued = queued
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
 	p.goal, p.check, p.command, p.shown, p.reviews, p.stand = goal, check, command, talk, reviews, words
 	p.advice, p.trouble = advice, ""
@@ -341,6 +351,19 @@ func (p *Page) Working() (jobs int) {
 	return jobs
 }
 
+// A build job may have been registered long before the worker began.
+// The latest run supplies its clock, including for work ordered in chat.
+func (p *Page) started(j *job) time.Time {
+	if j.kind == "build" && j.run != "" {
+		for _, r := range p.runs {
+			if r.ID == j.run && !r.Started.IsZero() {
+				return r.Started
+			}
+		}
+	}
+	return j.started
+}
+
 // Lanes are the engines that build or review now, and what.
 func (p *Page) Lanes(now time.Time) []any {
 	p.mu.Lock()
@@ -349,7 +372,7 @@ func (p *Page) Lanes(now time.Time) []any {
 	for _, j := range p.jobs {
 		if j.state == "running" && (j.kind == "build" || j.kind == "review") && p.waits(j) == "" {
 			out = append(out, map[string]any{"name": j.id, "provider": j.with.Engine, "model": j.with.Model, "effort": j.with.Effort, "task": j.title,
-				"run": j.run, "reviewing": j.kind == "review", "elapsedSec": int(now.Sub(j.started).Seconds())})
+				"run": j.run, "reviewing": j.kind == "review", "elapsedSec": max(0, int(now.Sub(p.started(j)).Seconds()))})
 		}
 	}
 	return out
@@ -362,7 +385,7 @@ func (p *Page) Frame() any {
 	defer p.mu.Unlock()
 	jobs, runs := []any{}, []any{}
 	for _, j := range p.jobs {
-		row := j.draw()
+		row := j.draw(p.started(j))
 		if why := p.waits(j); why != "" {
 			row["waits"] = why
 		}
@@ -375,6 +398,9 @@ func (p *Page) Frame() any {
 			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID].words(), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
+		if since, ok := p.queued[r.ID]; ok {
+			row["queued"] = since
+		}
 		if r.Tree != nil {
 			row["tree"] = r.Tree
 		}

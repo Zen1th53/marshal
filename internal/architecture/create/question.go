@@ -16,16 +16,15 @@ Read the code where the names are not enough. Change nothing in the project.
 
 Answer with one JSON object and nothing else:
 {"title": "...", "parts": [{"id": "small-letters-and-hyphens", "name": "...", "does": "one plain sentence", "parent": "id of the part it lies in, or empty", "files": ["folder/", "folder/file.go"]}],
- "lines": [{"from": "id", "to": "id", "label": "what it is used for, a few words"}],
  "areas": [{"id": "...", "name": "...", "parts": ["id"]}]}
 
 Rules:
 - "files" names folders (everything in them, with a closing slash) and files of the list below, exactly as written there. The nearest claim wins: a file named alone is taken out of its folder.
 - Every code file belongs to exactly one part. Every part has files, itself or in the parts inside it.
 - Between 4 and 12 parts on one level; use "parent" when there would be more.
-- "from" uses "to". Uses that the code shows are drawn without you; word them, and add only labeled connections between different runtimes, such as calls over a network.
+- Group and name the parts only. Marshal draws a link when a file in one part imports code from another, even when one part is inside the other. A script launching a program does not count as an import.
 - "areas" group parts that belong together, such as everything the user sees; leave them empty when there are none.
-- Write "name", "does" and "label" for a person who does not know the code.
+- Write "name" and "does" for a person who does not know the code.
 `
 
 func write(o Order) string {

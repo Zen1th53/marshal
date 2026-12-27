@@ -186,3 +186,73 @@ func TestASlowPageDoesNotFallBehind(t *testing.T) {
 	b.says(theThread, "01234")
 	b.calm()
 }
+
+func TestLongWaitForFirstWord(t *testing.T) {
+	t.Parallel()
+	needs, play, _ := scripted()
+	_, p := openWith(t, needs)
+	p.shows("conversation.facts.provider", "claude")
+	b, draw := drawn(t, p)
+	b.run(`globalThis.ticks = []; setInterval = (fn, ms) => { if (ms === 1000) ticks.push(fn); return ticks.length; }`)
+	p.tell(fields{"action": "send", "text": "Look"})
+	play <- web.Event{Kind: web.Progress, Text: "Waiting for the first word of Claude Code…"}
+	p.shows("thread.turns.0.does", "Waiting for the first word of Claude Code")
+	draw()
+	const line = `document.querySelector(".ct-working .ct-sweep").textContent`
+	b.says(line, "Waiting for the first word")
+	b.run(`const now = Date.now(); Date.now = () => now + 45000; ticks.forEach(fn => fn())`)
+	b.says(line, "Claude Code has not answered for", "The engine or the network may be slow.")
+	play <- web.Event{Kind: web.TextPiece, Text: "Here it is."}
+	p.shows("thread.turns.0.does", "Working")
+	draw()
+	b.says(line, "Working")
+	b.calm()
+}
+
+func TestFirstWordStatus(t *testing.T) {
+	t.Parallel()
+	needs, play, _ := scripted()
+	_, p := openWith(t, needs)
+	p.shows("conversation.facts.provider", "claude")
+	b, draw := drawn(t, p)
+	p.tell(fields{"action": "send", "text": "Check the basket"})
+	for _, alive := range []bool{true, false} {
+		play <- web.Event{Kind: web.Progress, Text: "Waiting for the first word of Claude Code…", SilentFor: 45 * time.Second, ProcessAlive: &alive}
+		board := p.shows("thread.turns.0.processAlive", alive)
+		since := at(board, "thread.turns.0.silentSince").(string)
+		b.run(`Date.now = () => Date.parse("` + since + `") + 45000`)
+		draw()
+		want := "The engine is still running."
+		if !alive {
+			want = "The engine has stopped."
+		}
+		b.says(`document.querySelector(".ct-working .ct-sweep").textContent`, "Claude Code has not answered for 00:45", want)
+	}
+	b.calm()
+}
+
+func TestStopAndSendAgain(t *testing.T) {
+	t.Parallel()
+	needs, play, o := scripted()
+	_, p := openWith(t, needs)
+	p.shows("conversation.facts.provider", "claude")
+	b, draw := drawn(t, p)
+	p.tell(fields{"action": "send", "text": "Check the basket"})
+	play <- web.Event{Kind: web.Progress, Text: "Waiting for the first word of Claude Code…", SilentFor: 45 * time.Second}
+	first := p.shows("thread.turns.0.does", "Waiting for the first word of Claude Code")
+	draw()
+	b.run(`press(document.querySelector(".cc-send"), "Stop and send again")`)
+	p.waitFor("one repeat", func() bool { return o.texts() == "Check the basket | Check the basket" })
+	p.shows("thread.turns.0.state", "interrupted")
+	if o.last().Conversation != "kept-1" {
+		t.Fatal("the retry left the conversation")
+	}
+	play <- web.Event{Kind: web.TextPiece, Text: "Here it is."}
+	p.shows("thread.turns.1.blocks.0.text", "Here it is.")
+	draw()
+	if b.run(`[...document.querySelector(".cc-send").querySelectorAll("button")].some(x=>!x.hidden && x.textContent==="Stop and send again")`).ToBoolean() {
+		t.Fatal("still offering to resend")
+	}
+	p.says(p.press(fields{"action": "resend", "turn": at(first, "conversation.facts.turn.id")}), "refused")
+	b.calm()
+}

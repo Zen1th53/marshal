@@ -23,7 +23,7 @@ To hide an engine you do not use, turn it off in **Settings → Engines Marshal 
 - **Web window:** click the model name in the bottom row of the message box. Choose an engine and a model. Use **Search models…** and the **Thinking** slider when they appear.
 - **Terminal window:** click **Model and effort** under a reply or inside **Actions**.
 
-Your choice applies to the current conversation. To set what every new conversation starts with (globally or only in one project), change **Settings → A new conversation starts with**.
+Your choice applies to the current conversation, and the next new conversation in this project starts with the same model, in both windows and after a restart. Workers, plans and the map do not follow it. A change in Settings takes its place. To set what every new conversation starts with (globally or only in one project), change **Settings → A new conversation starts with**.
 
 Right after startup, Marshal asks the installed engines for their current model lists; this can take some seconds, a little longer in the terminal window. You can still type and send right away using the default.
 

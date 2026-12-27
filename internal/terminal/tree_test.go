@@ -104,17 +104,14 @@ func TestTreePlan(t *testing.T) {
 	_, n := newWorld("shop")
 	plan := TreePlan{"Shop (typescript): Runs the shop.\naccounts: Keeps the customers.\norders: Takes orders.", "Start this tree", "Change the plan"}
 	next := make(chan Event, 3)
+	revision := make(chan Event, 1)
 	n.Send = func(_ context.Context, m Message) <-chan Event {
 		if m.ChangePlan {
 			if m.Text != "Add a cart" {
 				t.Error("wrong wish")
 			}
-			revised := plan
-			revised.Text += "\ncart: Holds items."
-			ch := make(chan Event, 1)
-			ch <- Event{Kind: Finished, TreePlan: &revised, Text: "The first tree is planned."}
-			close(ch)
-			return ch
+			revision <- Event{Kind: Progress, Text: "Revising the branches.", TreePlan: &TreePlan{}}
+			return revision
 		}
 		return next
 	}
@@ -136,9 +133,17 @@ func TestTreePlan(t *testing.T) {
 	close(next)
 	s.treeScreen("plan", plan.Change, "cart:")
 	s.treeClick(plan.Change)
+	s.sees("accounts: Keeps the customers.")
+	s.sees("What should change? Use the message box below to revise the plan.")
 	s.press("Add a cart")
 	s.sees("Add a cart")
 	s.treeClick("[ Send ]")
+	s.sees("Revising the branches.")
+	s.sees("accounts: Keeps the customers.")
+	revised := plan
+	revised.Text += "\ncart: Holds items."
+	revision <- Event{Kind: Finished, TreePlan: &revised, Text: "The first tree is planned."}
+	close(revision)
 	s.treeScreen("revision", "cart: Holds items.", "✓ "+plan.Change)
 	s.treeClick(plan.Start)
 	s.treeScreen("failure", "There is a folder src already.", "✓ "+plan.Start)
@@ -305,4 +310,87 @@ func TestStaleConnectionRefusal(t *testing.T) {
 	s.treeClick("Connect the branch")
 	s.loses("Import cart.")
 	s.treeScreen("refusal", "This choice has changed.", "Keep separate")
+}
+
+func TestConnectionInWork(t *testing.T) {
+	_, n := joined()
+	var connecting atomic.Bool
+	n.Work.Runs = func() ([]Run, error) {
+		r := Run{ID: "counter", Task: Task{Title: "Screens: counter"}, Branch: "worker", State: RunFinished,
+			Decision: "first", Connections: []TreeJoin{{"link", "main.js calls the counter"}}}
+		if connecting.Load() {
+			r.Decision, r.CanUndoJoin, r.Joining = "second", true, true
+		}
+		return []Run{r}, nil
+	}
+	n.Work.Accept = func(context.Context, string, string, string) (Delivery, error) {
+		t.Error("merged before the connection was ready")
+		return Delivery{}, nil
+	}
+	n.Tree.Join = func(_ context.Context, run, decision, link string, connect bool) error {
+		if run != "counter" || decision != "first" || link != "link" || !connect || connecting.Swap(true) {
+			t.Error("wrong connection")
+		}
+		return nil
+	}
+	n.Tree.UndoJoin = func(_ context.Context, run, decision string) error {
+		if run != "counter" || decision != "second" || !connecting.Swap(false) {
+			t.Error("wrong undo")
+		}
+		return nil
+	}
+	s := sit(t, n)
+	s.tap("A result waits for you")
+	s.sees("[ Back ]")
+	s.sees("Screens: counter")
+	s.gone("Merge it into")
+	s.sees("[ Keep separate ]")
+	s.tap("[ Connect the branch ]")
+	s.sees("Connecting the branch")
+	s.gone("Merge it into")
+	s.tap("[ Choose again ]")
+	s.sees("[ Keep separate ]")
+}
+
+func TestStopStudyAgain(t *testing.T) {
+	_, n := newWorld("shop")
+	n.Tree.Open = func(context.Context) (TreeState, error) {
+		return TreeState{Study: &Study{Summary: "Earlier study", Choice: "Keep it a tree", Ask: "Why this way?"}, Choice: "Keep it a tree"}, nil
+	}
+	var starts atomic.Int32
+	n.Tree.Study = func(context.Context) <-chan Event {
+		ch := make(chan Event, 1)
+		if starts.Add(1) == 1 {
+			ch <- Event{Kind: Progress, Text: "Checking folders"}
+		} else {
+			ch <- Event{Kind: Progress, Text: "Checking again"}
+		}
+		return ch
+	}
+	s := sit(t, n)
+	s.menu("Architecture")
+	s.tap("Study again")
+	s.sees("Checking folders")
+	s.tap("[ Stop ]")
+	s.sees("Stopped.")
+	s.tap("[ Study again ]")
+	s.sees("Checking again")
+}
+
+func TestRefusedConnection(t *testing.T) {
+	_, n := joined()
+	const reason = "src/basket/basket.go, line 8: basket points sideways to catalog."
+	n.Work.Runs = func() ([]Run, error) {
+		return []Run{{ID: "basket", State: RunFailed, Branch: "worker", Task: Task{Title: "Basket"},
+			TreeCheck: &TreeCheck{Refused: true, First: reason}, Connections: []TreeJoin{{"link", "Import basket."}}}}, nil
+	}
+	n.Tree.Join = func(context.Context, string, string, string, bool) error { return nil }
+	n.Work.Accept = func(context.Context, string, string, string) (Delivery, error) { return Delivery{}, nil }
+	s := sit(t, n)
+	s.treeScreen("sideways", reason, "Connect the branch")
+	s.post(func(w *window) { w.openRun("basket", w.closePage) })
+	s.sees("[ Back ]")
+	s.sees(reason)
+	s.gone("Merge it into")
+	s.gone("Keep separate")
 }

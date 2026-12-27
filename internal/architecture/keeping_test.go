@@ -177,6 +177,13 @@ func TestCardsSplitAnEnginePart(t *testing.T) {
 	}
 	written(t, p.folder, map[string]string{"node.json": `{"address":"","does":"Runs.","children":["two"]}`})
 	after := must(p.FollowTree(t.Context()))
+	// The root now owns one/x.js and still imports its remaining child.
+	if len(after.Parts) != 2 || len(after.Lines) != 1 || after.Lines[0].Stated ||
+		after.Lines[0].From != "tree-root" || after.Lines[0].To != m.Lines[0].To {
+		t.Fatal(after)
+	}
+	change(t, p, "one/x.js", "import '../two/y'", "")
+	after = must(p.FollowTree(t.Context()))
 	if len(after.Parts) != 2 || len(after.Lines) != 0 {
 		t.Fatal(after)
 	}

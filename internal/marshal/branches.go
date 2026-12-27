@@ -36,7 +36,6 @@ type branches struct {
 	fresh    bool               // the study is shown in the conversation, not only in Architecture
 	changing bool               // the next message changes the plan of the first tree
 	planned  string             // the conversation whose last message went to the plan
-	stale    refusedPlace       // the run whose chosen place changed
 	orderer  string             // the conversation whose engine ordered work last
 	asks     map[string]chan string
 	opened   bool // the conversations are connected
@@ -49,8 +48,8 @@ type standing struct {
 	Offer            architecture.StudyOffer
 	Progress         string
 	Failure          string
-	Running          bool // a study
-	Stale            bool
+	Running          bool   // a study
+	StaleRun         string // the run whose chosen place changed, until the user chooses it again
 	Held             bool
 	Choice           string
 	Question         *architecture.Question
@@ -112,7 +111,9 @@ func sentence(text string) string {
 	if size == 0 {
 		return ""
 	}
-	text = string(unicode.ToUpper(first)) + text[size:]
+	if word, _, _ := strings.Cut(text, " "); !strings.ContainsAny(strings.TrimRight(word, ".,:"), "/.") { // the name of a file stays as it is
+		text = string(unicode.ToUpper(first)) + text[size:]
+	}
 	if !strings.ContainsRune(".!?…", []rune(text)[len([]rune(text))-1]) {
 		text += "."
 	}
@@ -260,7 +261,7 @@ func (r *root) clicked(version int, do func(ctx context.Context, now standing) e
 	_, err := delivers(r, func() (struct{}, error) { return struct{}{}, plainly(do(context.WithoutCancel(r.life), now)) })
 	r.lookAtTree(func(s *standing) {
 		if err == nil {
-			s.Failure, s.Stale = "", false
+			s.Failure, s.StaleRun = "", ""
 			if b.stop == nil {
 				s.Progress = ""
 			}
@@ -287,11 +288,11 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 	b.stop = cancel
 	b.mu.Unlock()
 	context.AfterFunc(r.life, cancel)
-	r.lookAtTree(func(s *standing) { s.Running, s.Progress, s.Failure, s.Stale = true, "", "", false })
+	r.lookAtTree(func(s *standing) { s.Running, s.Progress, s.Failure, s.StaleRun = true, "", "", "" })
 	out := make(chan architecture.Event, 64)
 	var line atomic.Value
 	line.Store("")
-	progress := paced(time.Second, func() {
+	progress, over := paced(time.Second, func() {
 		r.lookAtTree(func(s *standing) {
 			if s.Running && ctx.Err() == nil {
 				s.Progress = line.Load().(string)
@@ -301,6 +302,7 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 	r.beside.Go(func() {
 		defer close(out)
 		defer cancel()
+		defer over() // nothing reads the project after Marshal has closed it
 		for e := range r.notedMap(ctx, "Study", func() <-chan architecture.Event { return r.mapped.StudyWith(ctx, r.workerNamed(who)) }) {
 			ended, failure := false, ""
 			switch e.Kind {
@@ -354,15 +356,16 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 
 // paced lets do run at once and then once in each interval at most; the last call counts.
 // Each state is a new version, and most clicks count only for the version that was shown. So
-// what can be clicked beside a study needs moments in which it stands still.
-func paced(each time.Duration, do func()) func() {
+// what can be clicked beside a study needs moments in which it stands still. After over, do is
+// not run any more.
+func paced(each time.Duration, do func()) (call, over func()) {
 	var mu sync.Mutex
 	var last time.Time
-	waits := false
-	return func() {
+	waits, ended := false, false
+	call = func() {
 		mu.Lock()
 		defer mu.Unlock()
-		if waits {
+		if waits || ended {
 			return
 		}
 		wait := each - time.Since(last)
@@ -374,11 +377,20 @@ func paced(each time.Duration, do func()) func() {
 		waits = true
 		time.AfterFunc(wait, func() {
 			mu.Lock()
+			defer mu.Unlock()
+			if ended {
+				return
+			}
 			waits, last = false, time.Now()
-			mu.Unlock()
 			do()
 		})
 	}
+	over = func() {
+		mu.Lock()
+		defer mu.Unlock()
+		ended = true
+	}
+	return call, over
 }
 
 func (r *root) stopStudy() {
@@ -575,7 +587,7 @@ func (r *root) growAndBuild(ctx context.Context, address, words string, with wor
 		with = work.EngineChoice{} // Settings say who works
 	}
 	r.beside.Go(func() {
-		for e := range r.build(r.untilClosed(r.life), work.BuildOrder{Task: work.Task{Head: head.Address, Reference: head.Reference, Title: words}, Engine: with}) {
+		for e := range r.build(r.untilClosed(r.life), work.BuildOrder{Origin: "architecture", Task: work.Task{Head: head.Address, Reference: head.Reference, Title: words}, Engine: with}) {
 			if e.Job != "" {
 				r.begun.add(e.Job)
 			}

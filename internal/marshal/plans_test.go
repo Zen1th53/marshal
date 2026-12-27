@@ -40,7 +40,7 @@ func (e planning) ModelsOf(ctx context.Context, engine, account string) (engines
 }
 
 func (e planning) Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event {
-	plans, stays := strings.HasSuffix(m.Text, "plan"), strings.HasSuffix(m.Text, "for ever") || strings.Contains(m.Text, "Stay at it")
+	plans, stays := strings.HasSuffix(m.Text, "plan"), strings.HasSuffix(m.Text, "for ever") || strings.Contains(m.Text, "Stay at it") && !strings.Contains(m.Text, "The user had paused you")
 	if !plans && !stays {
 		return e.playedEngine.Send(ctx, s, m)
 	}

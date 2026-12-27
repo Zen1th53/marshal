@@ -50,18 +50,20 @@ func (r *root) workOfTerminal() terminal.Work {
 			return convert(all, toTerminalTask), err
 		},
 		Build: func(ctx context.Context, t terminal.Task, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.build(r.untilClosed(ctx), work.BuildOrder{Task: r.placed(work.Task{ID: t.ID, Title: t.Title, Do: t.Do, Done: t.Done}), Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+			return r.ofTerminal(r.build(r.untilClosed(ctx), work.BuildOrder{Origin: "terminal", Task: r.placed(work.Task{ID: t.ID, Title: t.Title, Do: t.Do, Done: t.Done}), Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Review: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
 			return r.ofTerminal(r.review(r.untilClosed(ctx), work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Runs: func() ([]terminal.Run, error) {
+			connects := r.connects()
 			all, err := r.work.Runs()
 			return convert(all, func(k work.Run) terminal.Run {
 				out := toTerminalRun(k)
 				out.TreeCheck = toTerminalTreeCheck(r.checkOf(k))
 				out.CanUndoJoin = k.CanUndoJoin
-				if id, text, _ := r.connectionOf(k); id != "" {
+				id, text, writes := connectionOf(k, connects)
+				if out.Joining = writes; id != "" {
 					out.Connections = []terminal.TreeJoin{{ID: id, Text: text}}
 				}
 				return out
@@ -293,7 +295,7 @@ func toTerminalDiff(d work.Diff) terminal.Diff {
 
 func toTerminalRun(k work.Run) terminal.Run {
 	out := terminal.Run{
-		ID: k.ID, Decision: k.Decision, Task: toTerminalTask(k.Task), Engine: k.Engine, Model: k.Model, State: toTerminalRunState[k.State], Why: k.Why,
+		ID: k.ID, Conversation: k.Conversation, Decision: k.Decision, Task: toTerminalTask(k.Task), Engine: k.Engine, Model: k.Model, State: toTerminalRunState[k.State], Why: k.Why,
 		Button: toTerminalWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Files: k.Files, Added: k.Added, Removed: k.Removed,
 		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Newer != "", Next: k.Newer, From: k.From, Settled: (k.Limit != nil || k.AccountGone) && k.Wants == "", CutOff: k.Wants == work.WantsCut, Warning: k.Waits,

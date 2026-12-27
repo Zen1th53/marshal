@@ -28,6 +28,7 @@ const runKind = "work-run"
 
 // kept is what the store has of a run.
 type kept struct {
+	JoinBase        string // destination used for the detached connection
 	JoinJob, Joined string // choice generation and detached commit
 	ConnectBranch   *bool  // nil while a connection is undecided
 	Scope           TreeHead
@@ -45,6 +46,7 @@ type kept struct {
 
 	ComparisonFailed                bool
 	ReviewID, ReviewTip, ReviewJoin string
+	ReviewConversation              string // tool conversation for a merge after review
 	PendingInto, PendingSource      string
 	Checkout                        deliver.Checkout
 	LocalBranch                     string // where an interrupted delivery was saving local files
@@ -204,6 +206,11 @@ func (h *Head) runs(look bool) ([]Run, error) {
 			k.Why = strings.TrimSpace(k.Why + " Marshal started saving your local changes. Check the files, staging and branch " + k.LocalBranch + " before continuing.")
 		}
 		k.Decision = k.decision()
+		if refusal := k.failedJoin(); refusal != nil {
+			k.Join = nil
+			k.clearJoin()
+			k.Why = refusal.Error()
+		}
 		k.CanUndoJoin = k.ConnectBranch != nil && k.State != RunAccepted && k.State != RunDeclined
 		h.live(&k.Run)
 		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State != RunAccepted && k.State != RunDeclined && k.State != Running {

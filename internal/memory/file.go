@@ -41,7 +41,7 @@ func (h *Head) WriteFile() ([]byte, error) {
 // LookInFile returns what is in such a file and changes nothing. A file that was
 // changed or damaged is refused.
 func (h *Head) LookInFile(file []byte) ([]InFile, error) {
-	kept, _, err := h.kept()
+	kept, _, err := h.notes(false)
 	if err != nil && len(kept) == 0 {
 		return nil, err
 	}

@@ -23,6 +23,7 @@ type Project struct {
 	Folder string    `json:"folder"` // absolute, symbolic links resolved
 	Opened time.Time `json:"opened"` // the last time
 	Marker marker    `json:"marker"`
+	Sign   string    `json:"sign,omitempty"` // of the folder, see signOf
 }
 
 const recordName = "project.json"
@@ -50,8 +51,8 @@ func Open(dir, folder string) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	seen := readMarker(folder)
-	p, found := find(known, folder, seen)
+	seen, sign := readMarker(folder), signOf(folder)
+	p, found := find(known, folder, seen, sign)
 	if !found && damaged {
 		return Project{}, errors.New("A saved project entry is damaged, so Marshal cannot identify this folder safely.")
 	}
@@ -60,6 +61,7 @@ func Open(dir, folder string) (Project, error) {
 	}
 	p.Folder = folder
 	p.Opened = time.Now().UTC()
+	p.Sign = sign
 	if seen != (marker{}) {
 		p.Marker = seen
 	}
@@ -87,7 +89,14 @@ func Recent(dir string) ([]Project, error) {
 }
 
 // find decides which known project, newest first, a folder holds.
-func find(known []Project, folder string, seen marker) (Project, bool) {
+func find(known []Project, folder string, seen marker, sign string) (Project, bool) {
+	// The same folder, renamed or moved on its disk, also to a place where another
+	// project was before. No marker says that another project is in it now.
+	for _, p := range known {
+		if movedHere(p, sign) && (seen == (marker{}) || p.Marker.Project == seen.Project) {
+			return p, true
+		}
+	}
 	// The same place, and no marker that says another project is there now.
 	for _, p := range known {
 		if sameFolder(p.Folder, folder) && (seen == (marker{}) || p.Marker.Project == seen.Project) {
@@ -108,9 +117,9 @@ func find(known []Project, folder string, seen marker) (Project, bool) {
 			return moved[0], true
 		}
 	}
-	// The same place, which has got its marker since the last time.
+	// The same place or folder, which has got its marker since the last time.
 	for _, p := range known {
-		if sameFolder(p.Folder, folder) && p.Marker == (marker{}) {
+		if (sameFolder(p.Folder, folder) || movedHere(p, sign)) && p.Marker == (marker{}) {
 			return p, true
 		}
 	}

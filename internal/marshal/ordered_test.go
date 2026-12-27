@@ -167,7 +167,7 @@ when: builder
 		names(f, "Played · Played Small · Ask first")
 		p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": c.choice})
 		if c.choice == "no" {
-			p.until("that it was not started", rawHas("You said No, so this worker was not started."))
+			p.until("that it was not started", rawHas("You chose Not now, so this worker was not started."))
 		}
 		if o := worker(c.opens); c.choice == "yes" && (o.Engine != "played" || o.Model != "small" || o.Effort != "" || o.Mode != "careful") {
 			t.Fatalf("not as the conversation: %+v", o)
@@ -356,7 +356,7 @@ func TestWorkerIsAnsweredInTheConversation(t *testing.T) {
 	for i, c := range []struct {
 		label  string
 		opened int
-	}{{"No", 0}, {"Yes, start it", 1}} {
+	}{{"Not now", 0}, {"Start", 1}} {
 		p.say(f, "builder")
 		f = p.until("the card and the end of the reply", func(f frame) bool { return len(f.cards()) == 1 && ended(i+1)(f) })
 		card := f.cards()[0]
@@ -384,7 +384,7 @@ func TestWorkerIsAnsweredInTheConversation(t *testing.T) {
 		}
 		// Both in one wait: a frame comes only when something is new, and one can bring both.
 		f = p.until("the card is gone, and after a No that nothing was started", func(f frame) bool {
-			return (c.opened > 0 || rawHas("You said No, so this worker was not started.")(f)) &&
+			return (c.opened > 0 || rawHas("You chose Not now, so this worker was not started.")(f)) &&
 				!slices.ContainsFunc(f.cards(), func(o cardShown) bool { return o.Question == card.Question && o.Job == card.Job })
 		})
 		runs, _ = window.Work.Runs()

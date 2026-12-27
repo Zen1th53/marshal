@@ -131,6 +131,7 @@ const browserKind, browserKey = "web", "browsers"
 // nothing writes any more, and the project is still held. It returns what the user is told.
 func (r *root) bringBack(id string) (told string, back bool) {
 	browsers, known, _ := r.opened.Get(browserKind, browserKey)
+	forgetAgain := r.staysForgotten()
 	before, err := r.opened.RestoreCopy(id)
 	if known { // that of the copy is of another time
 		_ = r.opened.Put(browsers)
@@ -140,6 +141,7 @@ func (r *root) bringBack(id string) (told string, back bool) {
 		if bad := r.conversation.BroughtBack(); bad != nil { // everything has ended, but this only saves
 			more = " " + bad.Error()
 		}
+		more += forgetAgain()
 	}
 	switch {
 	case err != nil:

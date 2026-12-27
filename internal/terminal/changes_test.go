@@ -68,7 +68,7 @@ func TestPlaceForRefusedMerge(t *testing.T) {
 	_, n := joined()
 	var picked atomic.Bool
 	n.Work.Runs = func() ([]Run, error) {
-		return []Run{{ID: "run", State: RunFinished, Branch: "work", Task: Task{Title: "Orders"}}}, nil
+		return []Run{{ID: "run", Decision: "shown", State: RunFinished, Branch: "work", Task: Task{Title: "Orders"}}}, nil
 	}
 	n.Work.Accept = func(context.Context, string, string, string) (Delivery, error) {
 		if !picked.Load() {
@@ -79,8 +79,8 @@ func TestPlaceForRefusedMerge(t *testing.T) {
 	n.Tree.Map = func(context.Context, int) (TreeMap, error) {
 		return TreeMap{Text: "Current map", Parts: []QuestionChoice{{ID: "hidden", Label: "Shop"}}}, nil
 	}
-	n.Tree.ChoosePlace = func(_ context.Context, run, part string) error {
-		if run != "run" || part != "hidden" || picked.Swap(true) {
+	n.Tree.ChoosePlace = func(_ context.Context, run, decision, part string) error {
+		if run != "run" || decision != "shown" || part != "hidden" || picked.Swap(true) {
 			t.Error("wrong place or repeated click")
 		}
 		return nil

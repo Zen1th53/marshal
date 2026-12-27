@@ -342,3 +342,45 @@ func TestIntroductionNamesOnlyTheNotesThatFit(t *testing.T) {
 		t.Fatal(titles, err)
 	}
 }
+
+func TestUzbekSearchAcrossScripts(t *testing.T) {
+	h := connected()
+	latin := kept(t, h, "Ombor narxlari", "So‘mda yozing")
+	cyrillic := kept(t, h, "Ғишт", "Ўзбекистон шаҳри, янги чой")
+	for query, want := range map[string]Memory{
+		"ОМБОР сўм": latin, "нарх yozing": latin, "so'm": latin,
+		"g'isht Oʻzbekiston": cyrillic, "shahri choy yangi": cyrillic,
+	} {
+		if got := must[[]Memory](t)(h.Search(query)); len(got) != 1 || got[0] != want {
+			t.Errorf("%q found %v", query, got)
+		}
+	}
+	if got := must[[]Memory](t)(h.Search("омбор ғишт")); len(got) != 0 {
+		t.Error(got)
+	}
+}
+
+func TestUzbekRecallAcrossScripts(t *testing.T) {
+	h := connected()
+	a := kept(t, h, "Yetti", "Ombor")
+	b := kept(t, h, "Қўшиқ", "Шаҳар")
+	for query, want := range map[string]Memory{"етти": a, "qo'shiq": b} {
+		got := must[Found](t)(h.Recall(query, 3000))
+		if len(got.Memories) != 1 || got.Memories[0] != want {
+			t.Errorf("%q found %v", query, got)
+		}
+	}
+}
+
+func TestKeptReplyLanguageReachesBothModels(t *testing.T) {
+	h := connected()
+	p := must[Memory](t)(h.Propose(Text{"Reply language", "Answer in Russian.", Preference}, Agent, "source"))
+	if err := h.KeepSeen(p.ID, p.Changed, "", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, intro := range []string{must[string](t)(h.ForNewSession(6000)), must[string](t)(h.ForSecond(6000))} {
+		if !strings.Contains(intro, "[preference] Reply language: Answer in Russian.") {
+			t.Error(intro)
+		}
+	}
+}

@@ -195,13 +195,14 @@ func (p *Project) GrowBranch(ctx context.Context, b TreeBranch) (TreeGrowth, err
 	return out, err
 }
 
+var sourceLanguages = map[string]string{".go": "go", ".py": "python", ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".ts": "typescript", ".tsx": "typescript", ".vue": "typescript", ".svelte": "javascript"}
+
 // language is that of most code in the father's folder, or else in the project.
 func (p *Project) language(ctx context.Context, father string) (string, error) {
 	list, err := files.Folder(ctx, p.folder)
 	if err != nil {
 		return "", err
 	}
-	names := map[string]string{".go": "go", ".py": "python", ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".ts": "typescript", ".tsx": "typescript", ".vue": "typescript", ".svelte": "javascript"}
 	for _, in := range []string{father, "."} {
 		count := map[string]int{}
 		best := ""
@@ -214,7 +215,7 @@ func (p *Project) language(ctx context.Context, father string) (string, error) {
 			}
 		}
 		if best != "" {
-			return names[best], nil // "" for a language without a starter
+			return sourceLanguages[best], nil // "" for a language without a starter
 		}
 	}
 	return "", nil

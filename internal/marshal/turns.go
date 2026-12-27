@@ -23,7 +23,8 @@ type turnNews struct {
 	waited  map[string]bool // the IDs of turns that do not come through take
 	again   map[string]bool // conversations whose next turn is a message sent again
 	waiting []waitingQuestion
-	running map[string]bool // the conversations whose reply runs
+	running map[string]bool              // the conversations whose reply runs
+	quiet   map[string]conversation.News // by their conversations: how long the engines of those replies say nothing
 }
 
 // waitingQuestion is a question that waits for a click.
@@ -33,6 +34,7 @@ type waitingQuestion struct{ ID, Conversation, Title, Question string }
 func (r *root) followTurns() {
 	n := &r.heard
 	n.over, n.waited, n.again, n.running = make(chan struct{}), map[string]bool{}, map[string]bool{}, map[string]bool{}
+	n.quiet = map[string]conversation.News{}
 	all, _ := r.conversation.Conversations()
 	for _, s := range all {
 		if s.Waiting > 0 { // they were written before a restart
@@ -63,9 +65,10 @@ func (r *root) hear(e conversation.News) {
 	n.mu.Lock()
 	switch e.Kind {
 	case conversation.NewsStarted:
-		n.running[e.Conversation] = true
+		n.running[e.Conversation], n.quiet[e.Conversation] = true, e
 	case conversation.NewsEnded:
 		delete(n.running, e.Conversation)
+		delete(n.quiet, e.Conversation)
 	}
 	for _, w := range left {
 		n.waited[w.ID] = true
@@ -182,6 +185,7 @@ func (r *root) queue(m conversation.Message) error {
 		return err
 	}
 	defer r.gate.leave()
+	r.makes(m.About)
 	r.heard.mu.Lock()
 	defer r.heard.mu.Unlock()
 	id, err := r.conversation.Queue(m)
@@ -236,11 +240,12 @@ func (r *root) workNow() string {
 	tasks, err := r.work.Tasks()
 	runs, bad := r.work.SavedRuns()
 	if err != nil || bad != nil || len(tasks) == 0 && len(runs) == 0 {
-		return tree
+		return r.makes(tree)
 	}
 	text, _ := r.work.Digest()
+	text = r.withoutForgotten(text)
 	if tree != "" && text != "" {
 		tree += "\n\n"
 	}
-	return tree + text
+	return r.makes(tree + text)
 }

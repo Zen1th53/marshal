@@ -41,11 +41,22 @@ func (h *Head) LastConversations(conversation, engine string, limit int) (string
 	if unread != nil {
 		unread = errors.New("the last conversations could not all be read")
 	}
+	policy, err := h.Replay()
+	if err != nil {
+		return "", err
+	}
 	var talks []recall.Talk
 	for _, t := range found {
 		talk := recall.Talk{ID: t.ID, Title: t.Title, Last: t.Last}
+		// A title can combine fragments of several turns with no source IDs.
+		if policy.Revision != "" {
+			talk.Title = ""
+		}
 		for _, turn := range t.Turns {
-			talk.Turns = append(talk.Turns, recall.TalkTurn(turn))
+			if !policy.Allow(turn.Sources, turn.Oldest, turn.Asked, turn.Answered) {
+				continue
+			}
+			talk.Turns = append(talk.Turns, recall.TalkTurn{Engine: turn.Engine, Asked: turn.Asked, Answered: turn.Answered})
 		}
 		talks = append(talks, talk)
 	}
@@ -117,4 +128,34 @@ func (h *Head) choice() (recall.Choice, error) {
 		return nil, errors.New("the choice of whose work is told could not be read")
 	}
 	return recall.Choice(r.Bytes), nil
+}
+
+// ConversationFilter withholds unclassified text after any Forget.
+// Get a fresh filter for each send, before shortening any text. On error
+// omit all replay. Sharing choices still apply separately.
+func (h *Head) ConversationFilter() (allow func(conversation, text string) bool, err error) {
+	policy, err := h.Replay()
+	if err != nil {
+		return nil, err
+	}
+	return func(conversation, text string) bool { return policy.Revision == "" }, nil
+}
+
+// Replay applies to one send. A live or saved session may be reused only
+// with the same Revision. Sharing choices still apply separately.
+type Replay struct {
+	Revision string
+	Allow    func(sources []string, oldest time.Time, texts ...string) bool
+}
+
+// Replay reads the current permissions. On error omit history and start fresh.
+func (h *Head) Replay() (Replay, error) {
+	if h.book == nil {
+		return Replay{}, errNotConnected
+	}
+	rules, err := h.book.Excluded()
+	if err != nil {
+		return Replay{}, err
+	}
+	return Replay{Revision: rules.Revision(), Allow: rules.Allows}, nil
 }

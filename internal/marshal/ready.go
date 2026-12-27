@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"cmp"
 	"slices"
 	"sync"
 
@@ -49,9 +50,8 @@ func (r *root) getReady(m conversation.Message) {
 		m.Conversation = ""
 	}
 	if m.Conversation == "" {
-		if m.Engine == "" {
-			m.Engine = r.startOrLeading().Engine
-		}
+		m.Engine = cmp.Or(m.Engine, r.lead().Engine, r.leading())
+		r.leadChosen("", leadOf(m))
 		r.next.keep(m, r.start())
 	}
 	r.conversation.PrepareFor(m)
@@ -63,9 +63,10 @@ func (r *root) prepareNew() {
 		r.conversation.PrepareFor(m)
 		return
 	}
-	engine := r.startOrLeading().Engine
+	lead := r.lead()
+	engine := cmp.Or(lead.Engine, r.leading())
 	if slices.ContainsFunc(r.usable(), func(e engines.Engine) bool { return e.Name == engine && e.Found }) {
-		r.conversation.Prepare(conversation.Message{Engine: engine})
+		r.conversation.Prepare(conversation.Message{Engine: engine, Model: lead.Model, Effort: lead.Effort})
 	}
 }
 
@@ -76,7 +77,7 @@ func (r *root) prepareNew() {
 // session keeps the account and the services that it began with.
 func (r *root) openEarly() {
 	changes, news := r.settings.Watch(r.life), r.conversation.Watch(r.life)
-	opened := r.startOrLeading().Engine
+	opened := cmp.Or(r.lead().Engine, r.leading())
 	r.prepareNew()
 	read := make(chan struct{})
 	r.beside.Go(func() {
@@ -90,7 +91,7 @@ func (r *root) openEarly() {
 			if r.firsts.Load() > 0 { // it took the engine that waited, and another start beside it would only slow it down; its end opens the next
 				continue
 			}
-			if _, chosen := r.next.now(r.start()); !chosen && r.startOrLeading().Engine != opened {
+			if _, chosen := r.next.now(r.start()); !chosen && cmp.Or(r.lead().Engine, r.leading()) != opened {
 				r.conversation.Unprepare()
 			}
 			r.prepareNew()
@@ -100,7 +101,7 @@ func (r *root) openEarly() {
 			}
 			r.asked.anew()
 			if r.conversation.Unprepare() {
-				opened = r.startOrLeading().Engine
+				opened = cmp.Or(r.lead().Engine, r.leading())
 				r.prepareNew()
 			}
 		case n, more := <-news:

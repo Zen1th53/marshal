@@ -31,7 +31,10 @@ type Memory struct {
 	Replaces      string      `json:"replaces,omitempty"`     // the kept memory whose place a candidate takes
 	TargetChanged time.Time   `json:"targetChanged,omitzero"` // target version when proposed
 	Consumed      string      `json:"consumed,omitempty"`     // proposal accepted in the last replacement
-	Past          []past.Step `json:"past,omitempty"`         // what happened to it, the oldest first
+	Oldest        time.Time   `json:"oldest,omitzero"`
+	Sources       []string    `json:"sources,omitempty"`
+	Earlier       Exclusions  `json:"earlier,omitempty"` // wordings beyond the history limit
+	Past          []past.Step `json:"past,omitempty"`    // what happened to it, the oldest first
 }
 
 // Record is a memory as the store has it.
@@ -67,7 +70,8 @@ var (
 // Book holds the candidates and the kept memories of one project. It keeps no
 // copy of its own. The caller serializes changes across heads and processes.
 type Book struct {
-	Store Store
+	Store       Store
+	SourceTurns func(string) ([]string, time.Time)
 }
 
 // All returns the candidates or the kept memories, the oldest first. Those that
@@ -103,11 +107,20 @@ func (b *Book) Propose(title, body, kind, by, conversation, replaces string) (Me
 	if err != nil {
 		return Memory{}, err
 	}
+	var sources []string
+	var oldest time.Time
+	if b.SourceTurns != nil {
+		sources, oldest = b.SourceTurns(conversation)
+		sources = sourceKeys(sources)
+	}
 	var targetChanged time.Time
 	for _, kept := range []bool{true, false} {
 		known, _ := b.All(kept) // one that cannot be read cannot be compared
 		for _, m := range known {
 			if sameText(m, title, body, kind) {
+				if m.addSources(sources, oldest) {
+					return m, b.save(m)
+				}
 				return m, nil
 			}
 			if kept && m.ID == replaces {
@@ -122,6 +135,7 @@ func (b *Book) Propose(title, body, kind, by, conversation, replaces string) (Me
 		Replaces: replaces, TargetChanged: targetChanged,
 		Past: []past.Step{{What: past.Proposed, At: now, By: by, Conversation: conversation}},
 	}
+	m.Sources, m.Oldest = sources, oldest
 	return m, b.save(m)
 }
 
@@ -169,7 +183,7 @@ func (b *Book) Keep(id string, seen time.Time, displayed *Target) error {
 	}
 	m.Replaces, m.TargetChanged = "", time.Time{}
 	m.Kept, m.Changed = true, after(m.Changed)
-	m.Past = past.Add(m.Past, past.Step{What: past.Kept, At: m.Changed})
+	m.record(past.Step{What: past.Kept, At: m.Changed})
 	return b.save(m)
 }
 
@@ -192,7 +206,7 @@ func (b *Book) Drop(id string, seen time.Time) error {
 	if stale(m, seen) {
 		return errStale
 	}
-	return b.forget(m, "")
+	return b.removeWithTrace(m, "", false)
 }
 
 // Edit changes the text of a candidate or a kept memory. A candidate still waits.
@@ -232,7 +246,11 @@ func (b *Book) rewrite(m, to Memory, what string) error {
 		return nil
 	}
 	now := after(m.Changed)
-	m.Past = past.Add(m.Past, past.Step{
+	if what == past.Replaced {
+		m.addSources(to.Sources, to.Oldest)
+		m.include(to.Earlier, to.Past)
+	}
+	m.record(past.Step{
 		What: what, At: now, By: to.By, Conversation: to.Conversation,
 		Title: m.Title, Body: m.Body, Kind: m.Kind,
 	})

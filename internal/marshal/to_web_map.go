@@ -68,7 +68,8 @@ func (r *root) mapOfWeb() web.MapNeeds {
 		Answer: m.Answer,
 		Accept: func(revision int, digest string) error { return webMapError(m.Accept(revision, digest)) },
 		Point: func(ctx context.Context, s web.Selection, sentence string) (web.Pointed, error) {
-			p, err := r.point(ctx, architecture.Selection(s), sentence)
+			p, err := r.point(ctx, architecture.Selection{Kind: s.Kind, ID: s.ID, Parts: s.Parts, Lines: s.Lines, Revision: s.Revision, Digest: s.Digest}, sentence,
+				shownRun{s.Run, s.Decision})
 			return web.Pointed{Text: p.Text, Gone: p.Gone}, webMapError(err)
 		},
 		Conform: func(ctx context.Context, commit string) (web.MapReport, error) {

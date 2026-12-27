@@ -328,6 +328,9 @@ const (
 
 // Event is one event of a reply.
 type Event struct {
+	// Progress while waiting for the first word. Nil means the process state is unknown.
+	SilentFor    time.Duration
+	ProcessAlive *bool
 	Kind         EventKind
 	Conversation string // the conversation the reply belongs to, on the first event at the latest
 	Text         string

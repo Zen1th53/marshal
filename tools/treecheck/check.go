@@ -121,6 +121,9 @@ func (c *checker) checkPackages() error {
 			if p != "." && (name == "testdata" || !inTree && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_"))) {
 				return fs.SkipDir
 			}
+			if _, err := fs.Stat(c.files, path.Join(p, "go.mod")); p != "." && !inTree && err == nil {
+				return fs.SkipDir // another module, which the go command leaves out too
+			}
 			return nil
 		}
 		if path.Ext(p) != ".go" || !d.Type().IsRegular() {

@@ -183,6 +183,16 @@ func (s sheet) drawn() (shown, stated []string) {
 	return shown, stated
 }
 
+// named are the parts that the engine named. What it forgot stands in others, by its folder.
+func (s sheet) named() (n int) {
+	for id := range s.Parts {
+		if !strings.HasPrefix(id, "folder-") {
+			n++
+		}
+	}
+	return n
+}
+
 func (s sheet) found() (all []string) {
 	for _, at := range s.Findings {
 		for _, f := range at {
@@ -253,7 +263,7 @@ func TestMapOfALargeProject(t *testing.T) {
 	play(draws(t, alone))
 	begun := time.Now()
 	w.onMap("create", nil)
-	s := w.sheet("the map of the files", func(s sheet) bool { return len(s.Parts) == len(m.files) })
+	s := w.sheet("the map of the files", func(s sheet) bool { return s.named() == len(m.files) })
 	t.Logf("drawn in %v", time.Since(begun).Round(time.Millisecond))
 	got, _ := s.drawn()
 	w.sameLines("links between files", got, m.lines(alonePart))
@@ -261,7 +271,7 @@ func TestMapOfALargeProject(t *testing.T) {
 	// The map that a person reads.
 	play(draws(t, parts, network))
 	w.onMap("create", map[string]any{"words": "Fifteen parts"})
-	s = w.sheet("the map of the parts", func(s sheet) bool { return len(s.Parts) == 3*partsOfOne })
+	s = w.sheet("the map of the parts", func(s sheet) bool { return s.named() == 3*partsOfOne })
 	got, stated := s.drawn()
 	w.sameLines("lines between parts", got, m.lines(partOf))
 	if !slices.Equal(stated, []string{"w0>s0"}) || s.Accepted || s.Parts["j3"].File_count != filesOfOne {
@@ -337,7 +347,7 @@ func TestMapOfALargeProject(t *testing.T) {
 
 	// The terminal shows the same.
 	glass, err := w.r.needsOfTerminal(nil).Tree.Map(t.Context(), 0)
-	if err != nil || len(glass.Parts) != 3*partsOfOne || len(glass.Earlier) != 3 {
+	if err != nil || len(glass.Parts) != len(kept.Parts) || len(glass.Earlier) != 3 {
 		t.Fatalf("%d parts, %d earlier: %v", len(glass.Parts), len(glass.Earlier), err)
 	}
 }

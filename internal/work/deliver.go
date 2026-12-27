@@ -22,6 +22,9 @@ func (h *Head) Diff(ctx context.Context, run string) (Diff, error) {
 		return Diff{}, err
 	}
 	if k.Joined != "" && tip == k.Commit {
+		if k.JoinBase != "" {
+			k.Base = k.JoinBase
+		}
 		tip = k.Joined
 	}
 	files, err := deliver.Diff(ctx, git.Run, k.Top, k.Base, tip)
@@ -91,10 +94,11 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		return Delivery{}, "", err
 	}
 	defer h.wait.Done()
-	title := ""
+	conversation, _ := ctx.Value(conversationKey{}).(string)
+	notice := about{what: "merge", run: run, chat: chat, terms: Terms{conversation: conversation}}
 	defer func() {
 		if err != nil {
-			h.happened(about{what: "merge", run: run, title: title, chat: chat}, "failed: "+err.Error())
+			h.happened(notice, "failed: "+err.Error())
 		}
 	}()
 	held, _, err := h.tree()
@@ -112,7 +116,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	if err != nil {
 		return Delivery{}, "", err
 	}
-	title = k.Task.Title
+	notice.title = k.Task.Title
 	ctx = context.WithoutCancel(ctx) // a merge is not left half way
 	if k.State == RunAccepted {
 		return Delivery{Branch: k.Branch, Into: k.Into}, "", nil
@@ -133,12 +137,18 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		return Delivery{}, "", errors.New("The work has a newer version or a review in progress. Check the list before merging.")
 	}
 	if approved != nil {
+		if approved.review != "" && approved.review == k.ReviewID {
+			notice.terms.conversation = k.ReviewConversation
+		}
 		if err := approved.check(k); err != nil {
 			return Delivery{}, "", err
 		}
 	}
 
 	if held {
+		if err := k.failedJoin(); err != nil {
+			return Delivery{}, "", err
+		}
 		if k.Owner == "" {
 			if k.Scope, err = h.resolve(ctx, k.Task); err != nil {
 				return Delivery{}, "", err
@@ -270,11 +280,11 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	h.acceptEarlier(ctx, k, into, source)
 	if held && h.needs.FollowTree != nil {
 		if refresh := h.needs.FollowTree(ctx); refresh != nil {
-			h.happened(about{what: "merge", run: run, title: title, chat: chat}, "The branch was merged, but the map could not be refreshed.")
+			h.happened(notice, "The branch was merged, but the map could not be refreshed.")
 		}
 	}
 	h.wake() // work that waits for this one can start
-	h.happened(about{what: "merge", run: run, title: k.Task.Title, chat: chat}, "finished")
+	h.happened(notice, "finished")
 	if err != nil {
 		err = fmt.Errorf("The work is in your branch %s now, but the list of runs could not be saved and does not show it.", into)
 	}

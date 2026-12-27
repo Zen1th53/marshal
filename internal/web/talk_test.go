@@ -32,7 +32,7 @@ func TestWordsAddedToAReply(t *testing.T) {
 		feed()
 		b.run(`timers()`)
 	}
-	b.says(`document.querySelector("#console-thread").querySelectorAll(".ct-prompt").map(n => n.textContent).join("|")`, "Only Go", "From the terminal", "added")
+	b.says(`document.querySelector("#console-thread").querySelectorAll(".ct-prompt").map(n => n.textContent).join("|")`, "Only Go", "From the terminal", "added to the running reply")
 	b.calm()
 	close(events)
 }

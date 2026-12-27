@@ -70,7 +70,8 @@ func TestStopWhileAddingOrAfterRefusal(t *testing.T) {
 		}
 		h := connected(Needs{Engine: s.Engine, Store: memoryStore()})
 		events := h.Take(context.Background(), Message{Text: "one"})
-		id := until(t, events, Progress)[0].Conversation
+		first := until(t, events, Progress)[0]
+		id := first.Conversation
 		eventually(t, "first send", func() bool { return len(s.received()) == 1 })
 		q, err := h.Queue(Message{Conversation: id, Text: "two"})
 		must(t, err)
@@ -78,12 +79,12 @@ func TestStopWhileAddingOrAfterRefusal(t *testing.T) {
 		go func() { done <- h.SendNow(id, q) }()
 		<-adding
 		if during {
-			h.Stop(id)
+			h.StopTurn(id, first.Turn)
 		}
 		close(refuse)
 		<-done
 		if !during {
-			h.Stop(id)
+			h.StopTurn(id, first.Turn)
 		}
 		rest(t, events)
 		h.Close()
@@ -104,11 +105,12 @@ func TestStopHoldsEvenWhenSavingFails(t *testing.T) {
 	}
 	h := connected(Needs{Engine: s.Engine, Store: store})
 	events := h.Take(context.Background(), Message{Text: "one"})
-	id := until(t, events, Progress)[0].Conversation
+	first := until(t, events, Progress)[0]
+	id := first.Conversation
 	eventually(t, "first send", func() bool { return len(s.received()) == 1 })
 	_, err := h.Queue(Message{Conversation: id, Text: "two"})
 	must(t, err)
-	h.Stop(id)
+	h.StopTurn(id, first.Turn)
 	all := rest(t, events)
 	h.Close()
 	if texts(t, h, id) != "two*" || !slices.ContainsFunc(all, func(e Event) bool { return e.Kind == Note && strings.Contains(e.Text, "saved") }) {
@@ -156,6 +158,7 @@ func TestAdditionSurvivesBeforeAndAfterTurnSave(t *testing.T) {
 	needs := Needs{Engine: s.Engine, Store: store}
 	h := New()
 	h.every = time.Hour
+	needs.ReplayFor = allowHistory
 	h.Connect(needs)
 	events := h.Take(context.Background(), Message{Text: "one"})
 	id := until(t, events, Progress)[0].Conversation

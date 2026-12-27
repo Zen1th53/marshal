@@ -47,7 +47,7 @@ func convert[A, B any](all []A, one func(A) B) []B {
 
 func toComposeFile(f File) compose.File   { return compose.File(f) }
 func fromComposeFile(f compose.File) File { return File(f) }
-func toReplySaid(s Said) reply.Said       { return reply.Said(s) }
+func toReplySaid(s Said) reply.Said       { return reply.Said{User: s.User, Reply: s.Reply} }
 func toReplyChoice(c Choice) reply.Choice { return reply.Choice(c) }
 func fromReplyChoice(c reply.Choice) Choice {
 	return Choice(c)
@@ -196,7 +196,7 @@ func toSaid(t Turn) reply.Said {
 
 // planSaid is a plan that the user was asked to approve, with the answer, for an engine that
 // was not there. It is "" for any other question.
-func planSaid(q *Question) string {
+func planSaid(q *Question, shorten bool) string {
 	if q == nil || q.Plan == "" {
 		return ""
 	}
@@ -206,7 +206,11 @@ func planSaid(q *Question) string {
 			answer = "chose \"" + c.Label + "\""
 		}
 	}
-	return "[The user was asked to approve the plan below and " + answer + ".]\n" + pair.Shorten(q.Plan)
+	plan := q.Plan
+	if shorten {
+		plan = pair.Shorten(plan)
+	}
+	return "[The user was asked to approve the plan below and " + answer + ".]\n" + plan
 }
 
 // withPlans puts the plans of a reply among its texts, for an engine that goes on with it.
@@ -215,7 +219,7 @@ func withPlans(parts []reply.Part, given func(question string) (answer, words st
 		if p.Question != nil {
 			q := question(*p.Question)
 			q.Answer, _ = given(q.ID)
-			if said := planSaid(&q); said != "" {
+			if said := planSaid(&q, false); said != "" {
 				return reply.Part{Text: said}
 			}
 		}
@@ -226,12 +230,16 @@ func withPlans(parts []reply.Part, given func(question string) (answer, words st
 // spoken is the text of a reply, with what the user added to it and the plans that they were
 // asked about.
 func spoken(parts []Part) string {
+	return spokenWithPlans(parts, true)
+}
+
+func spokenWithPlans(parts []Part, shorten bool) string {
 	var all []string
 	for _, p := range parts {
 		if p.Text != "" {
 			all = append(all, p.Text)
 		}
-		if said := planSaid(p.Question); said != "" {
+		if said := planSaid(p.Question, shorten); said != "" {
 			all = append(all, said)
 		}
 		if p.Added != nil {

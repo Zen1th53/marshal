@@ -85,6 +85,9 @@ func TestShopGrows(t *testing.T) {
 	// "Change the plan" sends the old one along.
 	answer := p.converseWith
 	p.converseWith = func(ctx context.Context, w Worker, text string) (<-chan Event, func(string, string) error) {
+		if visible, err := p.TreePlan(); err != nil || visible.Text != plan.Text {
+			t.Errorf("plan during change: %v %v", visible, err)
+		}
 		if !strings.Contains(text, "The plan until now is:") || !strings.Contains(text, "Keeps the customers.") {
 			t.Error(text)
 		}
@@ -93,6 +96,9 @@ func TestShopGrows(t *testing.T) {
 	finished(t, p.PlanTreeWith(ctx, "Leave it so.", Worker{}))
 
 	begun := must(p.StartTree(ctx))
+	if o := must(p.OfferStudy()); o.Show || o.Study != "Study this project" {
+		t.Fatalf("study after starting: %+v", o)
+	}
 	if !slices.Equal(begun.Made, []string{"TREE.md", "src/accounts/index.ts", "src/accounts/node.json", "src/main.ts", "src/node.json", "src/orders/index.ts", "src/orders/node.json"}) ||
 		!begun.Map.Accepted || begun.Map.Revision != 1 || len(begun.Map.Parts) != 3 || begun.Map.Title != "Shop" {
 		t.Fatalf("%+v", begun)
@@ -256,6 +262,9 @@ func TestEachProjectGetsItsProposal(t *testing.T) {
 			if _, err := p.LastStudy(); err != ErrNoStudy {
 				t.Fatal(err)
 			}
+			if o := must(p.OfferStudy()); !o.Show || o.Study != "Study again" || o.Later != "Not now" {
+				t.Fatalf("after stop: %+v", o)
+			}
 			p.converseWith = engine
 			said := 0
 			for e := range p.StudyWith(ctx, Worker{}) {
@@ -281,6 +290,9 @@ func TestEachProjectGetsItsProposal(t *testing.T) {
 			}
 			// "Leave it as it is" holds nobody to anything, and is no last word.
 			state, made, err := p.ChooseTree(ctx, x.Leave)
+			if got := must(p.LastStudy()).Proposal; got.Summary != "I will leave the project as it is." || got.Choice != x.Choice {
+				t.Fatal(got.Summary)
+			}
 			if err != nil || state.Held || state.Rule != "" || state.Choice != x.Leave || len(made) != 0 {
 				t.Fatal(state, made, err)
 			}
@@ -288,6 +300,9 @@ func TestEachProjectGetsItsProposal(t *testing.T) {
 				t.Fatal("grew a branch in a project that is left as it is")
 			}
 			state, made, err = p.ChooseTree(ctx, x.Choice)
+			if got := must(p.LastStudy()).Proposal; got.Summary != x.Summary {
+				t.Fatal(got.Summary)
+			}
 			if err != nil || !state.Held || state.Folder != tc.root || (len(made) != 0) != (tc.shape == "flat") {
 				t.Fatal(state, made, err)
 			}
@@ -454,7 +469,7 @@ func TestTreeReads(t *testing.T) {
 	for range 2 {
 		read("grow", `{"feature":"otp","id":"b"}`, `"Address":"orders/otp_2"`, `"FatherID":"b"`)
 	}
-	read("grow", `{"feature":"Refunds"}`, `"FatherID":"b"`, `"Why":"Refunds"`)
+	read("grow", `{"feature":"Refunds"}`, `"FatherID":"b"`, `"Why":"This part includes Refunds."`)
 	read("grow", `{"feature":"a new shipping"}`, `"Address":"shipping"`, `"Father":"the root"`)
 	read("grow", `{"feature":"доставка"}`, `"Address":"branch"`)
 	if _, err := os.Stat(filepath.Join(p.folder, "src/orders/otp_2")); !os.IsNotExist(err) {
@@ -483,7 +498,7 @@ func TestStudyPlannedTree(t *testing.T) {
 	p.converseWith = says(`{"name":"Shop","does":"Runs.","language":"go","branches":[{"name":"orders","does":"Takes orders."}]}`)
 	finished(t, p.PlanTreeWith(ctx, "Make a shop.", Worker{}))
 	must(p.StartTree(ctx))
-	if o := must(p.OfferStudy()); o.Study != "Study this project" || !o.Show {
+	if o := must(p.OfferStudy()); o.Study != "Study this project" || o.Show {
 		t.Fatal(o)
 	}
 	p.converseWith = says(oneMap)
@@ -497,5 +512,72 @@ func TestStudyPlannedTree(t *testing.T) {
 	defer again.Close()
 	if must(again.Tree()) != s || must(again.OfferStudy()).Study != "" {
 		t.Fatal("lost the choice")
+	}
+}
+
+func TestDiscountBranch(t *testing.T) {
+	ctx := t.Context()
+	p := holding(t, map[string]string{
+		"price/price.go": "package price\nfunc Total(n int) int {return n*112/100}",
+		"site/money.ts":  "export function format(cents:number){return String(cents)}",
+		"site/label.ts":  "export const label='item'",
+		"store/store.go": "package store\nfunc New() {}",
+	})
+	p.converseWith = says(`{"title":"Small shop","parts":[
+ {"id":"store","name":"Product store","files":["store/"]},
+ {"id":"pricing","name":"Price calculation","does":"Works out what a customer pays for a number of items, adding 12% tax.","files":["price/"]},
+ {"id":"site-view","name":"Price text formatting","does":"Turns amounts in cents into text such as 3.50 and builds a name-and-price label for display.","files":["site/"]}]}`)
+	finished(t, p.StudyWith(ctx, Worker{}))
+	if _, _, err := p.ChooseTree(ctx, must(p.LastStudy()).Proposal.Choice); err != nil {
+		t.Fatal(err)
+	}
+	const discount = "Give a discount of ten percent on a total in cents"
+	for _, tc := range []struct{ feature, first, other string }{
+		{discount, "pricing", "site-view"},
+		{discount + " in Go", "pricing", "site-view"},
+		{discount + " in TypeScript", "site-view", "pricing"},
+		{discount + " in price/price.go", "pricing", "site-view"},
+		{discount + " in money.ts", "site-view", "pricing"},
+	} {
+		s := must(p.SuggestBranch(ctx, tc.feature, ""))
+		if len(s.Choices) != 2 || s.Choices[0].ID != tc.first || s.Choices[1].ID != tc.other || s.Choices[0].Label == s.Choices[1].Label {
+			t.Errorf("%s: %+v", tc.feature, s)
+			continue
+		}
+		for _, c := range s.Choices {
+			address := map[string]string{"pricing": "price/give_discount_ten", "site-view": "site/give_discount_ten"}[c.ID]
+			if picked := must(p.SuggestBranch(ctx, tc.feature, c.ID)); picked.Address != address || len(picked.Choices) > 0 {
+				t.Fatal(picked)
+			}
+		}
+	}
+	pick := must(p.SuggestBranch(ctx, discount, ""))
+	first := must(p.SuggestBranch(ctx, discount, pick.Choices[0].ID))
+	grown := must(p.GrowBranch(ctx, TreeBranch{Address: first.Address, Does: discount + "."}))
+	if !slices.Contains(grown.Made, "price/give_discount_ten/doc.go") {
+		t.Fatal(grown.Made)
+	}
+}
+
+func TestDiscountWithDifferentDescriptions(t *testing.T) {
+	ctx := t.Context()
+	p := holding(t, map[string]string{
+		"price/price.go":      "package price\nfunc Total(prices []int) int { sum:=0; for _,price:=range prices { sum+=price }; return sum }",
+		"site/money.ts":       "export function format(cents:number){return String(cents)}",
+		"site/price-label.ts": "export const label=1",
+	})
+	p.converseWith = says(`{"title":"Shop","parts":[
+ {"id":"site","name":"Website","does":"Shows a total in cents as text on the site.","files":["site/"]},
+ {"id":"price","name":"Orders","does":"Sums the prices of an order.","files":["price/"]}]}`)
+	finished(t, p.StudyWith(ctx, Worker{}))
+	if _, _, err := p.ChooseTree(ctx, must(p.LastStudy()).Proposal.Choice); err != nil {
+		t.Fatal(err)
+	}
+	s := must(p.SuggestBranch(ctx, "Give a discount of ten percent on a total in cents", ""))
+	if len(s.Choices) != 2 || s.Choices[0].ID != "price" || s.Choices[1].ID != "site" || !strings.Contains(s.Why, "Total") || !strings.Contains(s.Why, "price/price.go") || !strings.HasSuffix(s.Why, ".") {
+		t.Fatal(s)
+	}
+	if short := must(p.SuggestBranch(ctx, "price", "")); len(short.Choices) != 2 || short.Choices[0].ID != "price" || short.Choices[1].ID != "site" {
+		t.Fatal(short)
 	}
 }

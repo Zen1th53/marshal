@@ -226,6 +226,7 @@
     }).then(function (r) { return r.json(); });
   }
   var providerFunctions = {
+    now: boardNow,
     post: function (body) { return providerFetch("/api/conversation/provider", "application/json", JSON.stringify(body)); },
     attach: function (id, request, file) {
       return providerFetch("/api/conversation/file?" + new URLSearchParams({ conversation: id, request: request, name: file.name || "" }), file.type || "application/octet-stream", file);
@@ -1016,7 +1017,10 @@
         press: (button, action, fields) => architectureOffline ? Promise.resolve(null) : pressPlace(button, "map", action, fields),
         feedback: feedback,
         grow: (...args) => mapTree?.grow(...args),
-        chat: () => goSection("chat")
+        chat: draft => {
+          goSection("chat");
+          if (draft) $("console-composer").dispatchEvent(new CustomEvent("marshal-draft", {detail: {text: draft}}));
+        }
       });
     }
     if (architectureOffline) {

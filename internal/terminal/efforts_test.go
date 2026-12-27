@@ -105,3 +105,43 @@ func TestEffortOfAnotherModel(t *testing.T) {
 		t.Errorf("it is lost before the efforts are known: %+v", c)
 	}
 }
+
+func TestNewConversationKeepsChosenModel(t *testing.T) {
+	w, needs, _ := levelled()
+	s := sit(t, needs)
+	s.sees("Engine One Big High")
+	s.say(w, "first")
+	s.ends(w, Event{Kind: Finished, Conversation: "c1"})
+	s.menu("Model and effort")
+	s.tap("Middle", "[ Close ]")
+	s.lastHas("Engine One Middle Medium")
+	s.sent(s.say(w, "use it"), "c1", "one", "middle", "medium")
+	s.ends(w, Event{Kind: Finished, Conversation: "c1"})
+	s.tap("[ New conversation ]")
+	s.sees("A new conversation")
+	s.lastHas("Engine One Middle Medium")
+	s.sent(s.say(w, "next"), "", "one", "middle", "medium")
+	s.ends(w, Event{Kind: Finished, Conversation: "c2"})
+}
+
+func TestNewConversationAfterPageChoice(t *testing.T) {
+	w, needs, _ := levelled()
+	engines := needs.Engines
+	var saved kept[Choice]
+	needs.Engines = func(ctx context.Context) ([]Engine, Choice, error) {
+		all, _, err := engines(ctx)
+		return all, saved.get(), err
+	}
+	s := sit(t, needs)
+	s.sees("Engine One Big High")
+	s.menu("Model and effort")
+	s.tap("Middle", "[ Close ]")
+	s.sent(s.say(w, "first"), "", "one", "middle", "medium")
+	s.ends(w, Event{Kind: Finished, Conversation: "c1"})
+	saved.set(Choice{EngineID: "one", ModelID: "little"})
+	s.tap("[ New conversation ]")
+	s.sees("A new conversation")
+	s.sees("Engine One Little")
+	s.sent(s.say(w, "next"), "", "one", "little", "")
+	s.ends(w, Event{Kind: Finished, Conversation: "c2"})
+}

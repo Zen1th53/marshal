@@ -280,7 +280,7 @@ func TestWaitingMessages(t *testing.T) {
 	f := p.shows("the permissions in Settings", func(f frame) bool { return f.has("permissions", "Edits") })
 	p.do("settings", "set", map[string]any{"id": "permissions", "option": f.partOption(t, "permissions", "Claude Code", "Edits")})
 	p.say(f, "First wait")
-	f = p.until("the reply that runs", func(f frame) bool { return len(f.Thread.Turns) == 1 && f.Thread.Turns[0].State != "complete" })
+	f = p.until("the first words", func(f frame) bool { return len(f.Thread.Turns) == 1 && f.Thread.Turns[0].State == "streaming" }) // before them a second message can be refused
 	p.say(f, "The second")
 	f = p.until("the waiting message", func(f frame) bool { return len(waitsShown(f)) == 1 })
 	list, err := r.conversation.Conversations()

@@ -102,6 +102,7 @@ func TestSaidLeadsToBranch(t *testing.T) {
 	s.tap("[ Look at it ]")
 	s.sees("1 commit")
 	s.sees("hours.txt  ")
+	s.sees("New file")
 	s.show("THE BRANCH")
 	s.tap("  hours.txt")
 	s.sees("nine to five")

@@ -4,7 +4,11 @@ import (
 	"context"
 	"slices"
 	"sync"
+
+	"github.com/Zen1th53/marshal/internal/conversation/watch/silence"
 )
+
+type Silence = silence.Pair
 
 // Kind says what a News is.
 type Kind int
@@ -25,6 +29,7 @@ const (
 // News is one thing that happened to a turn. Q is a question.
 type News[Q any] struct {
 	Kind         Kind
+	Silence      *Silence
 	Conversation string
 	Turn         string
 	Question     Q      // Asked and Answered
@@ -48,6 +53,7 @@ type turn[Q any] struct {
 	conversation string
 	id           string
 	questions    []*question[Q]
+	silence      *Silence
 }
 
 type question[Q any] struct {
@@ -65,11 +71,13 @@ type watcher[Q any] struct {
 func New[Q any]() *Board[Q] { return &Board[Q]{watchers: map[*watcher[Q]]bool{}} }
 
 // Start tells that a turn runs.
-func (b *Board[Q]) Start(conversation, id string) {
+func (b *Board[Q]) Start(conversation, id string) *Silence {
+	pair := new(Silence)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.turns = append(b.turns, &turn[Q]{conversation: conversation, id: id})
-	b.tell(News[Q]{Kind: Started, Conversation: conversation, Turn: id})
+	b.turns = append(b.turns, &turn[Q]{conversation: conversation, id: id, silence: pair})
+	b.tell(News[Q]{Kind: Started, Conversation: conversation, Turn: id, Silence: pair})
+	return pair
 }
 
 // End tells that a turn is over, and its questions with it. A turn that was not
@@ -168,7 +176,7 @@ func (b *Board[Q]) Watch(ctx context.Context) <-chan News[Q] {
 		return out
 	}
 	for _, t := range b.turns {
-		w.add(News[Q]{Kind: Started, Conversation: t.conversation, Turn: t.id})
+		w.add(News[Q]{Kind: Started, Conversation: t.conversation, Turn: t.id, Silence: t.silence})
 		for _, q := range t.questions {
 			if !q.answered {
 				w.add(News[Q]{Kind: Asked, Conversation: t.conversation, Turn: t.id, Question: q.question})

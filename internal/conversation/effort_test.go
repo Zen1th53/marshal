@@ -25,7 +25,7 @@ var usualOf = map[string]string{"large": "high", "middle": "medium"}
 
 func (k *keeping) head() *Head {
 	h := New()
-	h.Connect(Needs{
+	h.Connect(Needs{ReplayFor: allowHistory,
 		Store:       memoryStore(),
 		Start:       func() EngineChoice { return EngineChoice{Engine: "fake"} },
 		UsualEffort: func(_, model string) string { return usualOf[model] },

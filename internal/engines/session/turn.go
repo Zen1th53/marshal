@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/engines/session/codex"
 	"github.com/Zen1th53/marshal/internal/engines/session/mask"
 )
 
@@ -150,6 +151,13 @@ func (s *Session) Send(ctx context.Context, text string, files []File, tell func
 		tell(Event{Kind: Failed, Text: problem, Stopped: problem == stoppedText, Facts: s.Facts()})
 		return
 	}
+	if s.readOnlyCodex() {
+		if first, ok := prompt[0].(map[string]any); ok && first["type"] == "text" {
+			first["text"] = codex.EditRequest + "\n\n" + text
+		} else {
+			prompt = append([]any{map[string]any{"type": "text", "text": codex.EditRequest}}, prompt...)
+		}
+	}
 	s.turn = t
 	s.deliver(t, prompt)
 	t.unwatch = context.AfterFunc(ctx, func() { s.stop(t) })
@@ -240,7 +248,7 @@ func (s *Session) stop(t *turn) {
 		s.gone = true
 		s.lost()
 		s.mu.Unlock()
-		_ = s.proc.Stop()
+		_ = s.stopProcess()
 	})
 }
 
@@ -588,4 +596,10 @@ func (s *Session) write(t *turn, text string) {
 		t.refused = false
 	}
 	t.tell(Event{Kind: Text, Text: text})
+}
+
+// readOnlyCodex reports whether Codex can ask for individual edits.
+// The caller holds s.mu.
+func (s *Session) readOnlyCodex() bool {
+	return s.order.Engine == "codex" && !s.order.Advises && s.optionLocked(Mode).current == codex.Reads
 }

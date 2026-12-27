@@ -157,6 +157,8 @@ type Row struct {
 	Tone   Tone
 	Indent int
 	Side   Button // a second button, at the right end; "" ID for none
+
+	continued, continues bool // parts of a wrapped button
 }
 
 // Writable is a text that is written on a page.

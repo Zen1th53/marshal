@@ -21,7 +21,7 @@ func storeOfMemory(opened *project.Project) memory.Needs {
 		}
 		return lockFile(filepath.Join(folder, "memory.lock"))
 	}
-	return memory.Needs{Lock: lock, Store: memory.Store{
+	return memory.Needs{SourceTurns: sourceOfNote, Lock: lock, Store: memory.Store{
 		Put: func(m memory.Record) error { return opened.Put(project.Record(m)) },
 		Get: func(kind, key string) (memory.Record, bool, error) {
 			p, found, err := opened.Get(kind, key)
@@ -42,20 +42,34 @@ func (r *root) needsOfMemory() memory.Needs {
 	return n
 }
 
-// lastTalks are the last conversations.
+// lastTalks are the last conversations, without what was said before something was forgotten.
 func (r *root) lastTalks(most int) ([]memory.Talk, error) {
 	all, err := r.conversation.Conversations() // the pinned ones first
 	slices.SortStableFunc(all, func(a, b conversation.Summary) int { return b.Last.Compare(a.Last) })
 	var talks []memory.Talk
+	may := r.replayFor("")
 	for _, s := range all[:min(len(all), most)] {
 		c, bad := r.conversation.Open(s.ID)
 		if bad != nil {
 			err = cmp.Or(err, bad)
 			continue
 		}
-		talks = append(talks, memory.Talk{ID: s.ID, Title: s.Title, Last: s.Last, Turns: convert(c.Turns, func(t conversation.Turn) memory.TalkTurn {
-			return memory.TalkTurn{Engine: t.Engine, Asked: t.Text, Answered: answerOf(t)}
-		})})
+		one := memory.Talk{ID: s.ID, Title: s.Title, Last: s.Last}
+		for _, t := range c.Turns {
+			from := append([]string{t.ID}, t.Sources...)
+			oldest := t.Facts.Sent
+			if !t.QueuedAt.IsZero() {
+				oldest = t.QueuedAt
+			}
+			if len(t.Sources) > 0 {
+				oldest = oldestOf(from)
+			}
+			told := memory.TalkTurn{Engine: t.Engine, Asked: t.Text, Answered: answerOf(t), Sources: from, Oldest: oldest}
+			if may.Allow(from, told.Oldest, told.Asked, told.Answered) {
+				one.Turns = append(one.Turns, told)
+			}
+		}
+		talks = append(talks, one)
 	}
 	return talks, err
 }
@@ -94,7 +108,7 @@ func (r *root) knownWith(remembered func(limit int) (string, error), conversatio
 	}
 	kept, _ := remembered(knownMost) // both texts are good also with an error
 	last, _ := r.memory.LastConversations(conversation, engine, 4000)
-	return strings.TrimSpace(kept + "\n\n" + last)
+	return r.makes(strings.TrimSpace(kept + "\n\n" + last))
 }
 
 // ofSecond is behind the name of a conversation for what its second model was introduced with.
@@ -155,6 +169,29 @@ func (r *root) knownFor(task string) string {
 		return ""
 	}
 	return "What this project remembers and what fits the task:\n" + found.Text
+}
+
+// wishes are the kept wishes of the user, for a worker, a plan or a review to find in them in
+// which language to write; empty when there is none.
+func (r *root) wishes() string {
+	if now, _ := r.settings.Values(); !now.Memory {
+		return ""
+	}
+	_, told, err := r.memory.Introduction(knownMost) // what engines may be told
+	all, bad := r.memory.Search("")
+	if err != nil || bad != nil {
+		return ""
+	}
+	var wishes []string
+	for _, m := range all {
+		if m.Kind == memory.Preference && slices.Contains(told, m.Title) {
+			wishes = append(wishes, "“"+m.Title+": "+m.Body+"”")
+		}
+	}
+	if len(wishes) == 0 {
+		return ""
+	}
+	return "All kept wishes of the user: " + strings.Join(wishes, " ") + " When none of them is about the language, write in the language of the user's order."
 }
 
 // remembered are the titles of the memories that a new conversation is told.

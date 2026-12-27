@@ -378,6 +378,9 @@ func entryLines(e Entry, width int) []line {
 	switch e.Kind {
 	case You:
 		lines = append(lines, nil, line{{text: "▌ ", style: canvas.Accent}, {text: "You", style: canvas.Strong}, {text: "  " + e.At, style: canvas.Dim}})
+		if e.Note != "" {
+			wrapped("▌ ", "▌ ", e.Note, canvas.Accent, canvas.Dim)
+		}
 		if e.Text != "" {
 			wrapped("▌ ", "▌ ", e.Text, canvas.Accent, canvas.Plain)
 		}

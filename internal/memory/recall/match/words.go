@@ -15,8 +15,8 @@ func words(text string) []string {
 		if strings.ContainsRune(apostrophes, r) {
 			return -1
 		}
-		return unicode.ToLower(r)
-	}, text)
+		return r
+	}, spelling(text))
 	return strings.FieldsFunc(text, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r)
 	})

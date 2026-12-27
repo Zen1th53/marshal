@@ -44,7 +44,7 @@ function createConsoleDelivery(thread, host) {
 
   let conversation = "", owner = false, online = false, busy = false, disposed = false;
   let past = [], live = [], shown = [], loading = false, begins = "";
-  let queue = null, drawn = "", editing = null, whole = "";
+  let replying = false, queue = null, drawn = "", editing = null, whole = "";
 
   // One press is one request. A lost answer is asked for again under the same
   // ID, so that it never becomes a second action.
@@ -243,7 +243,7 @@ function createConsoleDelivery(thread, host) {
 
   function draw(force) {
     const messages = queue || [];
-    const key = JSON.stringify([conversation, owner, messages, !!draftBox()]);
+    const key = JSON.stringify([conversation, owner, replying, messages, !!draftBox()]);
     if (key === drawn && !force) return;
     const had = below.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
     drawn = key;
@@ -276,7 +276,10 @@ function createConsoleDelivery(thread, host) {
       said.textContent = "This message does not wait any more. Your text is still in the box.";
     }
     const rows = [], held = waits.filter(m => m.held);
-    if (waits.length) rows.push(make("div", "cc-reason", waits.length === 1 ? "1 message waits" : waits.length + " messages wait"));
+    if (waits.length) {
+      const count = waits.length === 1 ? "1 message waits" : waits.length + " messages wait";
+      rows.push(make("div", "cc-reason", count + (replying && !held.length ? " until this reply ends" : "")));
+    }
     if (held.length && owner) {
       const box = make("div", "cc-item");
       box.append(make("span", "", "What is held goes out when you let it go on."));
@@ -354,6 +357,7 @@ function createConsoleDelivery(thread, host) {
     owner = !!frame.act;
     if (!owner) sessions?.close();
     older.disabled = loading;
+    replying = frame.console?.run === "working";
     queue = talk?.queue || null;
     above.hidden = below.hidden = !talk;
     if (!talk) return frame;

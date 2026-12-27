@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/watch"
 )
@@ -25,6 +26,7 @@ const (
 // News is one thing that happened in a conversation, whichever window began it.
 type News struct {
 	Kind         NewsKind
+	silence      *watch.Silence
 	Conversation string
 	Turn         string   // Turn.ID, and Event.Turn of the reply
 	Question     Question // with its text and choices, also with NewsAnswered
@@ -48,7 +50,7 @@ func (h *Head) Watch(ctx context.Context) <-chan News {
 	go func() {
 		defer close(out)
 		for n := range in {
-			news := News{Kind: fromWatchKind[n.Kind], Conversation: n.Conversation, Turn: n.Turn, Question: n.Question, PermissionMode: n.Mode, Remark: n.Remark}
+			news := News{silence: n.Silence, Kind: fromWatchKind[n.Kind], Conversation: n.Conversation, Turn: n.Turn, Question: n.Question, PermissionMode: n.Mode, Remark: n.Remark}
 			news.Question.Answer, news.Question.Words = n.Answer, n.Words
 			select {
 			case out <- news:
@@ -58,4 +60,27 @@ func (h *Head) Watch(ctx context.Context) <-chan News {
 		}
 	}()
 	return out
+}
+
+// EngineStatus on NewsStarted reads the current wait for one voice. An empty
+// seat means the lead. Quiet time begins at dispatch and restarts on every
+// engine event. Zero means no active send. Ignore alive unless known is true.
+func (n News) EngineStatus(who Seat) (quietSince time.Time, alive, known bool) {
+	if n.silence != nil {
+		switch who {
+		case "", SeatLead:
+			return n.silence.Lead.Status()
+		case SeatSecond:
+			return n.silence.Second.Status()
+		}
+	}
+	return time.Time{}, false, false
+}
+
+func (h *Head) processProbe(handle Session) func() bool {
+	check := h.needs.Engine.ProcessAlive
+	if check == nil {
+		return nil
+	}
+	return func() bool { return check(handle) }
 }

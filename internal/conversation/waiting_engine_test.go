@@ -104,7 +104,7 @@ func (p *played) head() *Head {
 		}
 	}
 	h := New()
-	h.Connect(Needs{Engine: e, Store: p.store, Start: func() EngineChoice { return EngineChoice{Engine: "fake"} }})
+	h.Connect(Needs{ReplayFor: allowHistory, Engine: e, Store: p.store, Start: func() EngineChoice { return EngineChoice{Engine: "fake"} }})
 	return h
 }
 
@@ -393,9 +393,9 @@ func TestStopWhileTheModelIsSet(t *testing.T) {
 	id, _ := p.says(t, h, Message{Engine: "fake", Model: "first"}, "first", p.opening+p.word)
 	p.setting = 200 * time.Millisecond
 	events := h.Take(t.Context(), Message{Conversation: id, Text: "Two", Model: "other"})
-	until(t, events, Progress)
+	first := until(t, events, Progress)[0]
 	time.Sleep(p.setting / 2)
-	h.Stop(id)
+	h.StopTurn(id, first.Turn)
 	rest(t, events)
 	p.says(t, h, Message{Conversation: id, Model: "first"}, "first", p.setting+p.word)
 	if p.is(t, 1, id); !slices.Equal(p.set, []string{"first"}) {

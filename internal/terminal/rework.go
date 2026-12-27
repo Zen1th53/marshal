@@ -292,7 +292,7 @@ func (w *window) askResults() {
 					}
 				}
 				for _, r := range all {
-					if !r.GoneOn && !r.Settled && r.State != RunAccepted && r.State != RunDeclined && (r.CanUndoJoin || r.TreeCheck != nil || len(r.Connections) > 0 || r.Why == stalePlace || r.Why == uncommittedPlace) {
+					if !r.GoneOn && !r.Settled && r.State != RunAccepted && r.State != RunDeclined && (r.Joining || r.CanUndoJoin || r.TreeCheck != nil || len(r.Connections) > 0 || r.Why == stalePlace || r.Why == uncommittedPlace) {
 						project.work = append(project.work, r)
 					}
 				}

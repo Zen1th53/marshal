@@ -21,8 +21,8 @@ func (r *root) needsOfConversation() conversation.Needs {
 		Engine: r.engineOfConversation(),
 		Store:  r.storeOfConversation(),
 		Start: func() conversation.EngineChoice {
-			start := r.startOrLeading()
-			return conversation.EngineChoice{Engine: start.Engine, Model: start.Model, Effort: start.Effort}
+			start := r.lead()
+			return conversation.EngineChoice{Engine: cmp.Or(start.Engine, r.leading()), Model: start.Model, Effort: start.Effort}
 		},
 		DefaultAccount: func(engine string) string { return r.accountOf(engine).ID },
 		StartMode:      r.startMode,
@@ -31,6 +31,7 @@ func (r *root) needsOfConversation() conversation.Needs {
 		KnownFor:       r.known,
 		KnownForSecond: r.knownForSecond,
 		Work:           r.workNow,
+		ReplayFor:      r.replayFor,
 		TakeOver:       r.takeOver,
 		Tell: func(sentence string) {
 			r.note("conversation", sentence)
@@ -90,6 +91,9 @@ func (r *root) engineOfConversation() conversation.Engine {
 			}
 			if c.Advises {
 				order.Tools, order.Advises = r.lookupTools(), true
+			}
+			if c.Resume != "" && c.ReplayRevision != r.replayRevision() { // it knows what was forgotten meanwhile
+				order.Resume, order.Copy = "", false
 			}
 			s, failure := r.openSession(ctx, order, true, say)
 			if failure != nil && failure.Gone && !failure.AccountGone { // the engine has forgotten it, so it is told again what was said
@@ -165,19 +169,20 @@ func (r *root) engineOfConversation() conversation.Engine {
 			t := s.(*talk)
 			return t.held == r.treeNow().Held && r.engines.Alive(t.session)
 		},
+		ProcessAlive: func(s conversation.Session) bool { return r.engines.Alive(s.(*talk).session) },
 		Send: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) <-chan conversation.Event {
 			t := s.(*talk)
-			ordinary := func() <-chan conversation.Event {
-				m.Text = r.withPlace(r.withMemory(t, m.Text))
-				return r.withModes(t, r.engines.Send(ctx, t.session, toEngineMessage(m)))
-			}
+			ordinary := func() <-chan conversation.Event { return r.sendIfStill(ctx, t, m) }
 			if r.plansTree(t) {
 				return r.planFirst(ctx, t, ordinary)
 			}
 			return ordinary()
 		},
 		Add: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) error {
-			failure := r.engines.Add(ctx, s.(*talk).session, toEngineMessage(m))
+			var failure *engines.Failure
+			if !r.ifStill(m.ReplayRevision, func() { failure = r.engines.Add(ctx, s.(*talk).session, toEngineMessage(m)) }) {
+				return errors.New(forgottenMeanwhile)
+			}
 			if failure != nil && failure.Uncertain {
 				return conversation.ErrUnconfirmed
 			}
@@ -200,7 +205,11 @@ func (r *root) engineOfConversation() conversation.Engine {
 			r.engines.Cancel(s.(*talk).session)
 			return nil
 		},
-		Close: func(s conversation.Session) { _ = r.engines.Close(s.(*talk).session) },
+		Close: func(s conversation.Session) {
+			if r.life.Err() == nil { // while Marshal is closed the engines end all at once, see endAll
+				_ = r.engines.Close(s.(*talk).session)
+			}
+		},
 	}
 }
 
