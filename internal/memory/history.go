@@ -48,12 +48,13 @@ func (h *Head) BringBack(id string, at time.Time) error {
 
 // Gone is what stays of a memory that the user dropped or forgot. Its text is gone.
 type Gone struct {
-	Title string
-	Kind  Kind
-	By    Proposer
-	Kept  bool   // false: it was a proposal that the user dropped
-	Why   string // the reason given to Forget; may be empty
-	At    time.Time
+	Title     string
+	Kind      Kind
+	By        Proposer
+	Kept      bool   // whether the note was kept before removal
+	Forgotten bool   // false for Drop
+	Why       string // the reason given to Forget; may be empty
+	At        time.Time
 }
 
 // Gone returns the last memories that went, the last one first. Those that could
@@ -65,7 +66,7 @@ func (h *Head) Gone() ([]Gone, error) {
 	found, err := h.book.Gone()
 	var gone []Gone
 	for _, g := range found {
-		gone = append(gone, Gone{g.Title, Kind(g.Kind), Proposer(g.By), g.Kept, g.Why, g.At})
+		gone = append(gone, Gone{g.Title, Kind(g.Kind), Proposer(g.By), g.Kept, g.Forgotten, g.Why, g.At})
 	}
 	return gone, err
 }

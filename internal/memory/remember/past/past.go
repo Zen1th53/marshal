@@ -52,9 +52,10 @@ type Gone struct {
 	// Conversation is where it was proposed; empty also when it went before this was noted.
 	Conversation string `json:"conversation,omitempty"`
 
-	Kept bool      `json:"kept"` // false: a proposal that was dropped
-	Why  string    `json:"why,omitempty"`
-	At   time.Time `json:"at"`
+	Forgotten bool      `json:"forgotten,omitempty"`
+	Kept      bool      `json:"kept"` // whether it was kept before removal
+	Why       string    `json:"why,omitempty"`
+	At        time.Time `json:"at"`
 }
 
 // mostGone is how many of them a project keeps.
