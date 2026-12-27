@@ -586,7 +586,7 @@ func (r *root) turns(id string) ([]conversation.Turn, error) {
 		}
 		// They get no ID, like those of an earlier conversation.
 		return append(convert(c.Before, func(s conversation.Said) conversation.Turn {
-			t := conversation.Turn{Text: s.User, State: conversation.TurnFinished}
+			t := conversation.Turn{Text: s.User, State: conversation.TurnFinished, Withheld: s.Withheld}
 			if s.Reply != "" {
 				t.Reply = []conversation.Part{{Text: s.Reply}}
 			}
@@ -610,6 +610,7 @@ func (r *root) turns(id string) ([]conversation.Turn, error) {
 		} else {
 			last.Reply = append(last.Reply, conversation.Part{Text: s.Text})
 		}
+		last.Withheld = !r.mayTell(last.Facts.Sent)
 	}
 	return turns, err
 }

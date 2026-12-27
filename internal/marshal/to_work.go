@@ -37,6 +37,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 		Titles:        r.titlesOf,
 		Known:         r.knownFor,
 		ReplyLanguage: r.wishes,
+		MayTell:       r.mayTell,
 		Engines: func() []work.Named {
 			var all []work.Named
 			for _, e := range r.usable() {

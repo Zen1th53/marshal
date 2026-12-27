@@ -100,7 +100,7 @@ func (r *root) tellWithheld() {
 	}
 	if len(n.lines) > 0 {
 		n.leads = toMemory
-		n.text = "Engines are not told these kept memories, because they may repeat something you forgot. To have one told again, open it in Memory, change its words and save it."
+		n.text = "Engines are not told these kept memories, because they may repeat something you forgot. To have one told again, press Tell engines again beside it in Memory on Marshal's page, or change its words and save it."
 	} else if r.before.textOf(withheldNotes) == "" {
 		return
 	}
@@ -171,6 +171,14 @@ func (r *root) replayFor(string) conversation.Replay {
 		}
 		return oldest.After(since)
 	}}
+}
+
+// mayTell says whether engines may be told now what was written at that time, zero when that is
+// not known. Nobody can tell from the words alone, see above.
+func (r *root) mayTell(said time.Time, _ ...string) bool {
+	r.forgot.mu.RLock()
+	defer r.forgot.mu.RUnlock()
+	return r.replayRevision() != "" && (r.forgot.since.IsZero() || said.After(r.forgot.since))
 }
 
 // oldestOf is when the first of these turns was written, zero when one does not tell. The ID

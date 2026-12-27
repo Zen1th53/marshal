@@ -291,6 +291,46 @@ func TestWithheldMemoryIsNamed(t *testing.T) {
 	quay := named("Quay")
 	p.do("memory", "delete", map[string]any{"id": quay.ID, "seen": quay.Changed})
 	p.shows("the next one that is withheld", func(f frame) bool { text, _ := f.notice(part); return strings.HasSuffix(text, "\nPier") })
+
+	// One press beside the memory tells it again.
+	if text := r.known("", "claude"); strings.Contains(text, "HERONLAKE") {
+		t.Fatalf("engines are told %q", text)
+	}
+	pier := named("Pier")
+	if got := p.ask("/api/do", map[string]any{"section": "memory", "action": "tellagain", "id": pier.ID, "seen": pier.Changed}); got["status"] != "done" {
+		t.Fatalf("%v", got)
+	}
+	p.until("nothing is withheld again", func(f frame) bool { text, _ := f.notice(part); return text == "" })
+	if text := r.known("", "claude"); !strings.Contains(text, "HERONLAKE") {
+		t.Fatalf("engines are still not told: %q", text)
+	}
+}
+
+// After a Forget the page marks what engines are not told any more, and only that. The words of
+// work from before it stay with the user too: the tools of an engine tell only how it stands.
+func TestWhatIsNotToldAnyMoreIsMarked(t *testing.T) {
+	w := keptAsTree(t)
+	k := w.ordersRefunds()
+	w.p.until("the reply", ended(1))
+	status := func() string {
+		return w.askTools("marshal-work", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"work_status","arguments":{}}}`)
+	}
+	if said := status(); !strings.Contains(said, "Give refunds") {
+		t.Fatalf("not told before: %s", said)
+	}
+	w.p.forgets(w.r, "Gate", "HERONLAKE opens it")
+	w.p.shows("the mark", rawHas(`"withheld":true`))
+	if said := status(); strings.Contains(said, "Give refunds") || !strings.Contains(said, k.ID) {
+		t.Fatalf("told after a Forget: %s", said)
+	}
+	w.say("Hello")
+	f := w.p.until("the next reply", ended(2))
+	if n := strings.Count(f.raw, `"withheld":true`); n != 1 {
+		t.Fatalf("%d turns are marked", n)
+	}
+	if on := w.run("the work", "Give refunds", finished); on.ID != k.ID {
+		t.Fatal("the user does not see it any more")
+	}
 }
 
 // A message that was put together before the click does not go out after it.

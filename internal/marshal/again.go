@@ -406,11 +406,11 @@ func (r *root) movedFrom() (was project.Recent, ask bool) {
 
 const movedFolder = "moved-folder"
 
-// askMoved asks whether this project was in another folder before. The yes is a click on that
-// folder in the list of the page, and the no is to put the question away.
+// askMoved asks in the terminal whether this project was in another folder before; the page asks
+// that itself, with a button for each answer. The no is also to put the question away.
 func (r *root) askMoved() {
 	if was, ask := r.movedFrom(); ask {
-		r.before.say(notice{id: movedFolder, text: "Is this the project that was at " + was.Folder + "? If it is, press that folder on Marshal's page, under This computer, Choose another folder. " +
+		r.before.say(notice{id: movedFolder, text: "Is this the project that was at " + was.Folder + "? If it is, press Yes, it is this project on Marshal's page. " +
 			"Its conversations and memories are here then. If it is not, close this question."})
 	}
 }
@@ -424,6 +424,18 @@ func (r *root) joinMoved() error {
 		return err
 	}
 	return r.startAgain(after{folder: r.opened.Folder})
+}
+
+// answerMoved is the click on the page.
+func (r *root) answerMoved(yes bool) error {
+	if yes {
+		return r.joinMoved()
+	}
+	if err := r.project.AnswerMoved(r.opened, false); err != nil {
+		return err
+	}
+	r.before.putAway(movedFolder, false)
+	return nil
 }
 
 // folders are those that were open before. One that was moved here stands there as that.

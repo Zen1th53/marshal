@@ -5,5 +5,5 @@
 
 internal/conversation: Head.ForEngine: the root asks the same permission turn by turn, because it passes on whole conversations with their dates.
 internal/terminal/device: Attach: the made-up terminal of the window's tests, which only another package can use.
-internal/memory: Head.TellAgain: the click for it needs a button in both windows, which they do not have yet; an edited memory is told again.
-internal/memory/remember: Book.Confirm: only Head.TellAgain calls it.
+internal/install: Head.CountChoice, Head.SetCount, Head.StartCount, Head.CountPreview: the anonymous count of installations needs a question in both windows and a switch in Settings, which are not there yet; until then nothing is counted or sent.
+internal/install/count: *: only those four call it.

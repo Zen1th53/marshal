@@ -35,7 +35,8 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 		EditSeen: func(id, title, body, kind string, seen time.Time) error {
 			return r.thenWithheld(r.memory.EditSeen(id, memory.Text{Title: title, Body: body, Kind: memory.Kind(kind)}, seen))
 		},
-		Forget: r.forgetMemory,
+		TellAgain: func(id string, seen time.Time) error { return r.thenWithheld(r.memory.TellAgain(id, seen)) },
+		Forget:    r.forgetMemory,
 		History: func(id string) ([]web.MemoryStep, error) {
 			all, err := r.memory.History(id)
 			return convert(all, func(s memory.Step) web.MemoryStep {
@@ -81,5 +82,5 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 
 func toWebMemory(m memory.Memory) web.Memory {
 	return web.Memory{ID: m.ID, Title: m.Title, Body: m.Body, Kind: string(m.Kind), By: string(m.By),
-		Conversation: m.Conversation, Made: m.Made, Changed: m.Changed}
+		Conversation: m.Conversation, Made: m.Made, Changed: m.Changed, Withheld: m.Withheld}
 }

@@ -197,9 +197,15 @@ func TestRenamedFolderIsTheSameProject(t *testing.T) {
 	}
 }
 
-// A project that was moved to another disk opens as a new one, and Marshal asks. The press on the
-// former folder brings everything back. The question is asked again until it is answered.
+// A project that was moved to another disk opens as a new one, and Marshal asks. A yes, or the
+// press on the former folder, brings everything back. After a no it is not asked again.
 func TestMovedFolderIsAskedAbout(t *testing.T) {
+	for _, press := range []string{"yes", "no", "the folder"} {
+		t.Run(press, func(t *testing.T) { movedAndAsked(t, press) })
+	}
+}
+
+func movedAndAsked(t *testing.T, press string) {
 	place, state := t.TempDir(), t.TempDir()
 	before, now := filepath.Join(place, "app"), filepath.Join(place, "disk", "app")
 	for _, folder := range []string{before, now} { // a copy, and then the first one goes, as between two disks
@@ -219,24 +225,45 @@ func TestMovedFolderIsAskedAbout(t *testing.T) {
 	starts := living(t, now, state)
 	r = next(t, starts)
 	p, _ = startPage(t, r)
-	p.shows("the question", func(f frame) bool {
-		text, _ := f.notice("Is this the project that was at " + was.Folder)
-		return text != ""
-	})
+	asked := func(f frame) bool { return strings.Contains(f.raw, `"moved":{"folder":"`+was.Folder+`"}`) }
+	f = p.shows("the question", asked)
+	if text, _ := f.notice("Is this the project"); text != "" {
+		t.Fatalf("asked twice: %q", text)
+	}
+	if text := r.before.textOf(movedFolder); !strings.Contains(text, was.Folder) {
+		t.Fatalf("not asked in the terminal: %q", text)
+	}
 	if list := p.get("/api/places/install?what=folders"); !strings.Contains(list, "app (this project, before it was moved)") {
 		t.Fatalf("the former folder is not offered: %s", list)
 	}
 	if r.opened.ID == was.ID {
 		t.Fatal("joined without a click")
 	}
-	p.do("install", "folder", map[string]any{"id": was.Folder})
+	switch press {
+	case "the folder":
+		p.do("install", "folder", map[string]any{"id": was.Folder})
+	default:
+		if got := p.ask("/api/do", map[string]any{"section": "install", "action": "moved", "id": was.Folder, "choice": press}); got["status"] != "done" {
+			t.Fatalf("%v", got)
+		}
+	}
+	if press == "no" {
+		p.until("no question", func(f frame) bool { return !asked(f) })
+		if r.before.textOf(movedFolder) != "" {
+			t.Error("the terminal still asks")
+		}
+		if _, ask := r.movedFrom(); ask || r.opened.ID == was.ID {
+			t.Fatal("not settled")
+		}
+		return
+	}
 	r = next(t, starts)
 	p, f = p.again()
 	if list := p.conversation(f, "sessions", ""); r.opened.ID != was.ID || len(list.Sessions) != 1 || list.Sessions[0].Title != "Before the move" {
 		t.Fatalf("not joined: %+v", list.Sessions)
 	}
-	if text, _ := p.last.notice("Is this the project"); text != "" {
-		t.Fatalf("asked again: %q", text)
+	if asked(p.last) || r.before.textOf(movedFolder) != "" {
+		t.Fatal("asked again")
 	}
 }
 

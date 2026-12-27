@@ -191,8 +191,8 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			return some(ctx, r.told(ctx), func(n notice) (string, bool) { return n.text, n.id == "" })
 		},
 		Told: func(ctx context.Context) <-chan web.Notice {
-			return some(ctx, r.told(ctx), func(n notice) (web.Notice, bool) { // each needs an ID here
-				return web.Notice{ID: n.id, Text: n.text, Lines: n.lines, Place: toWebPlace[n.leads]}, n.id != ""
+			return some(ctx, r.told(ctx), func(n notice) (web.Notice, bool) { // each needs an ID here; the page asks about a moved folder by itself
+				return web.Notice{ID: n.id, Text: n.text, Lines: n.lines, Place: toWebPlace[n.leads]}, n.id != "" && n.id != movedFolder
 			})
 		},
 		Remarked: func(ctx context.Context) <-chan string {
@@ -427,7 +427,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
 		Reply: toWebReply(t.Notes, t.Reply),
 		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts), CutOff: t.CutOff, EndedByMarshal: t.EndedByMarshal,
-		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless || t.AccountGone, Limited: t.Limited, Steps: convert(t.Steps, toWebStep), After: t.After,
+		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless || t.AccountGone, Limited: t.Limited, Steps: convert(t.Steps, toWebStep), After: t.After, Withheld: t.Withheld,
 	}
 	if t.Second != nil {
 		out.Who = toWebWho[t.Who]
