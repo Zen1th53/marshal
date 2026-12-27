@@ -113,7 +113,7 @@ func (p *Project) RestoreCopy(id string, stays ...Stay) (before Copy, err error)
 		return Copy{}, errors.New("Marshal could not lock the project data for restore.")
 	}
 	defer unlock()
-	if err := backup.Recover(p.home); err != nil {
+	if err := p.undoRestore(); err != nil {
 		return Copy{}, err
 	}
 	live, err := p.Running()

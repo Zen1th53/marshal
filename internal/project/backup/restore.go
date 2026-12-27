@@ -146,21 +146,6 @@ func (p part) install(home, active string) error {
 	return move(fresh, live)
 }
 
-// CheckEarlier detects abandoned work from versions without a saved plan.
-// There is no safe way to infer which missing parts were absent originally.
-func CheckEarlier(home string) error {
-	entries, err := os.ReadDir(home)
-	if err != nil {
-		return errors.New("Marshal could not check for an interrupted restore.")
-	}
-	for _, e := range entries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), ".restore-") {
-			return errors.New("An older restore was interrupted and needs recovery before this project can open.")
-		}
-	}
-	return nil
-}
-
 // Pending also stops helpers that opened the project before a crash.
 func Pending(home string) bool {
 	ok, err := exists(filepath.Join(home, pending))

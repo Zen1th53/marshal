@@ -62,7 +62,7 @@ func (p *Project) access(write bool) (func(), error) {
 }
 
 func (p *Project) recoverRestore() error {
-	if err := backup.CheckEarlier(p.home); err != nil {
+	if err := p.finishUnplanned(); err != nil {
 		return err
 	}
 	if !backup.Pending(p.home) {
@@ -76,13 +76,70 @@ func (p *Project) recoverRestore() error {
 	return p.recoverLocked()
 }
 
+// finishUnplanned tidies up after a restore of an earlier version. While a Marshal has
+// the project that is left alone: it did so at its start, or it is an earlier version
+// that restores right now.
+func (p *Project) finishUnplanned() error {
+	if left, err := backup.Unplanned(p.home); err != nil || !left {
+		return err
+	}
+	release, err := p.claim()
+	if errors.Is(err, ErrOpenElsewhere) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
+	live, err := p.Running()
+	if err != nil {
+		return err
+	}
+	for _, m := range live {
+		if m.Same {
+			return nil
+		}
+	}
+	return p.finishUnplannedLocked()
+}
+
+func (p *Project) finishUnplannedLocked() error {
+	release, err := running.Lock(filepath.Join(p.home, "data.lock"), false)
+	if err != nil {
+		return errors.New("Marshal could not lock the data for recovery.")
+	}
+	defer release()
+	return backup.FinishUnplanned(p.home, func() {
+		p.warn("An earlier restore of a saved copy was cut off, so some of the data may be from that copy. What was here before was saved as a copy first.")
+	})
+}
+
 func (p *Project) recoverLocked() error {
 	release, err := running.Lock(filepath.Join(p.home, "data.lock"), false)
 	if err != nil {
 		return errors.New("Marshal could not lock the data for recovery.")
 	}
 	defer release()
-	return backup.Recover(p.home)
+	return p.undoRestore()
+}
+
+// undoRestore needs the data lock. A project without a journal gets none here: a copy
+// brings its own along only where none is.
+func (p *Project) undoRestore() error {
+	pending := backup.Pending(p.home)
+	if err := backup.Recover(p.home); err != nil {
+		return err
+	}
+	if _, err := os.Stat(p.journal.File); pending && err == nil {
+		p.warn("The restore of a saved copy was cut off and has been undone. The data is as it was before.")
+	}
+	return nil
+}
+
+// warn writes into the journal what happened to the data. "warning" is what the Logs
+// page colours. A journal that cannot be written stops nothing.
+func (p *Project) warn(text string) {
+	_ = p.journal.Append(logs.Line{Time: time.Now().UTC(), Kind: "warning", Text: text})
 }
 
 // Enter reserves the project until Leave and lists this program as running.
@@ -120,6 +177,14 @@ func (p *Project) Enter() (*Presence, error) {
 			return nil, ErrOpenElsewhere
 		}
 	}
+	if left, err := backup.Unplanned(p.home); err != nil {
+		return nil, err
+	} else if left {
+		if err := p.finishUnplannedLocked(); err != nil {
+			return nil, err
+		}
+	}
+	backup.ClearStages(p.home)
 	state.ClearEarlier()
 	e, err := running.Enter(p.running, running.Marshal{Project: p.ID, Folder: p.Folder, Started: time.Now().UTC()})
 	if err != nil {
