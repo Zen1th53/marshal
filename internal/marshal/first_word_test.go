@@ -219,7 +219,7 @@ func TestFirstWordOfAReopenedConversation(t *testing.T) {
 	p.conversation(f, "resume", p.conversation(f, "sessions", "").Sessions[0].ID)
 	f = p.until("the conversation", func(f frame) bool { return len(f.Thread.Turns) == 1 && usesModel("small")(f) })
 	e.opens(t, r.opened.Folder, 2)
-	time.Sleep(playedChange) // an opening with a model sets it
+	time.Sleep(2 * playedChange) // the opening sets its model and the mode it was in
 	p.firstWord(f, "two", 2)
 	resumed := 0
 	for _, o := range e.chats(r.opened.Folder) {
@@ -270,7 +270,7 @@ func TestFirstWordInTheTerminal(t *testing.T) {
 	e.opens(t, r.opened.Folder, 1)
 	needs.GetReady(t.Context(), small)
 	e.opens(t, r.opened.Folder, 2)
-	time.Sleep(playedChange)
+	time.Sleep(2 * playedChange) // as above
 	say(needs, small)
 }
 

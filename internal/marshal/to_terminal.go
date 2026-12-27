@@ -132,7 +132,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		},
 		Says: func(ctx context.Context) <-chan terminal.Said {
 			return some(ctx, r.told(ctx), func(n notice) (terminal.Said, bool) { // a memory that waits has a card of its own there
-				return terminal.Said{ID: n.id, Text: n.text, More: strings.Join(n.lines, "\n"), Opens: toTerminalPlace[n.leads], Which: n.branch, Gone: n.text == ""}, !n.away
+				return terminal.Said{ID: n.id, Text: n.text, More: strings.Join(n.lines, "\n"), Opens: toTerminalPlace[n.leads], Which: n.branch, Gone: n.text == "", Forgotten: n.forgets}, !n.away
 			})
 		},
 		Busy:         r.atWork,

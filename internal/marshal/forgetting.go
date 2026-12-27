@@ -77,7 +77,7 @@ func (r *root) forgetMemory(id, why string, seen time.Time) error {
 		return nil
 	})
 	if err == nil {
-		r.before.tell(memory.ForgetNotice + " It may have been said in other words too, so engines are not told anything that was said before now. You still see all your conversations.")
+		r.before.say(notice{forgets: true, text: memory.ForgetNotice + " It may have been said in other words too, so engines are not told anything that was said before now. You still see all your conversations."})
 		r.tellWithheld()
 	}
 	return err

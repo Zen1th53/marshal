@@ -51,9 +51,6 @@ func (p *planTalk) waits() architecture.Event {
 	return architecture.Event{Kind: architecture.KindProgress, Text: "Waiting for the first word of " + p.name + "…"}
 }
 
-// mapIsBusy is how architecture refuses a second piece of work with an engine.
-const mapIsBusy = "a map of this project is being drawn already"
-
 // plansTree says whether the message that goes to this session now is for the plan of the
 // first tree: the first one in a project without code, and one that changes the plan.
 func (r *root) plansTree(t *talk) bool {
@@ -117,6 +114,13 @@ func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan co
 				r.introducedWith(t)
 			}
 		}()
+		answer := func() {
+			r.notPlanned(t)
+			sent = true
+			for e := range ordinary() {
+				out <- e
+			}
+		}
 		engine, _ := r.titlesOf(who.Engine, "")
 		plan := &planTalk{name: cmp.Or(engine, "the engine")}
 		planned := r.notedMap(ctx, "The first tree", func() <-chan architecture.Event {
@@ -147,6 +151,13 @@ func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan co
 				t.mu.Unlock()
 				out <- conversation.Event{Kind: conversation.Withdrawn, Question: conversation.Question{ID: e.Question.ID}}
 			case architecture.KindFinished:
+				if e.Finished.ContinueChat { // also while a tree is planned for another conversation
+					if changed {
+						r.expectChange()
+					}
+					answer()
+					return
+				}
 				facts := conversation.Facts{Engine: e.Finished.Engine, Model: e.Finished.Model, TokensIn: e.Finished.TokensIn, TokensOut: e.Finished.TokensOut}
 				if err := r.keepTree(treeFirst, first); err != nil {
 					out <- conversation.Event{Kind: conversation.Failed, Text: "The first tree is planned, but Marshal could not remember your request. Send it again.", Facts: facts}
@@ -164,17 +175,11 @@ func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan co
 					out <- conversation.Event{Kind: conversation.Failed, Text: sentence(e.Text)}
 					return
 				}
-				// Else the engine itself failed. While a tree is planned for another conversation,
-				// this one gets its answer.
-				if !plan.none.Load() && !strings.HasPrefix(e.Text, "the engine could not plan the tree") && !strings.HasPrefix(e.Text, mapIsBusy) {
+				if !plan.none.Load() && !strings.HasPrefix(e.Text, "the engine could not plan the tree") { // the engine itself failed
 					out <- conversation.Event{Kind: conversation.Failed, Text: sentence(e.Text)}
 					return
 				}
-				r.notPlanned(t)
-				sent = true
-				for e := range ordinary() {
-					out <- e
-				}
+				answer()
 				return
 			}
 		}

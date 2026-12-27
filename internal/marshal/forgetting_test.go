@@ -258,10 +258,17 @@ func TestWithheldMemoryIsNamed(t *testing.T) {
 		text, button := f.notice(part)
 		return strings.HasSuffix(text, "\nDoor") && button == "Open Memory memory/"
 	})
+	marked := false // what the Forget means, which stands before older cards there
 	soonTrue(t, "the same in the terminal", func() bool {
 		s := next(t, says)
+		if strings.Contains(s.Text, "cannot take back what it already sent") {
+			marked = s.Forgotten
+		}
 		return strings.Contains(s.Text, part) && strings.Contains(s.More, "Door")
 	})
+	if !marked {
+		t.Error("the terminal does not know what the Forget said")
+	}
 	if text := r.known("", "claude"); strings.Contains(text, "KESTREL42") || !strings.Contains(text, "Harbour") {
 		t.Fatalf("engines are told %q", text)
 	}

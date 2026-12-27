@@ -176,8 +176,8 @@ func TestOldConversationKeepsItsMode(t *testing.T) {
 	send(terminal.Message{Text: "Go on"})
 	all, _ := r.conversation.Conversations()
 	id := all[0].ID
-	if c, _ := r.conversation.Open(id); c.GoesOn.PermissionMode != "" {
-		t.Fatalf("not one without a mode: %+v", c.GoesOn)
+	if c, _ := r.conversation.Open(id); c.GoesOn.PermissionMode != "asks" {
+		t.Fatalf("it does not keep the mode that the engine began in: %+v", c.GoesOn)
 	}
 	p, f := startPage(t, r)
 	p.do("settings", "set", map[string]any{"id": "permissions", "option": f.option(t, "permissions", "Plans")})

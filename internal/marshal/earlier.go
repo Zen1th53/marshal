@@ -61,6 +61,7 @@ type notice struct {
 	away     bool               // without a text: the user has put it away in the terminal, so only the page takes it back
 	keep     bool               // the next start tells it again, until it is put away or taken back
 	work     []work.EarlierWork // what it offers, for the next start
+	forgets  bool               // what a Forget means, which the terminal says before older ones
 }
 
 // A kept notice is a record with its ID as the key, because its branch tells it only once.
