@@ -187,6 +187,37 @@ func (b *Book) Keep(id string, seen time.Time, displayed *Target) error {
 	return b.save(m)
 }
 
+// Confirm repeats the user's yes to a kept memory, so that a Forget from before does not
+// withhold it any more. seen is as in Keep.
+func (b *Book) Confirm(id string, seen time.Time) error {
+	m, err := b.get(id)
+	if err != nil {
+		return err
+	}
+	if !m.Kept {
+		return errors.New("this memory is not kept yet")
+	}
+	if stale(m, seen) {
+		return errStale
+	}
+	rules, err := b.Excluded()
+	if err != nil {
+		return err
+	}
+	last := m.Changed
+	for _, f := range rules.forgets { // the clock can be behind the time of a Forget
+		if f.at.After(last) && f.at.Before(undated) {
+			last = f.at
+		}
+	}
+	m.Changed = after(last)
+	m.record(past.Step{What: past.Kept, At: m.Changed})
+	if !rules.AllowsMemory(m) {
+		return errors.New("engines cannot be told this memory, because the date of a forgotten one is not known")
+	}
+	return b.save(m)
+}
+
 // Drop removes a candidate. It does not touch a memory that is kept by now, and
 // says so when the candidate took the place of one.
 func (b *Book) Drop(id string, seen time.Time) error {

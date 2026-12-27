@@ -56,14 +56,52 @@ type Rules struct {
 	excluded Exclusions
 	unknown  time.Time
 	ids      map[string]bool
+	forgets  []forgotten
+	told     Exclusions // what the kept notes say that engines are told
 }
 
-// AllowsMemory applies the same source checks to other notes in engine context.
+type forgotten struct {
+	at       time.Time
+	excluded Exclusions
+}
+
+// AllowsMemory reports whether engines are told a kept note. The user kept it, so it is
+// withheld only when it comes from a forgotten turn, says nothing but a forgotten wording,
+// or was proposed by an engine and nobody knows from which turn. A yes of the user after
+// the Forget counts more than all of this.
 func (r Rules) AllowsMemory(m Memory) bool {
-	if len(r.ids) == 0 {
-		return true
+	decided := m.decided()
+	for _, f := range r.forgets {
+		if decided.After(f.at) {
+			continue
+		}
+		if len(m.Sources) == 0 || slices.Contains(m.Sources, "unknown") {
+			if m.By != byUser {
+				return false
+			}
+		}
+		if slices.ContainsFunc(m.Sources, func(key string) bool { return f.excluded[key] }) || f.excluded.holds(m.Body) {
+			return false
+		}
 	}
-	return !slices.Contains(m.Sources, "unknown") && r.allowsKeys(m.Sources, m.Oldest, m.Title, m.Body)
+	return true
+}
+
+// byUser is Memory.By of a note that the user wrote or brought along.
+const byUser = "user"
+
+// decided is when the user last said yes to what a note says. What came from an older
+// Marshal came without a click.
+func (m Memory) decided() time.Time {
+	if len(m.Past) == 0 { // it was saved before there was a history
+		return m.Changed
+	}
+	for _, s := range slices.Backward(m.Past) {
+		if s.What != past.Proposed && s.What != past.TakenOver {
+			return s.At
+		}
+	}
+	return time.Time{}
 }
 
 // Revision changes on Forget and stays stable when the visible list is pruned.
@@ -92,7 +130,7 @@ func (r Rules) allowsKeys(keys []string, oldest time.Time, texts ...string) bool
 		}
 	}
 	for _, text := range texts {
-		if r.excluded.matches(text) {
+		if r.repeats(text) {
 			return false
 		}
 	}
@@ -108,15 +146,17 @@ func (r *Rules) merge(id string, at time.Time, saved Exclusions) {
 			linked = linked || strings.HasPrefix(key, "turn:")
 		}
 	}
-	if !linked || saved["unknown"] {
-		if at.IsZero() {
-			at = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
-		}
-		if at.After(r.unknown) {
-			r.unknown = at
-		}
+	if at.IsZero() {
+		at = undated
+	}
+	r.forgets = append(r.forgets, forgotten{at, saved})
+	if (!linked || saved["unknown"]) && at.After(r.unknown) {
+		r.unknown = at
 	}
 }
+
+// undated stands for the time of a Forget that is not known: nothing is later.
+var undated = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
 
 func digest(text string) string {
 	sum := sha256.Sum256([]byte(text))
@@ -169,10 +209,22 @@ func (m *Memory) include(earlier Exclusions, steps []past.Step) {
 	}
 }
 
-func (e Exclusions) matches(text string) bool {
+// repeats reports whether a text has something of a forgotten wording. What a kept note
+// says too is no sign of it, because engines are told that note.
+func (r Rules) repeats(text string) bool {
 	return scan(text, func(part string, standalone bool) bool {
-		return e[digest(part)] || standalone && e[digest("short:"+part)]
+		word, short := digest(part), digest("short:"+part)
+		return (r.excluded[word] || standalone && r.excluded[short]) && !r.told[word] && !r.told[short]
 	})
+}
+
+// holds reports whether a text says nothing but these wordings.
+func (e Exclusions) holds(text string) bool {
+	words := false
+	return !scan(text, func(part string, _ bool) bool {
+		words = true
+		return !e[digest(part)] && !e[digest("short:"+part)]
+	}) && words
 }
 
 // Excluded returns the fingerprints without exposing the removed bodies.
@@ -182,15 +234,17 @@ func (b *Book) Excluded() (Rules, error) {
 	if err != nil {
 		return Rules{}, err
 	}
-	e := Rules{excluded: Exclusions{}, ids: map[string]bool{}}
+	e := Rules{excluded: Exclusions{}, ids: map[string]bool{}, told: Exclusions{}}
 	drops := map[string]bool{}
 	for _, g := range gone {
 		if !g.Forgotten {
 			drops[g.ID] = true
 			continue
 		}
-		e.excluded.add(g.Title, "")
-		e.merge(g.ID, g.At, g.Excluded)
+		saved := Exclusions{}
+		maps.Copy(saved, g.Excluded)
+		saved.add(g.Title, "")
+		e.merge(g.ID, g.At, saved)
 	}
 	records, err := b.Store.List(archiveKind)
 	if err != nil {
@@ -214,6 +268,15 @@ func (b *Book) Excluded() (Rules, error) {
 			return Rules{}, errDamagedGone
 		}
 		e.merge(r.Key, saved.At, saved.Excluded)
+	}
+	if len(e.ids) == 0 {
+		return e, nil
+	}
+	kept, _ := b.All(true) // one that cannot be read is not told either
+	for _, m := range kept {
+		if e.AllowsMemory(m) {
+			e.told.add(m.Title, m.Body)
+		}
 	}
 	return e, nil
 }

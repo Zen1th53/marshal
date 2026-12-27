@@ -57,10 +57,7 @@ func (h *Head) ServeTools(ctx context.Context, conversation string, in io.Reader
 
 func (h *Head) engine(conversation string) recall.Engine {
 	e := recall.Engine{
-		Kept: func() ([]recall.Memory, error) {
-			kept, _, err := h.kept()
-			return kept, err
-		},
+		Kept: h.kept,
 		Propose: func(title, body, kind, replaces string) (string, error) {
 			return h.proposeForEngine(Text{title, body, Kind(kind)}, conversation, replaces)
 		},
@@ -83,7 +80,7 @@ func (h *Head) proposeForEngine(t Text, conversation, replaces string) (string, 
 
 	var old []Memory
 	if replaces = strings.Join(strings.Fields(replaces), " "); replaces != "" {
-		_, kept, _ := h.kept() // one that cannot be read cannot be replaced
+		_, kept, _, _ := h.notes(true) // one that cannot be read cannot be replaced
 		for _, m := range kept {
 			if strings.EqualFold(m.Title, replaces) {
 				old = append(old, m)
