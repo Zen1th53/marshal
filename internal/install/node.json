@@ -8,6 +8,7 @@
     "standing",
     "inventory",
     "changed",
-    "uninstall"
+    "uninstall",
+    "count"
   ]
 }

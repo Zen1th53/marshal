@@ -110,6 +110,8 @@ type EarlierReport struct {
 // Version.
 func (h *Head) Connect(n Needs) {
 	v := h.Version()
+	h.counter.Version, h.counter.Now = v.Number, time.Now
+	h.counter.Folder, h.counter.Address, h.counter.Enabled = n.Folder, n.CountAddress, n.CountEnabled
 	h.engines, h.engine, h.identity = n.Engines, n.LookAtEngine, n.GitIdentity
 	h.updater = update.New(v.Number, repositoryAPI, repositoryPages, n.LookForUpdates)
 	h.reporter = &report.Reporter{

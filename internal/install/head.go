@@ -6,6 +6,7 @@ import (
 	"io/fs"
 
 	"github.com/Zen1th53/marshal/internal/install/changed"
+	"github.com/Zen1th53/marshal/internal/install/count"
 	"github.com/Zen1th53/marshal/internal/install/report"
 	"github.com/Zen1th53/marshal/internal/install/update"
 )
@@ -17,6 +18,7 @@ var nodes embed.FS
 
 // Head is the head of this branch.
 type Head struct {
+	counter  count.Counter
 	engines  func(context.Context) []Engine
 	engine   func(ctx context.Context, id string) (Engine, error)
 	identity func(context.Context) (name, email string)
