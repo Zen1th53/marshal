@@ -425,7 +425,6 @@ func TestWorkerWaitsBeforeBuilding(t *testing.T) {
 	b.run(`view.now = Date.parse("` + start.Format(time.RFC3339) + `"); show(` + p.text("/api/board") + `.places)`)
 	b.says(`slot.textContent`, "1 job has not begun", run.Waits, "Waiting", "17 min")
 
-	run.Queued = run.Started
 	run.Waits, run.Started = "", start
 	runs.set([]web.Run{run})
 	p.do("work", "reload", nil)
