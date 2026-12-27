@@ -478,10 +478,11 @@ func TestDeliveryWithNewPlace(t *testing.T) {
 	if _, err := b.Accept(t.Context(), r.ID); err != placeChanged || refreshed {
 		t.Fatal(err, refreshed)
 	}
-	if err := b.ChoosePlace(t.Context(), r.ID, "fresh"); err != nil {
+	next, err := b.ChoosePlace(t.Context(), r.ID, r.Decision, "fresh")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Accept(t.Context(), r.ID); err != nil || !refreshed || b.run(r.ID).State != RunAccepted {
+	if _, _, err := b.Decide(t.Context(), r.ID, next, true, "", nil); err != nil || !refreshed || b.run(r.ID).State != RunAccepted {
 		t.Fatal(err, refreshed)
 	}
 }
@@ -497,7 +498,7 @@ func TestConnectionReachesOnlyAcceptedBranch(t *testing.T) {
 		put(t, folder, "a.txt", "connected")
 		return []Event{{Kind: Finished}}
 	})
-	if last := b.read(b.JoinTree(t.Context(), r.ID)); last.Kind != Finished {
+	if last := b.read(b.JoinTreeAt(t.Context(), r.ID, r.Decision)); last.Kind != Finished {
 		t.Fatal(last)
 	}
 	if b.git("show", "HEAD:a.txt") != "one" || b.git("show", r.Branch+":a.txt") != "one" {

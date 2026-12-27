@@ -173,7 +173,7 @@ func (h *Head) everyRun() ([]kept, error) {
 // decision includes the review and replacement the user saw, but not transient
 // progress or the local file list, which travels separately with the click.
 func (k kept) decision() string {
-	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin, k.ConnectBranch, k.JoinJob, k.Joined, k.Scope, k.PendingSource, k.LocalBranch, k.Refused, k.Check})
+	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin, k.ConnectBranch, k.JoinJob, k.Joined, k.Scope, k.PendingSource, k.LocalBranch, k.Check})
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
@@ -378,6 +378,13 @@ func (h *Head) lockRecords() (func(), error) {
 
 // change reads a run, changes it and saves it, as one step.
 func (h *Head) change(id string, how func(*kept)) error {
+	return h.updateRun(id, func(k *kept) error {
+		how(k)
+		return nil
+	})
+}
+
+func (h *Head) updateRun(id string, how func(*kept) error) error {
 	unlock, lockErr := h.lockRecords()
 	if lockErr != nil {
 		return lockErr
@@ -389,7 +396,9 @@ func (h *Head) change(id string, how func(*kept)) error {
 	if err != nil {
 		return err
 	}
-	how(&k)
+	if err := how(&k); err != nil {
+		return err
+	}
 	return h.save(k)
 }
 

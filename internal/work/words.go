@@ -18,7 +18,7 @@ type Needs struct {
 	// Refuse the session if these conditions cannot be met.
 	OpenWorker func(context.Context, Opening, TreeHead) (Session, error)
 	// JoinTree is the legacy callback for a combined snapshot. Leave it nil.
-	// Delivery requires the detached result prepared by Head.JoinTree.
+	// Delivery requires the detached result prepared by Head.JoinTreeAt.
 	JoinTree func(context.Context, TreeChange, []string) (string, error)
 	// CheckTree checks the entire diff against the folder and tree rules.
 	// At delivery also verify the reference against the current target.

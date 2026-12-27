@@ -161,48 +161,82 @@ type Connection struct {
 	Question, Connect, Separate string
 }
 
-// AnswerJoin records a choice. Use JoinTree directly for Connect so the
-// window receives the job stream. A recorded yes alone cannot be merged.
-func (h *Head) AnswerJoin(run string, connect bool) error {
+// changeChoice checks replacements under the project lock and the displayed
+// version under the record lock, so a concurrent review cannot slip through.
+func (h *Head) changeChoice(run, decision string, change func(*kept) error) error {
+	if decision == "" {
+		return staleDecision
+	}
 	unlock, err := h.projectLock()
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	k, err := h.ended(run)
-	if err != nil {
+	return h.saveChoice(run, decision, change)
+}
+
+// saveChoice runs with the project locked, including during place lookup.
+func (h *Head) saveChoice(run, decision string, change func(*kept) error) error {
+	if err := h.checkReplacement(run); err != nil {
 		return err
 	}
-	if len(k.Join) == 0 || k.ConnectBranch != nil || k.State == RunAccepted || k.State == RunDeclined {
-		return errors.New("There is no connection waiting for a choice.")
-	}
-	return h.change(run, func(k *kept) { k.ConnectBranch = &connect })
+	return h.updateRun(run, func(k *kept) error {
+		if k.decision() != decision || k.State == Running || k.Branch == "" || k.State == RunAccepted || k.State == RunDeclined || k.PendingSource != "" {
+			return staleDecision
+		}
+		return change(k)
+	})
+}
+
+// AnswerJoin records a choice. Use JoinTreeAt for Connect so the
+// window receives the job stream. A recorded yes alone cannot be merged.
+func (h *Head) AnswerJoin(run, decision string, connect bool) error {
+	return h.changeChoice(run, decision, func(k *kept) error {
+		if len(k.Join) == 0 || k.ConnectBranch != nil {
+			return errors.New("There is no connection waiting for a choice.")
+		}
+		k.ConnectBranch = &connect
+		return nil
+	})
 }
 
 // ChoosePlace replaces a stale reference without moving a worker's reservation.
-func (h *Head) ChoosePlace(ctx context.Context, run, reference string) error {
+// It returns the saved decision for the next click.
+func (h *Head) ChoosePlace(ctx context.Context, run, decision, reference string) (string, error) {
 	unlock, err := h.projectLock()
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer unlock()
 	k, err := h.ended(run)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if reference == "" || k.State == RunAccepted || k.Scope.Folder == "" {
-		return placeChanged
+	if decision == "" || k.decision() != decision {
+		return "", staleDecision
+	}
+	if reference == "" || k.State == RunAccepted || k.State == RunDeclined || k.Scope.Folder == "" {
+		return "", placeChanged
 	}
 	task := k.Task
 	task.Reference = reference
 	scope, err := h.resolve(ctx, task)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if scope.Head != k.Scope.Head || scope.Folder != k.Scope.Folder {
-		return placeChanged
+		return "", placeChanged
 	}
-	return h.change(run, func(k *kept) { k.Task.Reference = reference; k.Scope = scope })
+	var next string
+	err = h.saveChoice(run, decision, func(now *kept) error {
+		now.Task.Reference, now.Scope = reference, scope
+		next = now.decision()
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return next, nil
 }
 
 // lockWork also covers ordinary repositories. Store-only callers have no
