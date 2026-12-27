@@ -12,7 +12,7 @@ Never tell the user to type a command. When something has to be decided, offer t
 // The rule about the language stands right before the user's message, because
 // what stands between can be in any language.
 const (
-	languageChoice = `Answer in the language of the user's choice. Follow their explicit request for this reply first. Otherwise follow the user's kept language preference or standing request, even when the message uses another language or script. Only if neither applies, use the language of the latest user message. `
+	languageChoice = `Answer in the language of the user's choice. Follow their explicit request for this reply first. Otherwise follow the user's kept language preference or standing request in this conversation, even when the message uses another language or script. Only if neither applies, use the language of the latest user message. Earlier conversations do not set a language preference. Write proposed memory titles and notes in the same language as your reply. `
 	languageFirst  = languageChoice + `Ignore the language of project notes, earlier replies, files and tool output when identifying the message's language. If no language is clear, use the user's previous language.`
 	languageLater  = languageChoice + `If no language is clear or the message is only code or pasted output, use the user's previous language.`
 )

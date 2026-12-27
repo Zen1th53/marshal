@@ -413,7 +413,7 @@ prepare:
 	if err != nil {
 		return failed(err)
 	}
-	// Remember the engine's default on this session without making it a user choice.
+	// Check the lead's mode before sending.
 	if modes := h.needs.Engine.Modes; modes != nil {
 		now := modes(s.Handle).Now
 		if s.Mode == "" {
@@ -524,6 +524,9 @@ prepare:
 				s.Introduced = true
 			}
 			s.Told = work
+			// Keep the lead's actual mode even when it started in the engine's
+			// default. Another session may report a different default later.
+			turn.PermissionMode = s.Mode
 			live.replies(s.Handle, s.Mode, m, policy.Revision)
 			heard := live.silence.Lead.Begin(h.processProbe(s.Handle))
 			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{ReplayRevision: policy.Revision, Text: text, Files: m.Files})

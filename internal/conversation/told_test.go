@@ -371,3 +371,24 @@ func TestReplyLanguagePreference(t *testing.T) {
 		}
 	}
 }
+
+func TestEarlierConversationDoesNotChooseReplyOrMemoryLanguage(t *testing.T) {
+	const earlier = "Какое кодовое слово у наших ворот и у кого оно хранится?"
+	const message = "The spare key hangs behind the blue door, number 88. Remember this fact."
+	s := newStage()
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore(),
+		Previous: func(string, string) []Said {
+			return []Said{{Turn: "earlier", User: earlier, Reply: "Кодового слова у ворот я не знаю."}}
+		},
+	})
+	defer h.Close()
+	events := h.Take(t.Context(), Message{Engine: "claude", Model: "haiku", Text: message})
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	_, instruction, ok := strings.Cut(s.full[0], earlier)
+	if !ok {
+		t.Fatal("the earlier conversation is missing")
+	}
+	contains(t, instruction, "use the language of the latest user message", "Latin script", "The user's message:\n\n"+message,
+		"Earlier conversations do not set a language preference", "memory titles and notes in the same language as your reply")
+}
