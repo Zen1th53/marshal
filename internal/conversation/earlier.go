@@ -62,7 +62,7 @@ func tookOver(from left, earlier []Turn, m Message, whole bool) string {
 	case from.name != "" && from.account:
 		line = fmt.Sprintf("Another account of %s goes on here.", from.name)
 	case from.name != "":
-		line = fmt.Sprintf("Another engine is taking over from %s.", from.name)
+		line = fmt.Sprintf("Another engine goes on here after %s.", from.name)
 	}
 	if !whole {
 		if line != "" {
