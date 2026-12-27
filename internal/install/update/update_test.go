@@ -350,3 +350,25 @@ func TestFailedUpdateKeepsEarlierVersions(t *testing.T) {
 		t.Fatalf("ended with %+v and %v", e, inFolder(t, program))
 	}
 }
+
+// After an update without a restart, the version that still runs is an earlier
+// kept one. A second update must not remove it.
+func TestSecondUpdateKeepsTheRunningVersion(t *testing.T) {
+	u, program := release(t, "")
+	u.placed = "v1.9.5"
+	original := isMarshal
+	t.Cleanup(func() { isMarshal = original })
+	isMarshal = func(string) bool { return true }
+	running := "marshal.20200101-000000"
+	if err := os.WriteFile(filepath.Join(filepath.Dir(program), running), []byte("the running program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for e := range u.Install(t.Context(), "v2.0.0") {
+		if e.Failed || strings.Contains(e.Line, "were removed") {
+			t.Error(e.Line)
+		}
+	}
+	if files := inFolder(t, program); len(files) != 3 || files[running] != "the running program" {
+		t.Errorf("the folder holds %v", files)
+	}
+}

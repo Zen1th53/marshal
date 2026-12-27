@@ -171,7 +171,9 @@ func (u *Updater) install(ctx context.Context, version string, line func(string)
 	u.placed = version
 	u.mu.Unlock()
 	told := "The version you had is kept as " + kept + "."
-	if place.DropOlder(kept, isMarshal) {
+	// After an earlier update without a restart, the version that still runs is
+	// one of the older ones, so they stay until an update after the next start.
+	if placed == "" && place.DropOlder(kept, isMarshal) {
 		told += " Versions kept by earlier updates were removed."
 	}
 	line(told)
