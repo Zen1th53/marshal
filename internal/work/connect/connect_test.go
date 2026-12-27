@@ -88,6 +88,16 @@ func TestOrderedParentEdit(t *testing.T) {
 	}
 }
 
+func TestQuotedWordsAreNotFiles(t *testing.T) {
+	const order = "A stock note in site: a TypeScript function that adds \"few left\" after a name when fewer than 3 pieces are left. The function label in site/label.ts must call it."
+	if files := OrderedFiles("site/stock_note_site", order); !slices.Equal(files, []string{"site/label.ts"}) {
+		t.Fatal(files)
+	}
+	if files := OrderedFiles("site/stock_note_site", `Change "money.ts" and "docs/my notes"`); !slices.Equal(files, []string{"site/money.ts", "money.ts", "docs/my notes"}) {
+		t.Fatal(files)
+	}
+}
+
 func TestNoParentSourceForCall(t *testing.T) {
 	if _, err := MissingEdit(t.TempDir(), "orders", []string{"node.json add orders"}); err == nil {
 		t.Fatal("a card alone cannot call orders")

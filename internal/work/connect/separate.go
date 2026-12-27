@@ -20,8 +20,8 @@ func OrderedFiles(folder, order string) []string {
 		}
 	}
 	for _, word := range orderPath.FindAllString(order, -1) {
-		quoted := word[0] == '`' || word[0] == '"'
-		if quoted {
+		code := word[0] == '`' // quotation marks may also hold plain words, such as a label
+		if code || word[0] == '"' {
 			word = word[1 : len(word)-1]
 		} else {
 			word = strings.TrimSuffix(word, ".")
@@ -32,7 +32,7 @@ func OrderedFiles(folder, order string) []string {
 			continue
 		}
 		if !explicit {
-			if path.Ext(word) == "" && word != "Makefile" && word != "Dockerfile" && !quoted {
+			if path.Ext(word) == "" && word != "Makefile" && word != "Dockerfile" && !code {
 				continue
 			}
 			add(path.Join(path.Dir(folder), word))
