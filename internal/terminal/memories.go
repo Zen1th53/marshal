@@ -112,7 +112,7 @@ func (w *window) openMemory(m Remembered) {
 				if err != nil {
 					return
 				}
-				w.notice = "It is forgotten."
+				w.notice = "Forgotten. Earlier messages in this project will no longer go to engines."
 				if w.page == p {
 					w.openMemories()
 				}
@@ -135,7 +135,9 @@ func (w *window) openMemory(m Remembered) {
 		rows = append(append(rows, gap()), words(m.Body, screen.Normal, 0, width)...)
 		rows = append(rows, gap())
 		if sure {
-			rows = append(rows, words("Marshal will not know this any more. It cannot be brought back.", screen.Normal, 0, width)...)
+			const warning = "Marshal will stop sending engines this memory and all earlier messages from every conversation in this project. " +
+				"You can still see your conversations. Marshal cannot take back what it already sent to providers. You cannot undo this."
+			rows = append(rows, words(warning, screen.Normal, 0, width)...)
 			return append(rows, push("Keep it", func() { sure, p.sheet.field, w.moved = false, nil, w.now() }), push("Yes, forget it", forget))
 		}
 		if n.EditSeen != nil {
