@@ -10,6 +10,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/workers"
 )
 
+const repairFirst = "Open Tasks and choose Go on to fix the work before connecting it."
+
 // JoinTreeAt starts a connection only for the Run.Decision shown by the window.
 func (h *Head) JoinTreeAt(ctx context.Context, run, decision string) <-chan Event {
 	if decision == "" {
@@ -21,6 +23,9 @@ func (h *Head) JoinTreeAt(ctx context.Context, run, decision string) <-chan Even
 	}
 	if k.decision() != decision {
 		return refuse(staleDecision.Error())
+	}
+	if k.State == RunFailed {
+		return refuse(repairFirst)
 	}
 	if len(k.Join) == 0 || k.Commit == "" || k.Scope.Folder == "" || k.State == RunAccepted || k.State == RunDeclined || k.JoinJob != "" || k.ConnectBranch != nil && !*k.ConnectBranch {
 		return refuse("There is no branch waiting to be connected.")
@@ -140,7 +145,7 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k kept) (string, Event) 
 	if err != nil {
 		return fail(err)
 	}
-	message := "Connect the branch at " + k.Scope.Folder + " to existing code. Edit only the named existing files outside that branch, in this copy. Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(k.Join, "\n")
+	message := "Connect the branch at " + k.Scope.Folder + " to existing code in this copy. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(k.Join, "\n")
 	_, last := h.converse(ctx, j, Worker, f.Work, choice, k.Language, Message{Text: message})
 	if last.Kind != Finished || last.Stopped || ctx.Err() != nil {
 		return "", last

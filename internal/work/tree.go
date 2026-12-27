@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/work/connect"
 	"github.com/Zen1th53/marshal/internal/work/ownership"
 )
 
@@ -54,7 +55,7 @@ func (h *Head) resolve(ctx context.Context, t Task) (TreeHead, error) {
 }
 
 func (b TreeHead) instruction() string {
-	return fmt.Sprintf("Your branch starts at %s. Read its card, if it has one. Revision %d (%s). Change only its folder and what lies below it. Fix existing behavior where it lives. Grow a new feature under the closest fitting father. Give each new folder a card and register it with its father. Import only your direct children within the project. If another branch has code you need, copy and adapt it here. Never point back to that branch or create a shared helper. Send any connection outside your head to the joiner. Run the tree check and report what you could not verify.\nYour folder is %s. Report each needed parent card, entry point, manifest or lockfile change on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces in backticks.", b.Head, b.Revision, b.Digest, b.Folder)
+	return fmt.Sprintf("Your branch starts at %s. Read its card, if it has one. Revision %d (%s). Change only its folder and what lies below it. Fix existing behavior where it lives. Grow a new feature under the closest fitting father. Give each new folder a card and register it with its father. Import only your direct children within the project. If another branch has code you need, copy and adapt it here. Never point back to that branch or create a shared helper. Run the tree check and report what you could not verify.\nYour folder is %s. %s Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces in backticks.", b.Head, b.Revision, b.Digest, b.Folder, connect.Rule)
 }
 
 func joins(report string) []string {
@@ -120,22 +121,14 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 			return "", errors.New("Choose whether to connect the branch before merging.")
 		}
 		if *k.ConnectBranch {
-			if k.Joined != "" {
-				joined, err := h.applyJoin(ctx, *k, result)
-				if err != nil {
-					return "", err
-				}
-				c.BeforeJoin, c.Result = result, joined
-			} else {
-				if h.needs.JoinTree == nil {
-					return "", errors.New("This work still needs a connection outside its branch.")
-				}
-				joined, err := h.needs.JoinTree(ctx, c, k.Join)
-				if err != nil {
-					return "", err
-				}
-				c.BeforeJoin, c.Result = result, joined
+			if k.Joined == "" {
+				return "", errors.New("The connection is not ready. Connect the branch again or keep it separate.")
 			}
+			joined, err := h.applyJoin(ctx, *k, result)
+			if err != nil {
+				return "", err
+			}
+			c.BeforeJoin, c.Result = result, joined
 		}
 	}
 	if h.needs.CheckTree == nil || base == "" || c.Result == "" {
@@ -192,6 +185,9 @@ func (h *Head) saveChoice(run, decision string, change func(*kept) error) error 
 // window receives the job stream. A recorded yes alone cannot be merged.
 func (h *Head) AnswerJoin(run, decision string, connect bool) error {
 	return h.changeChoice(run, decision, func(k *kept) error {
+		if k.State == RunFailed {
+			return errors.New(repairFirst)
+		}
 		if len(k.Join) == 0 || k.ConnectBranch != nil {
 			return errors.New("There is no connection waiting for a choice.")
 		}

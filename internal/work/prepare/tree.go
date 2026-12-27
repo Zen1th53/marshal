@@ -10,6 +10,8 @@ import (
 	"strings"
 )
 
+const CommitTitle = "Update the project tree"
+
 // CommitTree accepts individual project files. Literal pathspecs keep names
 // with Git pattern characters exact. --only excludes unrelated staged work.
 func CommitTree(ctx context.Context, git Git, folder string, made, changed []string, before ...func() error) error {
@@ -49,7 +51,7 @@ func CommitTree(ctx context.Context, git Git, folder string, made, changed []str
 	if _, _, code := git(ctx, folder, append([]string{"--literal-pathspecs", "add", "--"}, files...)...); code != 0 {
 		return errors.New("Git could not stage the agreed tree files.")
 	}
-	args := []string{"--literal-pathspecs", "commit", "--only", "--quiet", "--no-verify", "--no-gpg-sign", "-m", "Update the project tree", "--"}
+	args := []string{"--literal-pathspecs", "commit", "--only", "--quiet", "--no-verify", "--no-gpg-sign", "-m", CommitTitle, "--"}
 	if _, _, code := git(ctx, folder, append(args, files...)...); code != 0 {
 		return errors.New("Git could not commit the agreed tree files.")
 	}

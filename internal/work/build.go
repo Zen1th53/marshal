@@ -110,7 +110,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return fail(err)
 	}
 	k := kept{Scope: j.scope,
-		Run: Run{ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Mode: mode, Account: o.account, State: Running,
+		Run: Run{Conversation: o.Terms.conversation, ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Mode: mode, Account: o.account, State: Running,
 			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
 		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, Terms: o.Terms, AfterRun: o.AfterRun,
 		Language: h.languageOf(task),
@@ -249,7 +249,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	j.mu.Lock()
 	k.Mode, k.Key, k.CutAt = cmp.Or(j.mode, k.Mode), j.key, j.cutAt
 	j.mu.Unlock()
-	if from != nil && !told.Merged && k.Scope.Folder != "" {
+	if from != nil && from.State != RunFailed && !told.Merged && k.Scope.Folder != "" {
 		k.Join = slices.Clone(from.Join)
 	}
 	k.keepReport(plain.Text(report, h.named(folder.Path, k.Sub)))

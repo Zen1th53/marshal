@@ -215,7 +215,7 @@ func TestShopWorkerMessages(t *testing.T) {
 		t.Fatal(sent)
 	}
 	for _, m := range sent {
-		if !strings.Contains(m, "Your branch starts at orders. Read its card, if it has one. Revision 4 (shop).") || !strings.Contains(m, "Import only your direct children") {
+		if !strings.Contains(m, "Your branch starts at orders. Read its card, if it has one. Revision 4 (shop).") || !strings.Contains(m, "Import only your direct children") || !strings.Contains(m, "add or update node.json") {
 			t.Error(m)
 		}
 	}
@@ -224,15 +224,34 @@ func TestShopWorkerMessages(t *testing.T) {
 	}
 }
 
+func connectionGit(t *testing.T, files ...string) func(context.Context, string, ...string) (string, string, int) {
+	return func(_ context.Context, _ string, args ...string) (string, string, int) {
+		switch args[0] {
+		case "merge-tree":
+			if args[2] == "combined" && args[3] == "prepared" {
+				return "applied", "", 0
+			}
+		case "commit-tree":
+			if args[1] == "applied" && args[3] == "combined" {
+				return "joined", "", 0
+			}
+		case "diff-tree":
+			if args[len(args)-2] == "combined" && args[len(args)-1] == "joined" {
+				var out string
+				for _, file := range files {
+					out += "M\x00" + file + "\x00"
+				}
+				return out, "", 0
+			}
+		}
+		t.Fatalf("unexpected connection step %v", args)
+		return "", "", 1
+	}
+}
+
 func TestCombinedTreeBeforeDelivery(t *testing.T) {
 	n := shop(t)
 	outside := errors.New("The worker changed accounts outside orders.")
-	n.JoinTree = func(_ context.Context, c TreeChange, requests []string) (string, error) {
-		if c.Result != "combined" || len(requests) != 2 || requests[0] != "card" || requests[1] != "entry" {
-			t.Fatal(c, requests)
-		}
-		return "joined", nil
-	}
 	n.CheckTree = func(_ context.Context, c TreeChange) (string, error) {
 		if c.Scope.Folder != "src/orders" || !c.Joining || c.Base != "target" || c.BeforeJoin != "combined" || c.Result != "joined" {
 			t.Error(c)
@@ -242,7 +261,8 @@ func TestCombinedTreeBeforeDelivery(t *testing.T) {
 	h := New()
 	h.Connect(n)
 	defer h.Close()
-	k := kept{Run: Run{Join: []string{"card", "entry"}}, ConnectBranch: new(true), Scope: TreeHead{Folder: "src/orders"}}
+	h.workers.Git = connectionGit(t, "card", "entry")
+	k := kept{Joined: "prepared", Run: Run{Join: []string{"card", "entry"}}, ConnectBranch: new(true), Scope: TreeHead{Folder: "src/orders"}}
 	git := func(_ context.Context, _ string, args ...string) (string, string, int) {
 		switch args[0] {
 		case "rev-parse":
@@ -262,7 +282,7 @@ func TestCombinedTreeBeforeDelivery(t *testing.T) {
 		}
 	}
 	_, err := deliver.Merge(t.Context(), git, n.Folder, "work", "main", "Join", "worker", func(base, result string) (string, error) { return h.checkedTree(t.Context(), &k, base, result, true) })
-	if !errors.Is(err, outside) {
+	if !errors.Is(err, outside) || len(k.Join) != 2 || k.Join[0] != "card" || k.Join[1] != "entry" {
 		t.Fatal(err)
 	}
 }
@@ -388,12 +408,6 @@ func TestChoosePlaceAfterRefusal(t *testing.T) {
 func TestEntryChoice(t *testing.T) {
 	for _, connect := range []bool{false, true} {
 		n := shop(t)
-		n.JoinTree = func(_ context.Context, c TreeChange, lines []string) (string, error) {
-			if !connect || len(lines) != 1 || lines[0] != "main.go calls orders" {
-				t.Fatal(lines)
-			}
-			return "connected", nil
-		}
 		h := New()
 		h.Connect(n)
 		defer h.Close()
@@ -419,9 +433,17 @@ func TestEntryChoice(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if len(saved.Join) != 1 || saved.Join[0] != "main.go calls orders" || saved.ConnectBranch == nil || *saved.ConnectBranch != connect {
+			t.Fatal("wrong saved request", saved.Join)
+		}
 		want := "combined"
 		if connect {
-			want = "connected"
+			if _, err := h.checkedTree(t.Context(), &saved, "target", "combined", true); err == nil {
+				t.Fatal("accepted a connection without a prepared result")
+			}
+			h.workers.Git = connectionGit(t, "main.go")
+			saved.Joined = "prepared"
+			want = "joined"
 		}
 		if got, err := h.checkedTree(t.Context(), &saved, "target", "combined", true); err != nil || got != want {
 			t.Fatal(got, err)
@@ -488,6 +510,27 @@ func TestPostponedBranchAndWithdrawnQuestion(t *testing.T) {
 }
 
 func TestConnectBeforeDelivery(t *testing.T) {
+	playConnection(t, "src/orders", "main.go", "calls orders", "M")
+}
+
+func TestConnectCards(t *testing.T) {
+	t.Run("root", func(t *testing.T) {
+		playConnection(t, "src", "src/node.json", `add "imports": ["catalog"] to the root card`, "M")
+	})
+	t.Run("parent", func(t *testing.T) {
+		playConnection(t, "site/give_discount_ten", "site/node.json", "add child give_discount_ten", "A")
+	})
+}
+
+func playConnection(t *testing.T, folder, path, change, status string) {
+	request := path + " " + change
+	content := "connected"
+	switch path {
+	case "src/node.json":
+		content = `{"imports":["catalog"]}`
+	case "site/node.json":
+		content = `{"children":["give_discount_ten"]}`
+	}
 	n := shop(t)
 	h := New()
 	n.Engine = Engine{
@@ -509,10 +552,13 @@ func TestConnectBeforeDelivery(t *testing.T) {
 			} else {
 				unlock()
 			}
-			if !strings.Contains(m.Text, "main.go calls orders") {
+			if !strings.Contains(m.Text, request) || !strings.Contains(m.Text, "add or update node.json") {
 				t.Error(m.Text)
 			}
-			put(t, s.(string), "main.go", "connected")
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(s.(string), path)), 0700); err != nil {
+				t.Error(err)
+			}
+			put(t, s.(string), path, content)
 			ch := make(chan Event, 1)
 			ch <- Event{Kind: Finished}
 			close(ch)
@@ -534,15 +580,22 @@ func TestConnectBeforeDelivery(t *testing.T) {
 	}
 	h.Connect(n)
 	defer h.Close()
-	file := "main.go"
+	file := path
 	h.workers.Git = func(_ context.Context, dir string, args ...string) (string, string, int) {
 		switch args[0] {
 		case "rev-parse":
 			return "worker", "", 0
 		case "worktree":
+			if args[1] == "add" && status == "M" {
+				copyDir := args[len(args)-2]
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(copyDir, path)), 0700); err != nil {
+					t.Error(err)
+				}
+				put(t, copyDir, path, "{}")
+			}
 			return "", "", 0
 		case "add":
-			if data, err := os.ReadFile(filepath.Join(dir, "main.go")); err != nil || string(data) != "connected" {
+			if data, err := os.ReadFile(filepath.Join(dir, path)); err != nil || string(data) != content {
 				t.Error(err)
 			}
 			return "", "", 0
@@ -556,7 +609,7 @@ func TestConnectBeforeDelivery(t *testing.T) {
 				return "final", "", 0
 			}
 		case "diff-tree":
-			return "M\x00" + file + "\x00", "", 0
+			return status + "\x00" + file + "\x00", "", 0
 		case "merge-tree":
 			if args[2] == "combined" && args[3] == "prepared" {
 				return "applied", "", 0
@@ -565,7 +618,8 @@ func TestConnectBeforeDelivery(t *testing.T) {
 		t.Error(args)
 		return "", "", 1
 	}
-	k := kept{Run: Run{ID: "pay", Branch: "work", State: RunFinished, Commit: "worker", Join: []string{"main.go calls orders"}}, Scope: TreeHead{Folder: "src/orders"}, Choice: EngineChoice{Engine: "played"}, Top: n.Folder, Owner: "pay"}
+	k := kept{Run: Run{ID: "pay", Branch: "work", State: RunFinished, Commit: "worker"}, Scope: TreeHead{Folder: folder}, Choice: EngineChoice{Engine: "played"}, Top: n.Folder, Owner: "pay"}
+	k.keepReport("Done.\nJoin: " + request)
 	if err := h.save(k); err != nil {
 		t.Fatal(err)
 	}
@@ -711,5 +765,35 @@ func TestReviewDuringPlaceLookup(t *testing.T) {
 	view, err = h.SavedRuns()
 	if err != nil || len(view) != 1 || view[0].Task.Reference != "old" {
 		t.Fatal(view, err)
+	}
+}
+
+func TestSidewaysWorkNeedsRepair(t *testing.T) {
+	n := shop(t)
+	h := New()
+	h.Connect(n)
+	defer h.Close()
+	const why = "src/basket/basket.go, line 8: basket points sideways to catalog. Only the root may use catalog."
+	k := kept{Run: Run{ID: "basket", Branch: "work", State: RunFailed, Commit: "worker", Why: why}, Scope: TreeHead{Folder: "src/basket"}}
+	k.keepReport("Join: src/node.json add catalog to the imports of the root card\nJoin: src/basket/basket.go accept the catalog import")
+	if err := h.save(k); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := h.SavedRuns()
+	if err != nil || len(runs) != 1 {
+		t.Fatal(runs, err)
+	}
+	r := runs[0]
+	if r.Connection != nil || len(r.Join) != 0 || !strings.Contains(r.Why, why) || !strings.Contains(r.Why, "Go on") {
+		t.Error("unusable choice", r.Join, r.Why)
+	}
+	if h.AnswerJoin(r.ID, r.Decision, false) == nil {
+		t.Error("accepted Keep separate")
+	}
+	var last Event
+	for last = range h.JoinTreeAt(t.Context(), r.ID, r.Decision) {
+	}
+	if last.Kind != Failed || !strings.Contains(last.Text, "Go on") {
+		t.Error(last.Text)
 	}
 }

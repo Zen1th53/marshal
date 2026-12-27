@@ -204,6 +204,11 @@ func (h *Head) runs(look bool) ([]Run, error) {
 			k.Why = strings.TrimSpace(k.Why + " Marshal started saving your local changes. Check the files, staging and branch " + k.LocalBranch + " before continuing.")
 		}
 		k.Decision = k.decision()
+		if k.State == RunFailed && len(k.Join) > 0 {
+			k.Join = nil
+			k.clearJoin()
+			k.Why = strings.TrimSpace(k.Why + " " + repairFirst)
+		}
 		k.CanUndoJoin = k.ConnectBranch != nil && k.State != RunAccepted && k.State != RunDeclined
 		h.live(&k.Run)
 		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State != RunAccepted && k.State != RunDeclined && k.State != Running {

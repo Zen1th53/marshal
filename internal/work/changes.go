@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/changes"
+	"github.com/Zen1th53/marshal/internal/work/connect"
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/prepare"
 	"github.com/Zen1th53/marshal/internal/work/temporary"
 )
 
@@ -47,7 +49,7 @@ func (h *Head) marked(ctx context.Context, top, name string) (tree string, at ti
 		return "", time.Time{}, false
 	}
 	if m.Base != "" {
-		m.Tree = changes.With(ctx, git.Run, top, m.Tree, m.Base, mostLooked, h.ownMerge())
+		m.Tree = changes.With(ctx, git.Run, top, m.Tree, m.Base, mostLooked, h.ownCommit())
 	}
 	return m.Tree, m.At, true
 }
@@ -77,8 +79,8 @@ func (h *Head) nowTree(ctx context.Context, top string) (string, error) {
 }
 
 // Sources are the changes that can be looked at now. since names moments of Mark
-// that shall be among them, with their titles. The merges by which Marshal took in the
-// work of a run are left out: that work is among the runs, and nobody made it beside them.
+// that shall be among them, with their titles. Marshal leaves out tree updates, connections and
+// merges of recorded runs.
 func (h *Head) Sources(ctx context.Context, since ...Source) ([]Source, error) {
 	place, err := h.workers.Look(ctx, h.needs.Folder)
 	if err != nil {
@@ -96,15 +98,15 @@ func (h *Head) Sources(ctx context.Context, since ...Source) ([]Source, error) {
 	if name, from := changes.Main(ctx, git.Run, place.Top, place.Branch); name != "" {
 		list = append(list, Source{Kind: "branch", Title: "Your branch " + cmp.Or(place.Branch, "(none)") + ", beside " + name, Empty: from == place.Base})
 	}
-	for _, c := range changes.Recent(ctx, git.Run, place.Top, 15, mostLooked, h.ownMerge()) {
+	for _, c := range changes.Recent(ctx, git.Run, place.Top, 15, mostLooked, h.ownCommit()) {
 		list = append(list, Source{Kind: "commit", Key: c.ID, Title: titleOf(c), At: c.At})
 	}
 	return list, nil
 }
 
-// ownMerge tells the merges that Accept has made from all other commits.
-func (h *Head) ownMerge() func(changes.One) bool {
-	records, _ := h.needs.Store.List(runKind) // without the runs every commit is shown
+// ownCommit recognizes the fixed tree subjects and merges of recorded runs.
+func (h *Head) ownCommit() func(changes.One) bool {
+	records, _ := h.needs.Store.List(runKind)
 	var begins []string
 	for _, r := range records {
 		var k kept
@@ -113,7 +115,10 @@ func (h *Head) ownMerge() func(changes.One) bool {
 		}
 	}
 	return func(c changes.One) bool {
-		return c.Merge && slices.ContainsFunc(begins, func(begin string) bool { return strings.HasPrefix(c.Title, begin) })
+		if !c.Merge {
+			return c.Title == prepare.CommitTitle || c.Title == connect.CommitTitle
+		}
+		return slices.ContainsFunc(begins, func(begin string) bool { return strings.HasPrefix(c.Title, begin) })
 	}
 }
 
