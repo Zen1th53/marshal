@@ -371,6 +371,12 @@ export function architecture(root, actions = {}) {
   // A step or a connection by the name a person reads.
   const nameOf = id => logic ? snapshot.logic.labels?.[id] || id : snapshot?.parts?.[id]?.name || id;
   const ends = id => logic ? snapshot.logic.ends?.[id] && { from: snapshot.logic.ends[id][0], to: snapshot.logic.ends[id][1] } : snapshot.connections?.[id];
+  // Inside a part, a box with its ID stands for the files that belong to no part in it. It
+  // has a name of its own there, and nothing to open.
+  const ownFiles = id => !logic && view === "sub:" + id && snapshot?.own?.[id] || null;
+  const titleOf = id => ownFiles(id)?.name || nameOf(id);
+  const opens = id => ownFiles(id) ? "" : areaView(id);
+  const linksOf = id => Object.entries(snapshot.connections || {}).filter(([edge, c]) => (c.from === id || c.to === id) && (!ownFiles(id) || drawn?.edges.some(e => e.id === edge)));
   const areaView = id => snapshot.layouts?.["sub:" + id]?.nodes?.length ? "sub:" + id : "";
   const logicLinksOf = id => (snapshot?.logic?.links?.[id] || []).filter(name => logicViews().includes(name));
 
@@ -427,7 +433,7 @@ export function architecture(root, actions = {}) {
     snapshot = next;
     nodes = new Map();
     diagrams = new Map();
-    for (const name of layouts()) for (const node of snapshot.layouts[name].nodes) diagrams.set(node.id, name);
+    for (const name of layouts()) for (const node of snapshot.layouts[name].nodes) if (name !== "sub:" + node.id) diagrams.set(node.id, name);
     const cmpRef = live.compare?.ref || "";
     compareDiff = live.compare?.snapshot && snapshot ? diffSnapshots(live.compare.snapshot, snapshot) : null;
     if (cmpRef && cmpRef !== lastCompareRef) {
@@ -557,6 +563,7 @@ export function architecture(root, actions = {}) {
     if (index && !index.finished && !index.failed) bandIn(host, "note", [index.text || "Reading the code", index.total ? index.done + " of " + index.total : ""].filter(Boolean).join(" · "));
     if (index?.failed) bandIn(host, "stop", index.text || "The code could not be read.", ...(actions.index ? [button("Read the code again", event => actions.index(event.currentTarget), { "aria-label": "Read the code again" })] : []));
     if (!job) return;
+    const seen = actions.saidSeen ? [button("Close", event => actions.saidSeen(event.currentTarget), { "aria-label": "Close this line" })] : [];
     if (job.state === "running") {
       const last = consoleAsk.title((job.steps || []).at(-1)?.title);
       if (small) bandIn(host, "note", [job.part ? "Reading what happens in " + job.part : "The next revision is being drawn", live.draws, job.progress || (job.thinking ? "Thinking" : last)].filter(Boolean).join(" · "), button("Stop", event => actions.stop(event.currentTarget), { "aria-label": job.part ? "Stop reading" : "Stop drawing" }));
@@ -564,7 +571,9 @@ export function architecture(root, actions = {}) {
       const ask = q && consoleAsk.read(q.text, q.plan);
       if (q) bandIn(host, "stop", ask.lead, ...consoleAsk.show(ask), ...(q.reason ? [element("p", "The engine says: " + q.reason, { class: "ca-muted" })] : []), ...(q.choices || []).map(c => button(c.label, event => actions.answer(q.id, c.id, event.currentTarget), { "aria-label": c.label })));
     } else if (job.state === "same") {
-      bandIn(host, "note", job.said || "The engine read the project again and drew the same map, so there is no new revision." + (snapshot?.revision ? " Revision " + snapshot.revision + " stays." : ""));
+      bandIn(host, "note", [job.said || "The engine read the project again and drew the same map, so there is no new revision." + (snapshot?.revision ? " Revision " + snapshot.revision + " stays." : ""), job.last].filter(Boolean).join(" "), ...seen);
+    } else if (job.state === "finished") {
+      bandIn(host, "note", [job.said, job.last].filter(Boolean).join(" "), ...seen);
     } else if (job.state === "failed") {
       const more = [];
       if (job.button?.title && /^https?:\/\//.test(job.button.address || "")) more.push(element("a", job.button.title, { href: job.button.address, target: "_blank", rel: "noreferrer noopener" }));
@@ -1032,7 +1041,7 @@ export function architecture(root, actions = {}) {
         class: "ca-edge", style: "--at:" + (edge.points[0][0] / later * 8 + 2).toFixed(1),
         "data-change": connection && !logic && changeOf(edge.id) || "",
         "data-problem": edgeProblems.length ? worstSeverity(edgeProblems) : "",
-        "aria-label": connection ? nameOf(connection.from) + " to " + nameOf(connection.to) + (connection.stated ? ", added by the engine" : "") : edge.caption || edge.id
+        "aria-label": connection ? titleOf(connection.from) + " to " + titleOf(connection.to) + (connection.stated ? ", added by the engine" : "") : edge.caption || edge.id
       });
       // A thin line is hard to hit: a wide one, unseen, takes the press.
       const hit = shape("path", { d, class: "ca-hit" });
@@ -1068,7 +1077,7 @@ export function architecture(root, actions = {}) {
       for (const [who, n] of lanes) svg.append(shape("text", { class: "ca-kind", x: n.x, y: n.y - 16 }, who));
     }
     for (const node of layout.nodes) {
-      const { id, x, y, width, height } = node, part = logic ? null : snapshot.parts?.[id], area = logic ? "" : areaView(id), title = nameOf(id);
+      const { id, x, y, width, height } = node, part = logic ? null : snapshot.parts?.[id], area = logic ? "" : opens(id), title = titleOf(id);
       const change = logic ? "" : changeOf(id);
       const foundProblems = logic ? [] : problemsOf(id), bad = foundProblems.length;
       const fns = logic ? [] : functionsOf(id);
@@ -1357,7 +1366,7 @@ export function architecture(root, actions = {}) {
   }
   const cutTo = (text, most) => { const one = String(text || "").replace(/\s+/g, " ").trim(); return one.length > most ? one.slice(0, most - 1).trimEnd() + "…" : one; };
   function peekPart(card, id) {
-    card.append(element("b", nameOf(id)));
+    card.append(element("b", titleOf(id)));
     if (logic) {
       const says = [snapshot.logic.actors?.[id], snapshot.logic.kinds?.[id]].filter(Boolean).join(" · ");
       if (says) card.append(element("p", says));
@@ -1365,11 +1374,11 @@ export function architecture(root, actions = {}) {
       if (out.length) card.append(element("small", "leads to " + out.join(", ")));
       return;
     }
-    const purpose = snapshot.parts?.[id]?.purpose, all = Object.values(snapshot.connections || {});
+    const purpose = snapshot.parts?.[id]?.purpose, all = linksOf(id).map(([, c]) => c);
     if (purpose) card.append(element("p", cutTo(purpose, 170)));
     const bad = problemsOf(id).length, fns = functionsOf(id).length, steps = logicLinksOf(id).length;
     card.append(element("small", [
-      areaView(id) && count(snapshot.layouts[areaView(id)].nodes.length, "part") + " inside",
+      opens(id) && count(snapshot.layouts[opens(id)].nodes.length, "part") + " inside",
       all.filter(c => c.to === id).length + " in, " + all.filter(c => c.from === id).length + " out",
       changeOf(id), bad && count(bad, "problem"), fns && count(fns, "function"), steps && "logic drawn"
     ].filter(Boolean).join(" · ")));
@@ -1771,8 +1780,8 @@ export function architecture(root, actions = {}) {
   }
 
   function drawPart(host, id) {
-    const detail = snapshot.parts?.[id];
-    topic(host, nameOf(id), () => nodes.get(id)?.group);
+    const detail = snapshot.parts?.[id], own = ownFiles(id);
+    topic(host, titleOf(id), () => nodes.get(id)?.group);
     askButton(host, nameOf(id), { kind: "part", id });
     if (live.grow) host.append(button("Grow a branch", () => {
       if (slides) clear();
@@ -1781,7 +1790,8 @@ export function architecture(root, actions = {}) {
     drawTalk(host, id);
     if (changeOf(id)) host.append(element("p", changeOf(id) === "new" ? "New in this map" : cap1(changeOf(id)) + " in this map", { class: "ca-badge" }));
     if (detail?.purpose) host.append(element("p", detail.purpose));
-    if (areaView(id)) {
+    if (own) host.append(element("p", "The files of " + nameOf(id) + " that belong to no part in it.", { class: "ca-muted" }));
+    if (opens(id)) {
       const areaActs = element("div", null, { class: "ca-part-acts" });
       areaActs.append(button("Open its " + count(snapshot.layouts[areaView(id)].nodes.length, "part"), () => go(areaView(id), true), { "aria-label": "Open " + nameOf(id), class: "ca-accept" }));
       host.append(areaActs);
@@ -1812,7 +1822,7 @@ export function architecture(root, actions = {}) {
       }
     }
 
-    const links = Object.entries(snapshot.connections || {});
+    const links = linksOf(id);
     for (const [name, source, destination] of [["Receives from", "to", "from"], ["Sends to", "from", "to"]]) {
       const found = links.filter(([, c]) => c[source] === id);
       if (!found.length) continue;
@@ -1827,8 +1837,10 @@ export function architecture(root, actions = {}) {
     }
 
     const facts = element("dl");
-    if (detail?.parent && diagrams.has(detail.parent)) facts.append(element("dt", "Inside"), element("dd", nameOf(detail.parent)));
-    if (detail?.file_count) facts.append(element("dt", "Files"), element("dd", String(detail.file_count)));
+    if (own) facts.append(element("dt", "Inside"), element("dd", nameOf(id)));
+    else if (detail?.parent && diagrams.has(detail.parent)) facts.append(element("dt", "Inside"), element("dd", nameOf(detail.parent)));
+    const files = own ? own.file_count : detail?.file_count;
+    if (files) facts.append(element("dt", "Files"), element("dd", String(files)));
     if (facts.children.length) host.append(facts);
     if (!layerOn("logic") && steps.length) {
       heading(host, "How it works");
@@ -1936,7 +1948,7 @@ export function architecture(root, actions = {}) {
 
   // One connection: who sends, who receives, what goes over it and how it is known.
   function drawLine(host, id) {
-    const c = ends(id), title = nameOf(c.from) + " → " + nameOf(c.to), change = changeOf(id);
+    const c = ends(id), title = titleOf(c.from) + " → " + titleOf(c.to), change = changeOf(id);
     topic(host, title, () => lines.find(l => l.id === id)?.g);
     const facts = element("dl");
     const fact = (name, value) => { if (value) facts.append(element("dt", name), element("dd", value)); };
@@ -1949,7 +1961,7 @@ export function architecture(root, actions = {}) {
       fact("How it is known", c.stated ? "Stated, not proved by the code" : "Read from the code");
     }
     heading(host, "Between");
-    for (const key of [c.from, c.to]) row(host, nameOf(key), logic ? snapshot.logic.actors?.[key] || "" : snapshot.parts?.[key]?.purpose || "", () => nodes.has(key) ? choose(key) : reveal(key));
+    for (const key of [c.from, c.to]) row(host, titleOf(key), logic ? snapshot.logic.actors?.[key] || "" : snapshot.parts?.[key]?.purpose || "", () => nodes.has(key) ? choose(key) : reveal(key));
     if (facts.children.length) host.append(facts);
     if (logic) return;
     if (snapshot.proposal) changeButton(host, id);
