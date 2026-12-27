@@ -24,6 +24,6 @@
 .tree-details { border-left:2px solid var(--accent); margin-top:10px; padding-left:12px; }
 .tree-repairs { max-height:18dvh; overflow:auto; font-size:14px; overflow-wrap:anywhere; }
 .tree-note-input { min-width:0; max-width:100%; padding:6px; color:var(--text); background:var(--bg); border:1px solid var(--line-2); border-radius:var(--radius-sm); }
-.tree-breaks:not(:empty) { flex:none; max-height:18dvh; overflow:auto; white-space:pre-line; overflow-wrap:anywhere; padding:8px 16px; color:var(--warn); }
+.tree-breaks:not(:empty) { flex:none; max-width:860px; margin:0 auto; max-height:18dvh; overflow:auto; white-space:pre-line; overflow-wrap:anywhere; padding:8px 0; color:var(--warn); }
 /* Beside a conversation it is one line, or a question that leaves the reply its room. */
 .console-column:has(.ct-list > li) .tree-card { max-height:min(30dvh,20rem); }

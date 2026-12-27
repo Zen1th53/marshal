@@ -450,6 +450,11 @@ func TestAcceptedTreeBreak(t *testing.T) {
 			t.Fatal("already accepted")
 		}
 	}
+	b.says(`document.querySelector("#console-map .ca-layer-problems").textContent`, "Problems1")
+	b.says(`document.querySelector("#console-map .ca-inside").textContent`, "Problems", finding, "Accepted with “Shop”")
+	b.run(`document.querySelector("#console-map .ca-inside .ca-row-warn").click()`)
+	b.says(`document.querySelector("#console-map .ca-inside .ca-problem").textContent`, finding, "Accepted with “Shop”")
+	b.calm()
 }
 
 func TestRetryUnfinishedWork(t *testing.T) {

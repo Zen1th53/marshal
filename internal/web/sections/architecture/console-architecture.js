@@ -1764,9 +1764,10 @@ export function architecture(root, actions = {}) {
 
   // A problem whose place is not on the map.
   function drawArea(host, areaId) {
-    topic(host, areaId || "Whole contract", () => controls.querySelector?.('[aria-label="Revision details"]') || canvas);
+    topic(host, areaId || "The whole project", () => controls.querySelector?.('[aria-label="Revision details"]') || canvas);
     if (areaId) askButton(host, areaId, { kind: "part", id: areaId });
     if (areaId) copyLink(host, areaId);
+    for (const f of problemsOf(areaId)) problem(host, f, areaId);
   }
 
   function drawReturn(host) {
