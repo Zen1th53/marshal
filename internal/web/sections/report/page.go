@@ -14,6 +14,9 @@ import (
 // Needs is what the first use, the update and the reports need from outside.
 // Each may be nil: then that part is not offered.
 type Needs struct {
+	// Uninstall coordinates shutdown and removes Marshal and its local reports.
+	Uninstall func() error
+
 	Version func() string
 	// FirstUse says what is there and what is missing on this computer.
 	FirstUse func(ctx context.Context) []Check
@@ -195,6 +198,7 @@ type Page struct {
 	looking               bool
 	checkAgain, lookAgain bool
 	installing            bool
+	removing, removed     bool
 	line                  *UpdateLine
 	question              *CrashQuestion
 	outcome               *Outcome // of a crash report
@@ -339,7 +343,7 @@ func (p *Page) Wait() { p.running.Wait() }
 func (p *Page) beside(on, repeat *bool, f func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.ctx.Err() != nil {
+	if p.ctx.Err() != nil || on == &p.installing && (p.removing || p.removed) {
 		return
 	}
 	if on != nil && *on {
@@ -438,11 +442,12 @@ func (p *Page) Frame() any {
 		sent = append(sent, map[string]any{"at": one.At, "about": one.About, "state": one.State, "page": one.Page, "sent": one.Sent, "file": one.File != ""})
 	}
 	return map[string]any{
-		"version": p.version, "checks": append([]Check{}, p.checks...), "checked": p.checked, "checking": p.checking,
+		"removed": p.removed, "version": p.version, "checks": append([]Check{}, p.checks...), "checked": p.checked, "checking": p.checking,
 		"update": p.update, "looking": p.looking, "installing": p.installing, "line": p.line,
 		"question": p.question, "outcome": p.outcome, "sent": sent, "sentTrouble": p.sentTrouble, "then": p.then,
-		"can": map[string]bool{"look": n.LookForUpdate != nil, "install": n.InstallUpdate != nil,
-			"contact": n.PrepareReportWith != nil, "report": n.PrepareReportWith != nil && n.SendReport != nil,
+		"can": map[string]bool{"look": n.LookForUpdate != nil, "install": n.InstallUpdate != nil && !p.removed && !p.removing,
+			"uninstall": n.Uninstall != nil && !p.removed && !p.removing && !p.installing,
+			"contact":   n.PrepareReportWith != nil, "report": n.PrepareReportWith != nil && n.SendReport != nil,
 			"keep": n.KeepReport != nil, "file": n.ReportFile != nil, "inventory": n.Inventory != nil, "answer": n.AnswerCrash != nil,
 			"folder": n.OpenFolder != nil && (n.Folders != nil || n.FoldersIn != nil), "browse": n.FoldersIn != nil, "identity": n.SaveIdentity != nil},
 	}
@@ -466,9 +471,10 @@ func (p *Page) Read(ask func(string) string) any {
 // Do carries out one press.
 func (p *Page) Do(action string, body json.RawMessage) any {
 	var q struct {
-		ID     string `json:"id"`
-		Choice string `json:"choice"`
-		Words  string `json:"words"`
+		Confirmed bool   `json:"confirmed"`
+		ID        string `json:"id"`
+		Choice    string `json:"choice"`
+		Words     string `json:"words"`
 
 		Contact string `json:"contact"`
 		Name    string `json:"name"`
@@ -479,6 +485,25 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	}
 	n := p.needs
 	switch {
+	case action == "uninstall" && n.Uninstall != nil && q.Confirmed:
+		if p.busy() {
+			return refused(errors.New("Wait for the work to finish before removing Marshal."))
+		}
+		p.mu.Lock()
+		if p.installing || p.removing || p.removed || p.ctx.Err() != nil {
+			p.mu.Unlock()
+			return refused(errors.New("Marshal cannot be removed right now."))
+		}
+		p.removing = true
+		p.mu.Unlock()
+		err := n.Uninstall()
+		p.mu.Lock()
+		p.removing, p.removed = false, err == nil
+		p.mu.Unlock()
+		p.changed()
+		if err != nil {
+			return refused(err)
+		}
 	case action == "check" && n.FirstUse != nil:
 		p.check()
 	case action == "folder" && n.OpenFolder != nil:

@@ -205,8 +205,8 @@ func New(needs Needs) *Pages {
 		p.quit = sync.OnceFunc(needs.Close)
 	}
 	if accept := needs.Work.Accept; accept != nil {
-		needs.Work.Accept = func(ctx context.Context, run, conversation string) (tasks.Delivery, error) {
-			d, err := accept(ctx, run, conversation)
+		needs.Work.Accept = func(ctx context.Context, run, conversation, decision string) (tasks.Delivery, error) {
+			d, err := accept(ctx, run, conversation, decision)
 			if err == nil && conversation != "" {
 				p.chat.RefreshRemarks(conversation)
 			}

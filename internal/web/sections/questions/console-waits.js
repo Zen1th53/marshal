@@ -87,8 +87,9 @@ function result(words, w) {
     }, "cv-act quiet", {"aria-expanded": "false"}));
     for (const limit of tree.Limits || []) words.append(make("small", "tree-note", limit));
   }
-  if (run.join) {
-    words.append(make("span", "cw-body", run.join));
+  if (run.join) words.append(make("span", "cw-body", run.join));
+  if (run.canUndoJoin) add("Choose again", "undojoin");
+  else if (run.join) {
     add("Connect the branch", "joinbranch", {question: run.joinID, on: true});
     add("Keep separate", "joinbranch", {question: run.joinID, on: false});
   }
@@ -111,7 +112,7 @@ function result(words, w) {
     }
     if (can.build) add("Build it anew", "again");
   }
-  if (can.accept && !tree?.Refused && !run.join && !run.empty && (finished || run.branch)) {
+  if (can.accept && !tree?.Refused && (!run.join || run.canUndoJoin) && !run.empty && (finished || run.branch)) {
     if (run.myFiles?.length) words.append(make("span", "", "Your uncommitted changes are in " + run.myFiles.join(", ")));
     if (run.inWay && run.myFiles?.length && can.settle) {
       add("Commit my changes, then accept", "settle", {on: false, files: run.myFiles});
@@ -182,7 +183,7 @@ export function mountWaits(slot, open, choose) {
         const button = press(label, (b, event) => {
           if (event?.detail > 1) return;
           const result = choose(b, w, selected && !no ? {...c, fields: selected()} : c);
-          if (c.action === "joinbranch") result?.then(answer => {
+          if (c.action === "joinbranch" || c.action === "undojoin") result?.then(answer => {
             if (answer?.status !== "done") {
               const issue = words.querySelector(".tree-error") || make("p", "tree-error", "", {role: "alert"});
               issue.textContent = answer?.text || "Marshal is not answering.";

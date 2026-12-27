@@ -79,8 +79,18 @@ func TestTreeCards(t *testing.T) {
 	b.run(`document.querySelector('[data-section="chat"]').click()`)
 	feed()
 	show(web.TreeState{Running: true, Progress: "Reading the project's files.", Question: &web.TreeQuestion{ID: "secret", Text: "Read this?", Choices: []web.TreeChoice{{ID: "yes", Label: "Yes"}}}}, "Read this?")
+	version++
+	updates <- web.TreeState{Version: version, Running: true, Progress: "Checking.", Question: &web.TreeQuestion{ID: "secret", Text: "Read this?", Choices: []web.TreeChoice{{ID: "yes", Label: "Yes"}}}}
+	p.shows("places.tree.Version", version)
+	click("chatTree", "Stop", "stop")
 	if a := click("chatTree", "Yes", "answer"); a.Question != "secret" || a.Choice != "yes" {
 		t.Fatal(a)
+	}
+	b.run(`globalThis.buttons = [...chatTree.querySelectorAll("button")]`)
+	feed()
+	b.says("chatTree.textContent", "Checking.")
+	if !b.run(`buttons.length === 2 && buttons.every(b => b.isConnected)`).ToBoolean() {
+		t.Fatal("progress replaced the study controls")
 	}
 	show(web.TreeState{Running: true, Progress: "Reading continues.", Question: &web.TreeQuestion{ID: "secret", Withdrawn: true}}, "Reading continues.")
 	if at(p.json("GET", "/api/board", nil), "places.tree.Question") != nil || strings.Contains(b.run("chatTree.textContent").String(), "Read this?") {
@@ -144,10 +154,10 @@ func TestTreeResultCard(t *testing.T) {
 	n.Work = web.WorkNeeds{Runs: func() ([]web.Run, error) {
 		return []web.Run{
 			{ID: "r", Task: web.Task{Title: "Basket"}, State: web.RunFailed, Tree: &web.TreeCheck{First: first, Refused: true, Findings: []web.TreeFinding{{Text: first}, {Text: "old break", Existing: true}, {Text: "unknown", Unknown: true}}, Limits: []string{"scripts only"}}},
-			{ID: "j", Task: web.Task{Title: "Connect"}, State: web.RunFinished, JoinID: "link", Join: "main.js — Import the new cart.", Tree: &web.TreeCheck{Unclear: true, First: "Could not check the file."}},
+			{ID: "j", Decision: "offered", Task: web.Task{Title: "Connect"}, State: web.RunFinished, JoinID: "link", Join: "main.js — Import the new cart.", Tree: &web.TreeCheck{Unclear: true, First: "Could not check the file."}},
 		}, nil
-	}, JoinBranch: func(_ context.Context, run, join string, on bool) error {
-		if run == "j" && join == "link" {
+	}, JoinBranch: func(_ context.Context, run, join, decision string, on bool) error {
+		if run == "j" && join == "link" && decision == "offered" {
 			joined <- on
 		}
 		return nil
@@ -171,4 +181,35 @@ func TestTreeResultCard(t *testing.T) {
 		}
 	}
 	b.calm()
+}
+
+func TestChooseAgain(t *testing.T) {
+	n := newOutside().needs()
+	var undone kept[bool]
+	n.Work.Runs = func() ([]web.Run, error) {
+		r := web.Run{ID: "r", Task: web.Task{Title: "Cart"}, State: web.RunFinished, Decision: "connected", CanUndoJoin: true, Join: "Connected."}
+		if undone.get() {
+			r.Decision, r.CanUndoJoin, r.Join = "open", false, "Connect this branch?"
+		}
+		return []web.Run{r}, nil
+	}
+	n.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+	n.Work.JoinBranch = func(context.Context, string, string, string, bool) error { return nil }
+	n.Work.UndoJoin = func(_ context.Context, run, decision string) error {
+		undone.set(run == "r" && decision == "connected")
+		return nil
+	}
+	_, p := openWith(t, n)
+	p.shows("waits.0.id", "r")
+	b, draw := drawn(t, p)
+	b.run(`globalThis.cards=document.querySelector("#console-waits")`)
+	if strings.Contains(b.says("cards.textContent", "Choose again", "Accept"), "Keep separate") {
+		t.Fatal("the choice has already been made")
+	}
+	b.run(`press(cards, "Choose again")`)
+	p.shows("places.work.runs.0.decision", "open")
+	draw()
+	if strings.Contains(b.says("cards.textContent", "Connect the branch", "Keep separate"), "Choose again") {
+		t.Fatal("the choice is open again")
+	}
 }

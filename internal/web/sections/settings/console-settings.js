@@ -15,7 +15,35 @@ export function mountConsoleView(slot, board) {
   const find = make("input", "cv-find cs-find", null, {type: "search", "aria-label": "Search settings", placeholder: "Search settings", autocomplete: "off", spellcheck: "false"});
   const body = make("div"), foot = make("div", "cs-foot");
   const copies = createConsoleCopies(board);
-  root.append(head, find, body, foot, copies.element);
+  const removal = make("section", "cs-section", null, {"aria-label": "Remove Marshal"});
+  root.append(head, find, body, foot, copies.element, removal);
+  let available = false, confirming = false, removing = false, removed = false;
+  const removeLabel = "Remove Marshal from this computer";
+  function showRemoval() {
+    removal.replaceChildren();
+    removal.hidden = !removed && !removing && (!available || !removeLabel.toLowerCase().includes(find.value.trim().toLowerCase()));
+    if (removal.hidden) { confirming = false; return; }
+    if (removed || removing) {
+      removal.append(make("p", "cs-note", removed ? "Marshal was removed." : "Removing Marshal…", {role: "status"}));
+    } else if (confirming) {
+      const actions = make("div", "cs-acts");
+      const keep = press("Keep Marshal", () => { confirming = false; showRemoval(); }, "cv-act");
+      actions.append(keep, press("Yes, remove Marshal", async (button, event) => {
+        if (event?.detail > 1 || removing) return;
+        const result = board.press(button, "install", "uninstall", {confirmed: true});
+        confirming = false;
+        removing = true;
+        showRemoval();
+        removed = (await result)?.status === "done" || removed;
+        removing = false;
+        showRemoval();
+      }, "cv-act"));
+      removal.append(make("h2", "", removeLabel + "?"), make("p", "cs-note", "This removes the program and deletes its local reports."), actions);
+      keep.focus();
+    } else {
+      removal.append(press(removeLabel, () => { confirming = true; showRemoval(); }, "cs-quiet"));
+    }
+  }
   slot.append(root);
   let workers = [], team = {}, state = null, offline = false, drawn = "", open = "", opened = "", sure = false, past = null, own = "";
 
@@ -158,9 +186,10 @@ export function mountConsoleView(slot, board) {
   }
   function draw() {
     const words = find.value.trim().toLowerCase();
-    const key = JSON.stringify([state, offline, words, open, sure, workers, team, past]);
+    const key = JSON.stringify([state, offline, available, removed, words, open, sure, workers, team, past]);
     if (key === drawn) return;
     drawn = key;
+    showRemoval();
     const focus = root.contains(document.activeElement) ? document.activeElement.getAttribute("data-focus") : null;
     body.replaceChildren();
     foot.replaceChildren();
@@ -193,7 +222,7 @@ export function mountConsoleView(slot, board) {
       section.append(cells);
       body.append(section);
     }
-    if (!shown) body.append(make("p", "cs-none", "No setting has these words."));
+    if (!shown && removal.hidden) body.append(make("p", "cs-none", "No setting has these words."));
     // All of them at once cannot be taken back, so the button asks in its place.
     if (can("reset") && groups.some(g => (g.settings || []).some(one => !one.default))) {
       foot.append(sure ? press("Yes, bring all back", b => { sure = false; return send(b, "reset", {id: ""}); }, "cs-quiet", {"data-focus": "all"}) :
@@ -238,6 +267,8 @@ export function mountConsoleView(slot, board) {
       workers = (frame.workers || []).filter(w => !frame.settings?.engines?.[w.provider]?.model?.options?.length);
       team = frame.places?.team?.can || {};
       offline = !!view.offline;
+      available = !offline && !!frame.places?.install?.can?.uninstall;
+      removed ||= !!frame.places?.install?.removed;
       copies.update(frame, view);
       draw();
     },

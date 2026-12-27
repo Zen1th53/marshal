@@ -11,7 +11,8 @@ import (
 // the window and not of a page; the end of one stops the job, except in Watch.
 type Needs struct {
 	// JoinBranch checks that the same connection still waits on this run.
-	JoinBranch func(ctx context.Context, run, join string, connect bool) error
+	JoinBranch func(ctx context.Context, run, join, decision string, connect bool) error
+	UndoJoin   func(ctx context.Context, run, decision string) error
 	Functions  func(ctx context.Context) []Function
 	// Prepare is the button of a function that cannot be pressed yet.
 	Prepare func(ctx context.Context) error
@@ -35,15 +36,15 @@ type Needs struct {
 	Watch func(ctx context.Context, run string) (<-chan Event, bool)
 	Diff  func(ctx context.Context, run string) (Diff, error)
 	// Accept merges the work of a run, Decline leaves it on its own branch.
-	Accept  func(ctx context.Context, run, conversation string) (Delivery, error)
-	Decline func(ctx context.Context, run string) (Delivery, error)
+	Accept  func(ctx context.Context, run, conversation, decision string) (Delivery, error)
+	Decline func(ctx context.Context, run, decision string) (Delivery, error)
 
 	// Settle takes files of the user that are in no commit, and only these, out of the way
 	// of a run that has them InTheWay: with a commit of their own on the
 	// user's branch, or aside, so that they can be had back. It answers with one sentence
 	// that says where they are now. The page then calls Accept again. Files can be new to Git,
 	// or settled by the user meanwhile: nothing left to do is no error.
-	Settle func(ctx context.Context, run string, files []string, aside bool) (string, error)
+	Settle func(ctx context.Context, run, decision string, files []string, aside bool) (string, error)
 
 	// GoOn lets a worker go on from what a run has already, on the run's branch:
 	// after a stop or a failure, when the user sends the work back, or when it could
@@ -417,9 +418,11 @@ const (
 
 // Run is one worker with its task.
 type Run struct {
-	Tree   *TreeCheck `json:"tree,omitempty"`
-	JoinID string     `json:"-"`
-	Join   string     `json:"join,omitempty"` // the proposed connection to an old file
+	Decision    string     `json:"-"` // version shown for a choice about this work
+	Tree        *TreeCheck `json:"tree,omitempty"`
+	CanUndoJoin bool       `json:"-"`
+	JoinID      string     `json:"-"`
+	Join        string     `json:"join,omitempty"` // the proposed connection to an old file
 
 	ID      string    `json:"id"`
 	Task    Task      `json:"task"`
