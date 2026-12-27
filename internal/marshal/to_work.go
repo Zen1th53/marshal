@@ -54,6 +54,9 @@ func (r *root) needsOfWork(state string) work.Needs {
 				r.mergedAlone(h.Run, h.Conversation)
 				return
 			}
+			if h.What == "decline" && h.Text == "finished" {
+				r.sayOfRun(h.Run, "")
+			}
 			r.noteOrdered(h)
 		},
 		Awake: state == "", // a trial has a state folder of its own and starts no program for this

@@ -226,6 +226,13 @@ func (r *root) sendAgain(id, turn string) error {
 	defer r.gate.leave()
 	r.heard.mu.Lock()
 	defer r.heard.mu.Unlock()
+	if c, err := r.conversation.Open(id); err == nil {
+		for _, t := range c.Turns { // the place it was about is as old as the message
+			if t.ID == turn && t.About != "" && oldestOf(append([]string{t.ID}, t.Sources...)).After(r.lastForgotten()) {
+				r.makes(t.About)
+			}
+		}
+	}
 	err := r.conversation.SendAgain(id, turn)
 	if err == nil {
 		r.heard.again[id] = true

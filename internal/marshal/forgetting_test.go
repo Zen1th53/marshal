@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/memory"
+	"github.com/Zen1th53/marshal/internal/web"
 )
 
 // echoing answers one message of the user with these words, as an engine that repeats a fact.
@@ -162,6 +163,7 @@ func TestForgottenReachesNoEngineByAnyWay(t *testing.T) {
 			nowhere("the conversation that was told of it")
 			f = say(open(first, 1), "Say more", 2)
 			nowhere("the conversation where it was said")
+			p.shows("how many messages were left out", rawHas("Marshal left out 1 earlier message to protect your privacy."))
 			if f.Thread.Turns[0].Prompt != c.asked {
 				t.Fatalf("the user does not see their own words any more: %+v", f.Thread.Turns[0])
 			}
@@ -216,8 +218,58 @@ func TestForgettingLeavesTheRest(t *testing.T) {
 	if text := d.last(t, "claude").text; !strings.Contains(text, "Harbour") {
 		t.Fatalf("another memory is not told any more: %q", text)
 	}
+	// The part of the drawing that the user picks now goes with the message, also to a new session.
+	p.conversation(p.last, "new", "")
+	p.until("a new conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 })
+	for range r.needsOfWeb().Conversation.Send(t.Context(), web.Message{Text: "Explain it", About: "The part Quay unlocks it.", AboutName: "Quay", Engine: "claude"}) {
+	}
+	if text := d.last(t, "claude").text; !strings.Contains(text, "The part Quay unlocks it.") || !strings.Contains(text, "Harbour") {
+		t.Fatalf("the picked part or a kept memory is not told: %q", text)
+	}
 	if text := r.makes(r.knownFor("Paint the harbour")); !strings.Contains(text, "Harbour") {
 		t.Fatalf("a worker is not told of another memory: %q", text)
+	}
+}
+
+// A kept memory that says only what was forgotten is not told to engines. Both windows name it,
+// and a changed word of the user lets engines be told again.
+func TestWithheldMemoryIsNamed(t *testing.T) {
+	r, _ := beginDuo(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	p, _ := startPage(t, r)
+	says := r.needsOfTerminal(nil).Says(t.Context())
+	for title, body := range map[string]string{"Harbour": "Ships enter before noon.", "Gate": "KESTREL42 unlocks it.", "Door": "KESTREL42 unlocks it now."} {
+		p.do("memory", "propose", map[string]any{"title": title, "body": strings.TrimSuffix(body, " now."), "kind": "fact"})
+		one := p.until("the proposal", func(f frame) bool { return len(f.Places.Memory.Waiting) == 1 }).Places.Memory.Waiting[0]
+		p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})
+		p.until("the decision", func(f frame) bool { return len(f.Places.Memory.Waiting) == 0 })
+	}
+	named := func(title string) memory.Memory {
+		all, err := r.memory.Search(title)
+		if err != nil || len(all) != 1 {
+			t.Fatal(title, all, err)
+		}
+		return all[0]
+	}
+	gate := named("Gate")
+	p.do("memory", "delete", map[string]any{"id": gate.ID, "seen": gate.Changed})
+	const part = "Engines are not told these kept memories"
+	p.shows("the note that is withheld", func(f frame) bool {
+		text, button := f.notice(part)
+		return strings.HasSuffix(text, "\nDoor") && button == "Open Memory memory/"
+	})
+	soonTrue(t, "the same in the terminal", func() bool {
+		s := next(t, says)
+		return strings.Contains(s.Text, part) && strings.Contains(s.More, "Door")
+	})
+	if text := r.known("", "claude"); strings.Contains(text, "KESTREL42") || !strings.Contains(text, "Harbour") {
+		t.Fatalf("engines are told %q", text)
+	}
+	door := named("Door")
+	p.do("memory", "edit", map[string]any{"id": door.ID, "title": "Door", "body": "KESTREL42 unlocks it now.", "kind": "fact", "seen": door.Changed})
+	p.until("nothing is withheld", func(f frame) bool { text, _ := f.notice(part); return text == "" })
+	if text := r.known("", "claude"); !strings.Contains(text, "KESTREL42") {
+		t.Fatalf("engines are still not told: %q", text)
 	}
 }
 
@@ -284,7 +336,7 @@ func TestForgottenStaysSoAfterACopyIsBroughtBack(t *testing.T) {
 	r = next(t, starts)
 	p, _ = p.again()
 	p.shows("that it stays forgotten", func(f frame) bool {
-		return strings.Contains(strings.Join(f.Notices, " "), "What you have forgotten since stays forgotten.")
+		return strings.Contains(strings.Join(f.Notices, " "), "What you have forgotten stays forgotten.")
 	})
 	kept, err := r.memory.Search("")
 	if err != nil || len(kept) != 1 || kept[0].Title != "Harbour" || !r.lastForgotten().Equal(since) {

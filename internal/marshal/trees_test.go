@@ -277,28 +277,47 @@ func TestNewProjectBeginsAsATree(t *testing.T) {
 	}
 }
 
-// A message in an empty folder that asks for nothing to be made is answered as ever.
+// A message in an empty folder that asks for nothing to be made is answered as ever, after the
+// engine was asked only once whether it does. Meanwhile the page says that the engine is silent,
+// and another conversation gets its answer.
 func TestWordsInAnEmptyFolder(t *testing.T) {
 	plain, err := os.ReadFile("trees.play")
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := plant(t, nil)
-	at := strings.Index(string(plain), "    | {\"name\":\"Shop\"")
-	_, after, _ := strings.Cut(string(plain[at:]), "\n\n")
+	const waits = "  wait: 300ms\n  say\n"
+	before, _, _ := strings.Cut(string(plain), "    | {\"name\":\"Shop\"")
+	_, after, _ := strings.Cut(string(plain[len(before):]), "\n\n")
+	if !strings.HasSuffix(before, waits) {
+		t.Fatal("no script")
+	}
 	script := filepath.Join(t.TempDir(), "words.play")
-	if err := os.WriteFile(script, []byte(string(plain[:at])+"    | no project\n\n"+after), 0o600); err != nil {
+	if err := os.WriteFile(script, []byte(strings.TrimSuffix(before, waits)+"  wait: 3s\n  say\n    | No project: a day has 1440 minutes.\n\n"+after), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("MARSHAL_PLAYED_ENGINE", script)
 	w.restart()
+	w.r.quiet = 300 * time.Millisecond
 	w.say("How are you")
-	f := w.p.until("the reply", ended(1))
-	if !strings.Contains(said(f), "Hello to you too.") {
-		t.Fatalf("%+v", f.Thread)
+	w.p.until("that the engine is silent", func(f frame) bool {
+		return w.heard.message("Plan the first folders") != "" && strings.Contains(f.raw, `"silentSince"`) && strings.Contains(f.raw, `"processAlive":true`)
+	})
+	other := visit(t, w.r)
+	other.conversation(other.shows("the page", func(f frame) bool { return f.Conversation.ID != "" }), "new", "")
+	other.say(other.shows("a new conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 && f.Act.Tokens["say"] != "" }), "And how are you")
+	for _, p := range []*page{other, w.p} {
+		if f := p.until("the reply", ended(1)); !strings.Contains(said(f), "Hello to you too.") {
+			t.Fatalf("%+v", f.Thread)
+		}
 	}
 	if s := w.r.treeNow(); s.Plan != nil || s.Failure != "" {
 		t.Fatalf("%+v", s)
+	}
+	w.heard.mu.Lock()
+	defer w.heard.mu.Unlock()
+	if n := strings.Count(strings.Join(w.heard.texts, "\n"), "Plan the first folders of a new software project"); n != 1 {
+		t.Errorf("the engine was asked %d times for a plan", n)
 	}
 }
 

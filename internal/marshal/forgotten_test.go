@@ -134,7 +134,7 @@ func TestForgottenNotesReachNoEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w.p.do("memory", "propose", map[string]any{"title": "Refund rule", "body": "Refunds go out on Fridays.", "kind": "decision"})
+	w.p.do("memory", "propose", map[string]any{"title": "Refund rule", "body": "Refunds of the depot and the harbour go out on Fridays.", "kind": "decision"})
 	one := w.p.until("the third note", func(f frame) bool { return len(f.Places.Memory.Waiting) == 1 }).Places.Memory.Waiting[0]
 	w.p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})
 

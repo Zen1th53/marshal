@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/engines"
 )
 
@@ -115,8 +114,7 @@ func TestMapFromRecordedAnswers(t *testing.T) {
 		w.heard.mu.Unlock()
 		w.onMap("create", nil)
 		s := w.sheet(name, func(sheet) bool { return true })
-		drawn, err := w.r.mapped.Map()
-		m := recordedMap{drawn}
+		m, err := w.r.mapped.Map()
 		if err != nil || m.Revision != s.Revision {
 			t.Fatal(err)
 		}
@@ -133,16 +131,14 @@ func TestMapFromRecordedAnswers(t *testing.T) {
 		}
 		want := between(uses, owner)
 		var links []string
-		ends, said := map[string]string{}, 0 // of the lines that a level of the page can show, by their IDs
+		ends, said := map[string]string{}, 0 // of the lines, by their IDs
 		for _, l := range m.Lines {
 			if l.Stated {
 				said++
 			} else {
 				links = append(links, l.From+">"+l.To)
 			}
-			if !m.holds(l.From, l.To) && !m.holds(l.To, l.From) {
-				ends[l.ID] = fmt.Sprint(l.Stated)
-			}
+			ends[l.ID] = fmt.Sprint(l.Stated) // also of one between a part and a part inside it
 		}
 		w.sameLines(name, links, want)
 		onPage := map[string]string{}
@@ -170,19 +166,6 @@ func TestMapFromRecordedAnswers(t *testing.T) {
 	if saidByEngine == 0 {
 		t.Fatal("the recorded answers say more than the code, and none of that is shown")
 	}
-}
-
-type recordedMap struct{ architecture.Map }
-
-// holds says whether a part lies in another one, however deep.
-func (m recordedMap) holds(outer, inner string) bool {
-	for inner != "" {
-		at := slices.IndexFunc(m.Parts, func(p architecture.Part) bool { return p.ID == inner })
-		if inner = m.Parts[at].Parent; inner == outer {
-			return true
-		}
-	}
-	return false
 }
 
 func countLines(text string) int {

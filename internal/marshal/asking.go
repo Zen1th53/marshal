@@ -223,7 +223,11 @@ func (r *root) resolve(ctx context.Context, t work.Task) (work.TreeHead, error) 
 		}
 	}
 	if address != "" || reference != "" {
-		head, err := r.treeHead(ctx, address, reference)
+		find := r.headToBegin
+		if merging, _ := ctx.Value(runKey{}).(string); merging != "" { // what is there already keeps its place
+			find = r.treeHead
+		}
+		head, err := find(ctx, address, reference)
 		if !errors.Is(err, architecture.ErrNoBranch) || address == "" {
 			return toWorkHead(head), plainly(err)
 		}

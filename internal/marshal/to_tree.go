@@ -132,7 +132,7 @@ func (r *root) treeOfTerminal() terminal.Tree {
 		Join: func(_ context.Context, run, decision, join string, connect bool) error {
 			return r.joinBranch(run, decision, join, connect)
 		},
-		UndoJoin:    func(_ context.Context, run, decision string) error { return r.work.UndoJoin(run, decision) },
+		UndoJoin:    func(_ context.Context, run, decision string) error { return r.undoJoin(run, decision) },
 		ChoosePlace: r.choosePart,
 	}
 }

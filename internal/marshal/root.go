@@ -98,6 +98,8 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 	r.beside.Go(r.followModes)
 	r.before.over, r.before.left = make(chan struct{}), make(chan struct{})
 	r.tellKept()
+	r.askMoved()
+	r.tellWithheld()
 	go r.readEarlier() // it can take a while, and only the windows' notices wait for it
 	if r.window, err = h.web.Serve(port, r.needsOfWeb()); err != nil {
 		r.close()

@@ -67,6 +67,7 @@ func (r *root) joinBranch(run, decision, shown string, connect bool) error {
 func (r *root) connect(run, decision string, first chan<- work.Event) {
 	title := r.titleOf(run)
 	what := "The branch" + named(title)
+	r.sayOfRun(run, "")
 	for e := range r.job("build", "Connection", "Connection"+named(title), func() <-chan work.Event {
 		return r.work.JoinTreeAt(ofRun(r.untilClosed(r.life), run), run, decision)
 	}) {
@@ -80,9 +81,9 @@ func (r *root) connect(run, decision string, first chan<- work.Event) {
 		switch {
 		case e.Job == "" || e.Closed:
 		case e.Kind == work.Failed:
-			r.before.tell(what + " was not connected. " + sentence(e.Text))
+			r.sayOfRun(run, what+" was not connected. "+sentence(e.Text))
 		case e.Kind == work.Finished && !e.Stopped:
-			r.before.tell(what + " is connected. Look at the changes, then accept the work.")
+			r.sayOfRun(run, what+" is connected. Look at the changes, then accept the work.")
 		}
 	}
 }
@@ -94,7 +95,7 @@ func (r *root) choosePart(ctx context.Context, run, shown, part string) error {
 	if err != nil {
 		return plainly(err)
 	}
-	at, err := r.mapped.ResolvePlace(ctx, architecture.Selection{Kind: "part", ID: part, Revision: m.Revision, Digest: m.Digest}, "")
+	at, err := r.resolvePlace(ctx, architecture.Selection{Kind: "part", ID: part, Revision: m.Revision, Digest: m.Digest}, "")
 	if err != nil {
 		return plainly(err)
 	}
@@ -120,8 +121,26 @@ func (r *root) placeAgain(ctx context.Context, of shownRun, reference string) er
 	}
 	r.places.moved(of.decision, now)
 	r.placeSettled(of.run)
-	r.before.tell("The place of" + named(r.titleOf(of.run)) + " is chosen again. Accept the work now.")
+	r.sayOfRun(of.run, "The place of"+named(r.titleOf(of.run))+" is chosen again. Accept the work now.")
 	return nil
+}
+
+// sayOfRun tells what is to be done next with the work of a run. It takes the place of what was
+// said of it before, and an empty text takes that back.
+func (r *root) sayOfRun(run, text string) {
+	id := "run/" + run
+	if text != "" || r.before.textOf(id) != "" {
+		r.before.say(notice{id: id, text: text})
+	}
+}
+
+// undoJoin is the click on "Choose again".
+func (r *root) undoJoin(run, decision string) error {
+	err := r.work.UndoJoin(run, decision)
+	if err == nil {
+		r.sayOfRun(run, "")
+	}
+	return err
 }
 
 // placeSettled takes the warning about the place of a run away.

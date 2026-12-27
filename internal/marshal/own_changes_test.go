@@ -230,7 +230,7 @@ func TestOwnChangesInTwoVersionsStay(t *testing.T) {
 			w.p.do("work", "reload", map[string]any{})
 			w.offers(false)
 			soonTrue(t, "what to do", func() bool {
-				return strings.Contains(w.p.get("/api/board"), "Commit them or put them aside yourself before you accept it.")
+				return strings.Contains(w.p.get("/api/board"), "save them or put them aside before accepting this work.")
 			})
 		})
 	}

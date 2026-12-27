@@ -93,6 +93,7 @@ func (r *root) review(ctx context.Context, o work.ReviewOrder) <-chan work.Event
 // rework lets a worker go on from what a run has.
 func (r *root) rework(ctx context.Context, o work.ReworkOrder) <-chan work.Event {
 	r.placeSettled(o.Run) // the next worker gets a place of now
+	r.sayOfRun(o.Run, "")
 	return r.job("build", "Build", "Build"+named(r.titleOf(o.Run)), func() <-chan work.Event {
 		return r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Rework(ctx, o) })
 	})
@@ -241,6 +242,7 @@ func (r *root) decide(ctx context.Context, run, shown string, accept bool, own w
 	d, said, err = r.work.Decide(ofRun(ctx, run), run, shown, accept, own, files)
 	if err == nil || d.Into != "" {
 		r.placeSettled(run)
+		r.sayOfRun(run, "")
 	}
 	return d, said, merged, err
 }
@@ -375,6 +377,7 @@ func (r *root) mergedAlone(run, conversation string) {
 		return
 	}
 	r.beside.Go(func() {
+		r.sayOfRun(run, "")
 		k := r.savedRun(run)
 		if line := r.noteMerge(run, conversation, false, work.Delivery{Branch: k.Branch, Into: k.Into}, nil); line != "" {
 			r.before.tell(line)
@@ -448,7 +451,7 @@ func (r *root) decideMemory(id, choice string, do func() error) error {
 	if err == nil { // the notice tells how many wait
 		r.before.say(notice{id: earlierMemories})
 	}
-	return err
+	return r.thenWithheld(err)
 }
 
 // noteMemory does something with a memory. Its title is looked up before, because it can

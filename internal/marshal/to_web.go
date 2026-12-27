@@ -198,7 +198,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		Remarked: func(ctx context.Context) <-chan string {
 			return some(ctx, r.conversation.Watch(ctx), func(n conversation.News) (string, bool) { return n.Conversation, n.Kind == conversation.NewsRemarked })
 		},
-		PutAway: func(id string) { r.before.putAway(id, false) },
+		PutAway: func(id string) { r.putAway(id, false) },
 		ModesMoved: func(ctx context.Context) <-chan web.ModeMoved {
 			out := make(chan web.ModeMoved)
 			go func() {

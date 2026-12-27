@@ -131,8 +131,7 @@ const browserKind, browserKey = "web", "browsers"
 // nothing writes any more, and the project is still held. It returns what the user is told.
 func (r *root) bringBack(id string) (told string, back bool) {
 	browsers, known, _ := r.opened.Get(browserKind, browserKey)
-	forgetAgain := r.staysForgotten()
-	before, err := r.opened.RestoreCopy(id)
+	before, err := r.opened.RestoreCopy(id, staysForgotten...)
 	if known { // that of the copy is of another time
 		_ = r.opened.Put(browsers)
 	}
@@ -141,7 +140,9 @@ func (r *root) bringBack(id string) (told string, back bool) {
 		if bad := r.conversation.BroughtBack(); bad != nil { // everything has ended, but this only saves
 			more = " " + bad.Error()
 		}
-		more += forgetAgain()
+		if !r.lastForgotten().IsZero() {
+			more += " What you have forgotten stays forgotten."
+		}
 	}
 	switch {
 	case err != nil:
@@ -378,17 +379,72 @@ func (r *root) atWork() bool {
 }
 
 func (r *root) openFolder(folder string) error {
+	if was, ask := r.movedFrom(); ask && was.Folder == folder {
+		return r.joinMoved()
+	}
 	to, err := r.project.Open(folder)
 	switch {
 	case err != nil:
 		return err
 	case to.Folder == r.opened.Folder:
 		return errors.New("Marshal works in this folder already.")
+	case to.ID == r.opened.ID: // it was renamed or moved while it is open here
+		return r.startAgain(after{folder: to.Folder})
 	}
 	if err := alreadyOpen(to); err != nil {
 		return err
 	}
 	return r.startAgain(after{folder: to.Folder})
+}
+
+// movedFrom is the folder that is gone and may be this project, before it was moved to another
+// disk. It is asked about until the user has answered.
+func (r *root) movedFrom() (was project.Recent, ask bool) {
+	was, ask, err := r.project.MaybeMoved(r.opened)
+	return was, ask && err == nil
+}
+
+const movedFolder = "moved-folder"
+
+// askMoved asks whether this project was in another folder before. The yes is a click on that
+// folder in the list of the page, and the no is to put the question away.
+func (r *root) askMoved() {
+	if was, ask := r.movedFrom(); ask {
+		r.before.say(notice{id: movedFolder, text: "Is this the project that was at " + was.Folder + "? If it is, press that folder on Marshal's page, under This computer, Choose another folder. " +
+			"Its conversations and memories are here then. If it is not, close this question."})
+	}
+}
+
+// joinMoved is that yes. What this project has kept until now is saved as a copy first.
+func (r *root) joinMoved() error {
+	if r.atWork() {
+		return errStillRuns
+	}
+	if err := r.project.AnswerMoved(r.opened, true, inACopy...); err != nil {
+		return err
+	}
+	return r.startAgain(after{folder: r.opened.Folder})
+}
+
+// folders are those that were open before. One that was moved here stands there as that.
+func (r *root) folders() ([]project.Recent, error) {
+	all, err := r.project.Recent()
+	if was, ask := r.movedFrom(); ask {
+		for i := range all {
+			if all[i].Folder == was.Folder {
+				all[i].Name += " (this project, before it was moved)"
+			}
+		}
+	}
+	return all, err
+}
+
+// putAway is the click that closes a notice.
+func (r *root) putAway(id string, inTerminal bool) {
+	if id == movedFolder {
+		_ = r.project.AnswerMoved(r.opened, false) // else it is asked again at the next start
+	}
+	r.before.putAway(id, inTerminal)
 }
 
 func (r *root) restoreCopy(id string) error {

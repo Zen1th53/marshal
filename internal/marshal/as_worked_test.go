@@ -65,6 +65,10 @@ func TestBranchIsConnectedByACard(t *testing.T) {
 			if why := w.accept(k); why != "" || !w.has("screens/refunds.js") || w.read(file) != card+"\n" {
 				t.Fatalf("%q %q", why, w.read(file))
 			}
+			w.p.until("nobody is told to accept it any more", func(f frame) bool {
+				text, _ := f.notice("is connected.")
+				return text == "" && len(f.Told) > 0 || !strings.Contains(f.raw, "then accept the work.")
+			})
 		})
 	}
 }
@@ -86,7 +90,7 @@ func TestSidewaysWorkIsNotConnected(t *testing.T) {
 		t.Fatal("merged all the same")
 	}
 	soonTrue(t, "the start of the other worker", func() bool { // the page hears of the end a little later
-		return w.p.ask("/api/do", map[string]any{"section": "work", "action": "goon", "id": k.ID})["status"] == "done"
+		return w.p.ask("/api/do", map[string]any{"section": "work", "action": "goon", "id": k.ID, "treeRepair": true})["status"] == "done"
 	})
 	soonTrue(t, "the reason with the worker that goes on", func() bool {
 		return strings.Contains(w.heard.message("The previous work failed."), "basket/index.js, line 1: "+sideways)
@@ -181,6 +185,45 @@ func TestConnectedAfterTheProjectMoved(t *testing.T) {
 		if why := w.accept(k); why != "" || w.read("main.js") != one.main {
 			t.Fatalf("%s: %q %q", one.title, why, w.read("main.js"))
 		}
+	}
+}
+
+// Two workers are connected before the first Accept. When the second connection does not fit any
+// more, connecting is offered again at once, and both are in at the end.
+func TestTwoConnectedBeforeTheFirstAccept(t *testing.T) {
+	w := keptAsTree(t)
+	const shop, counter, refunds = "import './screens/shop.js'\n", "import './screens/counter.js'\n", "import './refunds/index.js'\n"
+	w.playing("  say: Refunds are there.\n", asksForRefunds,
+		"when it begins: Connect the branch at", "when it begins: Connect the branch at refunds\n  edit: main.js\n    | "+
+			strings.ReplaceAll(strings.TrimSpace(shop+counter+refunds), "\n", "\n    | ")+"\n  say: The start calls the refunds now.\n\nwhen it begins: Connect the branch at")
+	order := w.at("screens")
+	order["action"], order["words"] = "order", "Add a counter"
+	if got := w.p.ask("/api/do", order); got["status"] != "done" {
+		t.Fatalf("%v", got)
+	}
+	w.run("the counter", "counter", finished)
+	w.ordersRefunds()
+	for _, title := range []string{"counter", "Give refunds"} {
+		if why := w.connects(w.run("the question", title, asksAgain), true); why != "" {
+			t.Fatal(why)
+		}
+		w.later("the connected work", title, connected)
+	}
+	if why := w.accept(w.run("the first", "counter", connected)); why != "" {
+		t.Fatal(why)
+	}
+	k := w.run("the second", "Give refunds", connected)
+	if why := w.accept(k); why != "" {
+		k = w.later("connecting is offered again", "Give refunds", asksAgain)
+		if why := w.connects(k, true); why != "" {
+			t.Fatal(why)
+		}
+		if why := w.accept(w.later("the second connection", "Give refunds", connected)); why != "" {
+			t.Fatal(why)
+		}
+	}
+	if got := w.read("main.js"); got != shop+counter+refunds {
+		t.Fatalf("%q", got)
 	}
 }
 

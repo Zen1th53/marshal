@@ -23,7 +23,7 @@ func (r *root) installOfWeb() web.InstallNeeds {
 		},
 		SaveIdentity: r.work.SaveIdentity,
 		Folders: func() ([]web.Folder, error) {
-			all, err := r.project.Recent()
+			all, err := r.folders()
 			return convert(all, func(p project.Recent) web.Folder { return web.Folder{Path: p.Folder, Name: p.Name, Opened: p.Opened} }), err
 		},
 		FoldersIn: func(folder string) (web.FoldersInside, error) {

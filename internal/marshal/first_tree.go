@@ -1,8 +1,10 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
 	"strings"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -13,6 +15,44 @@ import (
 
 // noProject is what the engine says to a message that asks for nothing to be built.
 const noProject = "\n\n(If this message does not ask for software to be made, answer only with the two words: no project.)"
+
+// planTalk is the talk with the engine that plans the first tree. Only the root has asked it for
+// those two words, so only the root knows them.
+type planTalk struct {
+	name  string // of the engine
+	said  strings.Builder
+	begun bool
+	none  atomic.Bool // the message asks for nothing to be built
+}
+
+type planTalkKey struct{}
+
+// hears looks at an event of that engine before it goes on, and returns what comes in its place.
+func (p *planTalk) hears(e architecture.Event) []architecture.Event {
+	if p == nil {
+		return []architecture.Event{e}
+	}
+	if e.Kind == architecture.KindText {
+		p.said.WriteString(e.Text)
+	}
+	if e.Kind == architecture.KindFinished && strings.HasPrefix(strings.ToLower(strings.TrimLeft(p.said.String(), " \r\n\t\"'`*")), "no project") {
+		p.none.Store(true)
+		return []architecture.Event{{Kind: architecture.KindFailed, Text: "The message asks for nothing to be made."}}
+	}
+	if !p.begun && (e.Kind == architecture.KindText || e.Kind == architecture.KindThinking || e.Kind == architecture.KindActivity) {
+		p.begun = true
+		return []architecture.Event{e, {Kind: architecture.KindProgress, Text: p.name + " plans the first branches."}}
+	}
+	return []architecture.Event{e}
+}
+
+// waits is the line until the engine says something. The page counts the silence from it.
+func (p *planTalk) waits() architecture.Event {
+	return architecture.Event{Kind: architecture.KindProgress, Text: "Waiting for the first word of " + p.name + "…"}
+}
+
+// mapIsBusy is how architecture refuses a second piece of work with an engine.
+const mapIsBusy = "a map of this project is being drawn already"
 
 // plansTree says whether the message that goes to this session now is for the plan of the
 // first tree: the first one in a project without code, and one that changes the plan.
@@ -77,8 +117,10 @@ func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan co
 				r.introducedWith(t)
 			}
 		}()
+		engine, _ := r.titlesOf(who.Engine, "")
+		plan := &planTalk{name: cmp.Or(engine, "the engine")}
 		planned := r.notedMap(ctx, "The first tree", func() <-chan architecture.Event {
-			return r.mapped.PlanTreeWith(ctx, turn.Text+noProject, r.workerNamed(who))
+			return r.mapped.PlanTreeWith(context.WithValue(ctx, planTalkKey{}, plan), turn.Text+noProject, r.workerNamed(who))
 		})
 		for e := range planned {
 			switch e.Kind {
@@ -115,14 +157,16 @@ func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan co
 				out <- conversation.Event{Kind: conversation.Finished, Text: treePlanned, Facts: facts}
 				return
 			case architecture.KindFailed:
-				if changed || ctx.Err() != nil {
-					if changed {
-						r.expectChange()
-					}
+				if changed { // the plan waits, and the next message changes it
+					r.expectChange()
+				}
+				if changed && !plan.none.Load() || ctx.Err() != nil {
 					out <- conversation.Event{Kind: conversation.Failed, Text: sentence(e.Text)}
 					return
 				}
-				if !strings.HasPrefix(e.Text, "the engine could not plan the tree") { // the engine itself failed
+				// Else the engine itself failed. While a tree is planned for another conversation,
+				// this one gets its answer.
+				if !plan.none.Load() && !strings.HasPrefix(e.Text, "the engine could not plan the tree") && !strings.HasPrefix(e.Text, mapIsBusy) {
 					out <- conversation.Event{Kind: conversation.Failed, Text: sentence(e.Text)}
 					return
 				}

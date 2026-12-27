@@ -157,6 +157,108 @@ func TestAnotherFolderOpens(t *testing.T) {
 	}
 }
 
+// A project folder that is renamed while Marshal works in it is opened under its new name with
+// one press, and everything is there. So it is when it was renamed while Marshal was closed.
+func TestRenamedFolderIsTheSameProject(t *testing.T) {
+	place, state := t.TempDir(), t.TempDir()
+	names := func(n string) string { return filepath.Join(place, n) }
+	if err := os.Mkdir(names("app"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	starts := living(t, names("app"), state)
+	r := next(t, starts)
+	p, f := startPage(t, r)
+	p.say(f, "Before the new name")
+	p.until("the reply", complete)
+	for r.atWork() {
+		time.Sleep(time.Millisecond)
+	}
+	id := r.opened.ID
+	if err := os.Rename(names("app"), names("shop")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.needsOfTerminal(nil).Install.OpenFolder(t.Context(), names("shop")); err != nil {
+		t.Fatal(err)
+	}
+	r = next(t, starts)
+	p, f = p.again()
+	if list := p.conversation(f, "sessions", ""); r.opened.ID != id || filepath.Base(r.opened.Folder) != "shop" || len(list.Sessions) != 1 || list.Sessions[0].Title != "Before the new name" {
+		t.Fatalf("not the same project: %s %+v", r.opened.Folder, list.Sessions)
+	}
+	r.leave()
+	soonTrue(t, "the end", func() bool { return r.life.Err() != nil })
+	known := project.New()
+	known.KeepIn(state)
+	if err := os.Rename(names("shop"), names("store")); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := known.Open(names("store")); err != nil || again.ID != id {
+		t.Fatalf("another project after it was closed: %+v %v", again, err)
+	}
+}
+
+// A project that was moved to another disk opens as a new one, and Marshal asks. The press on the
+// former folder brings everything back. The question is asked again until it is answered.
+func TestMovedFolderIsAskedAbout(t *testing.T) {
+	place, state := t.TempDir(), t.TempDir()
+	before, now := filepath.Join(place, "app"), filepath.Join(place, "disk", "app")
+	for _, folder := range []string{before, now} { // a copy, and then the first one goes, as between two disks
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, _ := begin(t, before, state)
+	p, f := startPage(t, r)
+	p.say(f, "Before the move")
+	p.until("the reply", complete)
+	r.close()
+	was := r.opened
+	if err := os.RemoveAll(before); err != nil {
+		t.Fatal(err)
+	}
+	starts := living(t, now, state)
+	r = next(t, starts)
+	p, _ = startPage(t, r)
+	p.shows("the question", func(f frame) bool {
+		text, _ := f.notice("Is this the project that was at " + was.Folder)
+		return text != ""
+	})
+	if list := p.get("/api/places/install?what=folders"); !strings.Contains(list, "app (this project, before it was moved)") {
+		t.Fatalf("the former folder is not offered: %s", list)
+	}
+	if r.opened.ID == was.ID {
+		t.Fatal("joined without a click")
+	}
+	p.do("install", "folder", map[string]any{"id": was.Folder})
+	r = next(t, starts)
+	p, f = p.again()
+	if list := p.conversation(f, "sessions", ""); r.opened.ID != was.ID || len(list.Sessions) != 1 || list.Sessions[0].Title != "Before the move" {
+		t.Fatalf("not joined: %+v", list.Sessions)
+	}
+	if text, _ := p.last.notice("Is this the project"); text != "" {
+		t.Fatalf("asked again: %q", text)
+	}
+}
+
+// A choice of a newer Marshal that this one does not know stands in Settings, and one click puts
+// the usual one in its place.
+func TestUnknownSettingIsReplaced(t *testing.T) {
+	r, _ := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	if err := r.project.PutUser(project.Record{Kind: settingKind, Key: "status-line", Bytes: []byte(`[{"id":"future","on":true}]`)}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := startPage(t, r)
+	const replace = "Replace with default"
+	p.do("settings", "reload", map[string]any{}) // as the page does when Settings opens
+	f := p.shows("the way out", func(f frame) bool { return f.has("status-line", replace) })
+	p.do("settings", "set", map[string]any{"id": "status-line", "option": f.option(t, "status-line", replace)})
+	p.until("the usual one", func(f frame) bool { return !f.has("status-line", replace) })
+	if now, err := r.settings.Values(); err != nil || len(now.StatusLine) == 0 || len(now.Unread) != 0 {
+		t.Fatalf("%+v %v", now, err)
+	}
+}
+
 // A press in Settings that cannot be read stops no conversation: one line says so.
 func TestUnreadableChoiceIsTold(t *testing.T) {
 	folder, state := t.TempDir(), t.TempDir()

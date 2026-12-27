@@ -205,7 +205,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		JoinBranch: func(_ context.Context, run, join, decision string, connect bool) error {
 			return r.joinBranch(run, decision, join, connect)
 		},
-		UndoJoin:  func(_ context.Context, run, decision string) error { return r.work.UndoJoin(run, decision) },
+		UndoJoin:  func(_ context.Context, run, decision string) error { return r.undoJoin(run, decision) },
 		StopJob:   r.stopJob,
 		AnswerJob: r.answerJob,
 		AnswerJobWith: func(job, question, choice string, with web.WorkWith) error {

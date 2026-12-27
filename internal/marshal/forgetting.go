@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,8 +35,15 @@ type forgetting struct {
 const (
 	forgottenKind = "forgotten"
 	forgottenKey  = "last"
-	forgottenIDs  = "memories" // the IDs of all that were forgotten: a title can be changed
 )
+
+// staysForgotten are the records that outlast a saved copy: what was forgotten since it was
+// made is not brought back by it.
+var staysForgotten = []project.Stay{
+	{Kind: "memory-gone", Removes: "memory"},
+	{Kind: "memory-excluded", Removes: "memory"},
+	{Kind: forgottenKind},
+}
 
 // readForgetting finds out when the user forgot something last. When that cannot be read,
 // everything said until now is held back.
@@ -57,14 +63,7 @@ func (r *root) forgetMemory(id, why string, seen time.Time) error {
 		r.forgot.mu.Lock()
 		defer r.forgot.mu.Unlock()
 		before, now := r.forgot.since, time.Now()
-		ids, err := r.forgottenMemories()
-		if err == nil {
-			err = r.keepForgottenMemories(append(ids, id))
-		}
-		if err == nil {
-			err = r.keepForgetting(now)
-		}
-		if err != nil { // first, so that a sudden end leaves nothing open
+		if r.keepForgetting(now) != nil { // first, so that a sudden end leaves nothing open
 			return errors.New("The memory was not forgotten, because Marshal could not save that. Try again.")
 		}
 		if err := r.memory.Forget(id, why, seen); err != nil {
@@ -79,6 +78,36 @@ func (r *root) forgetMemory(id, why string, seen time.Time) error {
 	})
 	if err == nil {
 		r.before.tell(memory.ForgetNotice + " It may have been said in other words too, so engines are not told anything that was said before now. You still see all your conversations.")
+		r.tellWithheld()
+	}
+	return err
+}
+
+const withheldNotes = "withheld-memories"
+
+// tellWithheld names the kept memories that engines are not told since something was forgotten.
+// A yes of the user after that, such as a changed word, lets engines be told again.
+func (r *root) tellWithheld() {
+	kept, _ := r.memory.Search("") // what cannot be read is not named
+	n := notice{id: withheldNotes}
+	for _, m := range kept {
+		if m.Withheld {
+			n.lines = append(n.lines, m.Title)
+		}
+	}
+	if len(n.lines) > 0 {
+		n.leads = toMemory
+		n.text = "Engines are not told these kept memories, because they may repeat something you forgot. To have one told again, open it in Memory, change its words and save it."
+	} else if r.before.textOf(withheldNotes) == "" {
+		return
+	}
+	r.before.say(n)
+}
+
+// thenWithheld does something with the kept memories and then says what is withheld now.
+func (r *root) thenWithheld(err error) error {
+	if err == nil && !r.lastForgotten().IsZero() {
+		r.tellWithheld()
 	}
 	return err
 }
@@ -92,22 +121,6 @@ func (r *root) keepForgetting(at time.Time) error {
 		return err
 	}
 	return r.opened.Put(project.Record{Kind: forgottenKind, Key: forgottenKey, Bytes: data, Time: at})
-}
-
-func (r *root) forgottenMemories() (ids []string, err error) {
-	one, found, err := r.opened.Get(forgottenKind, forgottenIDs)
-	if err == nil && found {
-		err = json.Unmarshal(one.Bytes, &ids)
-	}
-	return ids, err
-}
-
-func (r *root) keepForgottenMemories(ids []string) error {
-	data, err := json.Marshal(ids)
-	if err != nil {
-		return err
-	}
-	return r.opened.Put(project.Record{Kind: forgottenKind, Key: forgottenIDs, Bytes: data, Time: time.Now()})
 }
 
 // lastForgotten is when the user last forgot something, zero when they never did.
@@ -135,7 +148,15 @@ func (r *root) replayFor(string) conversation.Replay {
 	r.forgot.mu.RLock()
 	revision, since := r.replayRevision(), r.forgot.since
 	r.forgot.mu.RUnlock()
-	return conversation.Replay{Revision: revision, Allow: func(sources []string, oldest time.Time, texts ...string) bool {
+	repeats := r.repeatsForgotten()
+	if revision == "" || repeats == nil {
+		return conversation.Replay{}
+	}
+	// A text about the project has no date of its own. So it is told only when this Marshal
+	// made it since then, and when it has no forgotten words.
+	return conversation.Replay{Revision: revision, AllowText: func(text string) bool {
+		return since.IsZero() || r.isOurs([]string{text}) && !repeats(text)
+	}, Allow: func(sources []string, oldest time.Time, texts ...string) bool {
 		if since.IsZero() {
 			return revision == neverForgotten
 		}
@@ -197,14 +218,14 @@ func (r *root) withoutForgotten(text string) string {
 	if r.lastForgotten().IsZero() {
 		return text
 	}
-	p, err := r.memory.Replay()
-	if err != nil {
+	repeats := r.repeatsForgotten()
+	if repeats == nil {
 		return ""
 	}
 	var kept []string
 	left := false
 	for line := range strings.Lines(text) {
-		if p.Allow([]string{"work"}, time.Now(), line) {
+		if !repeats(line) {
 			kept = append(kept, line)
 		} else {
 			left = true
@@ -214,6 +235,16 @@ func (r *root) withoutForgotten(text string) string {
 		kept = append(kept, "(Some lines about the work are left out here, because they come close to what the user has forgotten.)\n")
 	}
 	return strings.Join(kept, "")
+}
+
+// repeatsForgotten finds forgotten words in a text, whatever its age. It is nil when they
+// cannot be read.
+func (r *root) repeatsForgotten() func(text string) bool {
+	p, err := r.memory.Replay()
+	if err != nil {
+		return nil
+	}
+	return func(text string) bool { return !p.Allow([]string{"text"}, time.Now(), text) }
 }
 
 // ifStill does something with an engine unless a memory was forgotten since the words for it
@@ -228,7 +259,18 @@ func (r *root) ifStill(revision string, do func()) bool {
 	return true
 }
 
-const forgottenMeanwhile = "You have just forgotten a memory, so this was not sent. Send it again."
+const (
+	forgottenMeanwhile = "You have just forgotten a memory, so this was not sent. Send it again."
+	forgottenUnread    = "Marshal cannot read the list of forgotten memories, so nothing was sent to the engine."
+)
+
+// whyNotSent is what the user reads when ifStill was false.
+func (r *root) whyNotSent(meanwhile string) string {
+	if r.replayRevision() == "" {
+		return forgottenUnread
+	}
+	return meanwhile
+}
 
 // sendIfStill gives a message of a conversation to its engine.
 func (r *root) sendIfStill(ctx context.Context, t *talk, m conversation.EngineMessage) (events <-chan conversation.Event) {
@@ -237,7 +279,7 @@ func (r *root) sendIfStill(ctx context.Context, t *talk, m conversation.EngineMe
 		events = r.withModes(t, r.engines.Send(ctx, t.session, toEngineMessage(m)))
 	}) {
 		out := make(chan conversation.Event, 1)
-		out <- conversation.Event{Kind: conversation.Failed, Text: forgottenMeanwhile}
+		out <- conversation.Event{Kind: conversation.Failed, Text: r.whyNotSent(forgottenMeanwhile)}
 		close(out)
 		return out
 	}
@@ -272,7 +314,7 @@ func (r *root) sendWorker(ctx context.Context, w worker, m work.Message) <-chan 
 		})
 	}) {
 		out := make(chan work.Event, 1)
-		out <- work.Event{Kind: work.Failed, Text: "You have forgotten a memory since this worker began, so nothing more is sent to it. Let the work go on, and a new worker takes over."}
+		out <- work.Event{Kind: work.Failed, Text: r.whyNotSent("You have forgotten a memory since this worker began, so nothing more is sent to it. Let the work go on, and a new worker takes over.")}
 		close(out)
 		return out
 	}
@@ -284,36 +326,4 @@ func (r *root) sendWorker(ctx context.Context, w worker, m work.Message) <-chan 
 func sourceOfNote(string) (sources []string, oldest time.Time) {
 	now := time.Now()
 	return []string{"note/" + now.UTC().Format(time.RFC3339Nano)}, now
-}
-
-// staysForgotten is asked before a saved copy is brought back. What it returns forgets again
-// what the user has forgotten since that copy was made, and says so.
-func (r *root) staysForgotten() func() string {
-	since := r.lastForgotten()
-	gone, unread := r.memory.Gone()
-	ids, unknown := r.forgottenMemories()
-	kept, bad := r.memory.Search("")
-	return func() string {
-		if since.IsZero() {
-			return ""
-		}
-		const failed = " A memory that you have forgotten may be there again. Open Memory and forget it once more."
-		if cmp.Or(unread, bad, unknown) != nil || r.keepForgetting(since) != nil || r.keepForgottenMemories(ids) != nil {
-			return failed
-		}
-		again, err := r.memory.Search("")
-		if err != nil {
-			return failed
-		}
-		for _, m := range again {
-			if slices.ContainsFunc(kept, func(k memory.Memory) bool { return k.ID == m.ID }) ||
-				!slices.Contains(ids, m.ID) && !slices.ContainsFunc(gone, func(g memory.Gone) bool { return g.Forgotten && g.Title == m.Title }) {
-				continue
-			}
-			if r.memory.Forget(m.ID, "", m.Changed) != nil {
-				return failed
-			}
-		}
-		return " What you have forgotten since stays forgotten."
-	}
 }

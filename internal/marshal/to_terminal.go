@@ -137,7 +137,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		},
 		Busy:         r.atWork,
 		Removing:     r.gate.closed,
-		PutAway:      func(_ context.Context, id string) { r.before.putAway(id, true) },
+		PutAway:      func(_ context.Context, id string) { r.putAway(id, true) },
 		Limits:       func(ctx context.Context) string { return limitWords(r.limitsNow(ctx)) },
 		LimitList:    r.limitsOfTerminal,
 		EngineStates: r.engineStates,

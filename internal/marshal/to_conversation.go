@@ -181,7 +181,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 		Add: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) error {
 			var failure *engines.Failure
 			if !r.ifStill(m.ReplayRevision, func() { failure = r.engines.Add(ctx, s.(*talk).session, toEngineMessage(m)) }) {
-				return errors.New(forgottenMeanwhile)
+				return errors.New(r.whyNotSent(forgottenMeanwhile))
 			}
 			if failure != nil && failure.Uncertain {
 				return conversation.ErrUnconfirmed

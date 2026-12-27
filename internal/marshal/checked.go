@@ -50,7 +50,7 @@ func (r *root) openInBranch(ctx context.Context, o work.Opening, head work.TreeH
 	if err != nil {
 		return nil, errors.New("Marshal cannot start its own tools for this worker.")
 	}
-	start, err := r.mapped.ToolsFor(ctx, program, o.Folder, head.Reference)
+	start, err := r.toolsInBranch(ctx, program, o.Folder, head.Reference)
 	if err != nil {
 		return nil, plainly(err)
 	}
@@ -83,7 +83,7 @@ func ofRun(ctx context.Context, run string) context.Context {
 func (r *root) checkTree(ctx context.Context, c work.TreeChange) (unclear string, err error) {
 	run, _ := ctx.Value(runKey{}).(string)
 	if c.Joining {
-		if err := r.mapped.CheckPlace(ctx, c.Scope.Reference); err != nil {
+		if err := r.mapped.CheckPlace(ctx, r.placeNow(c.Scope.Reference)); err != nil {
 			if errors.Is(err, architecture.ErrPlaceChanged) && run != "" {
 				r.lookAtTree(func(s *standing) { s.Failure, s.StaleRun = architecture.ErrPlaceChanged.Error(), run })
 			}
@@ -147,7 +147,7 @@ func (r *root) point(ctx context.Context, s architecture.Selection, words string
 	if held, _, _ := r.treeOfWork(); !held {
 		return r.mapped.Point(ctx, s, words)
 	}
-	at, err := r.mapped.ResolvePlace(ctx, s, words)
+	at, err := r.resolvePlace(ctx, s, words)
 	if err != nil {
 		return at, err
 	}

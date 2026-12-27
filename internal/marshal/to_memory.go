@@ -108,7 +108,7 @@ func (r *root) knownWith(remembered func(limit int) (string, error), conversatio
 	}
 	kept, _ := remembered(knownMost) // both texts are good also with an error
 	last, _ := r.memory.LastConversations(conversation, engine, 4000)
-	return r.makes(strings.TrimSpace(kept + "\n\n" + last))
+	return strings.TrimSpace(kept + "\n\n" + last) // both are only what engines may be told
 }
 
 // ofSecond is behind the name of a conversation for what its second model was introduced with.
