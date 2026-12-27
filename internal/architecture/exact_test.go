@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -378,5 +379,103 @@ func TestNestedImports(t *testing.T) {
 	}
 	if !slices.Equal(ids, []string{"git-commands>repository", "runner>scheduler", "scheduler>results"}) {
 		t.Fatalf("redrawn imports: %v", ids)
+	}
+}
+
+// A directory-only answer leaves every link for the code reader to find.
+func TestNestedDirectoryClaims(t *testing.T) {
+	type group struct{ id, parent, file, source string }
+	groups := []group{
+		{"part-5", "", "internal/git/code.go", `package git
+import _ "sample/internal/git/wrapper"`},
+		{"part-6", "part-5", "internal/git/wrapper/code.go", `package wrapper`},
+		{"part-8", "", "internal/run/code.go", `package run
+import _ "sample/internal/run/result"
+import _ "sample/internal/run/controller"`},
+		{"part-9", "part-8", "internal/run/controller/code.go", `package controller
+import _ "sample/internal/run/controller/command"
+import _ "sample/internal/run/controller/command/replacer"
+import _ "sample/internal/run/controller/exec"
+import _ "sample/internal/run/controller/filter"
+import _ "sample/internal/run/controller/utils"`},
+		{"part-10", "part-9", "internal/run/controller/command/code.go", `package command
+import _ "sample/internal/run/controller/command/replacer"`},
+		{"part-11", "part-10", "internal/run/controller/command/replacer/code.go", `package replacer`},
+		{"part-12", "part-9", "internal/run/controller/exec/code.go", `package exec`},
+		{"part-13", "part-9", "internal/run/controller/filter/code.go", `package filter`},
+		{"part-14", "part-9", "internal/run/controller/utils/code.go", `package utils`},
+		{"part-15", "part-8", "internal/run/result/code.go", `package result`},
+		{"part-21", "", "packaging/registries/npm-bundled/index.js", `export {}`},
+		{"part-22", "part-21", "packaging/registries/npm-bundled/bin/index.js", `import '../index.js'
+export {}`},
+		{"part-25", "", "packaging/registries/npm/lefthook/index.js", `export {}`},
+		{"part-26", "part-25", "packaging/registries/npm/lefthook/bin/index.js", `import '../index.js'
+export {}`},
+		{"part-29", "", "taskfile/code.go", `package taskfile
+import _ "sample/taskfile/ast"`},
+		{"part-30", "part-29", "taskfile/ast/code.go", `package ast`},
+		{"part-31", "", "taskrc/code.go", `package taskrc
+import _ "sample/taskrc/ast"`},
+		{"part-32", "part-31", "taskrc/ast/code.go", `package ast`},
+		{"part-35", "", "website/index.js", `import './.vitepress/index.js'
+import './.vitepress/plugins/index.js'
+export {}`},
+		{"part-36", "part-35", "website/.vitepress/index.js", `import './plugins/index.js'
+import './sidebar/index.js'
+export {}`},
+		{"part-37", "part-36", "website/.vitepress/components/index.js", `import '../index.js'
+export {}`},
+		{"part-38", "part-36", "website/.vitepress/plugins/index.js", `export {}`},
+		{"part-39", "part-36", "website/.vitepress/sidebar/index.js", `export {}`},
+	}
+	files := map[string]string{"go.mod": "module sample\n"}
+	parts := []map[string]any{{"id": "root", "name": "Project", "files": []string{""}}}
+	for _, g := range groups {
+		files[g.file] = g.source
+		dir := filepath.ToSlash(filepath.Dir(g.file))
+		parts = append(parts, map[string]any{"id": g.id, "name": dir, "parent": g.parent, "files": []string{dir + "/"}})
+	}
+	p := holding(t, files)
+	p.converseWith = says(string(must(json.Marshal(map[string]any{"title": "Project", "parts": parts}))))
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	m := must(p.Map())
+	want := []string{
+		"part-10>part-11", "part-22>part-21", "part-26>part-25", "part-29>part-30", "part-31>part-32",
+		"part-35>part-36", "part-35>part-38", "part-36>part-38", "part-36>part-39", "part-37>part-36",
+		"part-5>part-6", "part-8>part-15", "part-8>part-9", "part-9>part-10", "part-9>part-11",
+		"part-9>part-12", "part-9>part-13", "part-9>part-14",
+	}
+	var got []string
+	for _, line := range m.Lines {
+		if line.Stated {
+			t.Fatal(line)
+		}
+		got = append(got, line.ID)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("nested links: %v, want %v", got, want)
+	}
+	if err := p.Accept(m.Revision, m.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if r := must(p.Conform(t.Context(), "")); !r.Matches {
+		t.Fatal(r.Findings)
+	}
+	for _, g := range groups {
+		if strings.HasSuffix(g.file, ".go") {
+			files[g.file] = strings.Split(g.source, "\n")[0]
+		} else {
+			files[g.file] = "export {}"
+		}
+	}
+	written(t, p.folder, files)
+	var removed []string
+	for _, f := range must(p.Conform(t.Context(), "")).Findings {
+		removed = append(removed, f.Line)
+	}
+	slices.Sort(removed)
+	if !slices.Equal(removed, want) {
+		t.Fatalf("removed links: %v", removed)
 	}
 }
