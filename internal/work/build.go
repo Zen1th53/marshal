@@ -58,6 +58,14 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 	if err != nil {
 		return nil, err
 	}
+	if from == nil {
+		if o.said.IsZero() {
+			o.said = h.saidOf(task)
+		}
+		if !h.mayTellTask(task, o.said) {
+			return nil, errors.New(orderTooOld)
+		}
+	}
 	var scope TreeHead
 	if held {
 		scope, err = h.resolve(ctx, task)
@@ -114,7 +122,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		Run: Run{Origin: o.Origin, Conversation: o.Terms.conversation, ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Mode: mode, Account: o.account, State: Running,
 			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
 		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, Terms: o.Terms, AfterRun: o.AfterRun,
-		Language: h.languageOf(task),
+		Language: h.languageOf(task), Said: o.said, Began: j.began.UTC().Round(0),
 	}
 	if from != nil {
 		k.From, k.Top, k.Sub = from.ID, from.Top, from.Sub
@@ -170,6 +178,32 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	h.note(j.id, j.about, "started")
 	h.tell(j.about, "started")
 
+	// A memory can have been forgotten during the wait.
+	words, left, noted := h.forEngine(k)
+	if from == nil && left {
+		return h.endRun(k, Event{Kind: Failed, Text: orderTooOld})
+	}
+	if noted {
+		told.Note = ""
+	}
+	if from != nil {
+		before, _, silent := h.forEngine(*from)
+		if silent {
+			told.Report = ""
+			if told.Refusal != "" {
+				told.Refusal = "The check refused the work. Run the tree check and repair what it finds."
+			}
+		}
+		for i, finding := range found(from.Run) {
+			if at := slices.Index(told.Findings, finding); at >= 0 {
+				told.Findings[at] = found(before.Run)[i]
+			}
+		}
+		if left || silent {
+			j.step("forgotten", workerNotTold, ActivityDone)
+		}
+	}
+
 	// The user's branch can have moved on during the wait.
 	mine, err := h.tipOf(whole, k.Top, k.Into)
 	if err != nil {
@@ -203,7 +237,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	place = workers.Place{Top: k.Top, Sub: k.Sub, Base: start}
 	folder, key := workers.Folder{}, ""
 	if o.same && from != nil && !told.Merged {
-		folder, key = h.reopen(whole, j, &k, from.ID, place, choice.Engine, o.account, task.Title)
+		folder, key = h.reopen(whole, j, &k, from.ID, place, choice.Engine, o.account, words.Task.Title)
 	}
 	if key == "" {
 		k.Path, k.Branch = "", ""
@@ -246,8 +280,8 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return h.endRun(k, fail(err))
 	}
 
-	spoken := h.replyLanguage(k.Language)
-	text := brief(task, spoken) + h.besideText(k.TaskFiles)
+	spoken := h.replyLanguage(words.Language)
+	text := brief(words.Task, spoken) + h.besideText(k.TaskFiles)
 	if from != nil {
 		told.Own = k.Met != ""
 		text += rework.Brief(told)
@@ -529,7 +563,8 @@ The task: ` + t.Title
 
 // createFolder records both names before worktree creation can leave either behind.
 func (h *Head) createFolder(ctx context.Context, k *kept, place workers.Place) (workers.Folder, error) {
-	plan := h.workers.Plan(ctx, place, k.ID, k.Task.Title)
+	words, _, _ := h.forEngine(*k) // an engine reads the name of the branch
+	plan := h.workers.Plan(ctx, place, k.ID, words.Task.Title)
 	k.Path, k.Branch = plan.Path, plan.Branch
 	if err := h.save(*k); err != nil {
 		k.Path, k.Branch = "", ""

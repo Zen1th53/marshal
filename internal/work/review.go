@@ -120,6 +120,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 			switch {
 			case r != nil:
 				k.Review, k.ReviewTip, k.ReviewJoin = r, tip, reviewJoin
+				k.ReviewSaid = j.began.UTC().Round(0)
 				k.checkReview()
 			case last.Stopped:
 				k.ReviewWhy = cmp.Or(j.why(), "The review was stopped.")
@@ -147,9 +148,14 @@ func (h *Head) review(ctx context.Context, j *job, k kept, choice EngineChoice, 
 	if spoken == (language.Language{}) && !k.Brought { // a run of an earlier version
 		spoken = h.languageOf(k.Task)
 	}
-	task := k.Task
+	told, left, _ := h.forEngine(k)
+	task, where := told.Task, "Git branch "+k.Branch
+	if left {
+		spoken.First, where = "", "the work" // the name of the branch has words of the order
+		j.step("forgotten", reviewNotTold, ActivityDone)
+	}
 	if k.Scope.Folder != "" {
-		task.Do += "\nReview Git branch " + k.Branch + " in this detached copy. Read the branch card in " + k.Scope.Folder + ". Files explicitly named in the order are in scope."
+		task.Do += "\nReview " + where + " in this detached copy. Read the branch card in " + k.Scope.Folder + ". Files explicitly named in the order are in scope."
 		if files := k.orderedFiles(); len(files) > 0 {
 			task.Do += "\nOrdered files: " + strings.Join(files, ", ")
 		}

@@ -27,7 +27,7 @@ func TestChatLooksThingsUp(t *testing.T) {
 			return "Finding: low | a.txt:1 | short"
 		case strings.HasPrefix(text, "You plan"):
 			return "Task: Alpha\nHead: alpha\nDo: a"
-		case strings.Contains(text, "Endless"):
+		case strings.Contains(text, "The task: Endless"):
 			<-stop
 		}
 		put(t, folder, "a.txt", "two\n")
