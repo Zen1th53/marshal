@@ -9,7 +9,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/work/check"
 	"github.com/Zen1th53/marshal/internal/work/deliver"
-	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/workers"
 )
 
@@ -63,13 +62,18 @@ func (h *Head) newCheck(ctx context.Context, o CheckOrder, chat bool) (*job, err
 		return nil, err
 	}
 	commit, title, from := place.Base, "Your branch "+place.Branch, []string{h.needs.Folder}
+	var joined string
 	if o.Run != "" {
 		k, err := h.ended(o.Run)
 		if err != nil {
 			return nil, err
 		}
-		if commit, err = deliver.Tip(ctx, git.Run, k.Top, k.Branch); err != nil {
+		if commit, err = deliver.Tip(ctx, deliver.Git(h.workers.Git), k.Top, k.Branch); err != nil {
 			return nil, err
+		}
+		joined = k.Joined
+		if k.Joined != "" && commit == k.Commit {
+			commit = k.Joined
 		}
 		place.Top, place.Sub, title = k.Top, k.Sub, k.Task.Title
 		if k.Path != "" { // a worker may have needed something new
@@ -83,7 +87,11 @@ func (h *Head) newCheck(ctx context.Context, o CheckOrder, chat bool) (*job, err
 		}
 		err := error(nil)
 		if o.Run != "" {
-			err = h.change(o.Run, func(k *kept) { k.Check = &c })
+			err = h.change(o.Run, func(k *kept) {
+				if k.Joined == joined {
+					k.Check = &c
+				}
+			})
 		} else if h.saveJSON(checkKind, "project", c) != nil {
 			err = errors.New("How the tests ended could not be saved.")
 		}

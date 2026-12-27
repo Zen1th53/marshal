@@ -292,8 +292,8 @@ func TestAskedWorkerIsNotBuilding(t *testing.T) {
 	w.orders("one", "work_build", `{"task":"`+task.ID+`"}`)
 	j := w.asked()
 	digest, _ := w.Digest()
-	if !w.run(j.ID).Asks || j.Waits != waitsForIt || !strings.Contains(digest, "waits for the user's Yes") || strings.Contains(digest, "a worker is at it") ||
-		!strings.Contains(w.hands(), "has not started") || w.Functions(context.Background())[2].Why != "A worker waits for your Yes." {
+	if !w.run(j.ID).Asks || j.Waits != waitsForIt || !strings.Contains(digest, "waits for the user to press Start") || strings.Contains(digest, "Yes") || strings.Contains(digest, "a worker is at it") ||
+		!strings.Contains(w.hands(), "has not started") || w.Functions(context.Background())[2].Why != "A worker waits for you to press Start." {
 		t.Errorf("%+v\n%s\n%s", j, digest, w.hands())
 	}
 	w.Answer(j.ID, j.Question.ID, "yes")

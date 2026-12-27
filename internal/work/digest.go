@@ -85,7 +85,7 @@ func taskText(t Planned, runs []Run) string {
 		if i := slices.IndexFunc(runs, func(r Run) bool { return r.ID == t.Run }); i >= 0 {
 			switch r := runs[i]; {
 			case r.Asks:
-				how = "a worker for it waits for the user's Yes on the Start button"
+				how = "a worker waits for the user to press Start"
 			case r.Waits != "":
 				how = r.Waits
 			}
@@ -154,8 +154,17 @@ func stateWords(r Run) string {
 	if r.Newer != "" {
 		return "an earlier version; its work is in run " + r.Newer
 	}
+	if r.connecting {
+		return "Marshal is connecting the branch"
+	}
+	if c := r.Connection; c != nil {
+		return "waits for the user to choose " + c.Connect + " or " + c.Separate
+	}
 	switch r.State {
 	case Running:
+		if r.Asks {
+			return "waits for the user to press Start"
+		}
 		if r.Paused {
 			return "paused by the user"
 		}

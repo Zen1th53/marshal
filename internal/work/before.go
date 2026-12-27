@@ -95,7 +95,7 @@ func (h *Head) ownInWay(all []kept) {
 				m.run.InTheWay = m.way.Files
 			} else if len(m.way.Files) > 0 {
 				m.run.Why = strings.TrimSpace(m.run.Why + " This work also changes " + someOf(m.way.Files) +
-					", and there you have changes of your own that are in no commit. Commit them or put them aside yourself before you accept it.")
+					". There are uncommitted changes there. Check the changes and save them or put them aside before accepting this work.")
 			}
 		}
 	}

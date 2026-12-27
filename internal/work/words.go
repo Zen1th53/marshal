@@ -500,6 +500,7 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
+	connecting   bool   // a connection is in progress in a live Marshal
 	Origin       string // ordering page or window, empty for older runs
 	Conversation string // ordering conversation for merge notices, empty for work started outside chat
 

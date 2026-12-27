@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/workers"
 )
 
@@ -226,5 +227,31 @@ func TestOneClickChoosesWorkerAndMode(t *testing.T) {
 	}
 	if h.AnswerWith(j.id, "start-job", "yes", engine, mode) == nil {
 		t.Fatal("second click")
+	}
+}
+
+func TestChangedDestinationAllowsDecline(t *testing.T) {
+	h := New()
+	h.Connect(Needs{Store: memory()})
+	k := kept{Run: Run{ID: "run", Branch: "worker", State: RunFinished}, PendingSource: "source", PendingInto: "main", Checkout: deliver.Checkout{Folder: "project", Base: "base", Result: "result"}}
+	if err := h.save(k); err != nil {
+		t.Fatal(err)
+	}
+	h.workers.Git = func(_ context.Context, _ string, a ...string) (string, string, int) {
+		if a[0] == "rev-parse" {
+			return "later", "", 0
+		}
+		if a[0] == "merge-base" {
+			return "", "", 1
+		}
+		t.Fatal(a)
+		return "", "", 1
+	}
+	runs, err := h.SavedRuns()
+	if err != nil || !strings.Contains(runs[0].Why, "interrupted merge") {
+		t.Fatal(runs, err)
+	}
+	if _, _, err := h.Decide(t.Context(), k.ID, runs[0].Decision, false, "", nil); err != nil {
+		t.Fatal(err)
 	}
 }
