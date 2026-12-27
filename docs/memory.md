@@ -26,7 +26,7 @@ Open **Memory** in the Web window.
 
 ## What forgetting does
 
-The same thing can have been said in other words, in another language or by the engine itself, and Marshal cannot recognise all of that. So from the click on **Yes, forget it** no engine is told anything that was said in this project before: not in a new conversation, not in one that you go on with, not in a copy, by no second model and not after a restart.
+The same thing can have been said in other words, in another language or by the engine itself, and Marshal cannot recognise all of that. So from the click on **Yes, forget it** Marshal tells no engine what was said in this project before: not in a new conversation, not in one that you go on with, not in a copy, by no second model and not after a restart.
 
 - You still see all your conversations. An engine that you go on with starts anew and knows only what you write from then on.
 - A worker that was open gets nothing more; click **Go on** and a new one takes over.
@@ -36,6 +36,11 @@ The same thing can have been said in other words, in another language or by the 
 - Orders and reports of work from before are not told to engines either.
 - Where earlier messages of a conversation are left out, a line in both windows says so.
 - Your other kept memories are still told, also when they share words with the forgotten one.
+
+Two things can still carry the words:
+
+- **The standing requirements in Tasks** go with every plan and every worker, as you wrote them. If the forgotten fact stands there, take it out yourself.
+- **Your files and the history of Git.** An engine that works in the project can read both.
 
 **A kept memory that says only what you forgot** is not told to engines. Both windows name it. To have it told again, click **Tell engines again** beside it, or open it, change its words and save it.
 
