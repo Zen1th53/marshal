@@ -136,7 +136,7 @@ func TestMessagesWaitInOrderAndSurviveARestart(t *testing.T) {
 	if stream, runs := h.Follow(context.Background(), id); !runs {
 		t.Fatal("the reply to a message that waited cannot be followed")
 	} else {
-		h.Stop(id)
+		h.StopTurn(id, last(t, h, id).ID)
 		if all := rest(t, stream); !all[len(all)-1].Stopped {
 			t.Fatalf("not stopped: %+v", all)
 		}

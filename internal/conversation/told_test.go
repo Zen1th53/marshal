@@ -42,7 +42,7 @@ func TestNameOfThePointedPartStays(t *testing.T) {
 	eventually(t, "the engine has it", func() bool { return len(s.received()) == 1 })
 	_, err := h.Queue(Message{Conversation: id, Text: "And here?", About: "the code of cart", AboutName: "Cart"})
 	must(t, err)
-	h.Stop(id) // it is held now
+	h.StopTurn(id, first.Turn) // it is held now
 	rest(t, events)
 	h.Close()
 

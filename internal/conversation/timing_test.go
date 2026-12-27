@@ -260,7 +260,7 @@ func TestStopLeavesThePreparedEngine(t *testing.T) {
 			id = ev.Conversation
 		}
 		if last = ev; strings.HasPrefix(ev.Text, "Starting ") {
-			h.Stop(id)
+			h.StopTurn(id, ev.Turn)
 		}
 	}
 	if !last.Stopped {

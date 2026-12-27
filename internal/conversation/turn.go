@@ -96,7 +96,7 @@ func (live *running) tell(ev Event) {
 // started, its first word is waited for. The stream ends with one Finished or
 // Failed, after the turn was saved, and is then closed. An empty message is not
 // sent: its stream is closed without an event. The caller reads to the end or
-// cancels ctx, which stops the turn like Stop does.
+// cancels ctx, which stops the turn like StopTurn does.
 func (h *Head) Take(ctx context.Context, m Message) <-chan Event {
 	events := make(chan Event)
 	ready, send := compose.Ready(compose.Message{Text: m.Text, Files: convert(m.Files, toComposeFile)})
@@ -181,18 +181,9 @@ func (h *Head) answer(conversation, question, choice, words string) error {
 		})
 }
 
-// Stop stops the running turn of a conversation, if there is one. Its stream
-// then ends with Finished and Stopped. What waits in the conversation is held.
-func (h *Head) Stop(conversation string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if live := h.running[conversation]; live != nil {
-		h.stopLocked(live)
-	}
-}
-
 // StopTurn stops only the turn shown in the window. It returns false if that
 // turn is no longer running, leaving the current reply and queue alone.
+// A stopped turn ends with Finished and Stopped and holds waiting messages.
 func (h *Head) StopTurn(conversation, turn string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
