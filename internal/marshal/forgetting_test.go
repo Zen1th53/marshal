@@ -265,13 +265,17 @@ func TestForgottenStaysSoAfterACopyIsBroughtBack(t *testing.T) {
 		p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})
 		p.until("the decision", func(f frame) bool { return len(f.Places.Memory.Waiting) == 0 })
 	}
-	p.do("copies", "save", map[string]any{})
+	p.do("copies", "save", map[string]any{}) // with the titles from before
 	all, _, err := r.opened.Copies()
 	if err != nil || len(all) != 1 {
 		t.Fatalf("not one copy: %+v %v", all, err)
 	}
 	gate, err := r.memory.Search("Gate")
 	if err != nil || len(gate) != 1 {
+		t.Fatal(gate, err)
+	}
+	p.do("memory", "edit", map[string]any{"id": gate[0].ID, "title": "Door", "body": "KESTREL42 unlocks it.", "kind": "fact", "seen": gate[0].Changed})
+	if gate, err = r.memory.Search("Door"); err != nil || len(gate) != 1 {
 		t.Fatal(gate, err)
 	}
 	p.do("memory", "delete", map[string]any{"id": gate[0].ID, "seen": gate[0].Changed})

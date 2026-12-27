@@ -292,7 +292,7 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 	out := make(chan architecture.Event, 64)
 	var line atomic.Value
 	line.Store("")
-	progress := paced(time.Second, func() {
+	progress, over := paced(time.Second, func() {
 		r.lookAtTree(func(s *standing) {
 			if s.Running && ctx.Err() == nil {
 				s.Progress = line.Load().(string)
@@ -302,6 +302,7 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 	r.beside.Go(func() {
 		defer close(out)
 		defer cancel()
+		defer over() // nothing reads the project after Marshal has closed it
 		for e := range r.notedMap(ctx, "Study", func() <-chan architecture.Event { return r.mapped.StudyWith(ctx, r.workerNamed(who)) }) {
 			ended, failure := false, ""
 			switch e.Kind {
@@ -355,15 +356,16 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 
 // paced lets do run at once and then once in each interval at most; the last call counts.
 // Each state is a new version, and most clicks count only for the version that was shown. So
-// what can be clicked beside a study needs moments in which it stands still.
-func paced(each time.Duration, do func()) func() {
+// what can be clicked beside a study needs moments in which it stands still. After over, do is
+// not run any more.
+func paced(each time.Duration, do func()) (call, over func()) {
 	var mu sync.Mutex
 	var last time.Time
-	waits := false
-	return func() {
+	waits, ended := false, false
+	call = func() {
 		mu.Lock()
 		defer mu.Unlock()
-		if waits {
+		if waits || ended {
 			return
 		}
 		wait := each - time.Since(last)
@@ -375,11 +377,20 @@ func paced(each time.Duration, do func()) func() {
 		waits = true
 		time.AfterFunc(wait, func() {
 			mu.Lock()
+			defer mu.Unlock()
+			if ended {
+				return
+			}
 			waits, last = false, time.Now()
-			mu.Unlock()
 			do()
 		})
 	}
+	over = func() {
+		mu.Lock()
+		defer mu.Unlock()
+		ended = true
+	}
+	return call, over
 }
 
 func (r *root) stopStudy() {

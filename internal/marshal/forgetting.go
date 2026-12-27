@@ -36,6 +36,7 @@ type forgetting struct {
 const (
 	forgottenKind = "forgotten"
 	forgottenKey  = "last"
+	forgottenIDs  = "memories" // the IDs of all that were forgotten: a title can be changed
 )
 
 // readForgetting finds out when the user forgot something last. When that cannot be read,
@@ -56,7 +57,14 @@ func (r *root) forgetMemory(id, why string, seen time.Time) error {
 		r.forgot.mu.Lock()
 		defer r.forgot.mu.Unlock()
 		before, now := r.forgot.since, time.Now()
-		if err := r.keepForgetting(now); err != nil { // first, so that a sudden end leaves nothing open
+		ids, err := r.forgottenMemories()
+		if err == nil {
+			err = r.keepForgottenMemories(append(ids, id))
+		}
+		if err == nil {
+			err = r.keepForgetting(now)
+		}
+		if err != nil { // first, so that a sudden end leaves nothing open
 			return errors.New("The memory was not forgotten, because Marshal could not save that. Try again.")
 		}
 		if err := r.memory.Forget(id, why, seen); err != nil {
@@ -84,6 +92,22 @@ func (r *root) keepForgetting(at time.Time) error {
 		return err
 	}
 	return r.opened.Put(project.Record{Kind: forgottenKind, Key: forgottenKey, Bytes: data, Time: at})
+}
+
+func (r *root) forgottenMemories() (ids []string, err error) {
+	one, found, err := r.opened.Get(forgottenKind, forgottenIDs)
+	if err == nil && found {
+		err = json.Unmarshal(one.Bytes, &ids)
+	}
+	return ids, err
+}
+
+func (r *root) keepForgottenMemories(ids []string) error {
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	return r.opened.Put(project.Record{Kind: forgottenKind, Key: forgottenIDs, Bytes: data, Time: time.Now()})
 }
 
 // lastForgotten is when the user last forgot something, zero when they never did.
@@ -267,13 +291,14 @@ func sourceOfNote(string) (sources []string, oldest time.Time) {
 func (r *root) staysForgotten() func() string {
 	since := r.lastForgotten()
 	gone, unread := r.memory.Gone()
+	ids, unknown := r.forgottenMemories()
 	kept, bad := r.memory.Search("")
 	return func() string {
 		if since.IsZero() {
 			return ""
 		}
 		const failed = " A memory that you have forgotten may be there again. Open Memory and forget it once more."
-		if unread != nil || bad != nil || r.keepForgetting(since) != nil {
+		if cmp.Or(unread, bad, unknown) != nil || r.keepForgetting(since) != nil || r.keepForgottenMemories(ids) != nil {
 			return failed
 		}
 		again, err := r.memory.Search("")
@@ -282,7 +307,7 @@ func (r *root) staysForgotten() func() string {
 		}
 		for _, m := range again {
 			if slices.ContainsFunc(kept, func(k memory.Memory) bool { return k.ID == m.ID }) ||
-				!slices.ContainsFunc(gone, func(g memory.Gone) bool { return g.Forgotten && g.Title == m.Title }) {
+				!slices.Contains(ids, m.ID) && !slices.ContainsFunc(gone, func(g memory.Gone) bool { return g.Forgotten && g.Title == m.Title }) {
 				continue
 			}
 			if r.memory.Forget(m.ID, "", m.Changed) != nil {

@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
@@ -934,5 +936,19 @@ func TestPlanAsksForABranch(t *testing.T) {
 		if err != nil || w.has("payments/node.json") != c.grows || (len(all) == 1 && all[0].Head == "payments") != c.grows || last.Kind != work.Finished || strings.Contains(said, "postponed") == c.grows {
 			t.Fatalf("%s: %+v %+v %v", c.choice, last, all, err)
 		}
+	}
+}
+
+// What a study still had to show is not shown after its end, when the project can be closed.
+func TestPacedEndsWithItsStudy(t *testing.T) {
+	var done atomic.Int32
+	call, over := paced(50*time.Millisecond, func() { done.Add(1) })
+	call()
+	call() // waits
+	over()
+	call()
+	time.Sleep(150 * time.Millisecond)
+	if n := done.Load(); n != 1 {
+		t.Fatal(n)
 	}
 }
