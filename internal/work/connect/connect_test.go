@@ -2,6 +2,7 @@ package connect
 
 import (
 	"context"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -194,6 +195,50 @@ func TestConnectionChoosesTheCaller(t *testing.T) {
 		changed = "M\x00price/node.json\x00M\x00price/total.go\x00" + more
 		if check() == nil {
 			t.Error("allowed more", more)
+		}
+	}
+}
+
+// A script takes functions out of the branch by name; the name of the folder is in the import only.
+func TestScriptConnectionUsesAnImportedName(t *testing.T) {
+	const before = "export function label(cents: number): string {\n  return `${cents}`;\n}\n"
+	for _, c := range []struct {
+		name, folder, file, before, after string
+		connected                         bool
+	}{
+		{"typescript", "site/badge_site_typescript", "site/label.ts", before,
+			"import { badge } from \"./badge_site_typescript/index.js\";\n\nexport function label(cents: number): string {\n  return badge(`${cents}`, cents);\n}\n", true},
+		{"renamed", "site/discount", "site/label.js", "f(3)", "import {off as less} from './discount/index.js'\nless(3)", true},
+		{"whole module", "site/discount", "site/label.js", "f(3)", "import * as d from './discount/index.js'\nd.off(3)", true},
+		{"require", "site/discount", "site/label.js", "f(3)", "const { off } = require('./discount')\noff(3)", true},
+		{"python", "shop/discount", "shop/total.py", "f(3)", "from .discount import off\n\ntotal = off(3)", true},
+		{"python alias", "shop/discount", "shop/total.py", "f(3)", "import shop.discount.rule as r\nr.off(3)", true},
+		{"moved from another file", "site/discount", "site/label.js", "import {off} from './old.js'\noff(3)", "import {off} from './discount/index.js'\noff(3)", true},
+		{"over several lines", "site/discount", "site/label.ts", "f(3)", "import {\n  off,\n} from './discount/index.js'\nreturn off(\n  3,\n)", true},
+		{"element", "site/badge", "site/label.tsx", "f(3)", "import Mark from './badge/index.js'\nreturn <Mark cents={3} />", true},
+		{"import alone", "site/discount", "site/label.js", "f(3)", "import {off} from './discount/index.js'\nf(3)", false},
+		{"require alone", "site/discount", "site/label.js", "f(3)", "const { off } = require('./discount')\nf(3)", false},
+		{"python import alone", "shop/discount", "shop/total.py", "f(3)", "from .discount import off\nf(3)", false},
+		{"python trailing comment", "shop/discount", "shop/total.py", "f(3)", "from .discount import off\nf(3)  # off(3)", false},
+		{"in a comment", "site/discount", "site/label.js", "f(3)", "import {off} from './discount/index.js'\n// off(3)\nf(3)", false},
+		{"another branch", "site/discount", "site/label.js", "f(3)", "import {off} from './basket/index.js'\noff(3)", false},
+		{"nested in another branch", "site/discount", "site/label.js", "f(3)", "import {off} from './basket/discount/index.js'\noff(3)", false},
+		{"longer name", "site/discount", "site/label.js", "f(3)", "import {off} from './discount/index.js'\nturnoff(3)", false},
+	} {
+		git := func(_ context.Context, _ string, args ...string) (string, string, int) {
+			switch {
+			case args[0] == "diff-tree":
+				return "M\x00" + c.file + "\x00", "", 0
+			case strings.HasSuffix(args[1], "/node.json"):
+				return `{"children":["` + path.Base(c.folder) + `"]}`, "", 0
+			case args[1] == "before:"+c.file:
+				return c.before, "", 0
+			}
+			return c.after, "", 0
+		}
+		err := Check(t.Context(), git, ".", "", c.folder, "before", "after", []string{c.file + " use the branch"})
+		if (err == nil) != c.connected {
+			t.Error(c.name, err)
 		}
 	}
 }
