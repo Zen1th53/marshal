@@ -10,10 +10,15 @@ import (
 
 var orderPath = regexp.MustCompile("\x60[^\x60\n]+\x60|\x22[^\x22\n]+\x22|[\\pL\\pN._/-]+")
 
-// OrderedFiles reads project paths and bare parent filenames from the order.
+// OrderedFiles reads project paths and bare filenames at the parent and project root from the order.
 // A named path never grants access to another file with the same basename.
 func OrderedFiles(folder, order string) []string {
 	var files []string
+	add := func(file string) {
+		if !slices.Contains(files, file) {
+			files = append(files, file)
+		}
+	}
 	for _, word := range orderPath.FindAllString(order, -1) {
 		quoted := word[0] == '`' || word[0] == '"'
 		if quoted {
@@ -23,18 +28,16 @@ func OrderedFiles(folder, order string) []string {
 		}
 		explicit := strings.Contains(word, "/")
 		word = strings.TrimPrefix(word, "./")
-		if !fs.ValidPath(word) || word == "." || strings.ContainsRune(word, 0) {
+		if !fs.ValidPath(strings.TrimSuffix(word, "/")) || strings.TrimSuffix(word, "/") == "." || strings.ContainsRune(word, 0) {
 			continue
 		}
 		if !explicit {
 			if path.Ext(word) == "" && word != "Makefile" && word != "Dockerfile" && !quoted {
 				continue
 			}
-			word = path.Join(path.Dir(folder), word)
+			add(path.Join(path.Dir(folder), word))
 		}
-		if !slices.Contains(files, word) {
-			files = append(files, word)
-		}
+		add(word)
 	}
 	return files
 }

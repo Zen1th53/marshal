@@ -589,7 +589,7 @@ func TestMemberPriceIncludesOrderedEdit(t *testing.T) {
 		if c.BeforeJoin != "" {
 			tip = c.BeforeJoin
 		}
-		if _, _, code := git.Run(ctx, c.Repository, "diff", "--quiet", c.Base, tip, "--", "price/price.go"); code != 0 && (len(c.OrderedFiles) != 1 || c.OrderedFiles[0] != "price/price.go") {
+		if _, _, code := git.Run(ctx, c.Repository, "diff", "--quiet", c.Base, tip, "--", "price/price.go"); code != 0 && (len(c.OrderedFiles) != 2 || c.OrderedFiles[0] != "price/price.go" || c.OrderedFiles[1] != "price.go") {
 			return "", errors.New("price/price.go: This file was changed, but it lies outside price/work_out_price, the branch of this work.")
 		}
 		return "", nil

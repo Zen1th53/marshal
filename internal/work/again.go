@@ -18,7 +18,9 @@ func (h *Head) FixAgain(ctx context.Context, run, decision, note string) <-chan 
 		return refuse(staleDecision.Error())
 	}
 	if k, err := h.ended(run); err == nil && k.Joined != "" && len(k.Breaks) > 0 {
-		return h.joinAt(ctx, run, decision, "Fix these findings in the connection:\n"+k.Breaks.Error()+"\n"+note)
+		if findings := k.connectionBreaks(k.Breaks); len(findings) > 0 {
+			return h.joinAt(ctx, run, decision, "Fix these findings in the connection:\n"+findings.Error()+"\n"+note)
+		}
 	}
 	return h.Rework(ctx, ReworkOrder{Run: run, decision: decision, Note: note, Same: true})
 }

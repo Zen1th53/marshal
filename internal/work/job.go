@@ -24,9 +24,10 @@ const patience = 5 * time.Second
 // job is one plan, build or review that runs. It keeps its events, so it never
 // waits for a reader, and a run can be watched again from its start.
 type job struct {
-	repair func() string // next order after checking the first result
-	branch string
-	scope  TreeHead // set before opening a worker
+	repair       func() string // next order after checking the first result
+	branch       string
+	orderedFiles []string
+	scope        TreeHead // set before opening a worker
 	about
 	id     string
 	ctx    context.Context // ended when it was stopped
@@ -511,8 +512,8 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 	if held && rule != "" {
 		instruction = "\n\n" + rule
 	}
-	if role == Worker && j.scope.Folder != "" {
-		instruction += "\n\n" + j.scope.instruction()
+	if held && role == Worker && j.scope.Folder != "" {
+		instruction += "\n\n" + h.workerInstruction(j.scope, j.orderedFiles)
 	}
 	if role == Worker && j.branch != "" {
 		instruction += "\nYour Git branch is " + j.branch + ". Stay on it."
@@ -581,7 +582,7 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 			words = j.repair()
 			j.repair = nil
 			if words != "" && ctx.Err() == nil {
-				text.Reset()
+				text.WriteString("\n\nAfter repair:\n")
 				j.mu.Lock()
 				j.shut = false
 				j.mu.Unlock()

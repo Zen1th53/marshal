@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 )
@@ -16,6 +17,12 @@ import (
 // a second edit based on the original line would conflict with the first.
 func TestTwoConnectionsToOneRoot(t *testing.T) {
 	n := shop(t)
+	ready := make(chan struct{}, 2)
+	n.Happened = func(e Happening) {
+		if e.What == "join" && e.Run == "orders" && e.Text == "finished" {
+			ready <- struct{}{}
+		}
+	}
 	n.Engine = Engine{
 		OpenFor: func(_ context.Context, o Opening) (Session, error) { return o.Folder, nil },
 		Close:   func(Session) {},
@@ -43,6 +50,12 @@ func TestTwoConnectionsToOneRoot(t *testing.T) {
 	parent := map[string]string{}
 	h.workers.Git = func(_ context.Context, dir string, a ...string) (string, string, int) {
 		switch a[0] {
+		case "var":
+			return "Worker", "", 0
+		case "log":
+			return "", "", 0
+		case "diff":
+			return "1\t0\torders.go\n", "", 0
 		case "rev-parse":
 			name := strings.TrimSuffix(strings.TrimPrefix(a[3], "refs/heads/"), "^{commit}")
 			if name == "main" {
@@ -121,9 +134,7 @@ func TestTwoConnectionsToOneRoot(t *testing.T) {
 	merge := func(name string) error {
 		t.Helper()
 		k := load(name)
-		_, err := deliver.Merge(t.Context(), deliver.Git(h.workers.Git), k.Top, k.Branch, k.Into, name, k.Commit, func(base, result string) (string, error) {
-			return h.checkedTree(t.Context(), &k, base, result, true)
-		})
+		_, _, err := h.Decide(t.Context(), name, k.decision(), true, "", nil)
 		return err
 	}
 	join("orders")
@@ -131,23 +142,23 @@ func TestTwoConnectionsToOneRoot(t *testing.T) {
 	if err := merge("basket"); err != nil {
 		t.Fatal(err)
 	}
+	old := load("orders").decision()
 	if err := merge("orders"); err == nil || !strings.Contains(err.Error(), "no longer fits") {
 		t.Fatal(err)
 	}
-	runs, err := h.SavedRuns()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var offered bool
-	for _, r := range runs {
-		if r.ID == "orders" {
-			offered = r.Connection != nil
+	for range 2 {
+		select {
+		case <-ready:
+		case <-time.After(3 * time.Second):
+			t.Fatal("connection was not rebuilt")
 		}
 	}
-	if !offered {
-		t.Fatal("Connect unavailable after conflict")
+	if line[main] != "shop basket" || load("orders").Joined == "" {
+		t.Fatal("missing replacement for review", line[main])
 	}
-	join("orders")
+	if _, _, err := h.Decide(t.Context(), "orders", old, true, "", nil); err == nil {
+		t.Fatal("old click merged replacement")
+	}
 	if err := merge("orders"); err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +410,7 @@ func TestConnectionStatus(t *testing.T) {
 func TestConnectionRepairKeepsTheChoice(t *testing.T) {
 	n := shop(t)
 	n.CheckTree = func(context.Context, TreeChange) (string, error) {
-		return "", TreeFindings{{File: "app.js", Line: 2, Rule: "points sideways.", Fix: "Use the parent registration."}}
+		return "", TreeFindings{{File: "orders/pay.js", Line: 1, Rule: "points sideways.", Fix: "Copy the calculation."}, {File: "app.js", Line: 2, Rule: "points sideways.", Fix: "Use the parent registration."}}
 	}
 	var sent []string
 	n.Engine = Engine{
@@ -441,21 +452,31 @@ func TestConnectionRepairKeepsTheChoice(t *testing.T) {
 		t.Error(a)
 		return "", "", 1
 	}
-	k := kept{Run: Run{ID: "run", Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Join: []string{"app.js register orders"}}, Top: n.Folder, Owner: "run", Scope: TreeHead{Head: "orders", Folder: "orders"}, Choice: EngineChoice{Engine: "played"}}
+	k := kept{Run: Run{ID: "run", Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Breaks: TreeFindings{{File: "orders/pay.js", Line: 1, Rule: "points sideways.", Fix: "Copy the calculation."}}, Join: []string{"app.js register orders"}}, Top: n.Folder, Owner: "run", Scope: TreeHead{Head: "orders", Folder: "orders"}, Choice: EngineChoice{Engine: "played"}}
 	if err := h.save(k); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := h.Decide(t.Context(), k.ID, k.decision(), true, "", nil); err == nil {
+		t.Fatal("merged before connecting")
+	}
+	choices, err := h.SavedRuns()
+	if err != nil || choices[0].Connection == nil {
+		t.Fatal(err)
+	}
 	var last Event
-	for last = range h.JoinTreeAt(t.Context(), k.ID, k.decision()) {
+	for last = range h.JoinTreeAt(t.Context(), k.ID, choices[0].Decision) {
 	}
 	runs, err := h.SavedRuns()
 	if last.Kind != Finished || len(sent) != 2 || !strings.Contains(sent[1], "Use the parent registration.") || !strings.Contains(sent[1], "topic") || err != nil || runs[0].Repair == nil || runs[0].Connection != nil {
 		t.Fatal(last, len(sent), err)
 	}
+	if strings.Contains(sent[1], "Copy the calculation.") {
+		t.Error("connector was asked to edit worker code")
+	}
 	for last = range h.FixAgain(t.Context(), k.ID, runs[0].Decision, "Keep the route") {
 	}
 	runs, _ = h.SavedRuns()
-	if last.Kind != Finished || len(sent) != 3 || !strings.Contains(sent[2], "Keep the route") || !strings.Contains(sent[2], "Use the parent registration.") || runs[0].Repair == nil {
+	if last.Kind != Finished || len(sent) != 3 || strings.Contains(sent[2], "Copy the calculation.") || !strings.Contains(sent[2], "Keep the route") || !strings.Contains(sent[2], "Use the parent registration.") || runs[0].Repair == nil {
 		t.Fatal(last, len(sent))
 	}
 	if err := h.UndoJoin(k.ID, runs[0].Decision); err != nil {
@@ -464,5 +485,38 @@ func TestConnectionRepairKeepsTheChoice(t *testing.T) {
 	runs, _ = h.SavedRuns()
 	if runs[0].Repair != nil || runs[0].Connection == nil {
 		t.Fatal(runs)
+	}
+}
+
+func TestConnectionConflictDropsFindings(t *testing.T) {
+	n := shop(t)
+	h := connected(n)
+	defer h.Close()
+	branch := "topic"
+	fake := workerGit(t, n.Folder, &branch)
+	h.workers.Git = func(ctx context.Context, dir string, a ...string) (string, string, int) {
+		switch a[0] {
+		case "merge-base":
+			return "", "", 1
+		case "merge-tree":
+			if a[len(a)-1] == "joined" {
+				return "", "", 1
+			}
+			return "tree", "", 0
+		case "commit-tree":
+			return "combined", "", 0
+		}
+		return fake(ctx, dir, a...)
+	}
+	k := kept{Top: n.Folder, Owner: "run", Scope: TreeHead{Folder: "src/orders"}, Joined: "joined", JoinJob: "job", ConnectBranch: new(true), Run: Run{ID: "run", Branch: branch, Base: "old", Into: "main", Commit: "worker", State: RunFinished, Join: []string{"src/main.go register orders"}, Breaks: TreeFindings{{File: "src/main.go", Line: 2, Rule: "points sideways."}}, Unclear: "Check the call."}}
+	if err := h.save(k); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.Decide(t.Context(), k.ID, k.decision(), true, "", nil); err == nil || !strings.Contains(err.Error(), "no longer fits") {
+		t.Fatal(err)
+	}
+	runs, err := h.SavedRuns()
+	if err != nil || runs[0].Repair != nil || runs[0].Connection == nil || runs[0].Unclear != "" {
+		t.Fatal("stale connection findings", runs[0].Breaks, runs[0].Unclear, err)
 	}
 }
