@@ -712,12 +712,19 @@ func (r *root) goingOn(m conversation.Message) (conversation.Message, error) {
 		return m, err
 	}
 	m.Conversation = ""
-	m.Before = convert(turns, func(t conversation.Turn) conversation.Said {
+	allow, err := r.memory.ConversationFilter()
+	if err != nil { // it could repeat what the user has forgotten
+		return m, nil
+	}
+	for _, t := range turns {
 		var said []string
 		for _, p := range t.Reply {
 			said = append(said, p.Text)
 		}
-		return conversation.Said{User: t.Text, Reply: strings.Join(said, "\n\n")}
-	})
+		one := conversation.Said{User: t.Text, Reply: strings.Join(said, "\n\n")}
+		if allow("", one.User) && allow("", one.Reply) {
+			m.Before = append(m.Before, one)
+		}
+	}
 	return m, nil
 }
