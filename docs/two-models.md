@@ -1,13 +1,11 @@
 # Two models in one conversation
 
-> This page covers [unreleased 1.1.0 on `main`](README.md). The installer gives you 1.0.8.
-
 You can bring a second model into any conversation so that two models look at the same project together:
 
-- **The lead** is the Marshal of the conversation. It can edit files, run commands (within your chosen permission mode), and order workers.
-- **The second** only advises. It reads the project and writes its reply under the lead's reply, but changes nothing.
+- **The lead** is the Marshal of the conversation. It can edit files, run commands (within your chosen permission mode), and order workers, also in a project that is [built as a tree](tree.md#work-in-a-tree).
+- **The second** only advises. It reads the project and answers beside the lead, but changes nothing.
 
-![The terminal window: Haiku leads, Sonnet is the second and advises](img/two-models.png)
+![The Web window: Haiku leads on the left, Sonnet advises on the right, and both are writing](img/two-models.png)
 
 ## Which engines can be the second model
 

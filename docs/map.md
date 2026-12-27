@@ -1,19 +1,18 @@
 # The map of your project
 
-> This page covers [unreleased 1.1.0 on `main`](README.md). The installer gives you 1.0.8.
-
 The **Architecture** page in the Web window draws a map of your project's parts and how they depend on each other, directly from your source code.
 
-*(The drawn map is in the Web window only. In a project that is built as a tree, the terminal lists its parts and connections under **Open the map**.)*
+*(The drawn map is in the Web window only. The terminal lists its parts and connections under **Actions → Architecture → Open the map**.)*
 
-![An accepted map of a small shop](img/map.png)
+![A draft map of the project go-task/task, drawn from its code](img/map.png)
 
 ## Drawing the first map
 
 Opening Marshal does not scan or index your project. When you want a map:
 
 1. Open **Architecture** from the **M** menu (or the icon rail).
-2. Click **Draw it from the code**.
+2. Click **Read the code**, if that button is there. It reads the files on your computer.
+3. Click **Draw it from the code**. The model of the open conversation groups the files into parts.
 
 Marshal reads real import statements from your source files in:
 - **Go**
@@ -21,9 +20,9 @@ Marshal reads real import statements from your source files in:
 - **JavaScript** and **TypeScript**
 - **Vue** and **Svelte**
 
-An engine helps group those files into readable **parts** and **areas**, while the file lists and connections come straight from the code. **Every import between two parts is a connection on the map.** In Go, files of one package use each other without an import. When such files stand in two parts, that use is shown as a connection too. The line that says how many connections a map has counts those that are read from the code.
+An engine helps group those files into readable **parts** and **areas**, while the file lists and connections come straight from the code. **Every import between two parts is a connection on the map.** Where the files of one Go package stand in two parts, they use each other without an import; the map may not show such a use.
 
-Some parts depend on each other without an import: a script starts a program, a package contains it, a page asks a server. When the engine names such a connection it is kept as a kind of its own. On the page it is a **dotted line**, and its details say **Stated, not proved by the code**. In the terminal it stands in a list of its own, **Said by the engine, not found in the code**. You can also ask for such a connection when you change the map. A connection that Marshal leaves out is named with the reason when the drawing ends.
+Some parts depend on each other without an import: a script starts a program, a package contains it, a page asks a server. When the engine names such a connection it is kept as a kind of its own. On the page it is a **dotted line**, and its details say **Stated, not proved by the code**. In the terminal it stands in a list of its own, **Said by the engine, not found in the code**. If the engine names a connection between two parts in the same language and the code has no such import, it is left out. You can also ask for a connection without an import when you change the map. A connection that Marshal leaves out is named with the reason when the drawing ends.
 
 Files that Marshal cannot read, or in a language whose imports it does not read, are named too: the map then says that their connections could not be checked.
 
@@ -40,6 +39,8 @@ Click **Revision** for details of the displayed map. In **History**, click **Ope
 
 ## Exploring and pointing to a place
 
+![The whole map of go-task/task with one part chosen: what it is, what uses it, and the buttons to ask about it](img/map-part.png)
+
 Click any **part**, **connection**, or **area** on the map to open its details panel:
 
 - For a part you see how many files it has, and which parts it receives from and sends to. The page draws one level at a time. Open a part to see how its own files are connected with the parts inside it.
@@ -48,7 +49,7 @@ Click any **part**, **connection**, or **area** on the map to open its details p
 - On a part you can also write in the box beside it and click **Ask here** or **Give it to a worker**. Check the [Git requirements for workers](workers.md#before-the-first-worker) first.
 - On a draft, **Ask for a change of this** asks for that part to be drawn differently.
 
-In the toolbar above the map you can **Find a part**, zoom (**- / Fit / +**) and switch to full screen. In the row **Show** below the map you switch **Connections**, **Problems**, **Functions** and **Areas** on and off.
+In the toolbar above the map you can **Find a part**, open the **Code**, zoom (**- / Fit / +**) and switch to full screen. Click **Pick an area** below the map and draw a frame to choose several parts together. In the row **Show** below the map you switch **Connections**, **Problems**, **Functions** and **Areas** on and off.
 
 If files of the place you gave to a worker change after it has begun and before its result is merged, a project that is [built as a tree](tree.md) asks you to choose the place again.
 

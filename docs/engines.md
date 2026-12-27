@@ -1,7 +1,5 @@
 # Engines, models, effort and permission modes
 
-> This page covers [unreleased 1.1.0 on `main`](README.md). The installer gives you 1.0.8.
-
 Marshal talks to coding agents only over **ACP** (the Agent Client Protocol). It does not use tmux, and it does not read an engine's terminal screen.
 
 ## Supported engines
@@ -18,9 +16,9 @@ To hide an engine you do not use, turn it off in **Settings → Engines Marshal 
 
 ## Choosing engine, model and effort
 
-![The model window with the models of Claude Code](img/models.png)
+![The model window: engines at the top, the models of Claude Code, how hard it thinks, and the button for a second model](img/models.png)
 
-- **Web window:** click the model name in the bottom row of the message box. Choose an engine and a model. Use **Search models…** and the **Thinking** slider when they appear.
+- **Web window:** click the model name in the bottom row of the message box. Choose an engine at the top and then a model. **+ Add a model that advises** opens the choices for a [second model](two-models.md). Use **Search models…** and the **Thinking** slider when they appear.
 - **Terminal window:** click **Model and effort** under a reply or inside **Actions**.
 
 Your choice applies to the current conversation, and the next new conversation in this project starts with the same model, in both windows and after a restart. Workers, plans and the map do not follow it. A change in Settings takes its place. To set what every new conversation starts with (globally or only in one project), change **Settings → A new conversation starts with**.

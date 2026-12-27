@@ -1,7 +1,5 @@
 # Working with workers
 
-> This page covers [unreleased 1.1.0 on `main`](README.md). The installer gives you 1.0.8.
-
 The model you talk with can change your files itself. For larger changes, or several at once, you can hand work to **workers**. Each builds in a separate folder.
 
 Each worker gets:
@@ -10,13 +8,20 @@ Each worker gets:
 
 Your branch changes when you accept the result or when a merge you ordered in the conversation succeeds. If you include a merge in the order, Marshal can merge without asking again. The lead model can also edit your working files directly.
 
-![The Tasks page: the form for new work, and a finished worker that waits for your word](img/tasks.png)
+![The Tasks page: a worker that builds, and a finished one that waits for your word](img/tasks.png)
 
 ## Before the first worker
 
 Workers need a Git repository with at least one commit and a name and email address Git can use. If either setting is missing, Marshal refuses the order immediately, before a start card or worktree appears. One sentence tells you which settings to supply. [Set the missing Git details](troubleshooting.md#git-does-not-know-your-name-or-email-address) and retry without restarting Marshal.
 
-For a new folder, check which files Git will ignore, then click **Prepare** on **Tasks** or under **Functions**. That click creates a repository if needed and makes the first commit with every file Git includes. If Git does not know your name, both windows have a field for the name and one for the email address, and the terminal also offers a button for each name it can use. The name counts only for this folder.
+For a new folder, check which files Git will ignore, then prepare it on **Tasks** or under **Actions → Functions**. The button is called **Prepare: make a Git repository and commit everything** or **Prepare: make a first commit of everything**, and it commits every file that Git includes.
+
+If Git does not know your name, you set it on the same card:
+
+- **Web:** click **Set up Git here**, fill in **Your name** and **Your email**, and click **Save here and make the first commit**.
+- **Terminal:** click one of the names it offers, or **Set name and email**.
+
+The name counts only for this folder. Whoever sees the commits sees the name and the email address.
 
 ## Three places to start
 
@@ -31,7 +36,7 @@ For a new folder, check which files Git will ignore, then click **Prepare** on *
 ### Which engine and permission mode a worker uses
 
 - **In a conversation**, Marshal takes the engine, model and effort from the order first, then **Settings → Workers use**, then the conversation. A worker on the same engine inherits the conversation’s permission mode. On another engine it uses that engine’s configured mode.
-- If the lead needs permission to make changes, a card offers **Yes, start it** and **No**. It names the engine, model, effort and permission mode, and you can change them on it, in either window. Once work starts, the worker’s own mode determines when it asks.
+- If Marshal asks before it starts a worker, the card offers **Start** and **Not now**. It names the engine, model, effort and permission mode, and you can change them there: on the card itself on the Web, under **Engine and permissions** in the terminal. Once work starts, the worker’s own mode determines when it asks.
 - **On a form**, check the starting mode set in **Settings → Permissions for new conversations and workers**. On the Web, choose **Permissions** and click **Build it now**. In the terminal’s **Build** form, open **Permissions for this**, choose a mode and click **Give it to a worker**.
 
 ## While workers are running
@@ -49,7 +54,7 @@ In a project that is [built as a tree](tree.md), one worker works in a branch of
 
 ## Reviewing, testing and accepting
 
-On the Web, open the finished worker’s task on **Tasks**.
+Finished work waits on a card in the Web conversation, with **Accept into \<branch\>**, **Decline** and **Review**. **Open in Tasks** shows the whole task. There you find:
 
 - **Changes** shows the diff file by file.
 - **Review:** runs a code review on the worker's branch. Findings appear on the task and on the **Reviews** page.
@@ -57,11 +62,13 @@ On the Web, open the finished worker’s task on **Tasks**.
 - **Send it back:** tell a new worker what to change; it continues from the files the previous worker produced.
 - **Say something to this worker** lets you continue in the worker’s own session when it can be reopened.
 - **Decline:** puts the result aside. Your branch is not touched, and the worker's branch is kept.
-- **Accept into \<branch\>:** merges the worker's branch, with a merge commit, into the branch that was open when the worker started. The button names that branch. The worker's folder is removed; its branch is kept. A line about the merge stays in the conversation that was open in the window where you clicked.
+- **Accept into \<branch\>:** merges the worker's branch, with a merge commit, into the branch that was open when the worker started. The button names that branch. The worker's folder is removed; its branch is kept. The conversation that ordered the work gets a line about the merge. When no conversation ordered the work, such as from **Tasks** or **Functions**, both windows show the line; **Activity** lists it always.
 
 If you have uncommitted changes in files that the worker changed too, Marshal says so and merges nothing. You then choose **Commit my changes, then accept**, or **Put my changes aside, then accept**, which moves your changes to a branch of their own.
 
 In a project that is [built as a tree](tree.md#work-in-a-tree), a result that breaks the tree is sent back once to be fixed. If it still breaks a rule, you see where, and choose **Accept**, **Fix again** or **Decline**.
+
+In the terminal the same work is under **Actions → Functions**, with some other names: **Send it back with a word**, **Go on in its own session**, **Let fresh eyes look at it** (the review), **Merge it into \<branch\>** and **Put it aside**.
 
 There is no Undo button after you accept a merge; use Git if you want to revert a merged commit.
 
@@ -76,4 +83,4 @@ When workers commit, Marshal keeps lines that name a coding tool out of the comm
 
 ## Auto mode
 
-Marshal’s **Auto** workflow and **Security** section are locked in 1.1.0 and marked **Soon**. An engine’s [**Auto** permission mode](engines.md#permission-modes) controls what it may do without asking.
+Marshal’s **Auto** workflow and **Security** section are locked in this version and marked **Soon**. An engine’s [**Auto** permission mode](engines.md#permission-modes) controls what it may do without asking.

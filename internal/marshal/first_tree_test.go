@@ -68,8 +68,8 @@ func TestOwnTreeIsNotStudied(t *testing.T) {
 	w.click(w.tree("the click for a plan", func(s web.TreeState) bool { return s.CanPlan }), "plan", w.lastSaid("Something nice for my neighbours"))
 	w.click(w.tree("the plan", waitsForClick), "start", nil)
 	s := w.tree("the tree", func(s web.TreeState) bool { return s.CanGrow && s.Plan == nil })
-	if s.Offer.Show || s.Offer.Study != "" {
-		t.Errorf("it is offered: %+v", s.Offer)
+	if s.Offer.Show || !strings.Contains(s.Offer.Text, "you can also leave the tree") {
+		t.Errorf("it is offered, or cannot be left: %+v", s.Offer)
 	}
 	for range w.r.needsOfTerminal(nil).Work.Build(t.Context(), terminal.Task{Title: "nothing", Do: "Say hello, and look at src/accounts/"}, terminal.Choice{}) {
 	}

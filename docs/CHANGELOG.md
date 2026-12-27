@@ -1,38 +1,52 @@
 # Changelog
 
-## Unreleased (1.1.1)
+## 1.1.1
+
+Repairs what 1.1.0 did wrong, and leaves more to you. What stays open is listed under [Known issues in 1.1.1](releases/1.1.1.md#known-issues-in-111).
 
 Changed:
 
 - The model you talk with may always change files itself, under its permission mode, also in a project that is built as a tree. It is told the rules of the tree there, and so is everyone it hires: workers, planners, reviewers and the engine that connects a branch.
-- A first message in an empty folder is answered like any other. The plan of a first tree comes only when something is to be built and the model asks for it, or when you click **Plan this as a tree**.
+- A first message in an empty folder is answered like any other. The plan of a first tree comes only when something is to be built and the model asks for it, or when you click **Plan this as a tree**. A folder that holds only documents counts as empty.
 - A worker's result that breaks a rule of the tree is no longer refused. Marshal sends it back once to be fixed, and you can stop that. If it still breaks a rule, you choose **Accept**, **Fix again** or **Decline**. The map keeps a note of what you accepted.
-- Files that you name in an order belong to that work, wherever they are in the project.
+- Files and folders that you name in an order belong to that work, wherever they are in the project. They also decide which branch gets the work.
+- When a worker asks for a change in the branch beside it, its card says so before you accept.
+- The replies of two models stay side by side when both are done.
 - After a review was cut off by closing Marshal, an earlier order to merge does not go on by itself. Click **Accept**.
 
 Fixed:
 
-- **Connect the branch** writes the card of the folder above and the call that uses the new code, also in an old folder that has no card yet. It is not asked when nothing has to be connected.
-- After **Forget it** the page marks the parts of a conversation that engines are not told any more. Orders and reports of older work are not told to them either.
-- A kept memory that engines are not told since a **Forget it** has a button on the page, **Tell engines again**.
-- When a project was perhaps moved from another folder, the page asks with a button for each answer.
+- After **Forget it**, a part of the map that you picked before goes to the engine with your next message again.
+- Words that you typed in a form of a section are still there when you leave the section and come back.
+- A project whose folder was renamed or moved opens with its conversations and memories. When Marshal cannot be sure, the page asks with a button for each answer.
+- **Connect the branch** writes the card of the folder above and the call that uses the new code, also in an old folder that has no card yet, and says so when the call is missing. It is not asked when nothing has to be connected.
+- When a second connected worker no longer fits after the first was accepted, Marshal writes its connection again by itself.
+- The question before **Forget it** says all that it does. Afterwards both windows mark the parts of a conversation that engines are not told any more. Orders and reports of older work are not told to them either.
+- Kept memories that only share words with a forgotten one are still told. One that says only what you forgot is marked, with the button **Tell engines again**.
+- **Start this tree** goes on where it was when Marshal ended in the middle of it, and leaves your own files out of its commit.
+- **Change the plan** takes the next message of that conversation only, and **Plan this as a tree** plans what is on the screen.
+- Marshal does not offer by itself to study a tree that it has just made, nor a folder without code. The button for it stays on **Architecture**, where you can also leave the tree.
+- A connection that you ask the map to add stays when you change the map again. One that is left out is named with the reason.
+- Both windows show the line about a merge that no conversation ordered.
+- The permission mode does not change by itself when a message is sent again with a second model.
+- A reply that you end with **Stop and send again** is marked as stopped by you, not as cut off by closing Marshal.
 
-## Unreleased (1.1.0)
+## 1.1.0
 
-This is what the `main` branch changes. It is not released yet. There is one conversation in the browser and in the terminal, and every choice is one mouse click.
+Released 2026-12-27. A new Marshal: one conversation in the browser and in the terminal, and every choice one mouse click. Its known faults are listed under [Known issues in 1.1.0](releases/1.1.0.md#known-issues-in-110).
 
 New:
 
 - The Web window and the terminal window show the same conversations, waiting questions, workers, memories and settings.
 - Claude Code, Codex and Antigravity are reached only over ACP. Marshal installs and upgrades the ACP adapters for Claude Code and Codex itself; both require Node.js 22 or newer with npm.
 - Engine, model, effort and permission mode are chosen per conversation, under each engine's own permission mode names. A new conversation starts with the model you chose last in the project.
-- Two models can share one conversation: one leads and may change files, while the second reads and advises. A button beside Send says who gets the message. Their replies stand side by side and stay so; only a narrow window puts one below the other.
+- Two models can share one conversation: one leads and may change files, while the second reads and advises. A button beside Send says who gets the message. In a wide window their replies stand side by side while both write. Antigravity can lead, but cannot advise.
 - Permission cards show the change or the command, with the engine's reason if it gave one, and are answered with one click.
-- Messages wait in order while a reply streams. At a usage limit you can retry or stop, switch to another available engine or account, or wait if Marshal knows the next reset time.
+- Messages wait in order while a reply streams; **Send now** adds one to the reply that runs or puts it first. When an engine is silent, the page says for how long and offers **Stop and send again**. At a usage limit you can retry or stop, switch to another available engine or account, or wait if Marshal knows the next reset time.
 - Workers build in separate Git worktrees and branches; you inspect changes, run reviews and tests, send work back, or accept into your branch. Lines that name a coding tool are taken out of workers' commit messages.
-- The map of the project is drawn from real imports in Go, Python, JavaScript, TypeScript, Vue and Svelte, and a selected part can be sent straight into a conversation. A connection that only the engine named is shown as a kind of its own.
-- A project can be built as a tree of branches. In an empty folder the first request is planned as one; an old project is studied only after a click, and can be left as it is. The results of workers are then checked against the tree.
-- Marshal saves proposed memories as pending. Choose Keep to add one to project memory or Drop to discard it. You can edit, forget, export and import kept memories. What you forget is told to no engine again; earlier conversations are not passed on from then on either. What you drop is only not kept.
+- The map of the project takes its links from the imports in Go, Python, JavaScript, TypeScript, Vue and Svelte; an engine groups the files into parts. A selected part can be sent straight into a conversation. A link that an engine names and that is no import is marked as the engine's own.
+- A project can be built as a tree of branches. In a folder without code the first request is planned as one; an old project is studied only after a click, and can be left as it is. A worker's result that changes files outside its branch or reaches into a branch beside it is refused with the file named. Code outside a new branch can be connected to it or kept separate.
+- Marshal saves proposed memories as pending. Choose Keep to add one to project memory or Drop to discard it. You can edit, forget, export and import kept memories. After you forget one, no earlier conversation is passed to an engine; what was sent to a provider cannot be taken back. What you drop is only not kept.
 - Dedicated pages for Limits, Activity, Logs, This computer, Settings (including Saved copies), and Report a problem.
 - **Remove Marshal from this computer** at the end of Settings takes the program and its local reports away after one confirmation. No new work starts meanwhile.
 - `install.sh` supports `--dry-run` and no longer asks for tmux. Release archives include third-party licences.
@@ -40,9 +54,10 @@ New:
 Changed:
 
 - Projects from 1.0.x open in Manual, and 1.0.x's own files are not changed. Conversations with Claude Code, memories, planned tasks, the accepted map and some of the settings come over.
-- Closing Marshal stops running replies and workers. **Quit** in the terminal and **Close Marshal** on the Web ask once.
+- Closing Marshal stops running replies and workers. **Quit** in the terminal and **Close Marshal** on the Web ask once. There is no background Marshal in this version.
 - A project is open in one Marshal at a time. A second start in the same folder is refused with one sentence.
-- What an engine may do without asking is decided by its own permission mode.
+- What an engine may do without asking is decided by its own permission mode. Marshal has no sandbox of its own, and a worker is checked by its result.
+- Marshal keeps its records outside your project.
 
 Removed:
 
@@ -54,7 +69,7 @@ Removed:
 - The governed edition, OS sandbox, grants, secret redaction in memories, access tokens, and `sudo` blocking.
 - Gates, evidence packs, run checkpoints, and the final check.
 - External MCP server for programs outside Marshal.
-- Usage telemetry.
+- Usage telemetry. Crash reports and problem reports remain; Marshal asks before a crash report goes unless you chose “Always”.
 
 ## 1.0.8
 

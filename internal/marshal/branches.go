@@ -191,8 +191,9 @@ func (r *root) lookAtTree(change func(*standing)) {
 	if now.Offer = (architecture.StudyOffer{}); !fits { // there is no code to study
 		now.Offer, _ = r.mapped.OfferStudy()
 	}
-	if state.Held && !state.Studied && state.Choice == startOfTree { // Marshal has made it itself
-		now.Offer = architecture.StudyOffer{}
+	if state.Held && !state.Studied && state.Choice == startOfTree && now.Offer.Study != "" {
+		// Marshal has made it itself and does not ask, but only a study lets the user leave the tree
+		now.Offer.Show, now.Offer.Text = false, "Marshal keeps this project as a tree. A study compares its folders with the rules, and then you can also leave the tree."
 	}
 	if b.stop != nil {
 		now.Offer.Show = false
