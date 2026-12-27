@@ -555,7 +555,8 @@
     const send = (b, action, fields) => pressPlace(b, "tree", action, fields);
     if (!chatTree) chatTree = treeModule.mountTree($("console-tree"), false, send,
       () => goSection("architecture"), () => $("console-composer").querySelector(".cc-input")?.focus());
-    chatTree.update(state, f?.folder);
+    const conversation = f?.conversation?.kept, turn = f?.thread?.turns?.at(-1)?.kept;
+    chatTree.update(state, f?.folder, state?.CanPlan && conversation && turn ? {conversation, turn} : null);
     const slot = $("console-map").querySelector(".tree-slot");
     if (slot !== mapSlot) {
       mapSlot = slot;
@@ -1160,7 +1161,8 @@
         if (place === "install" && action === "uninstall") closed(true);
         return r.d;
       }
-      if ((place === "tree" || action === "joinbranch" || action === "undojoin") && r.d?.text) return r.d;
+      const onCard = (action === "joinbranch" || action === "undojoin") && $("console-waits").contains(button);
+      if ((place === "tree" || onCard) && r.d?.text) return r.d;
       if (!r.d?.state) feedback("bad", r.d?.text || "Marshal is not answering.");
       return r.d?.state ? r.d : null;
     }, function () { feedback("bad", "Marshal is not answering."); return null; }).finally(function () { if (button) button.disabled = false; });

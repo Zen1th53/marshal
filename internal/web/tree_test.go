@@ -138,8 +138,23 @@ func TestTreeCards(t *testing.T) {
 	if !b.run(`document.activeElement === document.querySelector(".cc-input")`).ToBoolean() {
 		t.Fatal("no way back to the conversation")
 	}
-	show(web.TreeState{CanPlan: true}, "Plan this as a tree")
-	click("chatTree", "Plan this as a tree", "plan")
+	version++
+	updates <- web.TreeState{Version: version, CanPlan: true}
+	p.shows("places.tree.Version", version)
+	feed()
+	if strings.Contains(b.run("chatTree.textContent").String(), "Plan this as a tree") {
+		t.Error("offered to plan an empty conversation")
+	}
+	p.tell(fields{"action": "resume", "target": "kept-1"})
+	p.shows("thread.turns.0.prompt", "Old words")
+	feed()
+	if strings.Count(b.run("chatTree.textContent").String(), "Plan this as a tree") != 1 {
+		t.Fatal("expected one planning choice")
+	}
+	if a := click("chatTree", "Plan this as a tree", "plan"); a.Conversation != "kept-1" || a.Turn != "1" {
+		t.Errorf("wrong planning target %+v", a)
+	}
+	p.says(p.do("tree", "plan", fields{"version": version}), "refused")
 	show(web.TreeState{Plan: &web.TreePlan{Text: "Shop\norders: Takes orders.", Start: "Start this tree", Change: "Change the plan"}}, "Takes orders.")
 	click("chatTree", "Start this tree", "start")
 	b.says("chatTree.textContent", "There is a folder orders already.")
@@ -166,6 +181,11 @@ func TestTreeCards(t *testing.T) {
 }
 
 func TestTreeResultCard(t *testing.T) {
+	t.Run("wide", func(t *testing.T) { treeResultCard(t, false) })
+	t.Run("phone", func(t *testing.T) { treeResultCard(t, true) })
+}
+
+func treeResultCard(t *testing.T, phone bool) {
 	n := newOutside().needs()
 	const first = "cart/a.go, line 3: cart points sideways to orders/pay. Only orders may use orders/pay."
 	joined := make(chan bool, 2)
@@ -183,9 +203,17 @@ func TestTreeResultCard(t *testing.T) {
 	_, p := openWith(t, n)
 	p.shows("places.work.loaded", true)
 	b := newBrowser(t)
+	if phone {
+		p.tell(fields{"action": "resume", "target": "kept-1"})
+		p.shows("thread.turns.0.prompt", "Old words")
+		b.run(`matchMedia = q => ({matches: q.includes("719"), addEventListener() {}, removeEventListener() {}})`)
+	}
 	feed := b.whole(p)
 	feed()
 	b.run(`globalThis.cards=document.querySelector("#console-waits")`)
+	if b.run(`cards.querySelector("ul").hidden`).ToBoolean() {
+		t.Error("the phone hides the findings and connection choices")
+	}
 	text := b.says("cards.textContent", first, "scripts only", "Not checked", "Could not check the file.", "main.js")
 	if strings.Count(text, "Connect the branch") != 1 || strings.Count(text, "Keep separate") != 1 {
 		t.Error("the refused sideways import offers a connection")
@@ -266,12 +294,17 @@ func TestAcceptWaitsForConnection(t *testing.T) {
 func TestTaskConnection(t *testing.T) {
 	n := newOutside().needs()
 	var choice kept[string]
+	var stale kept[bool]
+	const why = "This choice has changed."
 	n.Work.Runs = func() ([]web.Run, error) {
 		c := choice.get()
 		return []web.Run{{ID: "counter", Task: web.Task{Title: "Screens"}, State: web.RunFinished, Decision: "shown" + c, JoinID: "link", Join: "main.js calls the counter", CanUndoJoin: c != "", Joining: c == "connecting"}}, nil
 	}
 	n.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
 	n.Work.JoinBranch = func(_ context.Context, id, join, decision string, on bool) error {
+		if stale.get() {
+			return errors.New(why)
+		}
 		if id == "counter" && join == "link" && decision == "shown" {
 			if on {
 				choice.set("connecting")
@@ -282,6 +315,9 @@ func TestTaskConnection(t *testing.T) {
 		return nil
 	}
 	n.Work.UndoJoin = func(_ context.Context, id, decision string) error {
+		if stale.get() {
+			return errors.New(why)
+		}
 		if id == "counter" && decision == "shown"+choice.get() {
 			choice.set("")
 		}
@@ -296,6 +332,10 @@ func TestTaskConnection(t *testing.T) {
 		if strings.Contains(b.says("tasks.textContent", "main.js calls the counter", step[0]), "Accept") {
 			t.Fatal("early acceptance")
 		}
+		stale.set(true)
+		b.run(`press(tasks,"` + step[0] + `")`)
+		b.says(`document.querySelector("#console-feedback").textContent`, why)
+		stale.set(false)
 		b.run(`press(tasks,"` + step[0] + `")`)
 		p.shows("places.work.runs.0.decision", "shown"+step[1])
 		draw()
@@ -304,11 +344,17 @@ func TestTaskConnection(t *testing.T) {
 }
 
 func TestTreeRepair(t *testing.T) {
+	for _, state := range []string{web.RunFailed, web.RunStopped} {
+		t.Run(state, func(t *testing.T) { treeRepair(t, state) })
+	}
+}
+
+func treeRepair(t *testing.T, state string) {
 	var decision kept[string]
 	decision.set("old")
 	n := newOutside().needs()
 	n.Work.Runs = func() ([]web.Run, error) {
-		return []web.Run{{ID: "r", Decision: decision.get(), Join: "Connect it?", JoinID: "link", State: web.RunFailed, Engine: "codex", Task: web.Task{Title: "Shop"}, Tree: &web.TreeCheck{Refused: true, First: "shop/a.go, line 1 points sideways.", Findings: []web.TreeFinding{{Text: "shop/a.go, line 1 points sideways."}, {Text: "shop/b.go, line 3 skips its parent."}}}}}, nil
+		return []web.Run{{ID: "r", Decision: decision.get(), Join: "Connect it?", JoinID: "link", State: state, Engine: "codex", Task: web.Task{Title: "Shop"}, Tree: &web.TreeCheck{Refused: true, First: "shop/a.go, line 1 points sideways.", Findings: []web.TreeFinding{{Text: "shop/a.go, line 1 points sideways."}, {Text: "shop/b.go, line 3 skips its parent."}}}}}, nil
 	}
 	notes := make(chan string, 1)
 	n.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
@@ -321,9 +367,7 @@ func TestTreeRepair(t *testing.T) {
 		return out
 	}
 	_, p := openWith(t, n)
-	p.shows("places.work.runs.0.decision", "old")
-	decision.set("shown")
-	board := p.shows("places.work.runs.0.decision", "shown")
+	board := p.shows("places.work.runs.0.decision", "old")
 	b, draw := drawn(t, p)
 	draw()
 	const label = "Fix again"
@@ -336,9 +380,17 @@ func TestTreeRepair(t *testing.T) {
 		t.Fatal("unrelated connection")
 	}
 	tasks.run(`press(slot, "Fix again")`)
-	tasks.last(`"decision":"shown"`, `"text":""`)
+	tasks.last(`"decision":"old"`, `"text":""`)
+	tasks.run(`slot.querySelector(".tree-note-input").value="Keep the docs"`)
+	b.run(`document.querySelector("#console-waits .tree-note-input").value="Keep the tests"`)
+	decision.set("shown")
+	board = p.shows("places.work.runs.0.decision", "shown")
+	draw()
+	tasks.js.Set("places", board["places"])
+	tasks.run(`show(places); press(slot, "Fix again")`)
+	tasks.last(`"decision":"shown"`, `"text":"Keep the docs"`)
 	p.says(p.do("work", "fixtree", fields{"id": "r", "decision": "old"}), "refused")
-	b.run(`document.querySelector("#console-waits .tree-note-input").value="Keep the tests"; press(document.querySelector("#console-waits"),"Fix again")`)
+	b.run(`press(document.querySelector("#console-waits"),"Fix again")`)
 	p.waitFor("repair", func() bool { return len(notes) > 0 })
 	if note := <-notes; note != "r shown shop/a.go, line 1 points sideways.\nshop/b.go, line 3 skips its parent.\n\nKeep the tests" {
 		t.Error(note)

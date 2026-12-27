@@ -5,8 +5,8 @@ import {sectionDraft, make, press} from "./console-places.js";
 export function mountTree(slot, map, send, open, focus) {
   let key, grow, progress, changing;
   const hint = make("p", "tree-note", "Your next message below changes the plan.", {role: "status"});
-  function update(state, folder) {
-    const next = JSON.stringify([folder, state?.Running ? {...state, Version: undefined, Progress: undefined} : state?.Version]);
+  function update(state, folder, message) {
+    const next = JSON.stringify([folder, message, state?.Running ? {...state, Version: undefined, Progress: undefined} : state?.Version]);
     if (next === key) {
       if (progress && progress.textContent !== state.Progress) progress.textContent = state.Progress;
       return;
@@ -117,7 +117,7 @@ export function mountTree(slot, map, send, open, focus) {
         if (!state.Stale) buttons.append(press("Open the map", open, "quiet"));
       }
     }
-    if (!map && state.CanPlan && !plan && !branch && !q && !state.Running) action(row(), "Plan this as a tree", "plan");
+    if (!map && message && state.CanPlan && !plan && !branch && !q && !state.Running) action(row(), "Plan this as a tree", "plan", message);
     if (!map && plan && !state.Running) {
       line(plan.Text);
       const buttons = row();

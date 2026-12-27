@@ -73,6 +73,7 @@ type Action struct {
 	Version, Revision                   int
 	Kind, Question, Choice, Words, Part string
 	Engine, Model, Effort               string
+	Conversation, Turn                  string // saved message shown when planning
 }
 
 type Page struct {
@@ -171,7 +172,7 @@ func (s State) offers(a Action) bool {
 	}
 	switch a.Kind {
 	case "plan":
-		return s.CanPlan && s.Plan == nil && s.Suggestion == nil && s.Question == nil
+		return a.Conversation != "" && a.Turn != "" && s.CanPlan && s.Plan == nil && s.Suggestion == nil && s.Question == nil
 	case "study":
 		return s.Offer.Study != "" || s.Study != nil
 	case "later":

@@ -1,7 +1,7 @@
 // What waits for the user in other places stands here together, first what holds
 // an engine up. Work and memory decisions can be made on their cards.
 import "./console-ask.js";
-import {make, press, rows, plural, ago, choices} from "./console-places.js";
+import {make, press, repairNotes, rows, plural, ago, choices} from "./console-places.js";
 import {engineName, modelName, levelName} from "./console-engines.js";
 
 const buttons = {chat: "Open the conversation", tasks: "Open in Tasks", architecture: "Open Architecture", memory: "Open Memory"};
@@ -58,7 +58,7 @@ function worker(words, w) {
 
 // The actions use the same run and fields as Tasks, including the review and
 // the reason an earlier Accept could not finish.
-function result(words, w) {
+function result(words, w, repairNote) {
   const {run, can} = w, actions = [];
   if (!run) return actions;
   if (run.dropped) words.append(make("span", "", "Rewrites or removes your lines in " + plural(run.dropped, "file") + "."));
@@ -99,7 +99,7 @@ function result(words, w) {
   if (run.conflict?.length) words.append(make("span", "", "Conflicts in " + run.conflict.join(", ")));
   const broken = tree?.Refused && run.yours && !run.joining && !run.cut && !run.held;
   if (broken && can.fixtree) {
-    const note = make("input", "tree-note-input", null, {placeholder: "Optional note for the worker", "aria-label": "Optional note for the worker"});
+    const note = repairNote(run.id);
     words.append(note);
     add("Fix again", "fixtree", {get text() { return note.value; }});
   }
@@ -147,7 +147,7 @@ export function mountWaits(slot, open, choose) {
   const title = make("h2"), list = make("ul"), more = press("", () => { all = !all; paint(); }, "cv-act quiet");
   // A conversation needs its room: beside it the list scrolls inside itself (see the
   // styles). Over the card of a question, which is answered first, it is one line until
-  // it is opened; on a phone too, unless something in it holds a worker up.
+  // it is opened. Tree findings and connection choices always stay in reach.
   const fold = press("", () => { shown = !shown; paint(); }, "cv-act quiet cw-fold"), phone = matchMedia("(max-width:719px)");
   box.append(title, fold, list, more);
   let waits = [], all = false, shown = false, lead = "", talking = false, card = false, folded = false, now = 0;
@@ -160,8 +160,10 @@ export function mountWaits(slot, open, choose) {
     title.textContent = [asks && plural(asks, "question waits", "questions wait") + (away ? " in another place" : " for your answer"), rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     // The heading of the page says the same already.
     title.hidden = !(asks && rest) && /(in another place|in other places|for your answer|for your word)\.$/.test(lead);
-    const compact = phone.matches && talking && !card && asks > 0 && waits.length > 1;
-    const folds = talking && (phone.matches ? card || !asks : card && !waits.some(w => w.run?.tree || w.run?.join)), what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (!asks ? " for your word" : away ? " in another place" : " for you");
+    const decision = waits.some(w => w.run?.tree || w.run?.join);
+    const compact = !decision && phone.matches && talking && !card && asks > 0 && waits.length > 1;
+    const folds = !decision && talking && (card || phone.matches && !asks);
+    const what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (!asks ? " for your word" : away ? " in another place" : " for you");
     if (folds !== folded) [folded, shown] = [folds, false];
     if (folds) title.hidden = true; // the button says it
     fold.hidden = !folds;
@@ -170,13 +172,14 @@ export function mountWaits(slot, open, choose) {
     list.hidden = folds && !shown;
     const limit = compact ? 1 : talking ? waits.length : Math.max(few, asks);
     // Folding a worker must preserve the choices made on its start card.
+    const repairNote = repairNotes(list);
     rows(list, all || talking ? waits : waits.slice(0, limit), w => JSON.stringify(w), w => {
       const li = make("li"), words = make("div"), name = make("b", "", w.name || "Without a title");
       words.append(name);
       const asked = !w.start && make("span", "", consoleAsk.brief(w.text));
       const selected = w.start && worker(words, w);
       if (!w.start && !w.run?.tree?.Refused && !w.run?.join) words.append(asked);
-      const answers = w.choices || result(words, w);
+      const answers = w.choices || result(words, w, repairNote);
       const called = ": " + (w.name || "Without a title"), here = choose && answers.length;
       if (w.choices?.length && !w.start) {
         if (w.replaces) asked.textContent += " It takes the place of “" + w.replaces + "”.";
