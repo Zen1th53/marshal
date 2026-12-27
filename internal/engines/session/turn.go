@@ -36,6 +36,8 @@ type Event struct {
 	Text    string
 	On      bool // the engine is thinking
 	ID      string
+	Command string
+	Code    *int
 	State   string        // of an activity: Started, Done or Broken
 	Took    time.Duration // of an activity that has ended; 0 is not known
 	Helper  bool          // the activity is a helper that the engine gave work to
@@ -47,6 +49,7 @@ type Event struct {
 	// Declined is of a Broken activity: it did not go wrong, but got a no from the user, from
 	// Marshal, or from the mode in which the engine only reads.
 	Declined  bool
+	About     string
 	Reason    string // why the engine asks, in its own words; see tool.reason
 	Plan      string // the plan that the question is about, as Markdown
 	Form      bool   // a question asking for information
