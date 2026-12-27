@@ -537,6 +537,10 @@ func TestReviewEndsDuringConnection(t *testing.T) {
 	playConnection(t, "src/catalog", "src/main.go", "display catalog.List", "M")
 }
 
+func TestConnectImportedFunction(t *testing.T) {
+	playConnection(t, "site/discount", "site/label.ts", "apply the discount", "M")
+}
+
 func TestConnectCards(t *testing.T) {
 	t.Run("root", func(t *testing.T) {
 		playConnection(t, "src", "src/node.json", `add "imports": ["catalog"] to the root card`, "M")
@@ -555,6 +559,9 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 		content = "basket and orders"
 	}
 	switch path {
+	case "site/label.ts":
+		content = `import { off } from "./discount/index.js";
+export const label = off(3);`
 	case "src/node.json":
 		content = `{"imports":["catalog"]}`
 	case "site/node.json":
@@ -698,6 +705,15 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 				return "final", "", 0
 			}
 		case "show":
+			if path == "site/label.ts" {
+				if strings.HasSuffix(args[1], "site/node.json") {
+					return `{"children":["discount"]}`, "", 0
+				}
+				if args[1] == "prepared:"+path || args[1] == "final:"+path {
+					return content, "", 0
+				}
+				return "export const label = 3;", "", 0
+			}
 			if strings.HasSuffix(args[1], "site/main.js") {
 				if strings.HasPrefix(args[1], "prepared:") || strings.HasPrefix(args[1], "final:") {
 					return "register(give_discount_ten)", "", 0
