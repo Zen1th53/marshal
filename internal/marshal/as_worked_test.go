@@ -13,6 +13,13 @@ import (
 // playing is trees.play with some of its lines changed, for the project that is open.
 func (w *wood) playing(changes ...string) {
 	w.Helper()
+	w.nextPlay(changes...)
+	w.restart()
+}
+
+// nextPlay is playing for the engines that are started from now on.
+func (w *wood) nextPlay(changes ...string) {
+	w.Helper()
 	plain, err := os.ReadFile("trees.play")
 	if err != nil {
 		w.Fatal(err)
@@ -29,7 +36,6 @@ func (w *wood) playing(changes ...string) {
 		w.Fatal(err)
 	}
 	w.Setenv("MARSHAL_PLAYED_ENGINE", script)
-	w.restart()
 }
 
 // What a worker asks for and what cannot make its code run is no wish to be connected: "none

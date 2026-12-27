@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
@@ -42,6 +43,16 @@ func (r *root) protocolOfLead() string {
 	}
 	state, _ := r.mapped.Tree() // an order that needs the tree says itself why it cannot be read
 	return state.LeadProtocol()
+}
+
+// ownBranch tells a worker what is its own, in the words of the tree's protocol. The rule stands
+// in its order already.
+func (r *root) ownBranch(folder, card string, files []string) string {
+	state, err := r.mapped.Tree()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.Replace(state.BranchProtocol(folder, card, files), state.Rule, "", 1))
 }
 
 // withOwnBranch puts before the rule of the tree in an order where the branch of its agent is. The
@@ -109,7 +120,12 @@ func (r *root) checkTree(ctx context.Context, c work.TreeChange) (unclear string
 			return "", plainly(err)
 		}
 	}
-	found, err := r.mapped.CheckWork(ctx, architecture.TreeChange{Folder: c.Scope.Folder, Named: c.OrderedFiles, Base: c.Base, Result: c.Result, BeforeJoin: c.BeforeJoin})
+	change := architecture.TreeChange{Folder: c.Scope.Folder, Named: c.OrderedFiles, Base: c.Base, Result: c.Result, BeforeJoin: c.BeforeJoin}
+	found, err := r.mapped.CheckWork(ctx, change)
+	if inside := filesInNamed(found, c.OrderedFiles); err == nil && len(inside) > 0 {
+		change.Named = append(inside, c.OrderedFiles...)
+		found, err = r.mapped.CheckWork(ctx, change)
+	}
 	if err != nil {
 		return "", errors.New("The changes could not be held against the project's tree. " + sentence(err.Error()))
 	}
@@ -120,8 +136,11 @@ func (r *root) checkTree(ctx context.Context, c work.TreeChange) (unclear string
 		}),
 		Breaks: slices.DeleteFunc(slices.Clone(found.Findings), func(f architecture.TreeFinding) bool { return f.Existing || f.Unknown })}
 	data, err := json.Marshal(kept)
-	if err == nil {
-		err = r.opened.Put(project.Record{Kind: checkKind, Key: cmp.Or(run, c.Result), Bytes: data, Time: time.Now()})
+	// A merge that was cut off is finished at the next start, where only its result is known.
+	for _, key := range slices.Compact([]string{cmp.Or(run, c.Result), c.Result}) {
+		if err == nil {
+			err = r.opened.Put(project.Record{Kind: checkKind, Key: key, Bytes: data, Time: time.Now()})
+		}
 	}
 	if err != nil {
 		return "", errors.New("The check of this work could not be saved.")
@@ -133,6 +152,19 @@ func (r *root) checkTree(ctx context.Context, c work.TreeChange) (unclear string
 		return sentence(found.First), nil
 	}
 	return "", nil
+}
+
+// filesInNamed are the files with a finding that lie in a folder which the order names, such as
+// docs/. The check knows single files only.
+func filesInNamed(found architecture.TreeCheck, named []string) (files []string) {
+	for _, f := range found.Findings {
+		if !slices.Contains(files, f.File) && !slices.Contains(named, f.File) && slices.ContainsFunc(named, func(name string) bool {
+			return strings.HasSuffix(name, "/") && strings.HasPrefix(f.File, name)
+		}) {
+			files = append(files, f.File)
+		}
+	}
+	return files
 }
 
 // notOfWork takes out of what is new in a check what the work of this branch did not do. An old
@@ -210,6 +242,9 @@ func (r *root) checkOf(k work.Run) *keptCheck {
 		}
 		return nil
 	}
+	if k.State == work.RunAccepted && k.Newer != "" { // another one that went on from it was merged, and has its own
+		return nil
+	}
 	c := r.checkFor(k.Breaks, k.ID, k.Commit)
 	if c == nil && len(k.Breaks) > 0 {
 		c = &keptCheck{Refused: true, First: k.Breaks[0].String(), Findings: convert(k.Breaks, func(b work.TreeBreak) checkFinding { return checkFinding{Text: b.String()} })}
@@ -258,24 +293,57 @@ func (r *root) fixAgain(ctx context.Context, run, decision, note string) <-chan 
 
 // fixBeside is fixAgain for a window that does not follow it. An error says why it did not begin.
 func (r *root) fixBeside(run, decision, words string) error {
-	first := make(chan work.Event, 1)
+	begins := newBeginning()
 	r.beside.Go(func() {
 		for e := range r.fixAgain(r.untilClosed(r.life), run, decision, words) {
 			if e.Job != "" {
 				r.begun.add(e.Job)
 			}
-			select {
-			case first <- e:
-			default:
+			if !begins.hears(e) && e.Kind == work.Failed && e.Job == "" {
+				r.sayOfRun(run, "The work"+named(r.titleOf(run))+" was not sent back. "+sentence(e.Text))
 			}
 		}
 	})
+	return begins.wait()
+}
+
+// beginning lets a click wait a moment for the first word of a job, so that a refusal stands
+// beside the button. What is refused later is told like any other end.
+type beginning struct {
+	mu    sync.Mutex
+	gone  bool
+	first chan work.Event
+}
+
+func newBeginning() *beginning { return &beginning{first: make(chan work.Event, 1)} }
+
+// hears says whether whoever clicked still learns of this event.
+func (b *beginning) hears(e work.Event) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.gone {
+		return false
+	}
+	b.gone = true
+	b.first <- e
+	return true
+}
+
+func (b *beginning) wait() error {
+	var e work.Event
 	select {
-	case e := <-first:
-		if e.Kind == work.Failed && e.Job == "" {
-			return errors.New(e.Text)
-		}
+	case e = <-b.first:
 	case <-time.After(time.Second): // the engine is being opened
+		b.mu.Lock()
+		b.gone = true
+		b.mu.Unlock()
+		select {
+		case e = <-b.first:
+		default:
+		}
+	}
+	if e.Kind == work.Failed && e.Job == "" {
+		return errors.New(e.Text)
 	}
 	return nil
 }
@@ -293,7 +361,10 @@ func (r *root) keepBreaks(ctx context.Context, c work.TreeChange, broken work.Tr
 		if err != nil {
 			return err
 		}
-		if err = r.mapped.RecordAccepted(m.Revision, m.Digest, kept.Breaks); !errors.Is(err, architecture.ErrMapChanged) || try == 3 {
+		fresh := slices.DeleteFunc(slices.Clone(kept.Breaks), func(f architecture.TreeFinding) bool { // a merge that was cut off may have written them
+			return slices.ContainsFunc(m.AcceptedBreaks, func(b architecture.AcceptedBreak) bool { return b.TreeFinding == f })
+		})
+		if err = r.mapped.RecordAccepted(m.Revision, m.Digest, fresh); !errors.Is(err, architecture.ErrMapChanged) || try == 3 {
 			return err
 		}
 	}

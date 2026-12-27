@@ -2,9 +2,14 @@ package marshal
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
+	"os"
+	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,13 +31,46 @@ const planAbout = "Shows the user a card with the first folders of this new proj
 
 const planAnswer = "Marshal plans it as soon as your reply is over, and shows the card with the buttons Start this tree and Change the plan. End your reply now. Write no files for this order before the user has chosen."
 
-// treeCanBePlanned says whether the project has nothing in it yet.
+// treeCanBePlanned says whether a first tree fits here: the project is no tree and has nothing in
+// it but notes and documents. The architecture branch looks again, and more closely, before it
+// plans and before it writes.
 func (r *root) treeCanBePlanned() (bool, error) {
 	if r.mapped == nil {
 		return false, nil
 	}
 	state, err := r.mapped.Tree()
-	return state.Empty, err
+	if err != nil || state.Held || state.Empty {
+		return err == nil && state.Empty, err
+	}
+	return onlyDocuments(r.files()), nil
+}
+
+func (r *root) files() fs.FS { return os.DirFS(r.opened.Folder) }
+
+var documents = []string{"", ".md", ".txt", ".rst", ".adoc", ".pdf", ".doc", ".docx", ".odt", ".rtf", ".pages", ".xls", ".xlsx", ".ods", ".csv", ".ppt", ".pptx",
+	".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".fig", ".sketch", ".drawio"}
+
+var noDocuments = []string{"makefile", "dockerfile", "gemfile", "rakefile", "procfile", "justfile", "vagrantfile", "jenkinsfile"}
+
+// onlyDocuments stops at the first other file, and gives up on a folder with very many.
+func onlyDocuments(folder fs.FS) bool {
+	seen := 0
+	return fs.WalkDir(folder, ".", func(name string, d fs.DirEntry, err error) error {
+		if seen++; err != nil || seen > 2000 {
+			return cmp.Or(err, errors.New("too many files"))
+		}
+		if name != "." && strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		lower := strings.ToLower(d.Name())
+		if !d.IsDir() && (!d.Type().IsRegular() || !slices.Contains(documents, path.Ext(lower)) || slices.Contains(noDocuments, lower)) {
+			return errors.New("not a document")
+		}
+		return nil
+	}) == nil
 }
 
 // servePlan answers the engine until in ends. One message of the protocol stands in each line.

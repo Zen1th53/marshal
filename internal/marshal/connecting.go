@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/work"
@@ -50,21 +49,14 @@ func (r *root) joinBranch(run, decision, shown string, connect bool) error {
 	if !connect {
 		return r.work.AnswerJoin(run, decision, false)
 	}
-	first := make(chan work.Event, 1)
-	r.beside.Go(func() { r.connect(run, decision, first) })
-	select {
-	case e := <-first:
-		if e.Kind == work.Failed && e.Job == "" { // it did not begin
-			return errors.New(e.Text)
-		}
-	case <-time.After(time.Second): // the engine is being opened
-	}
-	return nil
+	begins := newBeginning()
+	r.beside.Go(func() { r.connect(run, decision, begins) })
+	return begins.wait()
 }
 
 // connect lets an engine write the connection. It is a job of its own, which does not end with
 // a page, and both windows are told how it ended.
-func (r *root) connect(run, decision string, first chan<- work.Event) {
+func (r *root) connect(run, decision string, begins *beginning) {
 	title := r.titleOf(run)
 	what := "The branch" + named(title)
 	began := false
@@ -78,14 +70,14 @@ func (r *root) connect(run, decision string, first chan<- work.Event) {
 			}
 			r.begun.add(e.Job)
 		}
-		select {
-		case first <- e:
-		default:
-		}
+		heard := begins.hears(e)
 		switch {
-		case e.Job == "" || e.Closed:
+		case e.Closed || e.Job == "" && heard:
 		case e.Kind == work.Failed:
 			r.sayOfRun(run, what+" was not connected. "+sentence(e.Text))
+		case e.Job == "":
+		case e.Kind == work.Finished && !e.Stopped && len(r.savedRun(run).Breaks) > 0:
+			r.sayOfRun(run, "The connection of"+named(title)+" still breaks a rule of the tree. Choose on its card.")
 		case e.Kind == work.Finished && !e.Stopped:
 			r.sayOfRun(run, what+" is connected. Look at the changes, then accept the work.")
 		}

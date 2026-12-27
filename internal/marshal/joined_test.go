@@ -310,7 +310,7 @@ func TestNoOrderDuringARemoval(t *testing.T) {
 				"another removal":   window.Install.Uninstall(),
 				"another folder":    window.Install.OpenFolder(t.Context(), t.TempDir()),
 				"another branch":    window.Work.Bring(t.Context(), "any"),
-				"a new tree":        window.Tree.Start(t.Context()),
+				"a new tree":        window.Tree.Start(t.Context(), 0),
 				"a new branch":      window.Tree.Grow(t.Context(), "orders", "Take orders"),
 			} {
 				if err == nil || !strings.HasPrefix(err.Error(), why) {

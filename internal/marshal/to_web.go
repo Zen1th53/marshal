@@ -88,7 +88,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 	}
 	needs := web.ConversationNeeds{
 		Send: func(ctx context.Context, m web.Message) <-chan web.Event {
-			said := fromWebMessage(m)
+			said := r.fromPage(fromWebMessage(m))
 			return r.withSilence(context.Background(), relay(r.withFunctions(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said))), one))
 		},
 		Uploads:    r.uploads,
@@ -97,14 +97,14 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		AnswerWith: r.conversation.AnswerWith,
 		StopTurn:   func(id, turn string) error { return r.stopReply(id, turn, "") },
 		Queue: &web.Queue{
-			Add: func(m web.Message) error { return r.queue(fromWebMessage(m)) },
+			Add: func(m web.Message) error { return r.queue(r.fromPage(fromWebMessage(m))) },
 			List: func(id string) ([]web.Queued, error) {
 				all, err := r.waitingIn(id)
 				return convert(all, func(w conversation.Waiting) web.Queued {
 					return web.Queued{ID: w.ID, Text: w.Text, Files: convert(w.Files, toWebFile), Held: w.Held, About: w.AboutName, Who: toWebWho[w.Who]}
 				}), err
 			},
-			Edit:    r.conversation.EditWaiting,
+			Edit:    r.editWaiting,
 			Move:    r.conversation.MoveWaiting,
 			Remove:  r.conversation.RemoveWaiting,
 			GoOn:    r.goOn,

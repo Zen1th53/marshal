@@ -301,6 +301,96 @@ func TestOrderedFilesBelongToTheWork(t *testing.T) {
 	}
 }
 
+// A folder that the order names belongs to the work with all that is in it; what reaches sideways
+// there is still a break.
+func TestOrderedFolderBelongsToTheWork(t *testing.T) {
+	w := keptAsTree(t)
+	w.playing("  edit: lists/goods.js\n    | export const goods = ['apple']\n", "  edit: docs/goods/apple.md\n    | Apples.\n")
+	order := w.at("screens")
+	order["action"], order["words"] = "order", "Put the goods in screens/goods.js, and describe them in docs/"
+	if got := w.p.ask("/api/do", order); got["status"] != "done" {
+		t.Fatalf("%v", got)
+	}
+	k := w.run("the work", "goods", finished)
+	if n := w.heard.sentTimes("Fix these tree violations"); n != 0 || k.Tree != nil && k.Tree.Refused {
+		t.Fatalf("sent back %d times: %+v", n, k.Tree)
+	}
+	if why := w.accept(k); why != "" || !w.has("docs/goods/apple.md") {
+		t.Fatalf("not merged: %q", why)
+	}
+}
+
+// "Fix again" is a run of its own. When it is accepted with a break, the map names that break once,
+// and not also those of the tries before, which nobody accepted. A merge that was cut off is
+// finished without knowing its run, and writes nothing twice.
+func TestOneAcceptedBreakIsNamedOnce(t *testing.T) {
+	w := keptAsTree(t)
+	w.basket()
+	first := w.broken()
+	if why := w.decides(first, "fixtree", map[string]any{"text": "Once more"}); why != "" {
+		t.Fatal(why)
+	}
+	var k web.Run
+	soonTrue(t, "the second try", func() bool {
+		all, _ := w.r.needsOfWeb().Work.Runs()
+		at := slices.IndexFunc(all, func(o web.Run) bool { return o.ID != first.ID && finished(o) && o.Tree != nil && o.Tree.Refused })
+		if at >= 0 {
+			k = all[at]
+		}
+		return at >= 0
+	})
+	if why := w.accept(k); why != "" {
+		t.Fatal(why)
+	}
+	named := func() (n int) {
+		all, _ := w.r.needsOfWeb().Work.Runs()
+		for _, o := range all {
+			if o.State == web.RunAccepted && o.Tree != nil && o.Tree.Refused {
+				n++
+			}
+		}
+		return n
+	}
+	soonTrue(t, "the merged work", func() bool { return named() > 0 })
+	saved := w.r.savedRun(k.ID)
+	if err := w.r.keepBreaks(t.Context(), work.TreeChange{Result: saved.Commit}, saved.Breaks); err != nil {
+		t.Errorf("finished after an end: %v", err)
+	}
+	if m, err := w.r.mapped.Map(); err != nil || len(m.AcceptedBreaks) != 1 || named() != 1 {
+		t.Errorf("%d on the page, on the map %+v %v", named(), m.AcceptedBreaks, err)
+	}
+}
+
+// A connection that breaks a rule is not told as one that only waits to be accepted.
+func TestBrokenConnectionIsNotCalledConnected(t *testing.T) {
+	w, _ := withCounter(t)
+	w.playing("    | import * as screens from './screens/counter.js'\n", "    | import * as screens from './screens/counter.js'\n    | import './lists/old/kept.js'\n")
+	k := w.run("the work", "counter", asksAgain)
+	if why := w.connects(k, true); why != "" {
+		t.Fatal(why)
+	}
+	w.later("the broken connection", "counter", func(k web.Run) bool { return finished(k) && k.Tree != nil && k.Tree.Refused })
+	soonTrue(t, "what is said of it", func() bool { return w.r.before.textOf("run/"+k.ID) != "" })
+	if said := w.r.before.textOf("run/" + k.ID); !strings.Contains(said, "still breaks a rule of the tree") {
+		t.Fatalf("%q", said)
+	}
+}
+
+// A click waits a moment for its refusal. One that comes later is told in both windows.
+func TestLateRefusalIsTold(t *testing.T) {
+	begins := newBeginning()
+	if begins.hears(work.Event{Kind: work.Failed, Text: "No."}); begins.wait() == nil {
+		t.Error("an early refusal does not stand beside the button")
+	}
+	begins = newBeginning()
+	if err := begins.wait(); err != nil {
+		t.Fatal(err)
+	}
+	if begins.hears(work.Event{Kind: work.Failed, Text: "No."}) {
+		t.Error("a late refusal is taken for one that somebody has seen")
+	}
+}
+
 // Every agent that is hired is told the rules of the tree and its own branch: who builds, who
 // connects, who reviews, who plans.
 func TestEveryAgentIsToldTheProtocol(t *testing.T) {
@@ -318,7 +408,7 @@ func TestEveryAgentIsToldTheProtocol(t *testing.T) {
 		}
 	}
 	for who, own := range map[string][]string{
-		"The task:":                             {"screens", "Your folder is"},
+		"The task:":                             {`Your folder is "screens"`, `Your card is "screens/node.json"`, "Extra files named in the order"},
 		"Order for context only:":               {"Connect the branch at screens"},
 		"You review the work of somebody else.": {"Read the branch card in screens"},
 		"You plan work.":                        {`Your folder is "."`, `Your card is "node.json"`},
@@ -335,6 +425,9 @@ func TestEveryAgentIsToldTheProtocol(t *testing.T) {
 			if !strings.Contains(order, want) {
 				t.Errorf("%s: no %q in %s", who, want, order)
 			}
+		}
+		if n := strings.Count(order, "This tree begins in"); n != 1 {
+			t.Errorf("%s: the rules stand there %d times: %s", who, n, order)
 		}
 	}
 }

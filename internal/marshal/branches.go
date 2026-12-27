@@ -35,8 +35,8 @@ type branches struct {
 	stop     context.CancelFunc // of the study or the first plan that runs, or nil
 	runs     string             // which of the two
 	fresh    bool               // the study is shown in the conversation, not only in Architecture
-	changing bool               // the next message changes the plan of the first tree
-	toPlan   string             // the message that the user wants planned as a first tree
+	wants    []planWant         // messages that go to the plan of the first tree
+	onPage   bool               // the next message from the page changes that plan
 	planned  string             // the conversation whose last message went to the plan
 	orderer  string             // the conversation whose engine ordered work last
 	asks     map[string]chan string
@@ -47,6 +47,8 @@ type branches struct {
 // restart.
 type standing struct {
 	Version          int
+	PlanSince        int // the version since which the plan is as it is
+	StudySince       int // and the proposal of the study, with what was chosen
 	Offer            architecture.StudyOffer
 	Progress         string
 	Failure          string
@@ -54,7 +56,7 @@ type standing struct {
 	StaleRun         string // the run whose chosen place changed, until the user chooses it again
 	Held             bool
 	Choice           string
-	CanPlan          bool // a first tree can be planned
+	CanPlan          bool // a first tree can be planned, see treeCanBePlanned
 	Said             bool // and the user has said something that it can be planned for
 	Question         *architecture.Question
 	Study            *architecture.Study
@@ -68,6 +70,7 @@ type standing struct {
 const (
 	treeKind   = "tree"
 	treeFirst  = "first"      // firstWork
+	treePassed = "passed"     // the text of a plan that the user has put off for the code that came meanwhile
 	treeWish   = "wish"       // planWish
 	treeGrows  = "grows"      // growing
 	treeCommit = "commit"     // uncommitted
@@ -78,8 +81,9 @@ const (
 // firstWork is the request of a new project, until its tree is there and the request went
 // to the engine.
 type firstWork struct {
-	Message conversation.Message
-	Plan    *architecture.TreePlan // once its tree is made: the card stays until the request is sent
+	Message  conversation.Message
+	Plan     *architecture.TreePlan // once its tree is made: the card stays until the request is sent
+	Starting *startingTree          // while its tree is made
 }
 
 // growing is a branch that was suggested and waits for the click.
@@ -166,7 +170,8 @@ func (r *root) lookAtTree(change func(*standing)) {
 	opened := b.opened
 	b.mu.Unlock()
 	said := false
-	if empty, _ := r.treeCanBePlanned(); empty && opened {
+	fits, _ := r.treeCanBePlanned()
+	if fits && opened {
 		_, _, err := r.lastSaid()
 		said = err == nil
 	}
@@ -181,9 +186,11 @@ func (r *root) lookAtTree(change func(*standing)) {
 		now.Failure = cmp.Or(now.Failure, "Marshal cannot read how this project is built. "+sentence(err.Error()))
 	}
 	now.Held, now.Choice = state.Held, state.Choice
-	now.CanPlan = err == nil && state.Empty
+	now.CanPlan = err == nil && fits
 	now.Said = said && now.CanPlan
-	now.Offer, _ = r.mapped.OfferStudy()
+	if now.Offer = (architecture.StudyOffer{}); !fits { // there is no code to study
+		now.Offer, _ = r.mapped.OfferStudy()
+	}
 	if b.stop != nil {
 		now.Offer.Show = false
 	}
@@ -199,9 +206,14 @@ func (r *root) lookAtTree(change func(*standing)) {
 	var first firstWork
 	if there, _ := r.keptTree(treeFirst, &first); there && first.Plan != nil {
 		now.Plan = first.Plan
-	} else if state.Empty && b.stop == nil { // also while the next message is to change it: the user reads it until then
+	} else if there && first.Starting != nil && state.Held { // Marshal ended while it was made
+		now.Plan = &first.Starting.Plan
+	} else if !state.Held && state.Choice == "" && b.stop == nil { // also while the next message is to change it: the user reads it until then
+		var passed string
 		if plan, err := r.mapped.TreePlan(); err == nil {
-			now.Plan = &plan
+			if put, _ := r.keptTree(treePassed, &passed); fits || !put || passed != plan.Text {
+				now.Plan = &plan
+			}
 		}
 	}
 	var g growing
@@ -212,6 +224,12 @@ func (r *root) lookAtTree(change func(*standing)) {
 		return
 	}
 	now.Version = b.shown.Version + 1
+	if !reflect.DeepEqual(now.Plan, b.shown.Plan) {
+		now.PlanSince = now.Version
+	}
+	if !reflect.DeepEqual(now.Study, b.shown.Study) || now.Choice != b.shown.Choice {
+		now.StudySince = now.Version
+	}
 	if now.Held != b.shown.Held && b.opened { // the tools of an open engine are those of before
 		r.beside.Go(func() {
 			if r.conversation.Unprepare() {
@@ -286,9 +304,32 @@ func (r *root) clicked(version int, do func(ctx context.Context, now standing) e
 	return err
 }
 
+// deferStudy also puts off a plan that cannot be started any more, because code has come.
 func (r *root) deferStudy(version int) error {
-	return r.clicked(version, func(context.Context, standing) error { return r.mapped.DeferStudy() })
+	return r.clicked(version, func(_ context.Context, now standing) error {
+		if now.Plan != nil && !now.Held && !now.CanPlan {
+			if err := r.keepTree(treePassed, now.Plan.Text); err != nil {
+				return err
+			}
+		}
+		return r.mapped.DeferStudy()
+	})
 }
+
+// sinceShown is the present version when what a window showed still stands: other things may
+// have changed since, and the click counts all the same.
+func (r *root) sinceShown(version int, since func(standing) int) int {
+	b := &r.branches
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if version != 0 && version >= since(b.shown) && version < b.shown.Version {
+		return b.shown.Version
+	}
+	return version
+}
+
+func planSince(s standing) int  { return s.PlanSince }
+func studySince(s standing) int { return s.StudySince }
 
 // studyTree studies the project until it is done, or ctx or stopStudy ends it. The events
 // are for a window that follows by itself; the state has them all.
@@ -450,7 +491,7 @@ func (r *root) answerStudy(question, choice string) error {
 
 // chooseTree is the click on one of the two buttons of the proposal.
 func (r *root) chooseTree(version int, choice string) error {
-	return r.clicked(version, func(ctx context.Context, _ standing) error {
+	return r.clicked(r.sinceShown(version, studySince), func(ctx context.Context, _ standing) error {
 		if err := r.commitTree(ctx); err != nil {
 			return err
 		}
@@ -481,59 +522,6 @@ func (r *root) commitTree(ctx context.Context) error {
 		return errors.New("The new files of the tree are there, but in no commit yet. " + sentence(err.Error()))
 	}
 	return r.dropTree(treeCommit)
-}
-
-// changePlan lets the next message change the plan of the first tree.
-func (r *root) changePlan(version int) error {
-	return r.clicked(version, func(_ context.Context, now standing) error {
-		var first firstWork
-		if there, _ := r.keptTree(treeFirst, &first); now.Plan == nil || there && first.Plan != nil {
-			return errors.New("This tree is started already. Write what you want changed in it.")
-		}
-		r.expectChange()
-		return nil
-	})
-}
-
-func (r *root) expectChange() {
-	r.branches.mu.Lock()
-	defer r.branches.mu.Unlock()
-	r.branches.changing = true
-}
-
-// startTree is the click on "Start this tree": the folders and their cards, their commit,
-// and then the request that the tree was planned for. What failed is tried again by the
-// same click; nothing is done twice.
-func (r *root) startTree(version int) error {
-	return r.clicked(version, func(ctx context.Context, now standing) error {
-		var first firstWork
-		if _, err := r.keptTree(treeFirst, &first); err != nil {
-			return err
-		}
-		if first.Plan == nil {
-			plan, err := r.mapped.TreePlan()
-			if err != nil {
-				return err
-			}
-			made, err := r.mapped.StartTree(ctx)
-			if len(made.Made) == 0 && err != nil {
-				return err
-			}
-			first.Plan = &plan
-			if bad := r.keepTree(treeFirst, first); bad != nil {
-				return errors.New("The tree is there, but Marshal could not remember your request. Write it again.")
-			}
-			if err := r.commitMade(ctx, made.Made, nil, err); err != nil {
-				return err
-			}
-		} else if err := r.commitTree(ctx); err != nil {
-			return err
-		}
-		if err := r.sendFirst(first.Message); err != nil {
-			return errors.New("The tree is there, but your request was not sent. " + sentence(err.Error()))
-		}
-		return r.dropTree(treeFirst)
-	})
 }
 
 // sendFirst sends the request of a new project once more, now that its tree is there, in

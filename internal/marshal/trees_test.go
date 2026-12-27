@@ -267,7 +267,7 @@ func TestNewProjectBeginsAsATree(t *testing.T) {
 	if files := w.says("diff", "--name-only", k.Branch+"~1", k.Branch); files != "src/accounts/customers.go" {
 		t.Errorf("it changed %q", files)
 	}
-	if order := w.heard.message("Keep customers"); !strings.Contains(order, "This tree begins in the folder src") || !strings.Contains(order, "Your folder is src/accounts") {
+	if order := w.heard.message("Keep customers"); !strings.Contains(order, "This tree begins in the folder src") || !strings.Contains(order, "Card: src/accounts/node.json") {
 		t.Errorf("the worker was not told the protocol: %s", order)
 	}
 	all, err := w.r.conversation.Conversations()
@@ -318,7 +318,7 @@ func TestPlanIsAClick(t *testing.T) {
 	}
 	w.say("Something nice for my neighbours")
 	w.p.until("the reply", ended(1))
-	w.click(w.tree("the click for a plan", func(s web.TreeState) bool { return s.CanPlan }), "plan", nil)
+	w.click(w.tree("the click for a plan", func(s web.TreeState) bool { return s.CanPlan }), "plan", w.lastSaid("Something nice for my neighbours"))
 	s := w.tree("the plan", func(s web.TreeState) bool { return s.Plan != nil && !s.Running })
 	if all, _ := os.ReadDir(w.folder); len(all) != 0 || !strings.Contains(w.heard.message("Plan the first folders"), "Something nice for my neighbours") {
 		t.Fatalf("%v %+v", all, s)
@@ -914,7 +914,10 @@ func TestTreeInTheTerminal(t *testing.T) {
 	if s.Study == nil || len(s.Study.Findings) == 0 || s.Choice != "" {
 		t.Fatalf("%+v", s)
 	}
-	if err := tree().Choose(ctx, s.Study.Choice); err != nil || open().Choice != s.Study.Choice {
+	if err := tree().Choose(ctx, s.Study.Version-1, s.Study.Choice); err == nil || open().Choice != "" {
+		t.Fatal("chosen on a card of before")
+	}
+	if err := tree().Choose(ctx, s.Study.Version, s.Study.Choice); err != nil || open().Choice != s.Study.Choice {
 		t.Fatal(err)
 	}
 	m, err := tree().Map(ctx, 0)
@@ -955,11 +958,17 @@ func TestNewTreeInTheTerminal(t *testing.T) {
 	if end := told[len(told)-1]; end.TreePlan != nil || end.Kind != terminal.Finished {
 		t.Fatalf("%+v", told)
 	}
+	w.nextPlay(`"name":"Shop","does":"Runs the shop."`, `"name":"Stall","does":"Runs the stall."`)
 	told = send(terminal.Message{Conversation: last.Conversation, Text: "Smaller", ChangePlan: true})
 	if end := told[len(told)-1]; end.TreePlan == nil || end.TreePlan.Text == "" {
 		t.Fatalf("%+v", told)
 	}
-	if err := window.Tree.Start(t.Context()); err != nil {
+	if err := window.Tree.Start(t.Context(), last.TreePlan.Version); err == nil || w.has("src") {
+		t.Fatalf("the plan of before was on the card, and the changed one was started: %v", err)
+	}
+	now := told[len(told)-1].TreePlan.Version
+	w.r.lookAtTree(func(s *standing) { s.StaleRun = "another" }) // something else changes
+	if err := window.Tree.Start(t.Context(), now); err != nil {
 		t.Fatal(err)
 	}
 	if s, err := window.Tree.Open(t.Context()); err != nil || s.Plan != nil || !w.has("src/orders/node.json") {

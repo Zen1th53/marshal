@@ -38,15 +38,16 @@ func (r *root) wishedPlan(id string) {
 	}
 }
 
-// planLast is the click on "Plan this as a tree" on the page: the last message in this project is
-// what the user wants to have made.
-func (r *root) planLast(version int) error {
+// planLast is the click on "Plan this as a tree" on the page: the last message of the
+// conversation on the screen is what the user wants to have made.
+func (r *root) planLast(version int, id, turn string) error {
 	return r.clicked(version, func(context.Context, standing) error {
-		id, turn, err := r.lastSaid()
-		if err != nil {
-			return err
+		c, err := r.conversation.Open(id)
+		if err != nil || len(c.Turns) == 0 || c.Turns[len(c.Turns)-1].ID != turn {
+			return errors.New("This message changed. Open the conversation and try again.")
 		}
-		return r.planTree(id, turn, turn.Text)
+		last := c.Turns[len(c.Turns)-1]
+		return r.planTree(id, last, last.Text)
 	})
 }
 
@@ -68,11 +69,11 @@ func (r *root) lastSaid() (id string, last conversation.Turn, err error) {
 // planTree plans the first tree beside the conversations. Both windows show that it runs, with
 // Stop, and then its card.
 func (r *root) planTree(id string, turn conversation.Turn, order string) error {
-	state, err := r.mapped.Tree()
+	fits, err := r.treeCanBePlanned()
 	if err != nil {
 		return err
 	}
-	if _, waits := r.mapped.TreePlan(); !state.Empty {
+	if _, waits := r.mapped.TreePlan(); !fits {
 		return errors.New("There are files here already, so no first tree is planned. Marshal can study the project instead.")
 	} else if waits == nil {
 		return errors.New("A plan waits for you already. Start it, or change it.")
@@ -119,15 +120,17 @@ func (r *root) plansTree(t *talk) bool {
 	b := &r.branches
 	plans := false
 	if r.mapped != nil && !t.advises {
-		if state, err := r.mapped.Tree(); err == nil && state.Empty {
+		if state, err := r.mapped.Tree(); err == nil && !state.Held {
 			text := ""
 			if c, err := r.conversation.Open(t.conversation); err == nil && len(c.Turns) > 0 {
 				text = c.Turns[len(c.Turns)-1].Text
 			}
 			b.mu.Lock()
-			plans = b.changing || b.toPlan != "" && b.toPlan == text
-			if plans {
-				b.changing, b.toPlan = false, ""
+			at := slices.IndexFunc(b.wants, func(w planWant) bool {
+				return (w.Conversation == "" || w.Conversation == t.conversation) && (w.Text == "" || w.Text == text)
+			})
+			if plans = at >= 0; plans {
+				b.wants = slices.Delete(b.wants, at, at+1)
 			}
 			b.mu.Unlock()
 		}
@@ -142,11 +145,68 @@ func (r *root) plansTree(t *talk) bool {
 	return plans
 }
 
-// expectPlan lets the message with these words be planned as a first tree.
-func (r *root) expectPlan(text string) {
+// planWant is one message that goes to the plan of the first tree: the user wants it planned,
+// or changes the plan with it. Others of the same conversation, and of other ones, are answered
+// as ever.
+type planWant struct {
+	Conversation string // empty for a new one
+	Text         string // empty for the next message there
+}
+
+// expectPlan lets the message with these words go to the plan of the first tree.
+func (r *root) expectPlan(conversation, text string) {
 	r.branches.mu.Lock()
 	defer r.branches.mu.Unlock()
-	r.branches.toPlan = text
+	r.branches.wants = append(r.branches.wants, planWant{conversation, strings.TrimSpace(text)})
+}
+
+// wantNothing forgets what was still to go to a plan, now that its tree is made.
+func (r *root) wantNothing() {
+	r.branches.mu.Lock()
+	defer r.branches.mu.Unlock()
+	r.branches.wants, r.branches.onPage = nil, false
+}
+
+// changePlan lets the next message from the page change the plan of the first tree.
+func (r *root) changePlan(version int) error {
+	return r.clicked(version, func(_ context.Context, now standing) error {
+		var first firstWork
+		if there, _ := r.keptTree(treeFirst, &first); now.Plan == nil || now.Held || there && first.Plan != nil {
+			return errors.New("This tree is started already. Write what you want changed in it.")
+		}
+		r.branches.mu.Lock()
+		defer r.branches.mu.Unlock()
+		r.branches.onPage = true
+		return nil
+	})
+}
+
+// fromPage takes a message of the page for the change that was clicked there.
+func (r *root) fromPage(m conversation.Message) conversation.Message {
+	r.branches.mu.Lock()
+	changes := r.branches.onPage
+	r.branches.onPage = false
+	r.branches.mu.Unlock()
+	if changes {
+		r.expectPlan(m.Conversation, m.Text)
+	}
+	return m
+}
+
+// editWaiting changes a waiting message. One that goes to the plan still goes there.
+func (r *root) editWaiting(id, waiting, original, text string) error {
+	if err := r.conversation.EditWaiting(id, waiting, original, text); err != nil {
+		return err
+	}
+	r.branches.mu.Lock()
+	defer r.branches.mu.Unlock()
+	for i, w := range r.branches.wants {
+		if w.Conversation == id && w.Text != "" && w.Text == strings.TrimSpace(original) {
+			r.branches.wants[i].Text = strings.TrimSpace(text)
+			break
+		}
+	}
+	return nil
 }
 
 // planFirst answers a message with the plan of the first tree. ordinary is the reply that
@@ -223,9 +283,6 @@ func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan co
 				out <- conversation.Event{Kind: conversation.Withdrawn, Question: conversation.Question{ID: e.Question.ID}}
 			case architecture.KindFinished:
 				if e.Finished.ContinueChat { // also while a tree is planned for another conversation
-					if changed {
-						r.expectChange()
-					}
 					answer()
 					return
 				}
@@ -239,8 +296,8 @@ func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan co
 				out <- conversation.Event{Kind: conversation.Finished, Text: treePlanned, Facts: facts}
 				return
 			case architecture.KindFailed:
-				if changed { // the plan waits, and the next message changes it
-					r.expectChange()
+				if changed { // the plan waits, and the next message here changes it
+					r.expectPlan(t.conversation, "")
 				}
 				out <- conversation.Event{Kind: conversation.Failed, Text: sentence(e.Text)}
 				return

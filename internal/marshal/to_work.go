@@ -104,6 +104,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 		},
 	}
 	if r.mapped != nil {
+		needs.BranchProtocol = r.ownBranch
 		needs.Resolve, needs.OpenWorker, needs.CheckTree, needs.FollowTree, needs.AcceptedBreaks = r.resolve, r.openInBranch, r.checkTree, r.followTree, r.keepBreaks
 	}
 	if state != "" {

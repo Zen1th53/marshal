@@ -26,10 +26,8 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 	needs := terminal.Needs{
 		Send: func(ctx context.Context, m terminal.Message) <-chan terminal.Event {
 			said := fromTerminalMessage(m)
-			if m.ChangePlan {
-				r.expectChange()
-			} else if m.PlanTree {
-				r.expectPlan(m.Text)
+			if m.ChangePlan || m.PlanTree {
+				r.expectPlan(m.Conversation, m.Text)
 			}
 			return telling(&r.moved, relay(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said)), r.withPlan(toTerminalEvent)))
 		},
@@ -53,10 +51,8 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		},
 		Queue: terminal.Queue{
 			Add: func(_ context.Context, m terminal.Message) error {
-				if m.ChangePlan {
-					r.expectChange()
-				} else if m.PlanTree {
-					r.expectPlan(m.Text)
+				if m.ChangePlan || m.PlanTree {
+					r.expectPlan(m.Conversation, m.Text)
 				}
 				return r.queue(fromTerminalMessage(m))
 			},
@@ -67,7 +63,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				}), err
 			},
 			Change: func(_ context.Context, conversation, id, original, text string) error {
-				return r.conversation.EditWaiting(conversation, id, original, text)
+				return r.editWaiting(conversation, id, original, text)
 			},
 			Move: func(_ context.Context, conversation, id, before string) error {
 				return r.conversation.MoveWaiting(conversation, id, before)
