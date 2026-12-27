@@ -49,11 +49,25 @@ func telling(text string) []string {
 	return slices.DeleteFunc(words(text), func(word string) bool { return slices.Contains(filler, word) })
 }
 
-// Find ranks matches by the number of the feature's words in the evidence. What the
-// card itself says counts a little more than a name in the code.
-func Find(m Map, cards map[string]*Card, query string, evidence map[string][]string) []Match {
+// Find gives a named file priority over a language, then favors code over descriptions.
+func Find(m Map, cards map[string]*Card, query string, evidence map[string][]string, languages map[string]string) []Match {
 	var out []Match
 	terms := telling(query)
+	var requested []string
+	for _, language := range languages {
+		if slices.Contains(terms, language) {
+			requested = append(requested, language)
+		}
+	}
+	terms = slices.DeleteFunc(terms, func(term string) bool { return slices.Contains(requested, term) })
+	var languageOnly []Match
+	paths := strings.FieldsFunc(query, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("./_-", r)
+	})
+	for i, file := range paths {
+		paths[i] = strings.TrimSuffix(strings.TrimPrefix(file, "./"), ".")
+	}
+
 	for _, p := range m.Parts {
 		c := cards[p.ID]
 		best := Match{ID: p.ID}
@@ -65,16 +79,40 @@ func Find(m Map, cards map[string]*Card, query string, evidence map[string][]str
 					score += 2
 				}
 			}
-			if score > 0 && i < len(own) {
+			if score > 0 && i >= len(own) {
 				score++
 			}
 			if score > best.score {
 				best.score, best.Evidence = score, line
 			}
 		}
+		priority := 0
+		for _, file := range p.Files {
+			rank := 0
+			switch {
+			case slices.Contains(paths, file):
+				rank = 3
+			case slices.Contains(paths, path.Base(file)):
+				rank = 2
+			case slices.Contains(requested, languages[path.Ext(file)]):
+				rank = 1
+			}
+			if rank > priority {
+				priority = rank
+				best.Evidence = file
+			}
+		}
+		if priority == 1 && best.score == 0 {
+			languageOnly = append(languageOnly, best)
+			continue
+		}
+		best.score += priority * (2*len(terms) + 2)
 		if best.score > 0 {
 			out = append(out, best)
 		}
+	}
+	if len(out) == 0 {
+		return languageOnly
 	}
 	slices.SortStableFunc(out, func(a, b Match) int { return b.score - a.score })
 	return out

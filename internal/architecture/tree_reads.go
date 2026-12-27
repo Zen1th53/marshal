@@ -87,7 +87,7 @@ func (p *Project) find(ctx context.Context, v treeView, query string, of *place)
 		if err != nil {
 			return Found{}, err
 		}
-		ranked, found = true, point.Find(m, v.cards, query, evidence)
+		ranked, found = true, point.Find(m, v.cards, query, evidence, sourceLanguages)
 	case of != nil && of.Kind == kindBranch:
 		if found = point.Exact(m, v.cards, of.ID); len(found) == 0 {
 			return Found{}, ErrPlaceChanged
@@ -320,8 +320,20 @@ func (p *Project) suggest(ctx context.Context, v treeView, feature, part string,
 		if err != nil {
 			return TreeSuggestion{}, err
 		}
-		if len(found.Choices) > 0 {
-			return TreeSuggestion{Question: "Where does this belong?", Choices: found.Choices}, nil
+		if len(found.Matches) > 1 {
+			var choices []Choice
+			seen := map[string]bool{}
+			for _, match := range found.Matches {
+				folder := v.cards[match.ID].Folder
+				if seen[folder] || root != "." && folder != root && !strings.HasPrefix(folder, root+"/") {
+					continue
+				}
+				seen[folder] = true
+				choices = append(choices, Choice{ID: match.ID, Label: match.Name + " (" + folder + ")"})
+			}
+			if len(choices) > 1 {
+				return TreeSuggestion{Question: "Where does this belong? I suggest " + choices[0].Label + ".", Choices: choices, Why: found.Matches[0].Evidence}, nil
+			}
 		}
 		why = "No branch fits, so it is a new one at the root."
 		if len(found.Matches) > 0 {
