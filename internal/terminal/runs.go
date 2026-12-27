@@ -265,6 +265,9 @@ func (w *window) openRun(id string, back func()) {
 		}
 		if canDecide && !r.refused() && !r.Joining && !r.needsJoin() {
 			conversation := r.Conversation
+			if conversation == "" {
+				conversation = w.main.conversation
+			}
 			into := "your branch"
 			if r.Into != "" {
 				into = r.Into
@@ -452,7 +455,11 @@ func (w *window) fileRows(files []Changed, open *int, width int) []row {
 		if f.Was != "" && f.Was != f.Path {
 			name = f.Was + " → " + f.Path
 		}
-		rows = append(rows, item(name, fmt.Sprintf("%s  +%d −%d", f.Change, f.Added, f.Removed), func() {
+		change := f.Change
+		if change == "added" {
+			change = "New file"
+		}
+		rows = append(rows, item(name, fmt.Sprintf("%s  +%d −%d", change, f.Added, f.Removed), func() {
 			if *open == i {
 				*open = -1
 			} else {

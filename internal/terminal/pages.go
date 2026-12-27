@@ -256,6 +256,7 @@ func (w *window) newConversation() {
 			w.askLast()
 			w.askCuts()
 			w.loadEngines() // what a new one begins with may have changed
+			w.freshList = w.lists
 		}, nil
 	})
 }
@@ -367,7 +368,7 @@ func (w *window) put(conversation string, past []Past) {
 			case p.Question != nil:
 				w.askedBefore(k, t, *p.Question, first)
 			case p.Added != nil:
-				w.addYou(k, p.Added.Text, p.Added.Files, "")
+				w.addDuringReply(k, p.Added.Text, p.Added.Files, "")
 			case p.Thought != "":
 				t.thought = p.Thought
 				w.keepThought(k, t)
@@ -994,6 +995,7 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 	case len(v.Rows) == 0 || p.kind == conversationsPage && len(p.conversations) == 0:
 		v.Remark = none
 	}
+	v.WrapButtons(screen.PageText(w.cols, v.Wide, w.placed()))
 	p.shown = v.Rows
 	p.selected = min(p.selected, max(len(v.Rows)-1, 0))
 	if p.keys && len(v.Rows) > 0 {

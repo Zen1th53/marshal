@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"slices"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal/actions"
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
@@ -13,6 +14,22 @@ import (
 
 // rests reports whether nobody works at a job now.
 func (k *talk) rests() bool { return k.job != nil && (k.job.paused || k.job.standing != "") }
+
+// updateWorkClock counts overlapping waits only once, even for a job off screen.
+func (w *window) updateWorkClock(k *talk) {
+	t := k.turn
+	if t == nil {
+		return
+	}
+	if k.rests() || k.asking() != nil {
+		if t.restingSince.IsZero() {
+			t.restingSince = w.now()
+		}
+	} else if !t.restingSince.IsZero() {
+		t.rested += max(0, w.now().Sub(t.restingSince))
+		t.restingSince = time.Time{}
+	}
+}
 
 // atWorkNow are those of the running ones at which somebody works.
 func (w *window) atWorkNow() []*talk {
@@ -59,6 +76,7 @@ func (w *window) nowPaused(k *talk, paused bool) {
 	if !paused {
 		k.job.standing = ""
 	}
+	w.updateWorkClock(k)
 }
 
 // pauseRows pause all workers at once, or let all go on. working and paused say whether there

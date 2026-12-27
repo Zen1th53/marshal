@@ -61,10 +61,13 @@ func (w *window) askJobs() {
 					if k.job.paused != j.Paused { // another button stands in the place of the one there
 						w.moved = w.now()
 					}
-					if j.What == "build" && !j.Started.IsZero() {
+					if j.What == "build" && !j.Started.IsZero() && !j.Started.Equal(k.turn.since) {
+						// A new start already excludes the wait for a place.
 						k.turn.since = j.Started
+						k.turn.rested, k.turn.restingSince = 0, time.Time{}
 					}
 					k.job.asks, k.job.standing, k.job.paused = j.Asks, j.Waits, j.Paused
+					w.updateWorkClock(k)
 				}
 			}
 			if w.calls() != before {

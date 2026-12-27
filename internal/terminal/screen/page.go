@@ -183,6 +183,31 @@ func paintPage(c *canvas.Canvas, p Page, at place, f *Frame) {
 
 var tones = [...]canvas.Style{Normal: canvas.Plain, Quiet: canvas.Dim, Fine: canvas.Good, Wrong: canvas.Bad}
 
+// WrapButtons gives each part of a long button the same click target.
+// Do this before scrolling so every line is reachable.
+func (p *Page) WrapButtons(width int) {
+	var rows []Row
+	for i, r := range p.Rows {
+		if !r.Push || canvas.Width(r.Label)+4+min(r.Indent, width/3) <= width {
+			if rows != nil {
+				rows = append(rows, r)
+			}
+			continue
+		}
+		if rows == nil {
+			rows = append([]Row{}, p.Rows[:i]...)
+		}
+		lines := canvas.Wrap(r.Label, width-min(r.Indent, width/3)-4)
+		for j, label := range lines {
+			r.Label, r.continued, r.continues = label, j > 0, j < len(lines)-1
+			rows = append(rows, r)
+		}
+	}
+	if rows != nil {
+		p.Rows = rows
+	}
+}
+
 func paintRow(c *canvas.Canvas, r Row, x, y, width int) {
 	if side := "[ " + r.Side.Label + " ]"; r.Side.ID != "" && canvas.Width(side) < width/2 {
 		width -= canvas.Width(side) + 2
@@ -195,11 +220,19 @@ func paintRow(c *canvas.Canvas, r Row, x, y, width int) {
 		c.Put(x, y, strings.Repeat(" ", width), canvas.Plain, id)
 		c.Put(x+indent, y, canvas.Cut(r.Label, width-indent), tones[r.Tone], id)
 		return
-	case r.Push && r.Off:
-		c.Put(x+indent, y, "[ "+canvas.Cut(r.Label, width-indent-4)+" ]", canvas.Dim, "")
-		return
 	case r.Push:
-		c.Put(x+indent, y, "[ "+canvas.Cut(r.Label, width-indent-4)+" ]", canvas.Press, id)
+		open, end := "[ ", " ]"
+		if r.continued {
+			open = "  "
+		}
+		if r.continues {
+			end = "  "
+		}
+		style = canvas.Press
+		if r.Off {
+			style, id = canvas.Dim, ""
+		}
+		c.Put(x+indent, y, open+r.Label+end, style, id)
 		return
 	case r.Head:
 		style, id, lead = canvas.Accent, "", ""

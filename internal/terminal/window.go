@@ -61,6 +61,7 @@ type window struct {
 	setup       string    // what Head.Progress says is being done
 	listing     int       // how often the engines are being asked for now
 	listingFrom time.Time // since when
+	freshList   int       // request for the saved choice when starting a conversation
 	lists       int       // how often they were asked for at all
 	listed      int       // which of these is shown
 	complete    bool      // a whole list has come
@@ -567,6 +568,11 @@ func (w *window) act(id string) {
 		}
 	case actions.Quit:
 		w.quit()
+	case retryWait:
+		if w.longWait() {
+			w.main.turn.resend = true
+			w.stop(w.main)
+		}
 	case actions.Stop:
 		w.page = nil
 		w.stop(w.main)
@@ -748,6 +754,12 @@ func (w *window) paint() {
 		v.Waiting = w.waitingEntries()
 		v.Card = w.card()
 		v.Cards = w.treeCards()
+		if w.longWait() {
+			v.Cards = append(v.Cards, screen.Entry{
+				Kind: screen.Facts, Text: "No answer text yet.",
+				Choices: []screen.Button{{ID: retryWait, Label: "Stop and send again"}},
+			})
+		}
 		for _, a := range actions.Chips(now) {
 			v.Chips = append(v.Chips, screen.Button{ID: a.ID, Label: a.Label})
 		}
@@ -1012,7 +1024,7 @@ func (w *window) movingOf(k *talk) screen.Moving {
 		}
 		return screen.Moving{}
 	}
-	m := screen.Moving{Reply: true, Word: w.state(k), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since)}
+	m := screen.Moving{Reply: true, Word: w.state(k), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since) - t.rested}
 	if line != "" {
 		m.Word = line
 	} else if t.hint != "" && !t.stopped {
