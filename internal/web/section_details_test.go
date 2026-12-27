@@ -402,3 +402,48 @@ func TestAntigravityUnderBothNames(t *testing.T) {
 	  globalThis.told = engines.engineName("agy") + engines.engineName("antigravity") + one.textContent + two.textContent`)
 	b.says("told", "AntigravityAntigravityAA")
 }
+
+func TestWorkerWaitsBeforeBuilding(t *testing.T) {
+	needs := newOutside().needs()
+	var runs kept[[]web.Run]
+	start := time.Now().UTC().Truncate(time.Second)
+	run := web.Run{ID: "root", Task: web.Task{Title: "Connect catalog, basket and orders"}, Engine: "codex", State: web.RunRunning,
+		Started: start.Add(-17 * time.Minute), Waits: "Waits until the work on this branch is merged or put aside."}
+	runs.set([]web.Run{run})
+	events := make(chan web.WorkEvent, 1)
+	needs.Work = web.WorkNeeds{
+		Runs: func() ([]web.Run, error) { return runs.get(), nil },
+		Watch: func(ctx context.Context, _ string) (<-chan web.WorkEvent, bool) {
+			go func() { <-ctx.Done(); close(events) }()
+			return events, true
+		},
+	}
+	_, p := openWith(t, needs)
+	b := newBrowser(t)
+	b.section("tasks", "console-tasks.js")
+	p.shows("places.work.jobs.0.waits", run.Waits)
+	b.run(`view.now = Date.parse("` + start.Format(time.RFC3339) + `"); show(` + p.text("/api/board") + `.places)`)
+	b.says(`slot.textContent`, "1 job has not begun", run.Waits, "Waiting", "17 min")
+
+	run.Waits, run.Started = "", start
+	runs.set([]web.Run{run})
+	p.do("work", "reload", nil)
+	board := p.shows("places.work.runs.0.waits", "")
+	if elapsed, ok := at(board, "lanes.items.0.elapsedSec").(float64); !ok || elapsed >= 60 {
+		t.Errorf("worker just began, lane seconds = %v", at(board, "lanes.items.0.elapsedSec"))
+	}
+	b.run(`view.now += 5000; show(` + p.text("/api/board") + `.places)`)
+	b.says(`slot.textContent`, "Building", "Waited 17 min")
+	if clock := b.says(`slot.querySelector(".ct-clock").textContent`); clock != "5s" {
+		t.Errorf("working clock = %s", clock)
+	}
+
+	run.State, run.Ended = web.RunFinished, start.Add(38*time.Second)
+	runs.set([]web.Run{run})
+	events <- web.WorkEvent{Kind: web.WorkFinished}
+	p.do("work", "reload", nil)
+	p.shows("places.work.runs.0.state", "finished")
+	p.shows("places.work.jobs.0.state", "done")
+	b.run(`view.now += 33000; show(` + p.text("/api/board") + `.places)`)
+	b.says(`slot.querySelectorAll(".ct-row").find(r=>r.textContent.includes("Ready for you")).textContent`, "Waited 17 min", "Worked 38s")
+}

@@ -234,7 +234,7 @@ func (j *job) end(state string) {
 	}
 }
 
-func (j *job) draw() map[string]any {
+func (j *job) draw(started time.Time) map[string]any {
 	text := []rune(j.text)
 	if len(text) > textShown {
 		text = text[len(text)-textShown:]
@@ -246,7 +246,7 @@ func (j *job) draw() map[string]any {
 	out := map[string]any{
 		"id": j.id, "kind": j.kind, "title": j.title, "run": j.run, "task": j.task, "state": j.state,
 		"engine": j.with.Engine, "model": j.with.Model, "text": string(text), "thinking": j.thinking, "writing": j.writing, "from": j.from,
-		"progress": j.progress, "steps": steps, "failure": j.failure, "button": j.button, "started": j.started,
+		"progress": j.progress, "steps": steps, "failure": j.failure, "button": j.button, "started": started,
 		"effort": j.with.Effort, "todo": append([]Step{}, j.todo...), "helpers": append([]Step{}, j.helpers...), "own": j.own != "", "tell": j.kind == "build" && j.real != "", "mode": j.mode,
 	}
 	if j.state == "running" && !j.heard.IsZero() {
