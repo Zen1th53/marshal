@@ -196,9 +196,11 @@ func TestConnectingIsTakenBack(t *testing.T) {
 // reviewed lets another engine look at the work, which makes another version of it.
 func (w *wood) reviewed(k web.Run) web.Run {
 	w.Helper()
-	w.p.do("work", "review", map[string]any{"id": k.ID})
+	soonTrue(w.T, "the start of the review", func() bool { // the page itself hears a little later that the last one is over
+		return w.p.ask("/api/do", map[string]any{"section": "work", "action": "review", "id": k.ID})["status"] == "done"
+	})
 	return w.later("the review", strings.Fields(k.Task.Title)[2], func(now web.Run) bool {
-		return finished(now) && now.Review != nil && now.Decision != k.Decision
+		return finished(now) && now.Review != nil && !now.Reviewing && now.Decision != k.Decision
 	})
 }
 
