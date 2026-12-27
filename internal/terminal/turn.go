@@ -66,6 +66,9 @@ type turn struct {
 	wrote    time.Time // when the last piece of text came
 	thought  string    // what it has thought and no entry has yet
 
+	restingSince time.Time
+	rested       time.Duration
+
 	withdrawn map[string]bool
 	starts    map[int]*startSettings
 	why       map[int]*editor.Text // what the user began to write with a no, by the key of the card
@@ -181,6 +184,7 @@ func (w *window) begin(k *talk, t *turn, stream func() <-chan Event) {
 	}
 	t.shown = w.now()
 	k.turn, k.trouble, k.limited, w.moved = t, false, false, w.now() // Stop now stands in the place of Send
+	w.updateWorkClock(k)
 	go func() {
 		defer w.closeOnPanic()
 		defer close(t.closed)
@@ -573,6 +577,7 @@ func (w *window) startOptions(key int) {
 // question shows a card, or closes the one that is there already when another
 // window has answered it.
 func (w *window) question(k *talk, t *turn, e Event) {
+	defer w.updateWorkClock(k)
 	if t.withdrawn[e.QuestionID] {
 		return
 	}
@@ -644,6 +649,7 @@ func (w *window) reopen(k *talk, t *turn, key int) {
 	}
 	w.notice = "Your answer did not arrive. The question is open again."
 	card.Answer, card.No = "", false
+	w.updateWorkClock(k)
 	card.Rev++
 	t.no, t.refused, w.moved = false, nil, w.now()
 }
@@ -664,6 +670,7 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, given, words strin
 	if k.job != nil { // with its answer it goes on; askJobs says so if it does not
 		k.job.standing = ""
 	}
+	w.updateWorkClock(k)
 	choice := slices.IndexFunc(q.choices, func(c QuestionChoice) bool { return c.ID == given })
 	if choice < 0 {
 		return
@@ -933,6 +940,7 @@ func (w *window) answerQuestion(key, choice int, with string) {
 	}
 	t.pending[key] = &id
 	card.Answer = "Sending…"
+	w.updateWorkClock(k)
 	card.Rev++
 	w.moved = w.now()
 	w.later(func() func() {

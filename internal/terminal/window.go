@@ -1024,7 +1024,7 @@ func (w *window) movingOf(k *talk) screen.Moving {
 		}
 		return screen.Moving{}
 	}
-	m := screen.Moving{Reply: true, Word: w.state(k), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since)}
+	m := screen.Moving{Reply: true, Word: w.state(k), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since) - t.rested}
 	if line != "" {
 		m.Word = line
 	} else if t.hint != "" && !t.stopped {
