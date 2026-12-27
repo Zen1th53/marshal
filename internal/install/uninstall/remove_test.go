@@ -217,3 +217,63 @@ func lockFolder(t *testing.T, folder string) {
 		t.Skip("this user may write everywhere")
 	}
 }
+
+// Start files kept elsewhere behind a link, and very long ones.
+func TestUnusualStartFilesDoNotStopRemoval(t *testing.T) {
+	for name, c := range map[string]struct {
+		make func(t *testing.T, start, kept, bin string)
+		want string // what the start file says after the removal
+	}{
+		"a link": {func(t *testing.T, start, kept, _ string) {
+			put(t, kept, "mine\n")
+			link(t, kept, start)
+		}, "mine\n"},
+		"a link to a file with the line of the installer": {func(t *testing.T, start, kept, bin string) {
+			put(t, kept, "mine\n"+block(bin))
+			link(t, kept, start)
+		}, "mine\n"},
+		"a link to a file with nothing else": {func(t *testing.T, start, kept, bin string) {
+			put(t, kept, block(bin))
+			link(t, kept, start)
+		}, ""},
+		"a link to nothing":         {func(t *testing.T, start, kept, _ string) { link(t, kept, start) }, ""},
+		"a link to an empty device": {func(t *testing.T, start, _, _ string) { link(t, os.DevNull, start) }, ""},
+		"a pipe": {func(t *testing.T, start, _, _ string) {
+			if err := syscall.Mkfifo(start, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}, ""},
+		"a file over 4 MB": {func(t *testing.T, start, _, bin string) {
+			put(t, start, strings.Repeat("# line\n", 1<<20)+block(bin))
+		}, strings.Repeat("# line\n", 1<<20)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, bin, remove := installed(t)
+			start, kept := filepath.Join(home, ".zshrc"), filepath.Join(home, "dotfiles", "zshrc")
+			c.make(t, start, kept, bin)
+			before, err := os.Lstat(start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := remove(); err != nil {
+				t.Fatal(err)
+			}
+			if after, err := os.Lstat(start); err != nil || after.Mode().Type() != before.Mode().Type() {
+				t.Fatalf("the start file was replaced: %v", err)
+			}
+			if before.Mode().Type() == os.ModeNamedPipe || name == "a link to nothing" {
+				return
+			}
+			if data, err := os.ReadFile(start); err != nil || string(data) != c.want {
+				t.Errorf("the start file has %d bytes, want %d: %v", len(data), len(c.want), err)
+			}
+		})
+	}
+}
+
+func link(t *testing.T, to, path string) {
+	t.Helper()
+	if err := os.Symlink(to, path); err != nil {
+		t.Fatal(err)
+	}
+}

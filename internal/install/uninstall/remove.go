@@ -149,13 +149,21 @@ func clean(folder string, owned func(string) bool, locked os.FileInfo, dry bool)
 	return nil
 }
 
+// unstage removes what an interrupted change of a start file left beside it.
+func unstage(path string, dry bool) error {
+	stage := regexp.MustCompile("^" + regexp.QuoteMeta(filepath.Base(path)) + `\.marshal-path-new\.([A-Za-z0-9]{6}|[0-9]{1,10})$`)
+	return clean(filepath.Dir(path), stage.MatchString, nil, dry)
+}
+
 // Remove only the exact block written by install.sh for this directory. A dry
 // run writes the shorter file beside the old one but does not put it in place.
 func restore(path, bin string, dry bool) error {
-	prefix := regexp.QuoteMeta(filepath.Base(path))
-	stage := regexp.MustCompile("^" + prefix + `\.marshal-path-new\.([A-Za-z0-9]{6}|[0-9]{1,10})$`)
-	if err := clean(filepath.Dir(path), stage.MatchString, nil, dry); err != nil {
+	if err := unstage(path, dry); err != nil {
 		return err
+	}
+	line := `export PATH="` + bin + `:$PATH"`
+	if filepath.Base(path) == "marshal.fish" {
+		line = `fish_add_path "` + bin + `"`
 	}
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -164,8 +172,23 @@ func restore(path, bin string, dry bool) error {
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || info.Size() > 4<<20 {
-		return os.ErrInvalid
+	// The start file may be a link to where its owner keeps it. The link stays,
+	// and the file behind it is the one that is read and changed.
+	linked := info.Mode().Type() == os.ModeSymlink
+	if linked {
+		path, err = filepath.EvalSymlinks(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err == nil {
+			info, err = os.Lstat(path)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if !info.Mode().IsRegular() {
+		return nil // a folder, pipe or device holds no line of the installer
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -176,13 +199,14 @@ func restore(path, bin string, dry bool) error {
 	if err != nil || int64(len(data)) != info.Size() {
 		return os.ErrInvalid
 	}
-	line := `export PATH="` + bin + `:$PATH"`
-	if filepath.Base(path) == "marshal.fish" {
-		line = `fish_add_path "` + bin + `"`
-	}
 	block := []byte("\n# Added by the Marshal installer\n" + line + "\n")
 	if !bytes.Contains(data, block) {
 		return nil
+	}
+	if linked {
+		if err := unstage(path, dry); err != nil {
+			return err
+		}
 	}
 	rest := bytes.ReplaceAll(data, block, nil)
 	if !same(path, info) {
@@ -212,7 +236,7 @@ func restore(path, bin string, dry bool) error {
 	if dry {
 		return nil
 	}
-	if len(rest) == 0 {
+	if len(rest) == 0 && !linked {
 		return os.Remove(path)
 	}
 	return os.Rename(temp.Name(), path)
