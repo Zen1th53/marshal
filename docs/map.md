@@ -21,7 +21,7 @@ Marshal reads real import statements from your source files in:
 - **JavaScript** and **TypeScript**
 - **Vue** and **Svelte**
 
-An engine helps group those files into readable **parts** and **areas**, while the file lists and connections come straight from the code.
+An engine helps group those files into readable **parts** and **areas**, while the file lists and connections come straight from the code. A connection that the engine names and the code does not have is left out; only one between two languages, such as a page that asks a server, can come from the engine, and then it says so. Files that the engine forgets stand in a part named after their folder.
 
 ## Accepting or changing the map
 

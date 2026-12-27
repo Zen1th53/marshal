@@ -111,7 +111,9 @@ func sentence(text string) string {
 	if size == 0 {
 		return ""
 	}
-	text = string(unicode.ToUpper(first)) + text[size:]
+	if word, _, _ := strings.Cut(text, " "); !strings.ContainsAny(strings.TrimRight(word, ".,:"), "/.") { // the name of a file stays as it is
+		text = string(unicode.ToUpper(first)) + text[size:]
+	}
 	if !strings.ContainsRune(".!?…", []rune(text)[len([]rune(text))-1]) {
 		text += "."
 	}
