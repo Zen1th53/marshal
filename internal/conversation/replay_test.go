@@ -621,3 +621,61 @@ func TestWithheldHistoryNotice(t *testing.T) {
 		}
 	}
 }
+
+func TestRetryExplainsForget(t *testing.T) {
+	s := newStage()
+	n := Needs{Engine: s.Engine, Store: memoryStore()}
+	h := connected(n)
+	first, _ := next(t, h.Take(t.Context(), Message{Engine: "a", Text: "Finish this"}))
+	eventually(t, "sent", func() bool { return len(s.received()) == 1 })
+	h.Close()
+	n.Engine = scripted(Event{Kind: Finished})
+	n.ReplayFor = replaySince(time.Now())
+	h = connected(n)
+	defer h.Close()
+	must(t, h.SendAgain(first.Conversation, first.Turn))
+	free(t, h, first.Conversation)
+	got := last(t, h, first.Conversation)
+	if got.State != TurnFailed {
+		t.Fatal("sent a message from before Forget")
+	}
+	contains(t, got.Failure, "forgot", "new message")
+}
+
+func TestWaitingMessageSentAfterForget(t *testing.T) {
+	s := newStage()
+	s.ends = make(chan Event, 1)
+	allowed := allowHistory
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore(), ReplayFor: func(engine string) Replay {
+		return allowed(engine)
+	}})
+	defer h.Close()
+	events := h.Take(t.Context(), Message{Engine: "a", Text: "Before"})
+	first, _ := next(t, events)
+	eventually(t, "first send", func() bool { return len(s.received()) == 1 })
+	id, err := h.Queue(Message{Conversation: first.Conversation, Text: "Check the stock"})
+	must(t, err)
+	allowed = replaySince(time.Now())
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	eventually(t, "second send", func() bool { return len(s.received()) == 2 })
+	news := h.Watch(t.Context())
+	s.ends <- Event{Kind: Failed, Limit: &Limit{}, Text: "Limit reached."}
+	for {
+		n := watchNext(t, news)
+		if n.Kind == NewsAsked {
+			must(t, h.Answer(first.Conversation, n.Question.ID, "now"))
+			break
+		}
+	}
+	s.ends <- Event{Kind: Finished}
+	free(t, h, first.Conversation)
+	if got := last(t, h, first.Conversation); got.ID != id || got.State != TurnFinished {
+		t.Fatalf("retry failed: %s", got.Failure)
+	}
+	history, err := h.ForEngine(first.Conversation, "b")
+	must(t, err)
+	if len(history) != 1 || history[0].Turn != id {
+		t.Fatalf("expected only the message sent after Forget, got %v", history)
+	}
+}
