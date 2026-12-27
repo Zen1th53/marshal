@@ -6,7 +6,8 @@ import (
 )
 
 func TestOnlyLatestDecision(t *testing.T) {
-	h := connected(Needs{Store: memory()})
+	h := New()
+	h.Connect(Needs{Store: memory()})
 	first := Run{ID: "first", State: RunFinished, Branch: "marshal/first", Base: "base", Commit: "one", Files: 1}
 	if err := h.save(kept{Run: first}); err != nil {
 		t.Fatal(err)
