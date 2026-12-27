@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Line is one thing that happened, as a short plain sentence.
@@ -26,13 +26,13 @@ type Journal struct{ File string }
 
 // Append adds a line at the end.
 func (j Journal) Append(l Line) error {
-	l.Text = strings.Join(strings.Fields(l.Text), " ")
-	l.Here = strings.Join(strings.Fields(l.Here), " ")
+	l.Text = clean(l.Text)
+	l.Here = clean(l.Here)
 	if l.Text == "" {
-		return errors.New("a journal line needs a text")
+		return errors.New("A journal line needs text.")
 	}
 	if err := j.append(l); err != nil {
-		return fmt.Errorf("the journal cannot be written: %w", err)
+		return errors.New("Marshal could not write to the journal.")
 	}
 	return nil
 }
@@ -65,7 +65,7 @@ func (j Journal) Last(n int) ([]Line, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the journal cannot be read: %w", err)
+		return nil, errors.New("Marshal could not read the journal.")
 	}
 	return lines, nil
 }
@@ -99,8 +99,13 @@ func parse(data []byte) []Line {
 	for raw := range bytes.SplitSeq(data, []byte("\n")) {
 		var l Line
 		if json.Unmarshal(raw, &l) == nil {
+			l.Text, l.Here, l.Kind = clean(l.Text), clean(l.Here), clean(l.Kind)
 			lines = append(lines, l)
 		}
 	}
 	return lines
+}
+
+func clean(text string) string {
+	return strings.Join(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 }

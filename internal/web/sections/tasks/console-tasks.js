@@ -707,6 +707,31 @@ export function mountConsoleView(slot, board) {
   const stopAll = press("Stop everything", b => send(b, "stopall"), "cv-act");
   const holdAll = press("", b => send(b, "pauseall", {on: holdAll.dataset.on === "true"}), "cv-act");
 
+  function gitCard(band, x) {
+    const name = make("input", "cv-input", null, {autocomplete: "name", placeholder: "Your name", "aria-label": "Your name"});
+    const email = make("input", "cv-input", null, {type: "email", autocomplete: "email", placeholder: "Your email", "aria-label": "Your email"});
+    const commit = press("Save here and make the first commit", b => send(b, "prepareAs", {
+      id: x.button, text: x.does, name: name.value.trim(), email: email.value.trim()
+    }), "cv-act first");
+    const later = press("Not now", () => {
+      name.value = email.value = "";
+      band.check();
+      form.hidden = false;
+      for (const part of parts) part.hidden = true;
+    }, "cv-act quiet");
+    const parts = [name, email, commit, later];
+    const form = press("Set up Git here", () => {
+      form.hidden = true;
+      for (const part of parts) part.hidden = false;
+      name.focus();
+    }, "cv-act");
+    form.hidden = true;
+    band.append(...parts, form);
+    band.check = name.oninput = email.oninput = () => {
+      commit.disabled = !can("prepareAs") || !name.value.trim() || !email.value.trim();
+    };
+  }
+
   // ---- the page
   function paint() {
     if (gone) return;
@@ -729,17 +754,22 @@ export function mountConsoleView(slot, board) {
     // A design is what the user asked for: it opens where they are.
     const done = reviews ? null : newDesign(), written = done && (s.goal?.design || done.design) ? done : null;
     if (written && !shownDesigns.has(written.id)) { shownDesigns.add(written.id); [only, open] = ["", s.goal?.design ? "goal" : written.id]; }
-    rows(bands, [written && !closedDesigns.has(written.id) && {id: "design", text: "The design is written. It stands below" + (s.goal?.design ? " under “What it is for”." : "."), plan: can("plan") && written, close: written.id}, told && {id: "told", text: told, close: true}, s.trouble && {id: "trouble", text: s.trouble, again: true}, ...[...blocked].map(([id, f]) => ({id, text: [f.why, f.prepare.does].filter(Boolean).join(" "), button: f.prepare.button}))].filter(Boolean), x => x.id, x => {
+    rows(bands, [written && !closedDesigns.has(written.id) && {id: "design", text: "The design is written. It stands below" + (s.goal?.design ? " under “What it is for”." : "."), plan: can("plan") && written, close: written.id}, told && {id: "told", text: told, close: true}, s.trouble && {id: "trouble", text: s.trouble, again: true}, ...[...blocked].map(([id, f]) => ({
+      id: JSON.stringify([id, f.prepare]), text: [f.why, f.prepare.does, f.prepare.needsIdentity && "Which name and email should Git use for commits in this folder only?"].filter(Boolean).join(" "),
+      button: id, does: f.prepare.does, identity: f.prepare.needsIdentity
+    }))].filter(Boolean), x => x.id, x => {
       const band = make("div", "pl-band", null, {role: "status"});
       band.append(make("p"));
       if (x.plan) band.append(press("Make a plan from it", b => send(b, "plan", {text: x.plan.order || x.plan.title, ...chosen()}), "cv-act first"));
       if (x.close) band.append(press("Close", () => { if (x.id === "design") closedDesigns.add(x.close); else told = ""; paint(); }, "cv-act quiet"));
       if (x.again) band.append(press("Try again", b => send(b, "reload"), "cv-act"));
-      if (x.button) band.append(press(x.button, b => send(b, "prepare"), "cv-act first"));
+      if (x.identity) gitCard(band, x);
+      else if (x.button) band.append(press(x.button, b => send(b, "prepare"), "cv-act first"));
       return band;
     }, (node, x) => {
       text(node.firstChild, x.text);
-      if (x.button) node.lastChild.disabled = !can("prepare");
+      if (x.identity) node.check();
+      else if (x.button) node.lastChild.disabled = !can("prepare");
     });
     const all = lanes(), count = id => all.find(l => l.id === id)?.items.length || 0;
     const wait = (s.runs || []).filter(ready).length, held = (s.runs || []).filter(r => r.held && !r.accountGone).length, missing = (s.runs || []).filter(r => r.held && r.accountGone).length, cut = (s.runs || []).filter(r => r.cut).length, asks = (s.jobs || []).filter(j => j.question).length;

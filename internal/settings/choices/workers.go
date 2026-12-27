@@ -23,7 +23,15 @@ var workers = own{
 	first: write(Helpers{}),
 	fits: func(data []byte) bool {
 		var h *Helpers
-		return json.Unmarshal(data, &h) == nil && h != nil
+		if json.Unmarshal(data, &h) != nil || h == nil || h.Engine == "" && h.EngineName != "" {
+			return false
+		}
+		for engine, b := range h.Of {
+			if engine != b.Engine || b.Model == "" || !b.valid() {
+				return false
+			}
+		}
+		return true
 	},
 	draw: func(data []byte, o Offered) ([]Part, string, string) {
 		h, note := ReadWorkers(data), o.workers.note
@@ -37,6 +45,9 @@ var workers = own{
 		// The ids are those of a new conversation's start under another name.
 		engine, usual := strings.CutPrefix(option, workersUsual)
 		rest, ours := strings.CutPrefix(option, Workers)
+		if usual && strings.Contains(engine, "/") {
+			return nil, refuse(notNow)
+		}
 		if usual {
 			rest = "/" + engine
 		}

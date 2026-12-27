@@ -12,7 +12,7 @@ import (
 // value unless there is one that is not in place yet: nobody asked, so there is
 // nothing to say about a failure or about having the newest.
 func (u *Updater) Quiet(ctx context.Context) Found {
-	if !find.IsRelease(u.Current) {
+	if offline() || u.Wanted == nil || !find.IsRelease(u.Current) {
 		return Found{}
 	}
 	newest, ok := u.quiet.Look(time.Now(), u.Wanted, func() (quiet.Release, error) {

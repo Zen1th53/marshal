@@ -66,7 +66,7 @@ type Client struct {
 	last   int64
 	calls  map[int64]func(json.RawMessage, error)
 	unsent int
-	dead   bool // a write failed, so the next line could join half a line
+	dead   bool // input ended or a write failed
 }
 
 // New makes the connection. broken is called when a write failed.
@@ -91,28 +91,62 @@ type outgoing struct {
 // the reading goroutine, so it is never seen before a message the engine wrote
 // first. When the connection ends without a reply, then is not called.
 func (c *Client) Start(ctx context.Context, method string, params any, then func(json.RawMessage, error)) error {
+	_, err := c.start(ctx, method, params, then, nil)
+	return err
+}
+
+func (c *Client) start(ctx context.Context, method string, params any, then func(json.RawMessage, error), still func() bool) (int64, error) {
 	c.mu.Lock()
 	c.last++
 	id := c.last
-	c.calls[id] = then
 	c.mu.Unlock()
-	err := c.write(ctx, outgoing{ID: strconv.AppendInt(nil, id, 10), Method: method, Params: params}, nil)
-	if errors.Is(err, ErrNotSent) {
+	// A reply cannot belong to a call still waiting behind another writer.
+	register := func() bool {
+		if still != nil && !still() {
+			return false
+		}
 		c.mu.Lock()
-		delete(c.calls, id)
+		if c.dead {
+			c.mu.Unlock()
+			return false
+		}
+		c.calls[id] = then
 		c.mu.Unlock()
+		return true
 	}
-	return err
+	err := c.write(ctx, outgoing{ID: strconv.AppendInt(nil, id, 10), Method: method, Params: params}, register)
+	if err != nil {
+		c.forget(id)
+	}
+	return id, err
+}
+
+func (c *Client) forget(id int64) {
+	c.mu.Lock()
+	delete(c.calls, id)
+	c.mu.Unlock()
 }
 
 // Call sends a request and waits for its reply.
 func (c *Client) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	return c.CallWhile(ctx, method, params, nil, nil)
+}
+
+// CallWhile checks still just before writing. If supplied, apply consumes a
+// successful reply on the reader before any later notifications can overtake it.
+func (c *Client) CallWhile(ctx context.Context, method string, params any, still func() bool, apply func(json.RawMessage) error) (json.RawMessage, error) {
 	type reply struct {
 		result json.RawMessage
 		err    error
 	}
 	got := make(chan reply, 1)
-	err := c.Start(ctx, method, params, func(result json.RawMessage, err error) { got <- reply{result, err} })
+	id, err := c.start(ctx, method, params, func(result json.RawMessage, err error) {
+		if err == nil && apply != nil {
+			err = apply(result)
+		}
+		got <- reply{result, err}
+	}, still)
+	defer c.forget(id)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +176,7 @@ func (c *Client) Notify(ctx context.Context, method string, params any, still fu
 func (c *Client) Answer(id json.RawMessage, result any, refusal *Error) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.unsent >= maxUnsent {
+	if c.dead || c.unsent >= maxUnsent {
 		return false
 	}
 	c.unsent++
@@ -178,14 +212,13 @@ func (c *Client) write(ctx context.Context, message outgoing, still func() bool)
 	c.mu.Lock()
 	dead := c.dead
 	c.mu.Unlock()
-	select {
-	case <-c.lost:
-		dead = true
-	default:
-	}
 	if dead {
 		<-c.slot
 		return notSent(ErrLost)
+	}
+	if err := ctx.Err(); err != nil {
+		<-c.slot
+		return notSent(err)
 	}
 	if still != nil && !still() {
 		<-c.slot
@@ -193,7 +226,10 @@ func (c *Client) write(ctx context.Context, message outgoing, still func() bool)
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.stdin.Write(append(line, '\n'))
+		n, err := c.stdin.Write(append(line, '\n'))
+		if err == nil && n != len(line)+1 {
+			err = io.ErrShortWrite
+		}
 		if err != nil {
 			c.mu.Lock()
 			c.dead = true
@@ -220,7 +256,13 @@ func (c *Client) write(ctx context.Context, message outgoing, still func() bool)
 // Read handles everything the engine says until its output ends. The error is
 // nil when the engine simply ended it.
 func (c *Client) Read(stdout io.Reader, h Handler) error {
-	defer close(c.lost)
+	defer func() {
+		c.mu.Lock()
+		c.dead = true
+		clear(c.calls)
+		close(c.lost)
+		c.mu.Unlock()
+	}()
 	lines := bufio.NewScanner(stdout)
 	lines.Buffer(make([]byte, 64<<10), maxFrame)
 	for lines.Scan() {
@@ -244,7 +286,13 @@ func (c *Client) receive(line []byte, h Handler) error {
 		Error  *Error          `json:"error"`
 	}
 	// Some engines print other text between the messages.
-	if len(line) == 0 || json.Unmarshal(line, &in) != nil {
+	if len(line) == 0 {
+		return nil
+	}
+	if json.Unmarshal(line, &in) != nil {
+		if line[0] == '{' && bytes.Contains(line, []byte(`"jsonrpc"`)) {
+			return errors.New("the engine sent a damaged message")
+		}
 		return nil
 	}
 	hasID := len(in.ID) > 0 && !absent(in.ID)

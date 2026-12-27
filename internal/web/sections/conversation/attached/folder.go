@@ -52,33 +52,53 @@ func (f *Folder) Release() {
 	}
 }
 
-// Clear removes unreferenced uploads from inactive folders of this project.
-// Leave folders with unknown contents or an unverifiable lock alone.
-func Clear(in string, referenced []string) {
-	keep := map[string]bool{}
-	for _, file := range referenced {
-		keep[filepath.Dir(file)] = true
-	}
+// Folders are upload directories whose owners have already exited.
+type Folders []string
+
+// Inactive excludes folders still in use or without a verifiable lock.
+func Inactive(in string) Folders {
+	var idle Folders
 	all, _ := os.ReadDir(in)
 	for _, e := range all {
 		path := filepath.Join(in, e.Name())
 		if e.IsDir() && name.MatchString(e.Name()) && free(filepath.Join(path, held)) {
-			inside, err := os.ReadDir(path)
-			if err != nil || !ours(inside) {
+			idle = append(idle, path)
+		}
+	}
+	return idle
+}
+
+// Clear removes only files without a reference in the newer inventory.
+func (idle Folders) Clear(referenced []string) {
+	keep := map[string]bool{}
+	for _, file := range referenced {
+		// Compare the generated folder names, since the same storage
+		// directory can be opened through a different path.
+		dir := filepath.Dir(file)
+		keep[filepath.Join(filepath.Base(filepath.Dir(dir)), filepath.Base(dir))] = true
+	}
+	for _, path := range idle {
+		if info, err := os.Lstat(path); err != nil || !info.IsDir() || !free(filepath.Join(path, held)) {
+			continue
+		}
+		inside, err := os.ReadDir(path)
+		if err != nil || !ours(inside) {
+			continue
+		}
+		left := false
+		for _, item := range inside {
+			if !item.IsDir() {
 				continue
 			}
-			left := false
-			for _, item := range inside {
-				if !item.IsDir() {
-					continue
-				}
-				dir := filepath.Join(path, item.Name())
-				if keep[dir] || os.RemoveAll(dir) != nil {
-					left = true
-				}
+			dir := filepath.Join(path, item.Name())
+			if keep[filepath.Join(filepath.Base(path), item.Name())] || os.RemoveAll(dir) != nil {
+				left = true
 			}
-			if !left {
-				_ = os.RemoveAll(path)
+		}
+		if !left {
+			// Only the lock should remain. Never remove unexpected additions.
+			if os.Remove(filepath.Join(path, held)) == nil {
+				_ = os.Remove(path)
 			}
 		}
 	}

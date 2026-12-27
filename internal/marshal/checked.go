@@ -158,13 +158,7 @@ func (r *root) point(ctx context.Context, s architecture.Selection, words string
 	run := r.branches.stale
 	r.branches.mu.Unlock()
 	if run != "" {
-		if err := r.work.ChoosePlace(asksNobody(ctx), run, at.Reference); err == nil { // else it is another branch, and only the next message is about it
-			r.branches.mu.Lock()
-			r.branches.stale = ""
-			r.branches.mu.Unlock()
-			r.lookAtTree(func(s *standing) { s.Failure, s.Stale = "", false })
-			r.before.tell("The place of" + named(r.titleOf(run)) + " is chosen again. Accept the work now.")
-		}
+		_ = r.placeAgain(ctx, run, at.Reference) // else it is another branch, and only the next message is about it
 	}
 	return at, nil
 }
@@ -199,12 +193,4 @@ func (r *root) withPlace(text string) string {
 		return text + "\n\n(The reference of the chosen place for the tools is " + reference + ". Give it to tree_find, work_build or work_plan unchanged, and do not tell it to the user.)"
 	}
 	return text
-}
-
-// joinBranch is the click on what a worker asks to have connected outside its branch.
-func (r *root) joinBranch(run string, connect bool) error {
-	if connect {
-		return errors.New("Marshal cannot write this connection itself yet. Press Keep separate, accept the work, and order the connection as work of its own.")
-	}
-	return r.work.AnswerJoin(run, false)
 }

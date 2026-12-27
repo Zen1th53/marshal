@@ -106,15 +106,16 @@ func (r *root) converse(ctx context.Context, who architecture.Worker, text strin
 			out <- architecture.Event{Kind: architecture.KindProgress}
 		}
 		for e := range r.engines.Send(ctx, s, engines.Message{Text: text}) {
-			if !withdrawn(e) {
-				out <- toMapEvent(e)
-			}
+			out <- toMapEvent(e)
 		}
 	}()
 	return out, func(question, choice string) error { return r.answer(s, question, choice) }
 }
 
 func toMapEvent(e engines.Event) architecture.Event {
+	if withdrawn(e) {
+		return architecture.Event{Kind: architecture.KindWithdrawn, Question: architecture.Question{ID: e.Question.ID}}
+	}
 	switch e.Kind {
 	case engines.KindText:
 		return architecture.Event{Kind: architecture.KindText, Text: e.Text}

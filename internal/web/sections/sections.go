@@ -161,7 +161,7 @@ type Browsers struct {
 // Complete reports whether a conversation can be held at all.
 func (n Needs) Complete() bool {
 	c := n.Conversation
-	return c.Send != nil && c.Answer != nil && c.Stop != nil && c.Conversations != nil && c.Open != nil &&
+	return c.Send != nil && c.Answer != nil && (c.Stop != nil || c.StopTurn != nil) && c.Conversations != nil && c.Open != nil &&
 		c.Search != nil && c.Rename != nil && c.Delete != nil && c.Engines != nil && c.Project != nil && c.Queue != nil
 }
 
@@ -203,6 +203,15 @@ func New(needs Needs) *Pages {
 		limits: limits.New(needs.Limits), team: team.New(needs.Team), computer: computer.New(needs.Computer)}
 	if needs.Close != nil {
 		p.quit = sync.OnceFunc(needs.Close)
+	}
+	if accept := needs.Work.Accept; accept != nil {
+		needs.Work.Accept = func(ctx context.Context, run, conversation string) (tasks.Delivery, error) {
+			d, err := accept(ctx, run, conversation)
+			if err == nil && conversation != "" {
+				p.chat.RefreshRemarks(conversation)
+			}
+			return d, err
+		}
 	}
 	p.work = tasks.New(needs.Work, func() tasks.With {
 		engine, model, effort := p.chat.Leads()
@@ -324,8 +333,8 @@ func (p *Pages) Talk(ctx context.Context, part string, body []byte) any {
 }
 
 // Attach keeps a file for the next message.
-func (p *Pages) Attach(kind, name string, body []byte) any {
-	return p.chat.Attach(kind, name, body)
+func (p *Pages) Attach(conversation, request, kind, name string, body []byte) any {
+	return p.chat.Attach(conversation, request, kind, name, body)
 }
 
 // TakeCopy adds a saved copy that comes from a file.

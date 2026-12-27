@@ -29,9 +29,21 @@ type Reader = func(ctx context.Context, paths []string, visit func(path string, 
 // Reads reports whether a file is in this language.
 func Reads(p string) bool { return path.Ext(p) == ".py" }
 
+// Scan holds syntax before names are resolved against the project.
+type Scan struct {
+	found []site
+	whole bool
+}
+
+// Parse collects the imports of one file.
+func Parse(file string, data []byte) Scan {
+	found, whole := sites(string(data))
+	return Scan{found, whole}
+}
+
 // Read finds the uses between the files among paths. What is not among them, such
 // as an installed package, is no use.
-func Read(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, error) {
+func Read(ctx context.Context, paths []string, read Reader, parse func(string, []byte) Scan) ([]Use, []Problem, error) {
 	r := settle(paths)
 	var uses []Use
 	var problems []Problem
@@ -43,7 +55,8 @@ func Read(ctx context.Context, paths []string, read Reader) ([]Use, []Problem, e
 			problems = append(problems, Problem{File: file, Text: problem})
 			return
 		}
-		found, whole := sites(string(data))
+		parsed := parse(file, data)
+		found, whole := parsed.found, parsed.whole
 		var first Problem
 		more := 0
 		wrong := func(line int, say string) {

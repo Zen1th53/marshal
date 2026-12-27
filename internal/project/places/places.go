@@ -1,7 +1,7 @@
 package places
 
 import (
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,11 +12,11 @@ import (
 // folder, on every disk. What is in the folder is never looked at or removed.
 func Make(home, name string) (string, error) {
 	if !plain(name) {
-		return "", fmt.Errorf("%q cannot name a folder: use only letters, digits and dashes", name)
+		return "", errors.New("Folder names can contain only letters, digits and dashes.")
 	}
 	dir := filepath.Join(home, "places", strings.ToLower(name))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("the folder for %s cannot be made: %w", name, err)
+		return "", errors.New("Marshal could not create the project data folder.")
 	}
 	return dir, nil
 }

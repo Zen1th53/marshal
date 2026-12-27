@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"unicode"
 )
 
 // Unverified leaves the delivery intent in place until ancestry can be checked.
@@ -15,12 +17,65 @@ var Unverified = errors.New("Git updated the destination but could not verify it
 // SourceChanged requires a new decision for the new commit.
 var SourceChanged = errors.New("The source branch has changed. Review the new changes before merging.")
 
+// Checkout records the exact transition before Git updates an open checkout.
+type Checkout struct{ Folder, Base, Result string }
+
+// Finish advances only the named branch when a completed checkout was
+// interrupted before its ref update. Never rewrite files during recovery.
+func (c Checkout) Finish(ctx context.Context, git Git, branch string) (bool, error) {
+	failed := errors.New("Git could not verify the interrupted checkout. Check your staged files before continuing.")
+	if !onBranch(ctx, git, c.Folder, branch, c.Base) {
+		return false, failed
+	}
+	paths, _, code := git(ctx, c.Folder, "diff-tree", "-r", "-z", "--name-only", "--no-renames", c.Base, c.Result)
+	if code != 0 {
+		return false, failed
+	}
+	if paths == "" {
+		return false, nil
+	}
+	matches := func(tree string) (bool, error) {
+		for batch := range slices.Chunk(split(paths), 64) {
+			_, _, code := git(ctx, c.Folder, append([]string{"--literal-pathspecs", "diff", "--cached", "--quiet", "--no-ext-diff", tree, "--"}, batch...)...)
+			if code == 1 {
+				return false, nil
+			}
+			if code != 0 {
+				return false, failed
+			}
+		}
+		return true, nil
+	}
+	if before, err := matches(c.Base); before || err != nil {
+		return false, err
+	}
+	if after, err := matches(c.Result); !after || err != nil {
+		return false, failed
+	}
+	if !onBranch(ctx, git, c.Folder, branch, c.Base) {
+		return false, failed
+	}
+	if _, _, code := git(ctx, c.Folder, "update-ref", "-m", "finish interrupted merge", "refs/heads/"+branch, c.Result, c.Base); code != 0 {
+		return false, failed
+	}
+	return true, nil
+}
+
 // Merge joins the worker's branch into the user's branch and keeps the history
 // of both. It returns the name of the user's branch. The source must still be the checked commit.
 //
 // The merged commit is made beside every folder first. Only when it is whole
 // does the user's branch step forward to it, using the expected old tip.
-func Merge(ctx context.Context, git Git, top, branch, into, title, source string, checked func(base, result string) (string, error)) (string, error) {
+// The optional recorder persists the intended update before the first write.
+func Merge(ctx context.Context, git Git, top, branch, into, title, source string, checked func(base, result string) (string, error), recorders ...func(Checkout) error) (string, error) {
+	record := func(c Checkout) error {
+		for _, save := range recorders {
+			if err := save(c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	into, err := Into(ctx, git, top, into)
 	if err != nil {
 		return "", err
@@ -37,7 +92,9 @@ func Merge(ctx context.Context, git Git, top, branch, into, title, source string
 		return "", err
 	}
 	if _, _, code := git(ctx, top, "merge-base", "--is-ancestor", theirs, ours); code == 0 {
-		return into, nil // it is in there already
+		return into, nil
+	} else if code != 1 {
+		return "", errors.New("Git could not check whether this work is already merged.")
 	}
 	out, says, code := git(ctx, top, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
 	parts := strings.Split(strings.TrimRight(out, "\x00\n"), "\x00")
@@ -84,6 +141,9 @@ func Merge(ctx context.Context, git Git, top, branch, into, title, source string
 		}
 		// Update the checkout without moving HEAD. Only the named ref below
 		// can advance, even if a different branch opens during the checkout.
+		if err := record(Checkout{Folder: folder, Base: ours, Result: made}); err != nil {
+			return "", err
+		}
 		if !onBranch(ctx, git, folder, into, ours) {
 			return "", changed
 		}
@@ -93,6 +153,8 @@ func Merge(ctx context.Context, git Git, top, branch, into, title, source string
 		if !onBranch(ctx, git, folder, into, ours) {
 			return "", changed
 		}
+	} else if err := record(Checkout{}); err != nil {
+		return "", err
 	}
 	if _, says, code := git(ctx, top, "update-ref", "-m", "merge "+branch, "refs/heads/"+into, made, ours); code != 0 {
 		if folder != "" {
@@ -141,8 +203,16 @@ type Conflict struct {
 	Files []string
 }
 
+func display(files []string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return '�'
+		}
+		return r
+	}, strings.Join(files, ", "))
+}
 func (c *Conflict) Error() string {
-	return fmt.Sprintf("Nothing was merged, because this work and your branch %s both changed the same places in %s.", c.Into, strings.Join(c.Files, ", "))
+	return fmt.Sprintf("Nothing was merged, because this work and your branch %s both changed the same places in %s.", c.Into, display(c.Files))
 }
 
 // InTheWay is the error of Merge when the user has changes in no commit in files that the
@@ -155,7 +225,7 @@ type InTheWay struct {
 }
 
 func (w *InTheWay) Error() string {
-	return fmt.Sprintf("Nothing was merged, because this work changes %s, and there you have changes of your own that are in no commit. No worker can repair that: commit your changes or put them aside, then accept this work again.", strings.Join(w.Files, ", "))
+	return fmt.Sprintf("Nothing was merged, because this work changes %s, and there you have changes of your own that are in no commit. No worker can repair that: commit your changes or put them aside, then accept this work again.", display(w.Files))
 }
 
 // Has reports whether a commit is in the history of another one.
@@ -185,6 +255,13 @@ func Tip(ctx context.Context, git Git, top, branch string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
+func worktreeLines(out string) []string {
+	if strings.Contains(out, "\x00") {
+		return strings.Split(out, "\x00")
+	}
+	return strings.Split(out, "\n")
+}
+
 // openIn returns the folder in which a branch is open, or "".
 func openIn(ctx context.Context, git Git, top, branch string) (string, error) {
 	open, err := Open(ctx, git, top)
@@ -193,19 +270,20 @@ func openIn(ctx context.Context, git Git, top, branch string) (string, error) {
 
 // Open are the folders in which branches are open, by branch.
 func Open(ctx context.Context, git Git, top string) (map[string]string, error) {
-	out, says, code := git(ctx, top, "worktree", "list", "--porcelain")
+	out, _, code := git(ctx, top, "worktree", "list", "--porcelain", "-z")
 	if code != 0 {
-		return nil, refused(says)
+		return nil, errors.New("Git could not list the open work folders.")
 	}
 	folder, open := "", map[string]string{}
-	for _, line := range strings.Split(out, "\n") {
+	for _, line := range worktreeLines(out) {
 		if path, ok := strings.CutPrefix(line, "worktree "); ok {
 			folder = path
 		}
 		if branch, ok := strings.CutPrefix(line, "branch refs/heads/"); ok && open[branch] == "" {
-			if _, err := os.Stat(folder); err == nil {
-				open[branch] = folder
+			if _, err := os.Stat(folder); err != nil {
+				return nil, errors.New("Git listed a work folder that could not be checked.")
 			}
+			open[branch] = folder
 		}
 	}
 	return open, nil
@@ -214,8 +292,8 @@ func Open(ctx context.Context, git Git, top string) (map[string]string, error) {
 // rebased reports whether some folder is in the middle of a rebase of a branch.
 // Git does not list the branch as open there, and moves it when the rebase ends.
 func rebased(ctx context.Context, git Git, top, branch string) bool {
-	out, _, _ := git(ctx, top, "worktree", "list", "--porcelain")
-	for _, line := range strings.Split(out, "\n") {
+	out, _, _ := git(ctx, top, "worktree", "list", "--porcelain", "-z")
+	for _, line := range worktreeLines(out) {
 		folder, ok := strings.CutPrefix(line, "worktree ")
 		if !ok {
 			continue
@@ -237,9 +315,8 @@ func rebased(ctx context.Context, git Git, top, branch string) bool {
 }
 
 func refused(says string) error {
-	line, _, _ := strings.Cut(strings.TrimSpace(says), "\n")
-	for _, mark := range []string{"fatal: ", "error: "} {
-		line = strings.TrimPrefix(line, mark)
+	if strings.Contains(says, "No space left on device") {
+		return errors.New("Git could not finish the merge because the disk is full.")
 	}
-	return errors.New("Nothing was merged, because Git refused it: " + line)
+	return errors.New("Git could not finish the merge. Check your branch and files before trying again.")
 }

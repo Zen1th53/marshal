@@ -120,7 +120,7 @@ func numbers(version string) (out []int) {
 	}
 	for _, part := range parts {
 		n, err := strconv.Atoi(part)
-		if err != nil || strconv.Itoa(n) != part {
+		if err != nil || n < 0 || strconv.Itoa(n) != part {
 			return nil
 		}
 		out = append(out, n)
@@ -248,9 +248,12 @@ func (k *Keeper) install(ctx context.Context, a Adapter, folder string, say func
 		return &npm.Failure{Why: "Marshal's folder for the adapters cannot be used"}
 	}
 	defer unlock()
-	left, _ := filepath.Glob(filepath.Join(folder, staging+"*")) // of an install that was cut off
+	// A folder name can itself contain glob characters.
+	left, _ := os.ReadDir(folder)
 	for _, old := range left {
-		_ = os.RemoveAll(old)
+		if old.IsDir() && strings.HasPrefix(old.Name(), staging) {
+			_ = os.RemoveAll(filepath.Join(folder, old.Name()))
+		}
 	}
 	home := k.home(a, a.Version)
 	if _, err := entry(a, home, a.Version); err == nil {

@@ -129,9 +129,10 @@ func (r *root) treeOfTerminal() terminal.Tree {
 			})
 		},
 		Map: r.mapOfTerminal,
-		Join: func(_ context.Context, run, _ string, connect bool) error {
-			return r.joinBranch(run, connect)
+		Join: func(_ context.Context, run, join string, connect bool) error {
+			return r.joinBranch(run, join, connect)
 		},
+		ChoosePlace: func(ctx context.Context, run, part string) error { return r.choosePart(ctx, run, part) },
 	}
 }
 
@@ -191,6 +192,8 @@ func toTerminalStudy(ctx context.Context, e architecture.Event) (terminal.Event,
 			Choices: convert(e.Question.Choices, func(c architecture.Choice) terminal.QuestionChoice {
 				return terminal.QuestionChoice{ID: c.ID, Label: c.Label, No: c.No}
 			})}, true
+	case architecture.KindWithdrawn:
+		return terminal.Event{Kind: terminal.Question, QuestionID: e.Question.ID, Withdrawn: true}, true
 	case architecture.KindFinished:
 		return terminal.Event{Kind: terminal.Finished, Text: "The project is studied."}, true
 	case architecture.KindFailed:
@@ -217,9 +220,6 @@ func toTerminalTreeCheck(c *keptCheck) *terminal.TreeCheck {
 	return &terminal.TreeCheck{Refused: c.Refused, Unclear: c.Unclear, First: c.First, Limits: c.Limits,
 		Findings: convert(c.Findings, func(f checkFinding) terminal.TreeFinding { return terminal.TreeFinding(f) })}
 }
-
-// joinOnly names what a worker asks to have connected: all of it is answered by one click.
-const joinOnly = "join"
 
 // withPlan marks the events of a reply that plans the first tree, for the terminal window.
 func (r *root) withPlan(one func(conversation.Event) terminal.Event) func(conversation.Event) terminal.Event {

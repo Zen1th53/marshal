@@ -2,6 +2,7 @@ package setup
 
 // Identity checks the Git settings for commits. A first message needs no commit.
 func Identity(name, email string) Check {
+	name, email = single(name), single(email)
 	c := Check{Name: "Your name in Git", Ready: name != "" && email != "", CanWait: true}
 	missing := "name and email address"
 	switch {

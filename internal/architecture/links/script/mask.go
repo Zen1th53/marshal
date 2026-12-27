@@ -187,13 +187,14 @@ func regexAllowed(prev byte, word string) bool {
 }
 
 // maskScripts leaves only the text inside the <script> elements of a component.
-func maskScripts(src string) (string, bool) {
+func maskScripts(src string) (string, []site, bool) {
 	ok := true
 	b := []byte(src)
 	blankAll := func(from, to int) { blank(b, from, to) }
 	// Only ASCII letters are lowered, so every offset found in lower is the
 	// same offset in src: strings.ToLower can change a character's length.
 	lower := asciiLower(src)
+	var sources []site
 	pos := 0
 	for {
 		open := strings.Index(lower[pos:], "<script")
@@ -202,13 +203,40 @@ func maskScripts(src string) (string, bool) {
 			break
 		}
 		open += pos
+		if start := strings.Index(lower[pos:open], "<!--"); start >= 0 {
+			start += pos + 4
+			end := strings.Index(lower[start:], "-->")
+			if end < 0 {
+				blankAll(pos, len(b))
+				break
+			}
+			blankAll(pos, start+end+3)
+			pos = start + end + 3
+			continue
+		}
+		if next := open + len("<script"); next < len(src) && !space(src[next]) && src[next] != '>' {
+			blankAll(pos, next)
+			pos = next
+			continue
+		}
 		tagEnd := strings.IndexByte(lower[open:], '>')
 		if tagEnd < 0 {
 			blankAll(pos, len(b))
 			break
 		}
 		bodyStart := open + tagEnd + 1
+		if match := scriptSource.FindStringSubmatch(src[open:bodyStart]); match != nil {
+			for _, spec := range match[1:] {
+				if spec != "" {
+					sources = append(sources, site{line: 1 + strings.Count(src[:open], "\n"), spec: spec})
+				}
+			}
+		}
 		blankAll(pos, bodyStart)
+		if strings.HasSuffix(src[open:bodyStart], "/>") {
+			pos = bodyStart
+			continue
+		}
 		closeAt := strings.Index(lower[bodyStart:], "</script")
 		bodyEnd := len(b)
 		if closeAt >= 0 {
@@ -222,7 +250,7 @@ func maskScripts(src string) (string, bool) {
 			break
 		}
 	}
-	return string(b), ok
+	return string(b), sources, ok
 }
 
 // asciiLower lowers ASCII letters only and keeps every byte where it was.

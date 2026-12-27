@@ -7,13 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Record is one saved thing. Bytes are never looked into.
@@ -29,6 +29,7 @@ type header struct {
 	Kind string    `json:"kind"`
 	Key  string    `json:"key"`
 	Time time.Time `json:"time"`
+	Hash string    `json:"sha256,omitempty"`
 }
 
 const suffix = ".record"
@@ -40,17 +41,20 @@ type Store struct{ Dir string }
 
 // Put saves a record in one step, in place of the one with the same kind and key.
 func (s Store) Put(r Record) error {
-	if r.Kind == "" || r.Key == "" {
-		return errors.New("a record needs a kind and a key")
+	if r.Kind == "" || r.Key == "" || !utf8.ValidString(r.Kind) || !utf8.ValidString(r.Key) {
+		return errors.New("A record needs a valid kind and key.")
+	}
+	if _, _, err := s.Get(r.Kind, r.Key); err != nil {
+		return err
 	}
 	if err := s.put(r); err != nil {
-		return fmt.Errorf("the %s cannot be saved: %w", r.Kind, err)
+		return errors.New("Marshal could not save the record.")
 	}
 	return nil
 }
 
 func (s Store) put(r Record) error {
-	head, err := json.Marshal(header{r.Kind, r.Key, r.Time})
+	head, err := json.Marshal(header{r.Kind, r.Key, r.Time, digest(r.Bytes)})
 	if err != nil {
 		return err
 	}
@@ -86,7 +90,7 @@ func (s Store) Get(kind, key string) (Record, bool, error) {
 		return Record{}, false, nil
 	}
 	if err != nil {
-		return Record{}, false, fmt.Errorf("the saved %s cannot be read: %w", kind, err)
+		return Record{}, false, unreadable
 	}
 	return r, true, nil
 }
@@ -100,7 +104,7 @@ func (s Store) List(kind string) ([]Record, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the saved %s list cannot be read: %w", kind, err)
+		return nil, unreadable
 	}
 	var all []Record
 	var failed error
@@ -113,7 +117,7 @@ func (s Store) List(kind string) ([]Record, error) {
 			continue // deleted since the folder was read
 		}
 		if err != nil {
-			failed = errors.Join(failed, fmt.Errorf("a saved %s cannot be read: %w", kind, err))
+			failed = unreadable
 			continue
 		}
 		all = append(all, r)
@@ -128,9 +132,22 @@ func (s Store) List(kind string) ([]Record, error) {
 func (s Store) Delete(kind, key string) error {
 	err := os.Remove(s.file(kind, key))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("the saved %s cannot be deleted: %w", kind, err)
+		return errors.New("Marshal could not delete the record.")
 	}
 	return nil
+}
+
+var unreadable = errors.New("Marshal could not read a saved record.")
+
+func digest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// ValidRecord checks a staged record before a restore can replace live data.
+func ValidRecord(path string) bool {
+	_, err := read(path)
+	return err == nil
 }
 
 func read(path string) (Record, error) {
@@ -140,8 +157,10 @@ func read(path string) (Record, error) {
 	}
 	first, rest, whole := bytes.Cut(data, []byte("\n"))
 	var h header
-	if !whole || json.Unmarshal(first, &h) != nil {
-		return Record{}, fmt.Errorf("%s is damaged", filepath.Base(path))
+	if !whole || json.Unmarshal(first, &h) != nil || h.Kind == "" || h.Key == "" || h.Time.IsZero() ||
+		filepath.Base(path) != name(h.Key)+suffix || filepath.Base(filepath.Dir(path)) != name(h.Kind) ||
+		h.Hash != "" && h.Hash != digest(rest) {
+		return Record{}, unreadable
 	}
 	return Record{Kind: h.Kind, Key: h.Key, Bytes: rest, Time: h.Time}, nil
 }
@@ -155,6 +174,5 @@ func (s Store) file(kind, key string) string {
 }
 
 func name(text string) string {
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])
+	return digest([]byte(text))
 }

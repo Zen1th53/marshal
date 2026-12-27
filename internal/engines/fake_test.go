@@ -32,19 +32,22 @@ type fake struct {
 	told   []string // the text of every message, in order
 	chosen []string // every option that Marshal set, as id=value
 
-	silent     string            // a method that gets no reply
-	reached    chan struct{}     // closed when silent was called
-	refuse     map[string]object // errors instead of replies, by method
-	instead    string            // the mode that it takes whatever is chosen
-	who        object            // the answer to auth/status; nil when it has none
-	steers     string            // what comes of a message to a running answer
-	pools      []object          // instead of the usual limits
-	methods    []string          // every method that Marshal called, in order
-	models     []object          // instead of the usual ones
-	level      string            // the effort, which it carries over to another model
-	byItself   bool              // it also has the effort "default", which is its own choice
-	manual     string            // a model that takes it out of the mode "auto"
-	legacyOpts bool              // report modes/models instead of configOptions for mode/model
+	protocol     int
+	beforeStatus object
+	afterChoice  string
+	silent       string            // a method that gets no reply
+	reached      chan struct{}     // closed when silent was called
+	refuse       map[string]object // errors instead of replies, by method
+	instead      string            // the mode that it takes whatever is chosen
+	who          object            // the answer to auth/status; nil when it has none
+	steers       string            // what comes of a message to a running answer
+	pools        []object          // instead of the usual limits
+	methods      []string          // every method that Marshal called, in order
+	models       []object          // instead of the usual ones
+	level        string            // the effort, which it carries over to another model
+	byItself     bool              // it also has the effort "default", which is its own choice
+	manual       string            // a model that takes it out of the mode "auto"
+	legacyOpts   bool              // report modes/models instead of configOptions for mode/model
 
 	mu      sync.Mutex
 	model   string
@@ -190,12 +193,15 @@ func (f *fake) serve() {
 			if f.engine == "antigravity" { // it has no limits to tell
 				delete(can, "quota")
 			}
-			reply(object{"protocolVersion": 1, "_meta": object{"steering": object{"supported": true}}, "authMethods": []object{{"id": "api-key"}, {"id": "chat-gpt"}},
+			reply(object{"protocolVersion": f.protocol, "_meta": object{"steering": object{"supported": true}}, "authMethods": []object{{"id": "api-key"}, {"id": "chat-gpt"}},
 				"agentCapabilities": can})
 			if f.who == nil {
 				f.write(object{"method": "auth/status_update", "params": object{"state": "authenticated"}})
 			}
 		case "auth/status":
+			if f.beforeStatus != nil {
+				f.write(object{"method": "auth/status_update", "params": f.beforeStatus})
+			}
 			if f.who == nil {
 				reply(object{"state": "unknown"})
 				f.write(object{"method": "auth/status_update", "params": object{"state": "authenticated"}})
@@ -259,6 +265,10 @@ func (f *fake) serve() {
 				break
 			}
 			reply(object{"configOptions": f.options()})
+			if f.afterChoice != "" {
+				f.mode = f.afterChoice
+				f.update("current_mode_update", object{"currentModeId": f.mode})
+			}
 		case "session/prompt":
 			text, _ := m.Params["prompt"].([]any)[0].(object)["text"].(string)
 			f.told = append(f.told, text)
@@ -287,7 +297,7 @@ func (f *fake) serve() {
 }
 
 func newFake(engine string, play func(*fake, <-chan struct{}) object) *fake {
-	f := &fake{engine: engine, play: play, model: "fable", level: "medium", mode: "auto", answers: map[string]chan json.RawMessage{}}
+	f := &fake{protocol: 1, engine: engine, play: play, model: "fable", level: "medium", mode: "auto", answers: map[string]chan json.RawMessage{}}
 	switch engine {
 	case "codex":
 		f.model, f.mode = "opus", "agent"

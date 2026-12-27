@@ -84,23 +84,31 @@ func Save(folder, name string, from io.Reader) (string, error) {
 	if name == string(filepath.Separator) {
 		name = "marshal"
 	}
+	// Publish only complete exports. Linking never replaces an existing file,
+	// even when another window chooses the same name during the copy.
+	f, err := os.CreateTemp(folder, ".marshal-export-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name())
+	if _, err = io.Copy(f, from); err == nil {
+		err = f.Sync()
+	}
+	if closed := f.Close(); err == nil {
+		err = closed
+	}
+	if err != nil {
+		return "", err
+	}
 	end := filepath.Ext(name)
 	path := filepath.Join(folder, name)
 	for n := 2; ; n++ {
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		err := os.Link(f.Name(), path)
 		if errors.Is(err, fs.ErrExist) && n < 1000 {
 			path = filepath.Join(folder, strings.TrimSuffix(name, end)+" "+strconv.Itoa(n)+end)
 			continue
 		}
 		if err != nil {
-			return "", err
-		}
-		_, err = io.Copy(f, from)
-		if closed := f.Close(); err == nil {
-			err = closed
-		}
-		if err != nil {
-			os.Remove(path) // half a file is of no use
 			return "", err
 		}
 		return path, nil

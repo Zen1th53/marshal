@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -56,10 +55,11 @@ const (
 )
 
 var (
+	errNewer = errors.New("A newer Marshal made this copy.")
 	// ErrDamaged refuses a copy that is not whole any more.
-	ErrDamaged = errors.New("this copy is damaged")
+	ErrDamaged = errors.New("This copy is damaged.")
 	// ErrGone means that there is no such copy.
-	ErrGone = errors.New("this copy is not there any more")
+	ErrGone = errors.New("This copy is no longer available.")
 
 	copyID     = regexp.MustCompile(`^[0-9a-z-]+$`)
 	recordName = regexp.MustCompile(`^records/[0-9a-f]{64}/[0-9a-f]{64}\.record$`)
@@ -84,7 +84,7 @@ type Shelf struct {
 func (s *Shelf) Save(home string, m Manifest) (Copy, error) {
 	c, err := s.save(home, m)
 	if err != nil {
-		return Copy{}, fmt.Errorf("the copy cannot be saved: %w", err)
+		return Copy{}, plain(err, "Marshal could not save the copy.")
 	}
 	return c, nil
 }
@@ -94,8 +94,8 @@ func (s *Shelf) save(home string, m Manifest) (Copy, error) {
 	var there []string
 	for _, p := range m.Places {
 		p = strings.ToLower(p)
-		if !placeName.MatchString(p) {
-			return Copy{}, fmt.Errorf("%q cannot name a folder or a file in one", p)
+		if !placeName.MatchString(p) || !safeParents(home, places+"/"+p) {
+			return Copy{}, errors.New("Marshal could not save the selected place.")
 		}
 		info, err := os.Lstat(filepath.Join(home, places, filepath.FromSlash(p)))
 		switch {
@@ -108,6 +108,8 @@ func (s *Shelf) save(home string, m Manifest) (Copy, error) {
 		case slices.Contains(there, p):
 		case single(p) && info.Mode().IsRegular(), !single(p) && info.IsDir():
 			there = append(there, p)
+		default:
+			return Copy{}, errors.New("Marshal could not save the selected place.")
 		}
 	}
 	m.Places = slices.DeleteFunc(slices.Clone(there), func(p string) bool { // one that lies in another
@@ -127,7 +129,10 @@ func (s *Shelf) save(home string, m Manifest) (Copy, error) {
 				if errors.Is(err, fs.ErrNotExist) {
 					return nil // not there, or gone meanwhile
 				}
-				if err != nil || !e.Type().IsRegular() || strings.HasPrefix(e.Name(), ".new-") { // a save that did not end
+				if err == nil && !e.IsDir() && !e.Type().IsRegular() {
+					return errors.New("Marshal cannot copy a link or special file.")
+				}
+				if err != nil || !e.Type().IsRegular() || root == records && strings.HasPrefix(e.Name(), ".new-") { // a save that did not end
 					return err
 				}
 				rel, err := filepath.Rel(home, at)
@@ -136,7 +141,7 @@ func (s *Shelf) save(home string, m Manifest) (Copy, error) {
 				}
 				name := filepath.ToSlash(rel)
 				if !m.allows(name) {
-					return nil // nothing of Marshal
+					return errors.New("Marshal could not include a saved file.")
 				}
 				one, err := put(z, name, at)
 				if errors.Is(err, fs.ErrNotExist) {
@@ -210,7 +215,7 @@ func (s *Shelf) Take(from io.Reader) (Copy, error) {
 		return err
 	})
 	if err != nil {
-		return Copy{}, fmt.Errorf("the copy cannot be taken in: %w", err)
+		return Copy{}, plain(err, "Marshal could not import the copy.")
 	}
 	return c, nil
 }
@@ -223,7 +228,7 @@ func (s *Shelf) List() (all []Copy, unreadable int, err error) {
 		return nil, 0, nil
 	}
 	if err != nil {
-		return nil, 0, fmt.Errorf("the copies cannot be listed: %w", err)
+		return nil, 0, plain(err, "Marshal could not list the copies.")
 	}
 	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), suffix)
@@ -272,7 +277,10 @@ func (s *Shelf) Check(id string) error {
 	if err == nil {
 		_, err = check(file, nil)
 	}
-	return err
+	if err != nil {
+		return plain(err, "Marshal could not check the copy.")
+	}
+	return nil
 }
 
 // Open gives a copy as one file, to be carried elsewhere.
@@ -322,13 +330,24 @@ func says(z *zip.Reader) (m Manifest, err error) {
 		if err != nil {
 			return m, ErrDamaged
 		}
-		data, err := io.ReadAll(io.LimitReader(in, longestManifest)) // fails when its checksum does not fit
+		data, err := io.ReadAll(io.LimitReader(in, longestManifest+1)) // fails when its checksum does not fit
 		in.Close()
-		if err != nil || json.Unmarshal(data, &m) != nil {
+		if err != nil || len(data) > longestManifest || json.Unmarshal(data, &m) != nil {
+			return m, ErrDamaged
+		}
+		if m.Form < 1 || m.Project == "" || m.Folder == "" || m.Made.IsZero() {
 			return m, ErrDamaged
 		}
 		if m.Form > form {
-			return m, errors.New("this copy was made by a newer Marshal")
+			return m, errNewer
+		}
+		for _, p := range m.Places {
+			if slices.Contains(m.Absent, p) {
+				return m, ErrDamaged
+			}
+			if single(p) && !slices.ContainsFunc(m.Files, func(f file) bool { return f.Name == places+"/"+p }) {
+				return m, ErrDamaged
+			}
 		}
 		for _, p := range slices.Concat(m.Places, m.Absent) {
 			if !placeName.MatchString(p) {
@@ -378,7 +397,8 @@ func check(file string, use func(name string, in io.Reader) error) (Manifest, er
 	}
 	for _, f := range m.Files {
 		packed := there[f.Name]
-		if packed == nil || !m.allows(f.Name) {
+		delete(there, f.Name)
+		if packed == nil || f.Size < 0 || uint64(f.Size) != packed.UncompressedSize64 || !m.allows(f.Name) {
 			return m, ErrDamaged
 		}
 		in, err := packed.Open()
@@ -411,4 +431,30 @@ type counter struct{ n int64 }
 func (c *counter) Write(p []byte) (int, error) {
 	c.n += int64(len(p))
 	return len(p), nil
+}
+
+// Do not follow a link in a nested place during either save or replacement.
+func safeParents(home, name string) bool {
+	for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+		info, err := os.Lstat(filepath.Join(home, dir))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+func plain(err error, message string) error {
+	for _, known := range []error{ErrDamaged, ErrGone, errNewer} {
+		if errors.Is(err, known) {
+			return known
+		}
+	}
+	if err == nil {
+		return nil
+	}
+	return errors.New(message)
 }

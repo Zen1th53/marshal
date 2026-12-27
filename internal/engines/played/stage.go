@@ -8,9 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/engines/played/script"
 )
@@ -91,12 +91,17 @@ func (s *Stage) Read(path string) (*Play, error) {
 		if data, err = scripts.ReadFile(name); err != nil {
 			return nil, bad("the file is not there")
 		}
-		if err = writeNew(path, data); err != nil {
+		if err = writeNew(path, data); errors.Is(err, fs.ErrExist) {
+			data, err = os.ReadFile(path)
+		} else if err != nil {
 			return nil, bad("it could not be written there")
 		}
 	}
 	if err != nil {
 		return nil, bad("the file cannot be read")
+	}
+	if !utf8.Valid(data) {
+		return nil, bad("the text is damaged")
 	}
 	read, err := script.Parse(string(data))
 	if err != nil {
@@ -117,10 +122,18 @@ func Free(path, mode string) bool {
 
 // writeNew writes a file at once, so that another Marshal never reads half of it.
 func writeNew(path string, data []byte) error {
-	place := path + "." + strconv.Itoa(os.Getpid())
-	defer os.Remove(place)
-	if err := os.WriteFile(place, data, 0o600); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), ".played-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(place, path)
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	// Never replace a script created since the first read.
+	return os.Link(f.Name(), path)
 }

@@ -14,7 +14,7 @@ Claude Code and Codex need **Node.js 22 or newer with npm** for their ACP adapte
 
 If Git lacks your name or email address, Marshal refuses each worker order at once. One sentence tells you which settings are missing. Once Git has both `user.name` and `user.email`, retry without restarting Marshal.
 
-For an existing repository, you can set them just for this project. Choose **Report a problem → Tell Git your name** on the Web or **Actions → Help and updates → Is everything ready here → Tell Git your name** in the terminal. Click **Look again** if the old warning remains. Without a repository, set both in Git before preparing the folder.
+For an existing repository, you can set them just for this project. Choose **Report a problem → Tell Git your name** on the Web or **Actions → Help and updates → Is everything ready here → Tell Git your name** in the terminal. Click **Look again** if the old warning remains. A folder that is not a repository yet needs no settings: [**Prepare**](workers.md#before-the-first-worker) asks for the name.
 
 ## An engine is not installed or not signed in
 
@@ -41,7 +41,7 @@ If you chose an account under **Settings → Account of an engine** and it is go
 
 ## “This place changed. Choose it again.”
 
-In a project that is [built as a tree](tree.md), the files that you chose for a worker changed after you chose them. Open **Architecture** on the Web, click the part again and then **Ask the Marshal about this**. Then accept the work.
+In a project that is [built as a tree](tree.md), the files that you chose for a worker changed after you chose them. Open **Architecture** on the Web, click the part again and then **Ask the Marshal about this**. In the terminal click **Open the map** and then the part. Then accept the work.
 
 ## The result of a worker was refused because of the tree
 
@@ -49,7 +49,7 @@ The sentence names the file and the line that reaches into another branch, or th
 
 ## Another Marshal or an older 1.0.8 Marshal is still open
 
-- **Another 1.1.0 Marshal in the same folder:** the second one opens too and says **Marshal is already open in this folder, in another window or terminal.** Close one of them. Started without a terminal, the second one only prints a link to the page of the first and ends.
+- **Another 1.1.0 Marshal in the same folder:** the second one does not start. It says **Marshal is already open in this folder, in another window or terminal.** and prints a link to the page of the first one. Go on there, or close the first one and start again.
 - **A 1.0.8 Marshal still open in the same folder:** 1.1.0 shows **An older Marshal has this folder open too.** and holds back taking in 1.0.8's branches until you close 1.0.8. Close 1.0.8 completely before switching.
 
 ## Where Marshal keeps its state

@@ -82,6 +82,11 @@ func TestTreeCards(t *testing.T) {
 	if a := click("chatTree", "Yes", "answer"); a.Question != "secret" || a.Choice != "yes" {
 		t.Fatal(a)
 	}
+	show(web.TreeState{Running: true, Progress: "Reading continues.", Question: &web.TreeQuestion{ID: "secret", Withdrawn: true}}, "Reading continues.")
+	if at(p.json("GET", "/api/board", nil), "places.tree.Question") != nil || strings.Contains(b.run("chatTree.textContent").String(), "Read this?") {
+		t.Fatal("withdrawn question still visible")
+	}
+	p.says(p.do("tree", "answer", fields{"version": version - 1, "question": "secret", "choice": "yes"}), "refused", "no longer open")
 	click("chatTree", "Stop", "stop")
 	show(web.TreeState{Progress: "Stopped."}, "Stopped.")
 	proposal := web.TreeProposal{Summary: "This project is a tree.", Choice: "Keep it a tree", Leave: "Leave it as it is", Ask: "Why this way?", Why: "I found 2 main folders."}

@@ -87,7 +87,9 @@ type window struct {
 	looking bool    // it is being asked for
 	checks  []Check // what is missing for the first use
 	waiting []Candidate
-	decided map[string]bool // memories the user has decided about here
+
+	memoryRead int
+	decided    map[string]bool // memories the user has decided about here
 
 	asking  bool            // it is being asked what is at work
 	asked   int             // the key of the worker's question that stands in the conversation
@@ -96,10 +98,11 @@ type window struct {
 	updating bool         // Marshal is being updated
 	updated  []UpdateLine // what that has said
 
-	queue    queue.Line[Message] // messages that wait and that this window keeps
-	queued   []Queued            // those of the conversation on the screen that somebody else keeps
-	queueing []func()            // clicks on those, on their way
-	first    string              // the one to send when the reply has ended
+	queue     queue.Line[Message] // messages that wait and that this window keeps
+	queued    []Queued            // those of the conversation on the screen that somebody else keeps
+	queueing  []func()            // clicks on those, on their way
+	queueRead uint64
+	first     string // the one to send when the reply has ended
 
 	presence    attention.Watch
 	ended       attention.Now // only what has ended is counted here

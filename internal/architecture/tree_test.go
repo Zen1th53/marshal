@@ -463,3 +463,39 @@ func TestTreeReads(t *testing.T) {
 	change(t, p, "src/node.json", "Runs", "Closes")
 	read("branch", page, ErrPlaceChanged.Error())
 }
+
+func TestUnansweredStudyAfterRestart(t *testing.T) {
+	p := holding(t, map[string]string{"app.js": ""})
+	first := must(p.OfferStudy())
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again := must(New().Open(Needs{Folder: p.folder, Keep: p.keep}))
+	defer again.Close()
+	if got := must(again.OfferStudy()); !got.Show || got != first {
+		t.Fatal(got)
+	}
+}
+
+func TestStudyPlannedTree(t *testing.T) {
+	p := holding(t, nil)
+	ctx := t.Context()
+	p.converseWith = says(`{"name":"Shop","does":"Runs.","language":"go","branches":[{"name":"orders","does":"Takes orders."}]}`)
+	finished(t, p.PlanTreeWith(ctx, "Make a shop.", Worker{}))
+	must(p.StartTree(ctx))
+	if o := must(p.OfferStudy()); o.Study != "Study this project" || !o.Show {
+		t.Fatal(o)
+	}
+	p.converseWith = says(oneMap)
+	finished(t, p.StudyWith(ctx, Worker{}))
+	leave := must(p.LastStudy()).Proposal.Leave
+	s, made, err := p.ChooseTree(ctx, leave)
+	if err != nil || leave != "Leave it as it is" || s.Held || s.Rule != "" || len(made) != 0 {
+		t.Fatal(s, made, err)
+	}
+	again := must(New().Open(Needs{Folder: p.folder, Keep: p.keep}))
+	defer again.Close()
+	if must(again.Tree()) != s || must(again.OfferStudy()).Study != "" {
+		t.Fatal("lost the choice")
+	}
+}

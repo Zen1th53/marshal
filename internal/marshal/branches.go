@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -38,6 +39,7 @@ type branches struct {
 	stale    string             // the run whose chosen place changed, or empty
 	orderer  string             // the conversation whose engine ordered work last
 	asks     map[string]chan string
+	opened   bool // the conversations are connected
 }
 
 // standing is what the windows show. Version is another one after each change, also over a
@@ -139,6 +141,13 @@ func (r *root) openTree() {
 	r.lookAtTree(nil)
 }
 
+// connected lets a changed tree open the engines of the conversations anew.
+func (b *branches) connected() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.opened = true
+}
+
 // lookAtTree reads how the project stands now, changes what only the windows know, and
 // tells them when anything is different.
 func (r *root) lookAtTree(change func(*standing)) {
@@ -165,6 +174,9 @@ func (r *root) lookAtTree(change func(*standing)) {
 	if state.Studied {
 		if study, err := r.mapped.LastStudy(); err == nil {
 			now.Study, now.Saved = &study, !b.fresh
+			if p := study.Proposal; now.Choice != p.Choice && now.Choice != p.Leave { // it was chosen before this study, such as the plan of a first tree
+				now.Choice = ""
+			}
 		}
 	}
 	var first firstWork
@@ -183,6 +195,13 @@ func (r *root) lookAtTree(change func(*standing)) {
 		return
 	}
 	now.Version = b.shown.Version + 1
+	if now.Held != b.shown.Held && b.opened { // the tools of an open engine are those of before
+		r.beside.Go(func() {
+			if r.conversation.Unprepare() {
+				r.prepareNew()
+			}
+		})
+	}
 	b.shown = now
 	for w := range b.watching {
 		nudge(w)
@@ -270,6 +289,15 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 	context.AfterFunc(r.life, cancel)
 	r.lookAtTree(func(s *standing) { s.Running, s.Progress, s.Failure, s.Stale = true, "", "", false })
 	out := make(chan architecture.Event, 64)
+	var line atomic.Value
+	line.Store("")
+	progress := paced(time.Second, func() {
+		r.lookAtTree(func(s *standing) {
+			if s.Running && ctx.Err() == nil {
+				s.Progress = line.Load().(string)
+			}
+		})
+	})
 	r.beside.Go(func() {
 		defer close(out)
 		defer cancel()
@@ -277,10 +305,17 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 			ended, failure := false, ""
 			switch e.Kind {
 			case architecture.KindProgress:
-				r.lookAtTree(func(s *standing) { s.Progress = e.Text })
+				line.Store(e.Text)
+				progress()
 			case architecture.KindQuestion:
 				q := e.Question
 				r.lookAtTree(func(s *standing) { s.Question = &q })
+			case architecture.KindWithdrawn:
+				r.lookAtTree(func(s *standing) {
+					if s.Question != nil && s.Question.ID == e.Question.ID {
+						s.Question = nil
+					}
+				})
 			case architecture.KindFinished:
 				ended = true
 			case architecture.KindFailed:
@@ -315,6 +350,35 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 		}
 	})
 	return out, nil
+}
+
+// paced lets do run at once and then once in each interval at most; the last call counts.
+// A page draws its buttons anew with each state, and a click on one of the state before is
+// refused. So Stop needs a moment in which it stands still.
+func paced(each time.Duration, do func()) func() {
+	var mu sync.Mutex
+	var last time.Time
+	waits := false
+	return func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if waits {
+			return
+		}
+		wait := each - time.Since(last)
+		if wait <= 0 {
+			last = time.Now()
+			do()
+			return
+		}
+		waits = true
+		time.AfterFunc(wait, func() {
+			mu.Lock()
+			waits, last = false, time.Now()
+			mu.Unlock()
+			do()
+		})
+	}
 }
 
 func (r *root) stopStudy() {
@@ -368,11 +432,6 @@ func (r *root) commitTree(ctx context.Context) error {
 		return err
 	}
 	if err := r.work.CommitTree(ctx, files.Made, files.Changed); err != nil {
-		for _, f := range r.work.Functions(ctx) {
-			if f.ID == "build" && !f.Ready && f.Why != "" && f.Prepare == nil {
-				return errors.New("The new files of the tree are there, but in no commit yet. " + sentence(f.Why))
-			}
-		}
 		return errors.New("The new files of the tree are there, but in no commit yet. " + sentence(err.Error()))
 	}
 	return r.dropTree(treeCommit)

@@ -329,8 +329,19 @@ func (w *window) put(conversation string, past []Past) {
 	*k = talk{conversation: conversation}
 	w.moved, w.offers, w.silent = w.now(), nil, nil
 	past = leadFirst(past)
+	var after []string
+	finish := func() {
+		for _, line := range after {
+			w.add(k, screen.Entry{Kind: screen.Facts, Text: line})
+		}
+		after = nil
+	}
 	silent := 0 // how many replies of the last turn have failed
 	for i, m := range past {
+		if m.FromUser {
+			finish()
+		}
+		after = append(after, m.After...)
 		at := w.clock(m.At)
 		if m.FromUser {
 			k.name(w.addYou(k, m.Text, m.Files, at), m.Turn)
@@ -406,6 +417,7 @@ func (w *window) put(conversation string, past []Past) {
 		}
 		k.turn, k.trouble = nil, false
 	}
+	finish()
 }
 
 // lend shows and uses the engine an opened conversation was held with, until the
@@ -458,6 +470,8 @@ func (w *window) actOn(id string) {
 	}
 	j, _ := strconv.Atoi(second)
 	switch what + "." {
+	case "startOptions.":
+		w.startOptions(i)
 	case answer:
 		w.clickAnswer(i, j)
 	case answerWords:

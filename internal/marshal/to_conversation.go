@@ -81,6 +81,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 	return conversation.Engine{
 		OpenTelling: func(ctx context.Context, c conversation.EngineChoice, say func(line string)) (conversation.Session, error) {
 			t := r.newTalk()
+			t.held = r.treeNow().Held
 			// The session keeps the account that it begins with, whatever is chosen in Settings since.
 			account := cmp.Or(c.Account, r.accounts()[c.Engine])
 			order := engines.Order{
@@ -99,7 +100,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 				return nil, toFailure(failure)
 			}
 			t.session, t.engine, t.account, t.resumed = s, c.Engine, account, order.Resume != ""
-			t.conversation, t.introduced, t.advises = c.Conversation, t.resumed && !order.Copy, c.Advises
+			t.conversation, t.advises = c.Conversation, c.Advises
 			modes := r.engines.Modes(s)
 			t.knows(cmp.Or(c.PermissionMode, modes.Now))
 			model, effort := r.engines.Chosen(s) // a message that names just these goes on in this session
@@ -160,7 +161,10 @@ func (r *root) engineOfConversation() conversation.Engine {
 			}
 			return notes
 		},
-		Alive: func(s conversation.Session) bool { return r.engines.Alive(s.(*talk).session) },
+		Alive: func(s conversation.Session) bool { // one with the tools of before is opened anew and goes on
+			t := s.(*talk)
+			return t.held == r.treeNow().Held && r.engines.Alive(t.session)
+		},
 		Send: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) <-chan conversation.Event {
 			t := s.(*talk)
 			ordinary := func() <-chan conversation.Event {
@@ -260,6 +264,9 @@ func toSignIn(b *engines.Button) *conversation.SignIn {
 }
 
 func fromEngine(e engines.Event) conversation.Event {
+	if withdrawn(e) {
+		return conversation.Event{Kind: conversation.Withdrawn, Question: conversation.Question{ID: e.Question.ID}}
+	}
 	switch e.Kind {
 	case engines.KindText:
 		return conversation.Event{Kind: conversation.TextPiece, Text: e.Text}

@@ -15,7 +15,7 @@ func (k kept) reopens() bool { return k.Key != "" && leftover.There(k.Path) }
 // that the branch before it stays as it was. key is empty when that cannot be; then the
 // next worker begins as any other. Its caller holds the folders.
 func (h *Head) reopen(ctx context.Context, j *job, next *kept, run string, p workers.Place, engine, account, title string) (f workers.Folder, key string) {
-	if k, err := h.load(run); err == nil && k.reopens() && k.Choice.Engine == engine && k.Account == account { // an account has its own sessions
+	if k, err := h.load(run); err == nil && k.reopens() && h.workers.Owns(ctx, k.folder()) && k.Choice.Engine == engine && k.Account == account { // an account has its own sessions
 		planned := h.workers.Plan(ctx, p, j.id, title)
 		next.Path, next.Branch = k.Path, planned.Branch
 		if h.save(*next) == nil {

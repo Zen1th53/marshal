@@ -9,10 +9,10 @@ import (
 // Around is what a place on the map can be handed to.
 type Around struct {
 	// Pointed takes a chosen place for the next message.
-	Pointed func(name, text string)
+	Pointed func(conversation, name, text string) string
 	// Say sends words about a place, by its name, to the Marshal, and tells why it did not. Said
 	// are such talks, by place.
-	Say  func(place, name, about, words string) (why string)
+	Say  func(conversation, place, name, about, words string) (why string)
 	Said func() any
 	// Order gives work at a place to a worker. Nil: it is not offered.
 	Order func(title, do string, who Builder) any
@@ -36,7 +36,7 @@ func (p *Page) hand(q request, order bool) any {
 	if order {
 		return p.around.Order(q.Name+": "+firstLine(words), at.Text+"\n\n"+words, p.builder(q))
 	}
-	if why := p.around.Say(q.place(), q.Name, at.Text, words); why != "" {
+	if why := p.around.Say(q.Conversation, q.place(), q.Name, at.Text, words); why != "" {
 		return refused(errors.New(why))
 	}
 	return fields{"status": "done"}

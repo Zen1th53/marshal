@@ -499,11 +499,11 @@ func (r *turn) said() string {
 }
 
 // stopOne ends one of two running replies.
-func (c *Chat) stopOne(t *talk, who Who) string {
+func (c *Chat) stopOne(t *talk, who Who, id string) string {
 	const ended = "The reply has already ended."
 	c.mu.Lock()
 	r := t.running()
-	if r == nil {
+	if r == nil || id != "" && r.id != id {
 		c.mu.Unlock()
 		return ended
 	}
@@ -517,20 +517,27 @@ func (c *Chat) stopOne(t *talk, who Who) string {
 	}
 	if other == nil || !other.goes() {
 		c.mu.Unlock()
-		return c.stop(t)
+		return c.stop(t, r.id)
 	}
-	if t.kept == "" || c.needs.Two == nil {
+	if t.kept == "" || c.needs.Two == nil || c.needs.Two.StopTurn != nil && r.kept == "" {
 		c.mu.Unlock()
 		return "The reply has only just begun. Press again in a moment."
 	}
 	mine.stopping = true
-	kept := t.kept
+	kept, turnID := t.kept, r.kept
 	c.mu.Unlock()
 	c.changed()
-	if err := c.needs.Two.Stop(kept, who); err != nil {
+	var err error
+	if stop := c.needs.Two.StopTurn; stop != nil {
+		err = stop(kept, turnID, who)
+	} else {
+		err = c.needs.Two.Stop(kept, who)
+	}
+	if err != nil {
 		c.mu.Lock()
 		mine.stopping = false
 		c.mu.Unlock()
+		c.changed()
 		return err.Error()
 	}
 	return ""

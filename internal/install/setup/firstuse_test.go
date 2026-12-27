@@ -15,3 +15,19 @@ func TestFolderTrialIsInvisibleToGit(t *testing.T) {
 		t.Fatal("the trial must be an empty directory")
 	}
 }
+
+func TestParallelFolderTrials(t *testing.T) {
+	folder := t.TempDir()
+	results := make(chan Check, 32)
+	for range cap(results) {
+		go func() { results <- Folder(folder) }()
+	}
+	for range cap(results) {
+		if c := <-results; !c.Ready {
+			t.Fatal(c)
+		}
+	}
+	if files, err := os.ReadDir(folder); err != nil || len(files) != 0 {
+		t.Fatal("trial left files")
+	}
+}

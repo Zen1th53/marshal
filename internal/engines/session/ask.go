@@ -103,11 +103,23 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 		} `json:"_meta"`
 	}
 	unreadable := &wire.Error{Code: wire.InvalidParams, Message: "unreadable request"}
+	for _, pending := range s.asks {
+		if string(pending.id) == string(id) {
+			return nil
+		}
+	}
 	if json.Unmarshal(params, &about) != nil {
 		return unreadable
 	}
 	switch method {
 	case "session/request_permission":
+		ids := map[string]bool{}
+		for _, o := range about.Options {
+			if o.ID == "" || ids[o.ID] {
+				return unreadable
+			}
+			ids[o.ID] = true
+		}
 		if about.Call.ID == "" {
 			return unreadable
 		}

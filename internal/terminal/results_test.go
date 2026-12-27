@@ -189,15 +189,21 @@ func TestOwnChangesInTheWay(t *testing.T) {
 	needs.Work = Work{
 		Functions: func(context.Context) []Function { return nil },
 		Runs:      func() ([]Run, error) { mu.Lock(); defer mu.Unlock(); return []Run{run}, nil },
-		Accept: func(context.Context, string) (Delivery, error) {
+		Accept: func(_ context.Context, id, conversation string) (Delivery, error) {
+			if id != "r1" || conversation != "here" {
+				t.Error("wrong merge destination")
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			run.InTheWay = []string{"beds.txt"}
 			return Delivery{}, errors.New("Nothing was merged.")
 		},
-		AcceptPast: func(_ context.Context, id string, files []string, aside bool) (Delivery, string, error) {
+		AcceptPast: func(_ context.Context, id, conversation string, files []string, aside bool) (Delivery, string, error) {
 			mu.Lock()
 			defer mu.Unlock()
+			if conversation != "here" {
+				t.Error("wrong retry conversation")
+			}
 			if len(files) == 1 { // another one is in the way since
 				run.InTheWay = []string{"beds.txt", "paths.txt"}
 				return Delivery{}, "", errors.New("Another file is in the way.")
@@ -208,7 +214,7 @@ func TestOwnChangesInTheWay(t *testing.T) {
 		},
 	}
 	s := sit(t, needs)
-	s.post(func(w *window) { w.openRun("r1", w.closePage) })
+	s.post(func(w *window) { w.main.conversation = "here"; w.openRun("r1", w.closePage) })
 	s.tap("[ Merge it into your branch ]")
 	s.sees("Nothing was merged.")
 	s.sees("beds.txt")
@@ -347,7 +353,7 @@ func TestVersionsOfATask(t *testing.T) {
 				{ID: "r2", Task: Task{Title: "Water"}, State: RunAccepted, Branch: "b2", Started: at.Add(-time.Hour), GoneOn: true, Next: "r3"},
 				{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b1", Started: at.Add(-2 * time.Hour), GoneOn: true, Next: "r3"}}, nil
 		},
-		Accept: func(context.Context, string) (Delivery, error) { return Delivery{}, nil },
+		Accept: func(context.Context, string, string) (Delivery, error) { return Delivery{}, nil },
 	}
 	s := sit(t, needs)
 	s.menu("Functions")

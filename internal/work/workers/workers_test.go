@@ -17,3 +17,23 @@ func TestSettlementStopsOnAnotherBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSettlementRefusals(t *testing.T) {
+	for _, cut := range []string{"add", "rev-parse", "diff", "commit"} {
+		w := Workers{Git: func(_ context.Context, _ string, args ...string) (string, string, int) {
+			if args[0] == cut {
+				return "", "fatal: {\"detail\":123}\ntrace", 128
+			}
+			if args[0] == "symbolic-ref" {
+				return "refs/heads/work", "", 0
+			}
+			if args[0] == "diff" || args[0] == "rev-parse" {
+				return "", "", 1
+			}
+			return "", "", 0
+		}}
+		if err := w.Settle(t.Context(), Folder{Path: "worker", Branch: "work"}, "Task"); err == nil || strings.ContainsAny(err.Error(), "{\n") || !strings.HasSuffix(err.Error(), ".") {
+			t.Fatal(cut, err)
+		}
+	}
+}

@@ -24,7 +24,7 @@ var errNoTask = errors.New("This task is not in the list any more.")
 
 func (h *Head) besides() (map[string]beside, error) {
 	all := map[string]beside{}
-	if _, err := h.loadJSON(planKind, besideKey, &all); err != nil {
+	if _, err := h.loadJSON(planKind, besideKey, &all); err != nil || all == nil {
 		return map[string]beside{}, errors.New("What the tasks wait for could not be read.")
 	}
 	return all, nil
@@ -72,9 +72,14 @@ func (h *Head) DropTask(id string) error {
 }
 
 func (h *Head) changeTasks(how func([]Task) ([]Task, error)) error {
+	unlock, lockErr := h.lockWork()
+	if lockErr != nil {
+		return lockErr
+	}
+	defer unlock()
 	defer h.wake()
-	h.records.Lock()
-	defer h.records.Unlock()
+	h.taskWrites.Lock()
+	defer h.taskWrites.Unlock()
 	tasks, err := h.Tasks()
 	if err != nil {
 		return err
@@ -90,9 +95,14 @@ func (h *Head) changeTasks(how func([]Task) ([]Task, error)) error {
 // an empty one takes the limit away. A worker of a task that waits starts by
 // itself when the work before it is merged.
 func (h *Head) Arrange(task string, after, files []string) error {
+	unlock, lockErr := h.lockWork()
+	if lockErr != nil {
+		return lockErr
+	}
+	defer unlock()
 	defer h.wake()
-	h.records.Lock()
-	defer h.records.Unlock()
+	h.taskWrites.Lock()
+	defer h.taskWrites.Unlock()
 	tasks, err := h.Tasks()
 	if err != nil {
 		return err
@@ -144,10 +154,15 @@ func (h *Head) languageOf(t Task) language.Language {
 	return language.Of(cmp.Or(t.Do, t.Title))
 }
 
-// arranged fills in what is kept beside the tasks. A record that cannot be read
-// leaves the tasks as they are.
-func (h *Head) arranged(list []Planned) {
-	all, _ := h.besides()
+// arranged refuses to guess which tasks are independent when a record is unreadable.
+func (h *Head) arranged(list []Planned) error {
+	all, err := h.besides()
+	if err != nil {
+		return err
+	}
+	if len(all) == 0 {
+		return nil
+	}
 	for i := range list {
 		one := all[list[i].Task.ID]
 		list[i].Files, list[i].Claimed = one.Files, one.Claimed
@@ -156,12 +171,16 @@ func (h *Head) arranged(list []Planned) {
 				list[i].After = append(list[i].After, id)
 			}
 		}
+		if len(one.Files) == 0 {
+			continue
+		}
 		for _, other := range list {
 			if other.Task.ID != list[i].Task.ID && other.State != TaskDone && list[i].State != TaskDone && order.Share(one.Files, all[other.Task.ID].Files) {
 				list[i].Shares = append(list[i].Shares, other.Task.ID)
 			}
 		}
 	}
+	return nil
 }
 
 // besideText is what a worker is told beside its task.
@@ -182,9 +201,14 @@ func (h *Head) testCommand() string { return strings.TrimSpace(h.rules().TestCom
 // claim notes that the Marshal in the chat does a task itself in the user's folder, or
 // that it does not any more.
 func (h *Head) claim(task string, claimed bool) error {
+	unlock, lockErr := h.lockWork()
+	if lockErr != nil {
+		return lockErr
+	}
+	defer unlock()
 	defer h.wake()
-	h.records.Lock()
-	defer h.records.Unlock()
+	h.taskWrites.Lock()
+	defer h.taskWrites.Unlock()
 	all, err := h.besides()
 	if err != nil {
 		return err

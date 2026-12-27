@@ -93,7 +93,9 @@ func (x *Index) server() *server.Server {
 				p, err := x.Lines(c.Text("path"), c.Number("from"), c.Number("to"))
 				return write(Answer{Places: []Place{p}, Total: 1}, err)
 			}})
-	tools = append(tools, x.needs.Tools...)
+	if x.needs.Tools != nil {
+		tools = append(tools, x.needs.Tools()...)
+	}
 	if x.needs.Guard != nil {
 		for i, t := range tools {
 			tools[i] = x.needs.Guard(t)

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -155,4 +157,73 @@ func TestWaitingTells(t *testing.T) {
 			t.Errorf("said %q", said)
 		}
 	})
+}
+
+func TestSharedInstall(t *testing.T) {
+	if numbers("1.-1.0") != nil {
+		t.Fatal("accepted a negative version")
+	}
+	root := t.TempDir()
+	programs := t.TempDir()
+	for _, name := range []string{"codex", "node", "npm"} {
+		if err := os.WriteFile(filepath.Join(programs, name), nil, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, _ := lookup("codex")
+	folder := filepath.Join(root, "[a]", a.Engine)
+	old := filepath.Join(folder, staging+"partial")
+	other := filepath.Join(root, "a", a.Engine, staging+"live")
+	for _, path := range []string{old, other} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var installs atomic.Int32
+	fresh := func() *Keeper {
+		k := &Keeper{Folder: filepath.Dir(folder), Env: []string{"PATH=" + programs}}
+		k.Run = func(_ context.Context, program string, _ []string, place string, _ []string, line func(string)) error {
+			if filepath.Base(program) == "node" {
+				line("node 22.0.0 " + program)
+				return nil
+			}
+			installs.Add(1)
+			home := filepath.Join(place, "node_modules", a.Package)
+			if err := os.MkdirAll(home, 0700); err != nil {
+				return err
+			}
+			data := fmt.Appendf(nil, `{"name":%q,"version":%q,"bin":"main.js"}`, a.Package, a.Version)
+			if err := os.WriteFile(filepath.Join(home, "package.json"), data, 0600); err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(home, "main.js"), nil, 0600)
+		}
+		return k
+	}
+	var both sync.WaitGroup
+	for range 2 {
+		both.Go(func() {
+			launch, err := fresh().Prepare(t.Context(), a.Engine, "", func(string) {})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			launch.Release()
+		})
+	}
+	both.Wait()
+	if installs.Load() != 1 {
+		t.Fatal(installs.Load())
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Error("partial install remained")
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Error("removed another installation")
+	}
+	k := fresh()
+	k.Folder = filepath.Join(programs, "node")
+	if _, err := k.Prepare(t.Context(), a.Engine, "", func(string) {}); err == nil || err.Error() != "Marshal cannot write to its folder for the adapters." {
+		t.Fatal(err)
+	}
 }

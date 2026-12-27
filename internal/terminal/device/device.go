@@ -43,8 +43,9 @@ type Device struct {
 	painted    []string
 	cursor     [2]int
 
-	knows signals.Knows
-	title string // as it was set last
+	knows      signals.Knows
+	titleSaved bool
+	title      string // as it was set last
 }
 
 // Ability is what a terminal can show.
@@ -129,7 +130,7 @@ func (d *Device) Resize(cols, rows int) {
 func (d *Device) Close() {
 	d.once.Do(func() {
 		d.stop()
-		if d.title != "" {
+		if d.titleSaved {
 			fmt.Fprint(d.out, signals.TitleBack)
 		}
 		fmt.Fprint(d.out, modesOff)
@@ -164,7 +165,7 @@ func (d *Device) Paint(rows []string, cols, cursorX, cursorY int) {
 		fmt.Fprintf(&frame, "\x1b[%d;%dH\x1b[?25h", cursorY+1, cursorX+1)
 	}
 	frame.WriteString("\x1b[?2026l")
-	if _, err := io.WriteString(d.out, frame.String()); err != nil {
+	if n, err := io.WriteString(d.out, frame.String()); err != nil || n != frame.Len() {
 		d.painted = nil
 		return
 	}
@@ -176,20 +177,26 @@ func (d *Device) Title(text string) {
 	if !d.knows.Titles || text == "" || text == d.title {
 		return
 	}
-	out := signals.Title(text)
-	if d.title == "" {
-		out = signals.KeepTitle + out
+	if !d.titleSaved {
+		d.titleSaved = d.writeSignal(signals.KeepTitle)
+		if !d.titleSaved {
+			return
+		}
 	}
-	d.title = text
-	fmt.Fprint(d.out, out)
+	d.title = ""
+	if d.writeSignal(signals.Title(text)) {
+		d.title = text
+	}
 }
 
-// Notice makes the terminal show a notice; false when it knows none.
+func (d *Device) writeSignal(s string) bool {
+	n, err := io.WriteString(d.out, s)
+	return err == nil && n == len(s)
+}
+
+// Notice reports whether a notice was written to the terminal.
 func (d *Device) Notice(text string) bool {
-	if d.knows.Notices {
-		fmt.Fprint(d.out, signals.Notice(text))
-	}
-	return d.knows.Notices
+	return d.knows.Notices && d.writeSignal(signals.Notice(text))
 }
 
 // Bell rings the terminal, which most of them also show on their icon.

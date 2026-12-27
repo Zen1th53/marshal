@@ -1,7 +1,6 @@
 package marshal
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -34,6 +33,14 @@ type opening struct {
 	// previous names the page of the start before, so that a tab that slept meanwhile opens
 	// itself again.
 	previous string
+	held     held // the project of the start before, when it is still open
+}
+
+// held is a project that a start hands to the next one, so that no other Marshal can open it
+// between a restored copy and the start that reads it.
+type held struct {
+	project  *project.Project
+	presence *project.Presence
 }
 
 // after is what is done between the end of one start and the next one.
@@ -55,7 +62,7 @@ func (p program) run(ctx context.Context) error {
 
 // once is one start until its end. It returns the next one, or nil.
 func (p program) once(ctx context.Context, o opening) (*opening, error) {
-	r, err := openAfter(p.heads(), o.folder, p.state, p.port, o.previous)
+	r, err := openAfter(p.heads(), o, p.state, p.port)
 	if err != nil {
 		if o.back == "" {
 			return nil, err
@@ -83,20 +90,34 @@ func (p program) once(ctx context.Context, o opening) (*opening, error) {
 		case <-shown.Done():
 		}
 	}()
+	last := false
 	err = func() error {
 		if stopWatching, err := r.install.WatchCrashes(); err == nil { // without it Marshal works all the same
 			defer stopWatching()
 		}
-		defer r.close()
+		defer func() {
+			end()
+			<-heard
+			if last = then == nil || ctx.Err() != nil; last {
+				r.window.Closing() // the open pages say so; after a restart they open again
+			}
+			r.endAll()
+		}()
 		return p.show(shown, r, o.again)
 	}()
-	end()
-	<-heard
-	if then == nil || ctx.Err() != nil {
-		return nil, err
+	if !last && then.copy != "" {
+		told, back := r.bringBack(then.copy)
+		o := &opening{folder: r.opened.Folder, again: true, previous: previous, notes: []string{told}}
+		if back {
+			o.held = held{r.opened, r.here}
+		} else { // the next start opens it anew, and that mends what was left half done
+			r.here.Leave()
+		}
+		return o, nil
 	}
-	if then.copy != "" {
-		return &opening{folder: r.opened.Folder, again: true, previous: previous, notes: []string{r.bringBack(then.copy)}}, nil
+	defer r.here.Leave()
+	if last {
+		return nil, err
 	}
 	r.keepBrowsers(then.folder)
 	return &opening{folder: then.folder, back: r.opened.Folder, again: true, previous: previous}, nil
@@ -105,9 +126,9 @@ func (p program) once(ctx context.Context, o opening) (*opening, error) {
 // browserKind and browserKey name the record by which a page that is open finds Marshal again.
 const browserKind, browserKey = "web", "browsers"
 
-// bringBack puts a saved copy in the place of what is kept now. The root is closed, so
-// nothing writes any more. It returns what the user is told.
-func (r *root) bringBack(id string) string {
+// bringBack puts a saved copy in the place of what is kept now. Everything has ended, so
+// nothing writes any more, and the project is still held. It returns what the user is told.
+func (r *root) bringBack(id string) (told string, back bool) {
 	browsers, known, _ := r.opened.Get(browserKind, browserKey)
 	before, err := r.opened.RestoreCopy(id)
 	if known { // that of the copy is of another time
@@ -115,17 +136,17 @@ func (r *root) bringBack(id string) string {
 	}
 	more := ""
 	if err == nil {
-		if bad := r.conversation.BroughtBack(); bad != nil { // the root is closed, but this only saves
+		if bad := r.conversation.BroughtBack(); bad != nil { // everything has ended, but this only saves
 			more = " " + bad.Error()
 		}
 	}
 	switch {
 	case err != nil:
-		return "The saved copy was not brought back: " + err.Error() + "."
+		return "The saved copy was not brought back: " + err.Error() + ".", false
 	case before.ID == "":
-		return "The saved copy was brought back." + more
+		return "The saved copy was brought back." + more, true
 	}
-	return "The saved copy was brought back. What was here before it is now a saved copy too." + more
+	return "The saved copy was brought back. What was here before it is now a saved copy too." + more, true
 }
 
 // keepBrowsers lets the pages that are open find Marshal again in another project.
@@ -204,7 +225,7 @@ func (r *root) openFolder(folder string) error {
 }
 
 func (r *root) restoreCopy(id string) error {
-	if err := cmp.Or(alreadyOpen(r.opened), r.opened.CheckCopy(id)); err != nil {
+	if err := r.opened.CheckCopy(id); err != nil {
 		return err
 	}
 	return r.startAgain(after{copy: id})
@@ -212,16 +233,33 @@ func (r *root) restoreCopy(id string) error {
 
 // alreadyOpen is an error when another Marshal has this project open.
 func alreadyOpen(p *project.Project) error {
-	is, err := openElsewhere(p)
-	if is {
+	all, err := p.Running()
+	if slices.ContainsFunc(all, func(m project.Running) bool { return m.Same && !m.Self }) {
 		return errors.New("Another Marshal has this project open. Close it first.")
 	}
 	return err
 }
 
-func openElsewhere(p *project.Project) (bool, error) {
-	all, err := p.Running()
-	return slices.ContainsFunc(all, func(m project.Running) bool { return m.Same && !m.Self }), err
+// openedElsewhere refuses a second start in a project. link opens the page of the Marshal
+// that has it, or is empty.
+type openedElsewhere struct{ link string }
+
+func (*openedElsewhere) Error() string {
+	return "Marshal is already open in this folder, in another window or terminal."
+}
+
+// whyNotOpened names the Marshal that has the project, when that is the reason.
+func (r *root) whyNotOpened(err error) error {
+	if !errors.Is(err, project.ErrOpenElsewhere) {
+		return err
+	}
+	link := ""
+	if r.opened != nil {
+		if beside, err := r.project.Open(r.opened.Folder); err == nil { // the one that was refused writes nothing any more
+			link, _ = r.web.LinkOfRunning(r.life, browsersOf(beside))
+		}
+	}
+	return &openedElsewhere{link}
 }
 
 // startsAnew is what the page says until it is no longer connected.

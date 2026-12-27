@@ -177,58 +177,49 @@ func (s *Session) Choose(ctx context.Context, category, value string) error {
 	if o.id == "" {
 		return refused
 	}
+	method := "session/set_config_option"
+	params := map[string]string{"sessionId": s.id, "configId": o.id, "value": value}
 	if o.legacy {
 		if len(o.choices) > 0 && !slices.ContainsFunc(o.choices, func(c Choice) bool { return c.ID == value }) {
 			return refused
 		}
-		var method string
-		var params map[string]string
-		switch category {
-		case Mode:
-			method, params = "session/set_mode", map[string]string{"sessionId": s.id, "modeId": value}
-		case Model:
-			method, params = "session/set_model", map[string]string{"sessionId": s.id, "modelId": value}
-		default:
-			return refused
-		}
+		method = "session/set_" + category
+		params = map[string]string{"sessionId": s.id, category + "Id": value}
 		s.mu.Lock()
 		s.heard = ""
 		s.mu.Unlock()
-		raw, err := s.client.Call(ctx, method, params)
-		var no *wire.Error
-		switch {
-		case errors.As(err, &no) && no.Code != wire.NotSignedIn:
-			return s.unwilling(o, value, no, refused)
-		case err != nil:
-			return err
-		}
+	}
+	_, err := s.client.CallWhile(ctx, method, params, nil, func(raw json.RawMessage) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.adopt(raw)
-		if category == Mode && s.heard != "" {
-			value = s.heard // the engine said it before its reply
-		}
-		for i := range s.options {
-			if s.options[i].category == category {
-				s.options[i].current = value
+		if o.legacy {
+			// An empty acknowledgement confirms the selection unless the engine
+			// explicitly reported what it used instead.
+			s.adopt(raw)
+			if category == Mode && s.heard != "" {
+				value = s.heard
 			}
+			for i := range s.options {
+				if s.options[i].category == category {
+					s.options[i].current = value
+				}
+			}
+			return nil
+		}
+		if !s.adopt(raw) {
+			return refused
+		}
+		current := s.optionLocked(category).current
+		if current == "" || category != Mode && current != value {
+			return refused
 		}
 		return nil
-	}
-	raw, err := s.client.Call(ctx, "session/set_config_option", map[string]string{"sessionId": s.id, "configId": o.id, "value": value})
+	})
 	var no *wire.Error
-	switch {
-	case errors.As(err, &no) && no.Code != wire.NotSignedIn:
+	if errors.As(err, &no) && no.Code != wire.NotSignedIn {
 		return s.unwilling(o, value, no, refused)
-	case err != nil:
-		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.adopt(raw) || category != Mode && s.optionLocked(category).current != value {
-		return refused
-	}
-	return nil
+	return err
 }
 
 // unwilling is why an engine did not set an option. About a mode that it offers it

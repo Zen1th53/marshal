@@ -13,6 +13,7 @@ import (
 // when Marshal ends before the turn does. Both models of a turn write here, each its own part.
 type meanwhile struct {
 	saver reply.Saver[Turn]
+	err   error // written by the saver, read only after Wait
 
 	mu   sync.Mutex
 	turn Turn
@@ -20,14 +21,19 @@ type meanwhile struct {
 
 // saves begins with a turn as it was saved first. then gets each state after it was saved.
 func (h *Head) saves(conversation string, t Turn, then func(Turn)) *meanwhile {
-	return &meanwhile{turn: t, saver: reply.NewSaver(func(t Turn) {
-		if body, err := json.Marshal(t); err == nil {
+	w := &meanwhile{turn: t}
+	w.saver = reply.NewSaver(func(t Turn) {
+		body, err := json.Marshal(t)
+		if err == nil {
 			// An error is told at the end, when the whole turn cannot be saved either.
-			if h.book.Renew(conversation, history.Turn{ID: t.ID, Sent: t.Facts.Sent, Body: body}) == nil {
+			err = h.book.Renew(conversation, history.Turn{ID: t.ID, Sent: t.Facts.Sent, Body: body})
+			if err == nil {
 				then(t)
 			}
 		}
-	})}
+		w.err = err
+	})
+	return w
 }
 
 // lead saves the turn without the reply of the second model.

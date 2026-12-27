@@ -22,7 +22,16 @@ func within(files, shown []string) bool {
 }
 
 // goPast takes the user's own changes out of the way of a merge and then merges.
-func goPast(ctx context.Context, w *deliver.InTheWay, own OwnWay, merge func() (string, error)) (into, said string, err error) {
+func goPast(ctx context.Context, w *deliver.InTheWay, own OwnWay, merge func() (string, error), recorders ...func(string) error) (into, said string, err error) {
+	// Record where to look before a commit or backup can change the checkout.
+	record := func(branch string) error {
+		for _, save := range recorders {
+			if err := save(branch); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	files, names := ownFiles(w), someOf(w.Files)
 	if !files.Fit(ctx) {
 		return "", "", w
@@ -36,6 +45,9 @@ func goPast(ctx context.Context, w *deliver.InTheWay, own OwnWay, merge func() (
 		return "", "", err
 	}
 	if own == OwnCommit {
+		if err := record(w.Into); err != nil {
+			return "", "", err
+		}
 		if err := files.Commit(ctx, k, w.Into); err != nil {
 			return "", "", err
 		}
@@ -46,6 +58,9 @@ func goPast(ctx context.Context, w *deliver.InTheWay, own OwnWay, merge func() (
 		return into, said, nil
 	}
 	branch := "put-aside-" + newID()
+	if err := record(branch); err != nil {
+		return "", "", err
+	}
 	if err := files.Aside(ctx, k, branch); err != nil {
 		return "", "", err
 	}

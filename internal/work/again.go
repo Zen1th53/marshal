@@ -25,6 +25,14 @@ func (h *Head) Rework(ctx context.Context, o ReworkOrder) <-chan Event {
 }
 
 func (h *Head) newRework(ctx context.Context, o ReworkOrder, chat bool) (*job, error) {
+	return h.retry(ctx, o, chat, map[string]bool{})
+}
+
+func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[string]bool) (*job, error) {
+	if seen[o.Run] {
+		return nil, errors.New("The saved work refers back to itself and cannot be resumed.")
+	}
+	seen[o.Run] = true
 	k, err := h.load(o.Run)
 	if err == nil && (k.Branch != "" || k.State == Running) {
 		k, err = h.ended(o.Run)
@@ -53,7 +61,7 @@ func (h *Head) newRework(ctx context.Context, o ReworkOrder, chat bool) (*job, e
 		o.Mode = o.Terms.Mode // not that of the run before
 		o.Run, o.Note = k.From, cmp.Or(strings.TrimSpace(o.Note), k.Note)
 		o.Findings, o.Solve = o.Findings || k.AskFindings, o.Solve || k.AskSolve
-		return h.newRework(ctx, o, chat)
+		return h.retry(ctx, o, chat, seen)
 	}
 	order := BuildOrder{Task: k.Task, Engine: o.Engine, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, Terms: o.Terms, same: o.Same, account: o.Account}
 	if k.State == RunStopped {
@@ -134,7 +142,7 @@ func (h *Head) mergeAfter(run string, r *Review, chat bool, approved approval) {
 	case len(r.Findings) > 0:
 		h.followed(run, fmt.Sprintf("It was not merged, because the review found something (%d).", len(r.Findings)))
 	default:
-		if _, _, err := h.accept(context.Background(), run, "", chat, nil, &approved); err != nil {
+		if _, _, err := h.accept(context.Background(), run, "", chat, nil, &approved, ""); err != nil {
 			h.followed(run, err.Error())
 			return
 		}

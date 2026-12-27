@@ -197,7 +197,12 @@ func (w *wood) accept(k web.Run) (refused string) {
 func (w *wood) study() web.TreeState {
 	w.Helper()
 	w.click(w.tree("the offer", func(s web.TreeState) bool { return s.Offer.Study != "" }), "study", nil)
-	return w.tree("the proposal", func(s web.TreeState) bool { return s.Study != nil && !s.Running })
+	return w.tree("the proposal", func(s web.TreeState) bool {
+		if !s.Running && s.Failure != "" {
+			w.Fatalf("not studied: %s", s.Failure)
+		}
+		return s.Study != nil && !s.Running
+	})
 }
 
 // An empty folder: the first message is planned as a tree, nothing is written before the
@@ -502,6 +507,8 @@ type listening struct {
 	mu     sync.Mutex
 	orders []engines.Order
 	texts  []string
+	plays  func(engines.Message) <-chan engines.Event // nil, or for some messages: instead of the engine
+	clicks map[string]chan string                     // to the questions of plays
 }
 
 func (l *listening) OpenTelling(ctx context.Context, o engines.Order, say func(string)) (engines.Session, *engines.Failure) {
@@ -514,7 +521,13 @@ func (l *listening) OpenTelling(ctx context.Context, o engines.Order, say func(s
 func (l *listening) Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event {
 	l.mu.Lock()
 	l.texts = append(l.texts, m.Text)
+	plays := l.plays
 	l.mu.Unlock()
+	if plays != nil {
+		if events := plays(m); events != nil {
+			return events
+		}
+	}
 	return l.engineBranch.Send(ctx, s, m)
 }
 
@@ -577,6 +590,7 @@ func TestChosenPlaceChanged(t *testing.T) {
 	w.write("screens/shop.js", "import '../lists/goods.js'\nexport const mine = 1\n")
 	w.commit()
 	w.restart()
+	k = w.run("the work after a restart", "greeting", finished)
 	const changed = "This place changed. Choose it again."
 	if why := w.accept(k); why != changed || w.has("screens/greeting.js") {
 		t.Fatalf("%q", why)
@@ -825,8 +839,10 @@ func TestPlanAsksForABranch(t *testing.T) {
 		grows  bool
 	}{{"no", false}, {"grow", true}} {
 		var last work.Event
+		said := ""
 		for e := range w.r.plan(t.Context(), work.PlanOrder{Text: "Let customers pay"}) {
 			last = e
+			said += e.Text
 			if e.Kind == work.Asked {
 				if e.Job == "" || !strings.Contains(e.Question.Text, "payments") {
 					t.Fatalf("%+v", e)
@@ -837,7 +853,7 @@ func TestPlanAsksForABranch(t *testing.T) {
 			}
 		}
 		all, err := w.r.work.Tasks()
-		if err != nil || w.has("payments/node.json") != c.grows || (len(all) == 1 && all[0].Head == "payments") != c.grows || (last.Kind == work.Finished) != c.grows {
+		if err != nil || w.has("payments/node.json") != c.grows || (len(all) == 1 && all[0].Head == "payments") != c.grows || last.Kind != work.Finished || strings.Contains(said, "postponed") == c.grows {
 			t.Fatalf("%s: %+v %+v %v", c.choice, last, all, err)
 		}
 	}

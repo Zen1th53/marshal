@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"cmp"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -13,7 +14,14 @@ import (
 // storeOfMemory is where the memory branch keeps its records, answered by the project
 // branch. It is all that the tool server of an engine needs.
 func storeOfMemory(opened *project.Project) memory.Needs {
-	return memory.Needs{Store: memory.Store{
+	lock := func() (func(), error) {
+		folder, err := opened.Place("locks")
+		if err != nil {
+			return nil, err
+		}
+		return lockFile(filepath.Join(folder, "memory.lock"))
+	}
+	return memory.Needs{Lock: lock, Store: memory.Store{
 		Put: func(m memory.Record) error { return opened.Put(project.Record(m)) },
 		Get: func(kind, key string) (memory.Record, bool, error) {
 			p, found, err := opened.Get(kind, key)
@@ -70,11 +78,13 @@ func answerOf(t conversation.Turn) string {
 // remembered, and the last conversations without its own one. Nothing when the settings
 // say so.
 func (r *root) known(conversation, engine string) string {
+	r.introduces(conversation)
 	return r.knownWith(r.memory.ForNewSession, conversation, engine)
 }
 
 // knownForSecond is known for the second of two models, which can only look in the memory.
 func (r *root) knownForSecond(conversation, engine string) string {
+	r.introduces(conversation + ofSecond)
 	return r.knownWith(r.memory.ForSecond, conversation, engine)
 }
 
@@ -87,17 +97,46 @@ func (r *root) knownWith(remembered func(limit int) (string, error), conversatio
 	return strings.TrimSpace(kept + "\n\n" + last)
 }
 
+// ofSecond is behind the name of a conversation for what its second model was introduced with.
+const ofSecond = "/second"
+
+// introduces remembers what is kept just before an introduction is written. What is kept
+// while it is being written then comes with the next message and is not lost.
+func (r *root) introduces(key string) {
+	conversation := strings.TrimSuffix(key, ofSecond)
+	_, told, _ := r.memory.Since(memory.Told{}, conversation, knownMost)
+	r.talks.mu.Lock()
+	defer r.talks.mu.Unlock()
+	r.talks.introduced[key] = told
+}
+
+// introducedWith is what introduces remembered, once: known is false when the session got no
+// introduction, or got it with a message that never reached it.
+func (r *root) introducedWith(t *talk) (told memory.Told, known bool) {
+	key := t.conversation
+	if t.advises {
+		key += ofSecond
+	}
+	r.talks.mu.Lock()
+	defer r.talks.mu.Unlock()
+	told, known = r.talks.introduced[key]
+	delete(r.talks.introduced, key)
+	return told, known
+}
+
 // withMemory puts before a message what its session does not know yet of the memory, such as
 // what the user kept since the last one.
 func (r *root) withMemory(t *talk, text string) string {
-	first := !t.sent && !t.introduced // then its introduction has just told it all
-	t.sent = true
+	introduction, introduced := r.introducedWith(t)
 	if now, _ := r.settings.Values(); !now.Memory {
 		return text
 	}
+	if introduced {
+		t.told = introduction
+	}
 	news, told, _ := r.memory.Since(t.told, t.conversation, knownMost) // both are good also with an error
 	t.told = told
-	if first || news == "" {
+	if news == "" {
 		return text
 	}
 	return news + "\n\n" + text

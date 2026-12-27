@@ -87,17 +87,28 @@ func still(t Told, say func(format string, args ...any)) {
 	}
 }
 
+// Unmerged lists unresolved paths before settlement removes conflict stages.
+func Unmerged(ctx context.Context, git Git, folder string) ([]string, error) {
+	out, _, code := git(ctx, folder, "diff", "--name-only", "--diff-filter=U", "-z")
+	if code != 0 {
+		return nil, errors.New("Git could not check the worker folder for unresolved conflicts.")
+	}
+	if out == "" {
+		return nil, nil
+	}
+	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
+}
+
 // Meet begins the merge of a commit into the branch that is open in folder, and
 // leaves it open. conflict has the files that both sides changed in the same places.
 func Meet(ctx context.Context, git Git, folder, commit string) (conflict []string, err error) {
-	_, says, code := git(ctx, folder, "merge", "--no-commit", "--no-ff", "--no-stat", "--quiet", commit)
-	out, _, listed := git(ctx, folder, "diff", "--name-only", "--diff-filter=U", "-z")
-	if listed == 0 && strings.Trim(out, "\x00") != "" {
-		return strings.Split(strings.Trim(out, "\x00"), "\x00"), nil
+	_, _, code := git(ctx, folder, "merge", "--no-commit", "--no-ff", "--no-stat", "--quiet", commit)
+	conflict, err = Unmerged(ctx, git, folder)
+	if err != nil || len(conflict) > 0 {
+		return conflict, err
 	}
 	if code != 0 {
-		line, _, _ := strings.Cut(strings.TrimSpace(says), "\n")
-		return nil, errors.New("Your branch could not be brought into the worker's folder: " + strings.TrimPrefix(line, "fatal: "))
+		return nil, errors.New("Git could not bring your branch into the worker's folder.")
 	}
 	return nil, nil
 }

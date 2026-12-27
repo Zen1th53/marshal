@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,7 +44,10 @@ func TestBuildAndMergeAreLogged(t *testing.T) {
 		}
 		deliver := c.Decline
 		if take {
-			deliver = c.Accept
+			deliver = func(ctx context.Context, run string) (terminal.Delivery, error) { return c.Accept(ctx, run, "") }
+		}
+		if _, err := c.Runs(); err != nil { // a click is for what the window shows
+			t.Fatal(err)
 		}
 		if d, err := deliver(t.Context(), last.Job); err != nil || take != (d.Into == "main") {
 			t.Fatalf("not delivered: %+v %v", d, err)

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/project"
@@ -202,7 +203,7 @@ func TestSectionsAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	waiting, err := c.Memory.Waiting()
-	if err != nil || len(waiting) != 1 || c.Memory.ChooseSeen(waiting[0].ID, waiting[0].Choices[0].ID, waiting[0].Changed) != nil {
+	if err != nil || len(waiting) != 1 || c.Memory.ChooseSeen(waiting[0].ID, waiting[0].Choices[0].ID, waiting[0].Changed, "", time.Time{}) != nil {
 		t.Fatalf("not kept in the other window: %+v %v", waiting, err)
 	}
 	if kept, err := w.Memory.Search("tabs"); err != nil || len(kept) != 1 || kept[0].By != "user" {
@@ -212,7 +213,7 @@ func TestSectionsAnswer(t *testing.T) {
 	if err := w.Memory.Propose("Spaces", "Use spaces.", web.MemoryPreference); err != nil {
 		t.Fatal(err)
 	}
-	if waiting, err = c.Memory.Waiting(); err != nil || len(waiting) != 1 || c.Memory.ChooseSeen(waiting[0].ID, waiting[0].Choices[1].ID, waiting[0].Changed) != nil {
+	if waiting, err = c.Memory.Waiting(); err != nil || len(waiting) != 1 || c.Memory.ChooseSeen(waiting[0].ID, waiting[0].Choices[1].ID, waiting[0].Changed, "", time.Time{}) != nil {
 		t.Fatalf("not dropped: %+v %v", waiting, err)
 	}
 	var texts []string
@@ -234,7 +235,7 @@ func TestSectionsAnswer(t *testing.T) {
 	if len(missing) != 3 || len(c.Install.FirstUse(ctx)) != 3 {
 		t.Fatalf("not the three checks: %v", missing)
 	}
-	if one, err := c.Install.PrepareReport("It broke"); err != nil || one.ID == "" || len(one.Fields) == 0 || one.Button == "" {
+	if one, err := c.Install.PrepareReport("It broke", ""); err != nil || one.ID == "" || len(one.Fields) == 0 || one.Button == "" {
 		t.Fatalf("no report: %+v %v", one, err)
 	}
 	if q, o := w.Install.Crashed(ctx); q != nil || o != nil {

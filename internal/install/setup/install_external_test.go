@@ -228,3 +228,19 @@ func TestInstallScriptInstallsNothingElse(t *testing.T) {
 		t.Errorf("it called %q", got)
 	}
 }
+
+func TestInstallerRejectsInvalidDestinations(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "bin", "marshal")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, setting := range []string{"MARSHAL_VERSION=../v2", "MARSHAL_INSTALL_DIR=bin", "MARSHAL_CLOUD_ENDPOINT=off"} {
+		if _, err := installed(t, home, []string{"git"}, setting); err == nil {
+			t.Error("accepted", setting)
+		}
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatal("unexpected installation")
+	}
+}

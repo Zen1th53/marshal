@@ -45,7 +45,7 @@ func TestMemoriesOneByOne(t *testing.T) {
 			return []Candidate{{ID: "1", Title: "Deploy on Mondays", Body: "The team said so.", Kind: "decision", Choices: choices},
 				{ID: "2", Title: "Tabs, not spaces", Choices: choices}}, nil
 		},
-		ChooseSeen: func(id, choice string, _ time.Time) error { chosen <- id + choice; return nil },
+		ChooseSeen: func(id, choice string, _ time.Time, _ string, _ time.Time) error { chosen <- id + choice; return nil },
 	}
 	s := sit(t, needs)
 	s.sees("Remember this decision? 1 of 2")
@@ -74,9 +74,12 @@ func TestMemoryAsSeen(t *testing.T) {
 	stale := true
 	needs.Memory = Memory{
 		Waiting: func() ([]Candidate, error) {
-			return []Candidate{{ID: "w", Title: "Use the hose", Changed: seen, Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}}}}, nil
+			return []Candidate{{ID: "w", Title: "Use the hose", Replaces: &Remembered{ID: "old", Title: "Use a bucket", Changed: seen.Add(-time.Hour)}, Changed: seen, Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}}}}, nil
 		},
-		ChooseSeen: func(id, choice string, at time.Time) error {
+		ChooseSeen: func(id, choice string, at time.Time, old string, changed time.Time) error {
+			if old != "old" || !changed.Equal(seen.Add(-time.Hour)) {
+				t.Error("missing replacement revision")
+			}
 			did <- id + choice + at.Format("15:04")
 			if stale {
 				stale = false
@@ -169,7 +172,7 @@ func TestMemoryPage(t *testing.T) {
 		Waiting: func() ([]Candidate, error) {
 			return []Candidate{{ID: "w", Title: "Use the hose", Body: "It is long.", Kind: "fact", Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}}}}, nil
 		},
-		ChooseSeen: func(id, choice string, _ time.Time) error { did <- id + choice; return nil },
+		ChooseSeen: func(id, choice string, _ time.Time, _ string, _ time.Time) error { did <- id + choice; return nil },
 		Search: func(text string) ([]Remembered, error) {
 			now := <-all
 			all <- now

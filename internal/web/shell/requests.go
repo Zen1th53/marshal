@@ -198,9 +198,13 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request)) func(ht
 }
 
 // body reads a whole request body, or answers why not.
-func body(w http.ResponseWriter, q *http.Request, limit int64) ([]byte, bool) {
+func (s *Server) body(w http.ResponseWriter, q *http.Request, limit int64) ([]byte, bool) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, q.Body, limit))
 	if err == nil {
+		if !s.authorized(q) {
+			refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
+			return nil, false
+		}
 		return data, true
 	}
 	var tooBig *http.MaxBytesError
@@ -212,12 +216,17 @@ func body(w http.ResponseWriter, q *http.Request, limit int64) ([]byte, bool) {
 	return nil, false
 }
 
-func jsonBody(w http.ResponseWriter, q *http.Request, limit int64) ([]byte, bool) {
+func (s *Server) jsonBody(w http.ResponseWriter, q *http.Request, limit int64) ([]byte, bool) {
 	if kind, _, err := mime.ParseMediaType(q.Header.Get("Content-Type")); err != nil || kind != "application/json" {
 		refuse(w, http.StatusUnsupportedMediaType, "Send this as application/json.")
 		return nil, false
 	}
-	return body(w, q, limit)
+	data, ok := s.body(w, q, limit)
+	if ok && !utf8.Valid(data) {
+		refuse(w, http.StatusBadRequest, "The request could not be read.")
+		return nil, false
+	}
+	return data, ok
 }
 
 // press is a pressed button as the page sends it. Card names the question.
@@ -231,14 +240,14 @@ type press struct {
 }
 
 func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
-	data, ok := jsonBody(w, q, maxActBody)
+	data, ok := s.jsonBody(w, q, maxActBody)
 	if !ok {
 		return
 	}
 	var p press
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&p); err != nil || dec.More() {
+	if err := dec.Decode(&p); err != nil || dec.Decode(new(any)) != io.EOF {
 		refuse(w, http.StatusBadRequest, "The action could not be read.")
 		return
 	}
@@ -258,6 +267,10 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
 	card := s.site.Card()
+	if p.Action == "decide" && strings.HasPrefix(p.Value, "ask:") && p.Card != card {
+		refuse(w, http.StatusConflict, "This question is no longer open.")
+		return
+	}
 	if !s.authorized(q) || p.Card != card || !hmac.Equal([]byte(p.Token), []byte(s.sign(card, action))) {
 		refuse(w, http.StatusConflict, "The page has changed since then. Look again and press once more.")
 		return
@@ -279,7 +292,7 @@ func (s *Server) sign(card, action string) string {
 }
 
 func (s *Server) serveTalk(w http.ResponseWriter, q *http.Request) {
-	data, ok := jsonBody(w, q, maxTalkBody)
+	data, ok := s.jsonBody(w, q, maxTalkBody)
 	if !ok {
 		return
 	}
@@ -291,7 +304,7 @@ func (s *Server) serveTalk(w http.ResponseWriter, q *http.Request) {
 }
 
 func (s *Server) serveDo(w http.ResponseWriter, q *http.Request) {
-	if data, ok := jsonBody(w, q, maxTalkBody); ok {
+	if data, ok := s.jsonBody(w, q, maxTalkBody); ok {
 		answer(w, http.StatusOK, s.site.Do(data))
 	}
 }
@@ -310,20 +323,59 @@ func (s *Server) serveLink(w http.ResponseWriter, _ *http.Request) {
 // serveFile takes a file of any kind. A page that is not Marshal's own is
 // refused before, by its origin.
 func (s *Server) serveFile(w http.ResponseWriter, q *http.Request) {
-	data, ok := body(w, q, maxFileBody)
+	data, ok := s.body(w, q, maxFileBody)
 	if !ok {
 		return
 	}
 	kind, _, _ := mime.ParseMediaType(q.Header.Get("Content-Type"))
-	answer(w, http.StatusOK, s.site.Attach(kind, q.URL.Query().Get("name"), data))
+	query := q.URL.Query()
+	answer(w, http.StatusOK, s.site.Attach(query.Get("conversation"), query.Get("request"), kind, query.Get("name"), data))
 }
 
 // serveCopy takes a saved copy. It can be large, so it is passed on as it comes.
 func (s *Server) serveCopy(w http.ResponseWriter, q *http.Request) {
-	answer(w, http.StatusOK, s.site.Take(http.MaxBytesReader(w, q.Body, maxCopyBody)))
+	if q.ContentLength > maxCopyBody {
+		refuse(w, http.StatusRequestEntityTooLarge, "This saved copy is too large.")
+		return
+	}
+	source := copyBody{http.MaxBytesReader(w, q.Body, maxCopyBody), func() bool { return s.authorized(q) }}
+	result := s.site.Take(source)
+	if !s.authorized(q) {
+		refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
+		return
+	}
+	answer(w, http.StatusOK, result)
 }
 
-func (s *Server) frame() ([]byte, error) { return json.Marshal(s.site.Frame(s.sign)) }
+// A streamed copy can lose its session while the next chunk is on its way.
+type copyBody struct {
+	source  io.Reader
+	allowed func() bool
+}
+
+func (c copyBody) Read(buf []byte) (int, error) {
+	n, err := c.source.Read(buf)
+	if !c.allowed() {
+		return 0, errors.New("This page is no longer signed in.")
+	}
+	if err != nil && err != io.EOF {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return 0, errors.New("This saved copy is too large.")
+		}
+		return 0, errors.New("The saved copy could not be read.")
+	}
+	return n, err
+}
+
+const closingFrame = `{"v":1,"closing":true}`
+
+func (s *Server) frame() ([]byte, error) {
+	if s.closing.Load() {
+		return []byte(closingFrame), nil
+	}
+	return json.Marshal(s.site.Frame(s.sign))
+}
 
 const restEvent = "event: rest\ndata: {}\n\n"
 
@@ -391,10 +443,16 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 	if !write("retry: 2000\n\n") {
 		return
 	}
+	// Close may cancel the stream during the gap before the next frame.
+	defer func() {
+		if s.closing.Load() {
+			write("event: board\ndata: " + closingFrame + "\n\n")
+		}
+	}()
 	beat := time.NewTicker(heartbeatEvery)
 	defer beat.Stop()
-	for seq := 1; ; seq++ {
-		data, err := s.frame()
+	for seq := 1; !s.closing.Load(); seq++ {
+		data, err := json.Marshal(s.site.Frame(s.sign))
 		if err != nil || !write(fmt.Sprintf("id: %d\nevent: board\ndata: %s\n\n", seq, data)) {
 			return
 		}

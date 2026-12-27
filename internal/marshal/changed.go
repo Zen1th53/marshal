@@ -8,12 +8,12 @@ import (
 // How a window hears of what was changed in the other one. The conversations tell their
 // news themselves.
 
-// changed signals that something of the work, the memory, the copies or a report is
-// different. It ends with ctx, and signals that nobody has taken become one.
+// changed signals that something of the work, the memory, the copies, the project's tree or a
+// report is different. It ends with ctx, and signals that nobody has taken become one.
 func (r *root) changed(ctx context.Context) <-chan struct{} {
 	out := make(chan struct{}, 1)
 	var all sync.WaitGroup
-	for _, in := range []<-chan struct{}{r.work.Changed(ctx), r.memory.Changed(ctx), r.opened.CopiesChanged(ctx), r.install.Changed(ctx)} {
+	for _, in := range []<-chan struct{}{r.work.Changed(ctx), r.memory.Changed(ctx), r.opened.CopiesChanged(ctx), r.install.Changed(ctx), treeMoves(ctx, r)} {
 		all.Go(func() {
 			for range in {
 				nudge(out)
@@ -25,6 +25,10 @@ func (r *root) changed(ctx context.Context) <-chan struct{} {
 		close(out)
 	}()
 	return out
+}
+
+func treeMoves(ctx context.Context, r *root) <-chan struct{} {
+	return relayUntil(ctx, r.watchTree(ctx), func(standing) struct{} { return struct{}{} })
 }
 
 // nudge never waits.

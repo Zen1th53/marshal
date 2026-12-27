@@ -82,6 +82,7 @@ func (a Asked) All(ctx context.Context, startEngine, workerEngine string) Offere
 		wait.Go(func() {
 			var err error
 			if o.commands, err = a.Commands(ctx); err != nil {
+				o.commands = nil
 				o.commandsNote = "The test commands of this project could not be listed just now."
 			}
 		})

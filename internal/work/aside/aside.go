@@ -99,12 +99,13 @@ func (f Files) Commit(ctx context.Context, k Kept, branch string) error {
 	if _, _, code := f.Git(ctx, f.Folder, "update-ref", "-m", "commit", ref, k.Commit, f.Base); code != 0 {
 		return errors.New("Nothing was changed, because your branch " + branch + " has moved on meanwhile.")
 	}
-	if !f.unstage(ctx, k.Commit) {
-		f.Git(ctx, f.Folder, "update-ref", "-m", "commit undone", ref, f.Base, k.Commit)
-		if !f.unstage(ctx, k.index) {
-			return errors.New("Git could not restore the staged files in " + f.Folder + ".")
+	if !f.matches(ctx, k.index) || !f.unstage(ctx, k.Commit) {
+		// A failed path reset leaves the original index or a concurrent edit.
+		// Do not reset it again, which could erase the concurrent staging.
+		if _, _, code := f.Git(ctx, f.Folder, "update-ref", "-m", "commit undone", ref, f.Base, k.Commit); code != 0 {
+			return errors.New("Git could not undo the commit. Check your branch " + branch + " and staged files before continuing.")
 		}
-		return errors.New("Another Git program is working in your folder.")
+		return errors.New("Git could not update the staged files. The commit was undone.")
 	}
 	return nil
 }

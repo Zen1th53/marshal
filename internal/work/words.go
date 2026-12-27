@@ -11,13 +11,14 @@ type Needs struct {
 	// this connection, ordinary projects keep their original workflow.
 	Tree func() (held bool, rule string, err error)
 	// Resolve finds one pre-created head, preserving any pinned reference.
+	// Return ErrBranchDeferred only for an explicit choice to postpone growth.
 	Resolve func(context.Context, Task) (TreeHead, error)
 	// OpenWorker rechecks the reference in the actual copy, binds lookup to it
 	// and confines all writes, including shell commands, to TreeHead.Folder.
 	// Refuse the session if these conditions cannot be met.
 	OpenWorker func(context.Context, Opening, TreeHead) (Session, error)
-	// JoinTree prepares approved shared edits on top of Result in request
-	// order. Return the resulting commit without advancing any branch.
+	// JoinTree is the legacy callback for a combined snapshot. Leave it nil.
+	// Delivery requires the detached result prepared by Head.JoinTree.
 	JoinTree func(context.Context, TreeChange, []string) (string, error)
 	// CheckTree checks the entire diff against the folder and tree rules.
 	// At delivery also verify the reference against the current target.
@@ -122,7 +123,7 @@ type Opening struct {
 
 // Happening is one thing that happened here.
 type Happening struct {
-	What  string // "plan", "build", "review", "design", "check", "merge" or "decline"
+	What  string // "plan", "build", "review", "design", "check", "join", "merge" or "decline"
 	Title string // the name of the task; empty when there is none
 	// Text is how it is: "started", "finished", "stopped", "failed: " and a sentence, or
 	// "ended before it was done, because Marshal was closed." A worker that the user is
@@ -236,12 +237,13 @@ type Store struct {
 type EventKind string
 
 const (
-	TextPiece    EventKind = "text"     // Text, to be appended to the reply
-	Thinking     EventKind = "thinking" // On, and Text when the engine tells its thoughts
-	ActivityStep EventKind = "activity" // Activity; the same ID again means a new state
-	Asked        EventKind = "question" // Question, answered through Head.Answer
-	Finished     EventKind = "finished" // Facts; Stopped when the user stopped it
-	Failed       EventKind = "failed"   // Text is one plain sentence; Button when one click helps
+	TextPiece    EventKind = "text"      // Text, to be appended to the reply
+	Thinking     EventKind = "thinking"  // On, and Text when the engine tells its thoughts
+	ActivityStep EventKind = "activity"  // Activity; the same ID again means a new state
+	Withdrawn    EventKind = "withdrawn" // Question.ID is no longer open
+	Asked        EventKind = "question"  // Question, answered through Head.Answer
+	Finished     EventKind = "finished"  // Facts; Stopped when the user stopped it
+	Failed       EventKind = "failed"    // Text is one plain sentence; Button when one click helps
 
 	// Progress is a plain line, in Text, about what happens before the reply can
 	// come, such as an installation. A new line replaces the one before it, and
@@ -494,7 +496,9 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
+	Decision    string      `json:"-"` // opaque version returned by Runs and SavedRuns for Decide
 	Unclear     string      // what the tree check could not establish
+	CanUndoJoin bool        `json:"-"` // the window can offer to choose again
 	Connection  *Connection // pending choice for Join, nil once answered
 	Join        []string    // requests for the joiner, separate from the worker's changes
 	ID          string

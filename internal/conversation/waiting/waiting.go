@@ -1,11 +1,13 @@
 package waiting
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"slices"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const kind = "waiting"
@@ -28,19 +30,19 @@ type Item struct {
 // Store keeps one record for each conversation.
 type Store struct {
 	Save   func(kind, key string, at time.Time, data []byte) error
-	List   func(kind string) (map[string][]byte, error) // by key
+	Load   func(kind, key string) ([]byte, bool, error)
 	Delete func(kind, key string) error
 }
 
 // Line is what waits in all conversations.
 type Line struct {
 	store Store
-	sent  func(conversation string, item Item) bool
+	sent  func(conversation string, item Item) (bool, error)
 	tell  func(conversation string)
 
-	mu     sync.Mutex
-	loaded bool
-	all    map[string]*line
+	mu      sync.Mutex
+	records map[string][]byte
+	all     map[string]*line
 }
 
 type line struct {
@@ -54,35 +56,47 @@ type line struct {
 
 // New returns what waits in store. sent says whether an item became a turn, and
 // tell is called after every change of what waits.
-func New(store Store, sent func(conversation string, item Item) bool, tell func(conversation string)) *Line {
-	return &Line{store: store, sent: sent, tell: tell, all: map[string]*line{}}
+func New(store Store, sent func(conversation string, item Item) (bool, error), tell func(conversation string)) *Line {
+	return &Line{store: store, sent: sent, tell: tell, records: map[string][]byte{}, all: map[string]*line{}}
 }
 
 // load reads what an earlier Marshal left. Nobody may be there to see it go out,
 // so it is held.
-func (l *Line) load() error {
-	if l.loaded {
-		return nil
-	}
-	records, err := l.store.List(kind)
+func (l *Line) load(conversation string) error {
+	data, found, err := l.store.Load(kind, conversation)
 	if err != nil {
 		return errRead
 	}
-	for conversation, data := range records {
-		var items []Item
-		if json.Unmarshal(data, &items) != nil {
-			continue // one damaged record does not hide the others
+	if previous, known := l.records[conversation]; known {
+		if found != (previous != nil) || !bytes.Equal(previous, data) {
+			return errors.New("The waiting messages changed elsewhere. Reopen the project before changing them.")
 		}
-		items = slices.DeleteFunc(items, func(i Item) bool { return l.sent(conversation, i) })
-		for n := range items {
-			items[n].Held = true
-			items[n].Turn = ""
-		}
-		if len(items) > 0 {
-			l.all[conversation] = &line{items: items}
-		}
+		return nil
 	}
-	l.loaded = true
+	if found {
+		var items []Item
+		if !utf8.Valid(data) || json.Unmarshal(data, &items) != nil || items == nil {
+			return errRead
+		}
+		seen := map[string]bool{}
+		held := items[:0]
+		for _, item := range items {
+			if item.ID == "" || seen[item.ID] {
+				return errRead
+			}
+			seen[item.ID] = true
+			sent, err := l.sent(conversation, item)
+			if err != nil {
+				return errRead
+			}
+			if !sent {
+				item.Held, item.Turn = true, ""
+				held = append(held, item)
+			}
+		}
+		l.all[conversation] = &line{items: held}
+	}
+	l.records[conversation] = data
 	return nil
 }
 
@@ -90,7 +104,7 @@ func (l *Line) load() error {
 // nothing has changed.
 func (l *Line) change(conversation string, do func([]Item) ([]Item, error)) error {
 	l.mu.Lock()
-	err := l.load()
+	err := l.load(conversation)
 	if err == nil {
 		err = l.changeLoaded(conversation, do)
 	}
@@ -119,6 +133,10 @@ func (l *Line) changeLoaded(conversation string, do func([]Item) ([]Item, error)
 }
 
 func (l *Line) save(conversation string, now *line) error {
+	// Delivery callbacks also save after releasing the lock for an engine call.
+	if err := l.load(conversation); err != nil {
+		return err
+	}
 	items := now.items
 	if now.going != nil {
 		items = slices.Insert(slices.Clone(items), now.place, *now.going)
@@ -130,12 +148,14 @@ func (l *Line) save(conversation string, now *line) error {
 		if l.store.Delete(kind, conversation) != nil {
 			return errWrite
 		}
+		l.records[conversation] = nil
 		return nil
 	}
 	data, err := json.Marshal(items)
 	if err != nil || l.store.Save(kind, conversation, time.Now(), data) != nil {
 		return errWrite
 	}
+	l.records[conversation] = data
 	return nil
 }
 
@@ -168,8 +188,8 @@ func (l *Line) Edit(conversation, id string, edit func(body json.RawMessage) (js
 
 // EditAll is Edit for every item. It does nothing where none waits.
 func (l *Line) EditAll(conversation string, edit func(*Item)) error {
-	if l.Count(conversation) == 0 {
-		return nil
+	if items, err := l.List(conversation); err != nil || len(items) == 0 {
+		return err
 	}
 	return l.change(conversation, func(items []Item) ([]Item, error) {
 		for n := range items {
@@ -216,14 +236,11 @@ func (l *Line) Remove(conversation, id string) error {
 // not held.
 func (l *Line) Hold(conversation string, held bool) error {
 	l.mu.Lock()
-	if err := l.load(); err != nil {
+	err := l.load(conversation)
+	now := l.all[conversation]
+	if err != nil && !held || now == nil || len(now.items) == 0 && now.going == nil {
 		l.mu.Unlock()
 		return err
-	}
-	now := l.all[conversation]
-	if now == nil || len(now.items) == 0 && now.going == nil {
-		l.mu.Unlock()
-		return nil
 	}
 	next := *now
 	next.items = slices.Clone(now.items)
@@ -235,7 +252,9 @@ func (l *Line) Hold(conversation string, held bool) error {
 		item.Held = held
 		next.going = &item
 	}
-	err := l.save(conversation, &next)
+	if err == nil {
+		err = l.save(conversation, &next)
+	}
 	// A stop takes effect even when the disk is full. Releasing it must succeed first.
 	if held || err == nil {
 		l.all[conversation] = &next
@@ -251,7 +270,7 @@ func (l *Line) Hold(conversation string, held bool) error {
 func (l *Line) List(conversation string) ([]Item, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if err := l.load(); err != nil {
+	if err := l.load(conversation); err != nil {
 		return nil, err
 	}
 	if now := l.all[conversation]; now != nil {
@@ -285,7 +304,7 @@ func (l *Line) Take(conversation, id string) (Item, bool, error) {
 func (l *Line) take(conversation, id string) (Item, bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if err := l.load(); err != nil {
+	if err := l.load(conversation); err != nil {
 		return Item{}, false, err
 	}
 	now := l.all[conversation]
@@ -336,7 +355,10 @@ func (l *Line) Finish(conversation string, saved bool) {
 	restored := false
 	if now != nil && len(now.pending) != 0 {
 		for _, item := range now.pending {
-			if !saved && !l.sent(conversation, item) {
+			if saved {
+				continue
+			}
+			if sent, err := l.sent(conversation, item); err != nil || !sent {
 				item.Turn, item.Held = "", true
 				now.items = append(now.items, item)
 				restored = true
@@ -385,7 +407,7 @@ func (l *Line) Back(conversation string, held bool) {
 func (l *Line) Drop(conversation string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if err := l.load(); err != nil {
+	if err := l.load(conversation); err != nil {
 		return err
 	}
 	if l.all[conversation] == nil {
@@ -394,6 +416,7 @@ func (l *Line) Drop(conversation string) error {
 	if l.store.Delete(kind, conversation) != nil {
 		return errWrite
 	}
+	delete(l.records, conversation)
 	delete(l.all, conversation)
 	return nil
 }

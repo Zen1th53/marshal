@@ -79,7 +79,7 @@ func (r *root) hear(e conversation.News) {
 		r.beside.Go(func() { r.lookAtTree(nil) }) // it can have written the first files
 	}
 	switch e.Kind {
-	case conversation.NewsAsked, conversation.NewsAnswered, conversation.NewsEnded:
+	case conversation.NewsAsked, conversation.NewsAnswered, conversation.NewsWithdrawn, conversation.NewsEnded:
 		n.waiting = slices.DeleteFunc(n.waiting, func(q waitingQuestion) bool {
 			return q.Conversation == e.Conversation && (e.Kind == conversation.NewsEnded || q.ID == e.Question.ID)
 		})

@@ -75,13 +75,6 @@ func (live *running) ended(who Seat) {
 	delete(live.stops, who)
 }
 
-// inPair reports whether two models are chosen in the running turn.
-func (live *running) inPair() bool {
-	live.adding.Lock()
-	defer live.adding.Unlock()
-	return live.paired
-}
-
 // onlySecond ends a turn in which only the second was asked.
 func (t *Turn) onlySecond(r SecondReply) Event {
 	t.State, t.CutOff, t.EndedByMarshal = r.State, r.CutOff, r.EndedByMarshal

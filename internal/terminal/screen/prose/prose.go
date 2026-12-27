@@ -63,12 +63,19 @@ func Lines(text string) []Line {
 		return n > 0 && (lines[n-1].Spans != nil || lines[n-1].Table != nil)
 	}
 	all := strings.Split(strings.TrimSpace(text), "\n")
+	// Repeated output can fill a long reply. Only ordinary rows are
+	// independent of the previous line, fences and table boundaries.
+	parsed := make(map[string]Line)
 	for i := 0; i < len(all); i++ {
 		row := all[i]
 		if !code {
 			if t, size := table(all[i:]); t != nil {
 				lines = append(lines, Line{Table: t})
 				i += size - 1
+				continue
+			}
+			if previous, ok := parsed[row]; ok {
+				lines = append(lines, previous)
 				continue
 			}
 		}
@@ -96,6 +103,7 @@ func Lines(text string) []Line {
 				lines = append(lines, Line{Spans: spans(m[3], Plain)})
 			}
 		default:
+			original := row
 			look, quote := Plain, quoted.FindString(row)
 			row = row[len(quote):]
 			row = bullet.ReplaceAllString(row, "${1}• ${2}")
@@ -103,6 +111,9 @@ func Lines(text string) []Line {
 				look, row = Strong, m[1]
 			}
 			lines = append(lines, Line{Spans: spans(row, look), Hang: utf8.RuneCountInString(item.FindString(row)), Quote: quote != ""})
+			if len(parsed) < 256 {
+				parsed[original] = lines[len(lines)-1]
+			}
 		}
 	}
 	return lines

@@ -32,7 +32,7 @@ type Site struct {
 	// "provider", and the request as the page sent it.
 	Talk func(ctx context.Context, part string, body []byte) any
 	// Attach keeps a file for the next message.
-	Attach func(kind, name string, body []byte) any
+	Attach func(conversation, request, kind, name string, body []byte) any
 	// Take adds a saved copy that the page sends as a file.
 	Take func(from io.Reader) any
 	// Read answers the pages that are read on their own. A nil value means

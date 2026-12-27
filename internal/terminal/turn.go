@@ -59,21 +59,24 @@ type turn struct {
 	stopped  bool      // by a click here
 	halted   bool      // somebody stopped it, says its end
 	thinking bool
-	told     bool                 // something has come of its stream
-	silent   bool                 // but the engine itself has said and done nothing yet; see life.go
-	wrote    time.Time            // when the last piece of text came
-	thought  string               // what it has thought and no entry has yet
-	why      map[int]*editor.Text // what the user began to write with a no, by the key of the card
-	writing  bool                 // text was the last thing to come
-	asked    []questionOnCard
-	pending  map[int]*string // local answers awaiting a result or a stream event, by card
-	no       bool            // the user said no, and nothing new has come since
-	refused  map[int]bool    // steps that were under way at that no, by key
-	steps    map[string]int  // the keys of the steps, by the ID that the engine gave them
-	you      int             // the key of the message it answers
-	todo     []ToDoStep      // the engine's own list
-	helpers  []ToDoStep      // those that the engine gave work to
-	hint     string          // why nothing comes just now, until something does
+	told     bool      // something has come of its stream
+	silent   bool      // but the engine itself has said and done nothing yet; see life.go
+	wrote    time.Time // when the last piece of text came
+	thought  string    // what it has thought and no entry has yet
+
+	withdrawn map[string]bool
+	starts    map[int]*startSettings
+	why       map[int]*editor.Text // what the user began to write with a no, by the key of the card
+	writing   bool                 // text was the last thing to come
+	asked     []questionOnCard
+	pending   map[int]*string // local answers awaiting a result or a stream event, by card
+	no        bool            // the user said no, and nothing new has come since
+	refused   map[int]bool    // steps that were under way at that no, by key
+	steps     map[string]int  // the keys of the steps, by the ID that the engine gave them
+	you       int             // the key of the message it answers
+	todo      []ToDoStep      // the engine's own list
+	helpers   []ToDoStep      // those that the engine gave work to
+	hint      string          // why nothing comes just now, until something does
 
 	// These are for a turn while two models are chosen; see two.go.
 	by      *head // whose reply it is; nil while one model is chosen
@@ -320,6 +323,8 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	}
 	planningFailed := false
 	if v := w.tree; k == w.main && v != nil && (e.TreePlan != nil || v.planning) {
+		v.revision++
+		defer w.refreshPending()
 		switch e.Kind {
 		case Progress:
 			if !t.stopped {
@@ -525,9 +530,62 @@ func (w *window) step(k *talk, t *turn, id string, a PastActivity) {
 	}
 }
 
+const noQuestion = "This question is no longer open."
+
+type startSettings struct {
+	choice int
+	with   pick
+}
+
+func (w *window) startOptions(key int) {
+	k := w.holder(key)
+	t := k.turn
+	if t == nil || t.starts[key] == nil || k.entry(key) == nil || k.entry(key).Answer != "" {
+		w.notice = noQuestion
+		return
+	}
+	settings := t.starts[key]
+	w.openSheet(&sheet{title: "Start work", wide: true, back: w.closePage, why: key, rows: func(int) []row {
+		if k.turn != t || k.entry(key) == nil || k.entry(key).Answer != "" {
+			return []row{title(noQuestion)}
+		}
+		rows := settings.with.rows(w)
+		return append(rows, push("Start", func() {
+			w.closePage()
+			w.answerQuestion(key, settings.choice, "")
+		}))
+	}})
+}
+
 // question shows a card, or closes the one that is there already when another
 // window has answered it.
 func (w *window) question(k *talk, t *turn, e Event) {
+	if t.withdrawn[e.QuestionID] {
+		return
+	}
+	if e.Withdrawn {
+		if t.withdrawn == nil {
+			t.withdrawn = map[string]bool{}
+		}
+		t.withdrawn[e.QuestionID] = true
+		for _, q := range t.asked {
+			if q.id != e.QuestionID {
+				continue
+			}
+			if w.page != nil && w.page.sheet != nil && w.page.sheet.why == q.entry && w.page.sheet.field == nil {
+				w.closePage()
+				w.notice = noQuestion
+			}
+			if t.pending[q.entry] != nil {
+				w.notice = noQuestion
+			}
+			delete(t.pending, q.entry)
+			delete(t.starts, q.entry)
+			k.entries = slices.DeleteFunc(k.entries, func(card screen.Entry) bool { return card.Key == q.entry })
+			w.moved = w.now()
+		}
+		return
+	}
 	at := slices.IndexFunc(t.asked, func(q questionOnCard) bool { return q.id == e.QuestionID })
 	if at < 0 {
 		text, plan := askWords(e.Text, e.Plan)
@@ -538,6 +596,14 @@ func (w *window) question(k *talk, t *turn, e Event) {
 			card.Choices = planButtons(card.Key, e.Choices, w.takesWords(k))
 		} else {
 			card.Choices = answerButtons(card.Key, e.Choices, w.takesWords(k))
+		}
+		start := slices.IndexFunc(e.Choices, func(c QuestionChoice) bool { return c.ID == e.StartID })
+		if k.job != nil && w.needs.Work.AnswerJobWith != nil && e.StartID != "" && start >= 0 {
+			if t.starts == nil {
+				t.starts = map[int]*startSettings{}
+			}
+			t.starts[card.Key] = &startSettings{choice: start, with: pick{choice: e.StartWith}}
+			card.Choices = append(card.Choices, screen.Button{ID: numbered("startOptions.", card.Key), Label: "Engine and permissions"})
 		}
 		at = len(t.asked)
 		t.asked, t.no = append(t.asked, questionOnCard{card.Key, e.QuestionID, e.Choices, e.At}), false
@@ -818,17 +884,24 @@ func (w *window) answerQuestion(key, choice int, with string) {
 	k := w.holder(key)
 	t := k.turn
 	if t == nil || t.stopped {
+		w.notice = noQuestion
 		return
 	}
 	card := k.entry(key)
 	asked := slices.IndexFunc(t.asked, func(q questionOnCard) bool { return q.entry == key })
-	if card == nil || asked < 0 || card.Answer != "" || choice >= len(t.asked[asked].choices) {
+	if card == nil || asked < 0 || card.Answer != "" || choice < 0 || choice >= len(t.asked[asked].choices) {
+		w.notice = noQuestion
 		return
 	}
 	q := t.asked[asked]
 	conversation, id, job := k.conversation, q.choices[choice].ID, ""
 	if !w.takesWords(k) {
 		with = ""
+	}
+	var start *Choice
+	if settings := t.starts[key]; settings != nil && choice == settings.choice {
+		c := settings.with.now(w)
+		start = &c
 	}
 	onCard := with
 	if k.job != nil {
@@ -846,6 +919,8 @@ func (w *window) answerQuestion(key, choice int, with string) {
 	w.later(func() func() {
 		var err, untold error
 		switch {
+		case start != nil:
+			err = w.needs.Work.AnswerJobWith(job, q.id, id, *start)
 		case k.job != nil && w.needs.Work.AnswerJob != nil:
 			if err = w.needs.Work.AnswerJob(job, q.id, id); err == nil && with != "" {
 				untold = w.needs.Work.Tell(w.ctx, job, with)
@@ -864,7 +939,18 @@ func (w *window) answerQuestion(key, choice int, with string) {
 				} else {
 					delete(t.pending, key)
 					if k.turn == t {
-						w.reopen(k, t, key)
+						if sentence(err) == noQuestion {
+							w.question(k, t, Event{QuestionID: q.id, Withdrawn: true})
+							if with != "" {
+								w.again(with)
+							}
+							w.notice = noQuestion
+						} else {
+							w.reopen(k, t, key)
+							if start != nil {
+								w.notice = sentence(err)
+							}
+						}
 						return
 					}
 					if card := k.entry(key); card != nil {

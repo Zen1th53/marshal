@@ -191,6 +191,13 @@ func (s Snapshot) uses(root string, cards map[string]card, report func(Finding, 
 			report(f, u.Name)
 			continue
 		}
+		if u.Folder == ".." {
+			links++
+			f.Kind, f.To = Boundary, u.Folder
+			f.Text = "This import reaches outside the project folder."
+			report(f, u.Name)
+			continue
+		}
 		if u.Folder == "" {
 			f.Kind, f.From = Unknown, ""
 			f.Text = "Could not check what is loaded here."

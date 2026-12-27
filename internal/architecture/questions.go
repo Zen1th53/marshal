@@ -45,7 +45,7 @@ func (p *Project) Answer(question, choice string) error {
 	return nil
 }
 
-// keepQuestion keeps a question until its reply ends. The one it returns has an ID
+// keepQuestion keeps a question until it is withdrawn or its reply ends. The one it returns has an ID
 // that no other question of this project has.
 func (p *Project) keepQuestion(ctx context.Context, q Question, pass func(question, choice string) error) Question {
 	p.mu.Lock()
@@ -58,6 +58,19 @@ func (p *Project) keepQuestion(ctx context.Context, q Question, pass func(questi
 	p.asked[own] = &asked{ctx: ctx, id: q.ID, choice: q.Choices, pass: pass}
 	q.ID = own
 	return q
+}
+
+// withdraw removes the click target before the window hears about it.
+func (p *Project) withdraw(ids []string, engineID string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, id := range ids {
+		if q := p.asked[id]; q != nil && q.id == engineID {
+			delete(p.asked, id)
+			return id
+		}
+	}
+	return ""
 }
 
 // dropQuestions forgets the questions of a reply that has ended.

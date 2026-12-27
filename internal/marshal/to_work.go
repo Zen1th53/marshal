@@ -81,11 +81,10 @@ func (r *root) needsOfWork(state string) work.Needs {
 			Key: func(s work.Session) string { return r.engines.EngineID(s.(worker).session) },
 			Send: func(ctx context.Context, s work.Session, m work.Message) <-chan work.Event {
 				w := s.(worker)
-				one := r.measured(w, toWorkEvent)
-				return some(context.Background(), r.engines.Send(ctx, w.session, engines.Message{
+				return relay(r.engines.Send(ctx, w.session, engines.Message{
 					Text: m.Text, Steps: true,
 					Files: convert(m.Files, func(f work.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} }),
-				}), func(e engines.Event) (work.Event, bool) { return one(e), !withdrawn(e) })
+				}), r.measured(w, toWorkEvent))
 			},
 			Answer: func(s work.Session, question, choice string) error {
 				return r.answer(s.(worker).session, question, choice)
@@ -250,6 +249,9 @@ func toWorkRecord(p project.Record) work.Record {
 }
 
 func toWorkEvent(e engines.Event) work.Event {
+	if withdrawn(e) {
+		return work.Event{Kind: work.Withdrawn, Question: work.Question{ID: e.Question.ID}}
+	}
 	switch e.Kind {
 	case engines.KindText:
 		return work.Event{Kind: work.TextPiece, Text: e.Text}

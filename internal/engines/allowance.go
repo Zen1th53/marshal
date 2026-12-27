@@ -59,14 +59,20 @@ func (h *Head) askLimits(ctx context.Context, one *open) {
 	if !one.talk.TellsLimits() {
 		var saved []limits.Limit
 		var at time.Time
+		var broken bool
 		if one.who.engine == "antigravity" {
-			saved, at = limits.SavedAntigravity(began)
+			saved, at, broken = limits.SavedAntigravity(began)
 		}
 		h.mu.Lock()
 		f := h.factsOf(one.who)
+		if began.Before(f.changed) || began.Before(f.askedAt) {
+			h.mu.Unlock()
+			return
+		}
+		f.askedAt, f.unreadable = began, broken
 		f.mute = true
 		f.limits = nil
-		if f.signIn == SignedIn && at.After(f.changed) {
+		if f.signIn == SignedIn && at.After(f.changed) && !at.Before(f.limitsAt) {
 			f.limits, f.limitsAt = saved, at
 		}
 		h.mu.Unlock()
@@ -83,9 +89,10 @@ func (h *Head) askLimits(ctx context.Context, one *open) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	f := h.factsOf(one.who)
-	if f.signIn == SignedOut || began.Before(f.changed) || began.Before(f.limitsAt) {
+	if f.signIn == SignedOut || began.Before(f.changed) || began.Before(f.askedAt) {
 		return
 	}
+	f.askedAt, f.unreadable = began, false
 	if f.mute {
 		f.limits, f.limitsAt = nil, time.Time{}
 	}

@@ -36,13 +36,14 @@ func (w *window) quit() {
 		type activity struct {
 			workers int
 			busy    bool
+			unknown bool
 		}
 		found := make(chan activity, 1)
 		go func() {
 			defer w.closeOnPanic()
 			var a activity
 			if w.needs.Work.Runs != nil {
-				a.workers = w.runsBeside(here)
+				a.workers, a.unknown = w.runsBeside(here)
 			}
 			a.busy = w.needs.Busy != nil && w.needs.Busy()
 			found <- a
@@ -51,6 +52,7 @@ func (w *window) quit() {
 		known := true
 		select {
 		case more = <-found:
+			known = !more.unknown
 		case <-time.After(askWait):
 			known = false
 		}
@@ -60,8 +62,8 @@ func (w *window) quit() {
 
 // runsBeside counts the workers of this Marshal that this window did not start.
 // One that cannot be watched runs in another Marshal, and goes on there.
-func (w *window) runsBeside(here []string) int {
-	all, _ := w.needs.Work.Runs()
+func (w *window) runsBeside(here []string) (workers int, unknown bool) {
+	all, err := w.needs.Work.Runs()
 	n := 0
 	for _, r := range all {
 		if r.State != RunRunning || slices.Contains(here, r.ID) {
@@ -81,7 +83,7 @@ func (w *window) runsBeside(here []string) int {
 		}
 		n++
 	}
-	return n
+	return n, err != nil
 }
 
 // quitWith leaves, or asks when something is at work.
@@ -96,12 +98,13 @@ func (w *window) quitWith(workers int, known, busy bool) {
 		replies++
 	}
 	for _, o := range w.others {
-		if o.id != w.main.conversation {
+		if o.id != w.main.conversation || w.main.turn == nil {
 			replies++
 		}
 	}
-	running := busy || !known || workers+replies > 0
-	if !running && waiting == 0 {
+	running := busy || !known || workers+replies > 0 || w.tree != nil && (w.tree.cancel != nil || w.tree.joiningNow > 0)
+	pending := len(w.queueing) > 0
+	if !running && waiting == 0 && !pending {
 		w.leaving = true
 		return
 	}
@@ -112,6 +115,9 @@ func (w *window) quitWith(workers int, known, busy bool) {
 		return []string{count(n, one, more)}
 	}
 	w.quitWarning = "Quit stops work."
+	if pending {
+		w.quitWarning = "Quit may lose changes."
+	}
 	if waiting > 0 {
 		w.quitWarning = "Quit loses unsent messages."
 		if running {
@@ -125,8 +131,11 @@ func (w *window) quitWith(workers int, known, busy bool) {
 			some(waiting, "message has not been sent yet and would be lost.", "messages have not been sent yet and would be lost.")) {
 			rows = append(rows, words(s, screen.Normal, 0, width)...)
 		}
+		if pending {
+			rows = append(rows, words("A change to waiting messages may be lost.", screen.Normal, 0, width)...)
+		}
 		if !known {
-			rows = append(rows, words("It could not be found out in time whether workers are at work.", screen.Normal, 0, width)...)
+			rows = append(rows, words("Marshal could not check whether workers are at work.", screen.Normal, 0, width)...)
 		}
 		if running {
 			rows = append(rows, words("Closing Marshal stops the work that is running.", screen.Normal, 0, width)...)

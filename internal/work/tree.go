@@ -54,7 +54,7 @@ func (h *Head) resolve(ctx context.Context, t Task) (TreeHead, error) {
 }
 
 func (b TreeHead) instruction() string {
-	return fmt.Sprintf("Your branch starts at %s. Read its card, if it has one. Revision %d (%s). Change only its folder and what lies below it. Fix existing behavior where it lives. Grow a new feature under the closest fitting father. Give each new folder a card and register it with its father. Import only your direct children within the project. If another branch has code you need, copy and adapt it here. Never point back to that branch or create a shared helper. Send any connection outside your head to the joiner. Run the tree check and report what you could not verify.\nYour folder is %s. Report each needed parent card, entry point, manifest or lockfile change on a separate line beginning with Join: followed by the file and change.", b.Head, b.Revision, b.Digest, b.Folder)
+	return fmt.Sprintf("Your branch starts at %s. Read its card, if it has one. Revision %d (%s). Change only its folder and what lies below it. Fix existing behavior where it lives. Grow a new feature under the closest fitting father. Give each new folder a card and register it with its father. Import only your direct children within the project. If another branch has code you need, copy and adapt it here. Never point back to that branch or create a shared helper. Send any connection outside your head to the joiner. Run the tree check and report what you could not verify.\nYour folder is %s. Report each needed parent card, entry point, manifest or lockfile change on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces in backticks.", b.Head, b.Revision, b.Digest, b.Folder)
 }
 
 func joins(report string) []string {
@@ -120,14 +120,22 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 			return "", errors.New("Choose whether to connect the branch before merging.")
 		}
 		if *k.ConnectBranch {
-			if h.needs.JoinTree == nil {
-				return "", errors.New("This work still needs a connection outside its branch.")
+			if k.Joined != "" {
+				joined, err := h.applyJoin(ctx, *k, result)
+				if err != nil {
+					return "", err
+				}
+				c.BeforeJoin, c.Result = result, joined
+			} else {
+				if h.needs.JoinTree == nil {
+					return "", errors.New("This work still needs a connection outside its branch.")
+				}
+				joined, err := h.needs.JoinTree(ctx, c, k.Join)
+				if err != nil {
+					return "", err
+				}
+				c.BeforeJoin, c.Result = result, joined
 			}
-			joined, err := h.needs.JoinTree(ctx, c, k.Join)
-			if err != nil {
-				return "", err
-			}
-			c.BeforeJoin, c.Result = result, joined
 		}
 	}
 	if h.needs.CheckTree == nil || base == "" || c.Result == "" {
@@ -153,7 +161,8 @@ type Connection struct {
 	Question, Connect, Separate string
 }
 
-// AnswerJoin records one click for all the requested connections on a run.
+// AnswerJoin records a choice. Use JoinTree directly for Connect so the
+// window receives the job stream. A recorded yes alone cannot be merged.
 func (h *Head) AnswerJoin(run string, connect bool) error {
 	unlock, err := h.projectLock()
 	if err != nil {
@@ -194,4 +203,13 @@ func (h *Head) ChoosePlace(ctx context.Context, run, reference string) error {
 		return placeChanged
 	}
 	return h.change(run, func(k *kept) { k.Task.Reference = reference; k.Scope = scope })
+}
+
+// lockWork also covers ordinary repositories. Store-only callers have no
+// project folder, so their in-memory records use the head's mutexes.
+func (h *Head) lockWork() (func(), error) {
+	if h.needs.Folder == "" {
+		return func() {}, nil
+	}
+	return h.projectLock()
 }

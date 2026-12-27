@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path"
 	"strings"
 	"time"
 )
@@ -37,7 +36,7 @@ func Program(ctx context.Context, pages, version, system, processor string, line
 	}
 	want := checksumOf(string(sums), name)
 	if want == "" {
-		return nil, fmt.Errorf("The release %s has no checksum for this computer's program, so nothing was changed.", version)
+		return nil, fmt.Errorf("The release %s has no unique checksum for this computer's program, so nothing was changed.", version)
 	}
 	line("Downloading Marshal " + version + ".")
 	archive, err := download(ctx, base+name, maxArchive, line)
@@ -51,7 +50,7 @@ func Program(ctx context.Context, pages, version, system, processor string, line
 	}
 	program, err := unpack(archive)
 	if err != nil {
-		return nil, errors.New("The downloaded file has no Marshal program in it, so nothing was changed.")
+		return nil, errors.New("Marshal could not verify the downloaded archive, so nothing was changed.")
 	}
 	return program, nil
 }
@@ -108,12 +107,16 @@ func (c *counted) Read(p []byte) (int, error) {
 
 // checksumOf finds the line of one file in a list made by sha256sum.
 func checksumOf(sums, name string) string {
-	for _, line := range strings.Split(sums, "\n") {
+	var sum string
+	for line := range strings.SplitSeq(sums, "\n") {
 		if f := strings.Fields(line); len(f) == 2 && strings.TrimPrefix(f[1], "*") == name {
-			return f[0]
+			if sum != "" {
+				return ""
+			}
+			sum = f[0]
 		}
 	}
-	return ""
+	return sum
 }
 
 func unpack(archive []byte) ([]byte, error) {
@@ -121,18 +124,47 @@ func unpack(archive []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	files := tar.NewReader(unzipped)
+	defer unzipped.Close()
+	// Bound the entire expanded archive, including skipped entries and padding.
+	stream := &io.LimitedReader{R: unzipped, N: maxProgram + (16 << 20)}
+	files := tar.NewReader(stream)
+	var program []byte
+	invalid := errors.New("invalid release archive")
 	for {
 		file, err := files.Next()
-		if err != nil {
-			return nil, err // also at the end: there was no program
+		if err == io.EOF {
+			break
 		}
-		if file.Typeflag != tar.TypeReg || path.Clean(file.Name) != "marshal" {
+		if err != nil {
+			return nil, err
+		}
+		if file.Name != "marshal" && file.Name != "./marshal" {
 			continue
 		}
-		if file.Size == 0 || file.Size > maxProgram {
-			return nil, errors.New("not the size of a program")
+		if program != nil || file.Typeflag != tar.TypeReg || file.Size <= 0 || file.Size > maxProgram {
+			return nil, invalid
 		}
-		return io.ReadAll(files)
+		program, err = io.ReadAll(files)
+		if err != nil {
+			return nil, err
+		}
 	}
+	// Read through the gzip trailer and allow only zero padding after the tar.
+	var buf [4096]byte
+	for {
+		n, err := stream.Read(buf[:])
+		if len(bytes.Trim(buf[:n], "\x00")) != 0 || stream.N == 0 {
+			return nil, invalid
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if program == nil {
+		return nil, invalid
+	}
+	return program, nil
 }

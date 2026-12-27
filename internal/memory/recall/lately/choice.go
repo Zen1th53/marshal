@@ -20,7 +20,7 @@ type Choice []byte
 // All returns what is hidden.
 func (c Choice) All() ([]Hidden, error) {
 	var all []Hidden
-	if len(c) > 0 && json.Unmarshal(c, &all) != nil {
+	if len(c) > 0 && (json.Unmarshal(c, &all) != nil || slices.ContainsFunc(all, func(h Hidden) bool { return h.Author == "" })) {
 		return nil, errors.New("the choice of whose work is told cannot be read")
 	}
 	return all, nil
@@ -29,9 +29,12 @@ func (c Choice) All() ([]Hidden, error) {
 // With returns the choice after one more click. Without a reader it counts for
 // all: told then also ends what was hidden from single ones.
 func (c Choice) With(h Hidden, told bool) (Choice, error) {
+	if h.Author == "" {
+		return nil, errors.New("the engine whose work is shared is missing")
+	}
 	all, err := c.All()
 	if err != nil {
-		all = nil // a new choice repairs it
+		return nil, err
 	}
 	all = slices.DeleteFunc(all, func(o Hidden) bool {
 		return o == h || told && h.Reader == "" && o.Author == h.Author

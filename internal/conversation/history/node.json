@@ -3,6 +3,7 @@
   "does": "The saved conversations: list, find, open, rename, pin, copy, delete, and make room.",
   "children": [
     "copies",
+    "remarks",
     "room"
   ]
 }

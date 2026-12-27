@@ -23,18 +23,12 @@ func (b *Book) Delete(id, why string, seen time.Time) error {
 	if utf8.RuneCountInString(why) > longestWhy {
 		return fmt.Errorf("the reason is longer than %d characters", longestWhy)
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	r, there, err := b.Store.Get(recordKind, id)
-	if err != nil {
-		return fmt.Errorf("the memory could not be read: %w", err)
-	}
-	if !there {
+	m, err := b.load(id)
+	if errors.Is(err, errGone) {
 		return nil
 	}
-	m, err := read(r)
 	if err != nil {
-		return b.remove(id)
+		return err
 	}
 	if _, err := b.target(m); err != nil {
 		return err
@@ -48,6 +42,16 @@ func (b *Book) Delete(id, why string, seen time.Time) error {
 // forget writes down that a memory goes and removes it. Gone leaves out one that
 // is still there, so it does not matter when only the first half happens.
 func (b *Book) forget(m Memory, why string) error {
+	// A previous attempt can have stopped before removing the note.
+	r, found, err := b.Store.Get(goneKind, m.ID)
+	if err != nil {
+		return errors.New("the earlier deletion could not be read")
+	}
+	if found {
+		if _, ok := readGone(r); !ok || r.Key != m.ID {
+			return errDamagedGone
+		}
+	}
 	if err := b.cleanup(m); err != nil {
 		return err
 	}
@@ -57,7 +61,7 @@ func (b *Book) forget(m Memory, why string) error {
 		err = b.Store.Put(Record{Kind: goneKind, Key: m.ID, Bytes: data, Time: g.At})
 	}
 	if err != nil {
-		return fmt.Errorf("the memory could not be removed: %w", err)
+		return errors.New("the memory could not be removed")
 	}
 	if err := b.remove(m.ID); err != nil {
 		return err
@@ -75,7 +79,9 @@ func (b *Book) Gone() ([]past.Gone, error) {
 	all, err := b.traces()
 	var gone []past.Gone
 	for _, g := range all {
-		if _, there, _ := b.Store.Get(recordKind, g.ID); !there {
+		if _, there, bad := b.Store.Get(recordKind, g.ID); bad != nil {
+			err = errors.New("the list of forgotten memories could not all be read")
+		} else if !there {
 			gone = append(gone, g)
 		}
 	}
@@ -90,18 +96,27 @@ func (b *Book) wasForgotten(id string) bool {
 	return there || err != nil
 }
 
+var errDamagedGone = errors.New("a part of the list of forgotten memories is damaged and cannot be read")
+
+func readGone(r Record) (past.Gone, bool) {
+	var g past.Gone
+	if r.Kind != goneKind || !utf8.Valid(r.Bytes) || json.Unmarshal(r.Bytes, &g) != nil || g.ID == "" || g.ID != r.Key || g.At.IsZero() {
+		return past.Gone{}, false
+	}
+	return g, validTitle(g.Title) && slices.Contains(kinds, g.Kind) && visible(g.Why) == g.Why
+}
+
 func (b *Book) traces() ([]past.Gone, error) {
 	records, err := b.Store.List(goneKind)
 	if err != nil {
-		err = fmt.Errorf("the list of forgotten memories could not all be read: %w", err)
+		err = errors.New("the list of forgotten memories could not all be read")
 	}
 	var all []past.Gone
 	for _, r := range records {
-		var g past.Gone
-		if json.Unmarshal(r.Bytes, &g) == nil && g.ID == r.Key {
+		if g, ok := readGone(r); ok {
 			all = append(all, g)
 		} else if err == nil {
-			err = errors.New("a part of the list of forgotten memories is damaged and cannot be read")
+			err = errDamagedGone
 		}
 	}
 	return all, err

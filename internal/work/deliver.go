@@ -21,6 +21,9 @@ func (h *Head) Diff(ctx context.Context, run string) (Diff, error) {
 	if err != nil {
 		return Diff{}, err
 	}
+	if k.Joined != "" && tip == k.Commit {
+		tip = k.Joined
+	}
 	files, err := deliver.Diff(ctx, git.Run, k.Top, k.Base, tip)
 	if err != nil {
 		return Diff{}, err
@@ -42,11 +45,41 @@ func toDiff(files []deliver.File) Diff {
 	return d
 }
 
+var staleDecision = errors.New("The work changed since this choice was shown. Check the latest version and choose again.")
+
+// Decide applies a window click to the version that was displayed. Pass the
+// Run.Decision and InTheWay from that view. An empty own leaves local edits alone.
+func (h *Head) Decide(ctx context.Context, run, decision string, accept bool, own OwnWay, shown []string) (Delivery, string, error) {
+	if decision == "" {
+		return Delivery{}, "", staleDecision
+	}
+	if !accept {
+		d, err := h.decline(ctx, run, false, decision)
+		return d, "", err
+	}
+	if own != "" && own != OwnCommit && own != OwnAside {
+		return Delivery{}, "", errors.New("Marshal does not know what to do with your changes.")
+	}
+	return h.accept(ctx, run, own, false, slices.Clone(shown), nil, decision)
+}
+
+// A delivery is synchronous but can outlive its window. Register it before
+// taking the project lock so Close waits for the last durable decision.
+func (h *Head) startDelivery() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return errors.New("Marshal is closing.")
+	}
+	h.wait.Add(1)
+	return nil
+}
+
 // Accept merges a run's branch into the user's branch, with its history. An
 // error says in one sentence why not, with the files of a conflict. Nothing was
 // merged then, except when Delivery.Into is set: only the note about it failed. A run that was declined can still be accepted.
 func (h *Head) Accept(ctx context.Context, run string) (Delivery, error) {
-	d, _, err := h.accept(ctx, run, "", false, nil, nil)
+	d, _, err := h.accept(ctx, run, "", false, nil, nil, "")
 	return d, err
 }
 
@@ -71,10 +104,14 @@ func (h *Head) AcceptPast(ctx context.Context, run string, own OwnWay, shown []s
 	if own != OwnCommit && own != OwnAside {
 		return Delivery{}, "", errors.New("Marshal does not know what to do with your changes.")
 	}
-	return h.accept(ctx, run, own, false, slices.Clone(shown), nil)
+	return h.accept(ctx, run, own, false, slices.Clone(shown), nil, "")
 }
 
-func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, shown []string, approved *approval) (_ Delivery, said string, err error) {
+func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, shown []string, approved *approval, decision string) (_ Delivery, said string, err error) {
+	if err := h.startDelivery(); err != nil {
+		return Delivery{}, "", err
+	}
+	defer h.wait.Done()
 	title := ""
 	defer func() {
 		if err != nil {
@@ -85,13 +122,11 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	if err != nil {
 		return Delivery{}, "", err
 	}
-	if held {
-		unlock, err := h.projectLock()
-		if err != nil {
-			return Delivery{}, "", err
-		}
-		defer unlock()
+	unlock, err := h.lockWork()
+	if err != nil {
+		return Delivery{}, "", err
 	}
+	defer unlock()
 	h.folders.Lock()
 	defer h.folders.Unlock()
 	k, err := h.ended(run)
@@ -103,16 +138,22 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	if k.State == RunAccepted {
 		return Delivery{Branch: k.Branch, Into: k.Into}, "", nil
 	}
+	all, err := h.everyRun()
+	if err != nil {
+		return Delivery{}, "", err
+	}
+	at := slices.IndexFunc(all, func(saved kept) bool { return saved.ID == run })
+	if at < 0 {
+		return Delivery{}, "", errors.New("The run could not be verified.")
+	}
+	k = all[at]
+	if decision != "" && k.decision() != decision {
+		return Delivery{}, "", staleDecision
+	}
+	if k.Newer != "" || k.Reviewing {
+		return Delivery{}, "", errors.New("The work has a newer version or a review in progress. Check the list before merging.")
+	}
 	if approved != nil {
-		all, err := h.everyRun()
-		if err != nil {
-			return Delivery{}, "", err
-		}
-		at := slices.IndexFunc(all, func(saved kept) bool { return saved.ID == run })
-		if at < 0 {
-			return Delivery{}, "", errors.New("The run could not be verified.")
-		}
-		k = all[at]
 		if err := approved.check(k); err != nil {
 			return Delivery{}, "", err
 		}
@@ -134,8 +175,33 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	} else {
 		k.Scope = TreeHead{}
 	}
+	expected := k.ReviewTip
+	if k.Review != nil && k.ReviewJoin != k.Joined {
+		return Delivery{}, "", errors.New("The connection changed after review. Review the work again before merging.")
+	}
+	if k.ConnectBranch != nil && *k.ConnectBranch {
+		if !held || k.Joined == "" || k.Commit == "" || k.Scope.Folder == "" || len(k.Join) == 0 {
+			return Delivery{}, "", errors.New("The connection is not ready. Connect the branch again or keep it separate.")
+		}
+		if expected != "" && expected != k.Commit || approved != nil && approved.tip != k.Commit {
+			return Delivery{}, "", deliver.SourceChanged
+		}
+		expected = k.Commit
+	}
+	if decision != "" && k.Review == nil {
+		expected = k.Commit
+		if expected == "" {
+			return Delivery{}, "", deliver.SourceChanged
+		}
+	}
 	if approved != nil {
-		if tip, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch); err != nil || tip != approved.tip {
+		expected = approved.tip
+	}
+	if k.Review != nil && expected == "" {
+		return Delivery{}, "", deliver.SourceChanged
+	}
+	if expected != "" {
+		if tip, err := deliver.Tip(ctx, deliver.Git(h.workers.Git), k.Top, k.Branch); err != nil || tip != expected {
 			return Delivery{}, "", deliver.SourceChanged
 		}
 	}
@@ -149,7 +215,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	if err != nil {
 		return Delivery{}, "", err
 	}
-	if approved != nil && source != approved.tip {
+	if expected != "" && source != expected {
 		return Delivery{}, "", deliver.SourceChanged
 	}
 	if err := h.mergeable(ctx, k, source); err != nil {
@@ -160,19 +226,35 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		return Delivery{}, "", err
 	}
 	merge := func() (string, error) {
-		return deliver.Merge(ctx, git.Run, k.Top, k.Branch, dest, titleFor(k), source, func(base, result string) (string, error) {
-			made, err := h.checkedTree(ctx, &k, base, result, true)
-			if err != nil {
-				return "", err
+		var release func()
+		defer func() {
+			if release != nil {
+				release()
 			}
-			err = h.change(run, func(now *kept) { now.PendingInto, now.PendingSource = dest, source })
-			return made, err
+		}()
+		return deliver.Merge(ctx, git.Run, k.Top, k.Branch, dest, titleFor(k), source, func(base, result string) (string, error) {
+			return h.checkedTree(ctx, &k, base, result, true)
+		}, func(c deliver.Checkout) error {
+			// Readers must not try to finish a checkout while Git is applying it.
+			unlock, err := h.lockRecords()
+			if err != nil {
+				return err
+			}
+			release = unlock
+			now, err := h.load(run)
+			if err != nil {
+				return err
+			}
+			now.PendingInto, now.PendingSource, now.Checkout = dest, source, c
+			return h.save(now)
 		})
 	}
 	into, err := merge()
 	var way *deliver.InTheWay
 	if own != "" && errors.As(err, &way) && within(way.Files, shown) {
-		into, said, err = goPast(ctx, way, own, merge)
+		into, said, err = goPast(ctx, way, own, merge, func(branch string) error {
+			return h.change(run, func(saved *kept) { saved.LocalBranch = branch })
+		})
 	}
 	if err != nil {
 		unclear := k.Unclear
@@ -188,8 +270,9 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 
 		_ = h.change(run, func(k *kept) {
 			if !errors.Is(err, deliver.Unverified) {
-				k.PendingInto, k.PendingSource = "", ""
+				k.clearPending()
 			}
+			k.LocalBranch = ""
 			k.Unclear = unclear
 			k.Conflict, k.InTheWay, k.Refused = files, mine, true
 		}) // the sentence has them too
@@ -197,10 +280,14 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	}
 	unclear := k.Unclear
 	err = h.change(run, func(k *kept) {
+		k.LocalBranch = ""
 		k.Unclear = unclear
+		k.Commit = source
 		k.accepted(into)
 	})
-	h.clear(ctx, k)
+	if err == nil {
+		h.clear(ctx, k)
+	}
 	h.acceptEarlier(ctx, k, into, source)
 	if held && h.needs.FollowTree != nil {
 		if refresh := h.needs.FollowTree(ctx); refresh != nil {
@@ -221,21 +308,23 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 // declined too, as are earlier tries that did not come to their end. Each can still be
 // accepted.
 func (h *Head) Decline(ctx context.Context, run string) (Delivery, error) {
-	return h.decline(ctx, run, false)
+	return h.decline(ctx, run, false, "")
 }
 
-func (h *Head) decline(ctx context.Context, run string, chat bool) (Delivery, error) {
-	held, _, err := h.tree()
+func (h *Head) decline(ctx context.Context, run string, chat bool, decision string) (Delivery, error) {
+	if err := h.startDelivery(); err != nil {
+		return Delivery{}, err
+	}
+	defer h.wait.Done()
+	_, _, err := h.tree()
 	if err != nil {
 		return Delivery{}, err
 	}
-	if held {
-		unlock, err := h.projectLock()
-		if err != nil {
-			return Delivery{}, err
-		}
-		defer unlock()
+	unlock, err := h.lockWork()
+	if err != nil {
+		return Delivery{}, err
 	}
+	defer unlock()
 	defer h.wake()
 	h.folders.Lock()
 	defer h.folders.Unlock()
@@ -246,18 +335,34 @@ func (h *Head) decline(ctx context.Context, run string, chat bool) (Delivery, er
 	if k.State == RunAccepted {
 		return Delivery{}, errors.New("This work is already in your branch " + k.Into + ".")
 	}
-	all, _ := h.everyRun() // without it only the earlier versions stay as they are
+	all, err := h.everyRun()
+	if err != nil {
+		return Delivery{}, err
+	}
+	for _, saved := range all {
+		if saved.ID == run && decision != "" && decision != saved.decision() {
+			return Delivery{}, staleDecision
+		}
+		if saved.ID == run && saved.Newer != "" {
+			return Delivery{}, errors.New("This work has a newer version. Check the list before putting it aside.")
+		}
+	}
+	err = h.change(run, func(k *kept) { k.State = RunDeclined; k.clearPending() })
+	if err != nil {
+		return Delivery{}, errors.New("The decision could not be saved. The work was left in place.")
+	}
 	h.clear(context.WithoutCancel(ctx), k)
-	err = h.change(run, func(k *kept) { k.State = RunDeclined; k.PendingInto, k.PendingSource = "", "" })
 	for _, old := range all {
 		if err == nil && old.State != RunAccepted && old.PendingSource == "" && old.Newer == run && (old.Refused || old.State == RunStopped || old.State == RunFailed) {
-			h.clear(context.WithoutCancel(ctx), old)
-			_ = h.change(old.ID, func(k *kept) { k.State = RunDeclined; k.PendingInto, k.PendingSource = "", "" })
+			err = h.change(old.ID, func(k *kept) { k.State = RunDeclined; k.clearPending() })
+			if err == nil {
+				h.clear(context.WithoutCancel(ctx), old)
+			}
 		}
 	}
 	h.happened(about{what: "decline", run: run, title: k.Task.Title, chat: chat}, "finished")
 	if err != nil {
-		err = errors.New("The work is put aside and kept, but the list of runs could not be saved and does not show it.")
+		err = errors.New("The work was put aside, but an earlier version could not be updated.")
 	}
 	return Delivery{Branch: k.Branch}, err
 }
@@ -269,7 +374,9 @@ func (h *Head) mergeable(ctx context.Context, k kept, tip string) error {
 	} else if len(marked) > 0 {
 		return errors.New("Nothing was merged. " + marksLeft(marked))
 	}
-	if files, _, _, err := deliver.Count(ctx, git.Run, k.Top, k.Base, tip); err == nil && files == 0 {
+	if files, _, _, err := deliver.Count(ctx, git.Run, k.Top, k.Base, tip); err != nil {
+		return err
+	} else if files == 0 {
 		return errors.New("This worker changed nothing, so there is nothing to merge.")
 	}
 	return nil
@@ -277,7 +384,7 @@ func (h *Head) mergeable(ctx context.Context, k kept, tip string) error {
 
 // clear removes the folder of a run; its branch stays.
 func (h *Head) clear(ctx context.Context, k kept) {
-	if k.Path != "" && (k.Branch == "" || h.workers.Owns(ctx, k.folder())) {
+	if k.Path != "" && k.Branch != "" && h.workers.Owns(ctx, k.folder()) {
 		h.workers.Clear(ctx, k.Top, k.Path)
 	}
 }

@@ -86,11 +86,23 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 			if turn.Second != nil && turn.Second.is(m) { // it leads now, so there is one
 				m.Second, turn.Second = nil, nil
 			}
-			h.moveWaiting(from, other)
+			live.key = "" // the old session belongs to the previous account
 			if problem != nil {
 				return reply.Result{Failure: problem.Error()}
 			}
+			// No adviser runs during a takeover. Finish the checkpoint before dispatch.
 			live.saved.lead(*turn)
+			live.saved.saver.Wait()
+			if live.saved.err != nil {
+				return reply.Result{Failure: "The change of account or engine could not be saved, so the message was not sent again."}
+			}
+			other.Account = m.Account
+			if err := h.moveWaiting(from, other); err != nil {
+				h.holdWaiting(live)
+				line := "The waiting messages could not be updated. Check them before continuing."
+				live.tell(Event{Kind: Note, Text: line})
+				turn.Notes = append(turn.Notes, line)
+			}
 			goOn = true
 		}
 		if choice == limit.Stop {
@@ -150,10 +162,10 @@ func (h *Head) takeOver(m Message) []limit.Engine {
 // then go out, while the refused one is never sent again without a click.
 func (h *Head) askLimit(stop context.Context, live *running, q Question, until time.Time) string {
 	answers := make(chan string, 1)
-	live.mu.Lock()
-	live.asking[q.ID] = answers
-	live.mu.Unlock()
-	live.desk.Open(q.ID, convert(q.Choices, func(c Choice) string { return c.ID }), func() {
+
+	choices := convert(q.Choices, func(c Choice) string { return c.ID })
+	pass := func(choice string) error { answers <- choice; return nil }
+	live.desk.Open(q.ID, choices, pass, func() {
 		live.tell(Event{Kind: Asked, Question: q})
 		h.board.Ask(live.turn, q.ID, q)
 	})
@@ -179,10 +191,10 @@ func (h *Head) askLimit(stop context.Context, live *running, q Question, until t
 
 // moveWaiting gives what waits for the engine that has no limit left to the one
 // that the user chose. from is the message that was refused.
-func (h *Head) moveWaiting(from Message, to limit.Engine) {
-	_ = h.line.EditAll(from.Conversation, func(item *waiting.Item) {
+func (h *Head) moveWaiting(from Message, to limit.Engine) error {
+	return h.line.EditAll(from.Conversation, func(item *waiting.Item) {
 		w := read(item.Body)
-		if w.Engine != from.Engine || w.Account != "" && w.Account != from.Account {
+		if w.WithAnswer || w.Engine != from.Engine || w.Account != "" && w.Account != from.Account {
 			return
 		}
 		w.Engine, w.Account = to.ID, to.Account

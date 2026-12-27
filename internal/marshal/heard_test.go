@@ -91,7 +91,7 @@ func TestWindowsHearEachOther(t *testing.T) {
 	hears("the memory of the page", func() bool { all, _ := window.Memory.Waiting(); return len(all) == 1 })
 	all, _ := window.Memory.Waiting()
 	time.Sleep(300 * time.Millisecond) // the memories are looked at every 100 ms; one that comes and goes between is told by nobody
-	if err := window.Memory.ChooseSeen(all[0].ID, all[0].Choices[1].ID, all[0].Changed); err != nil {
+	if err := window.Memory.ChooseSeen(all[0].ID, all[0].Choices[1].ID, all[0].Changed, "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	p.until("the memory that the terminal dropped", func(f frame) bool { return len(f.Places.Memory.Waiting) == 0 })
@@ -147,6 +147,7 @@ func TestWindowsHearEachOther(t *testing.T) {
 	hears("the decline on the page", inTerminal(run, is(terminal.RunDeclined)))
 	run = build("Greet")
 	onPage("the next result", run, true, false)
+	hears("the next result", inTerminal(run, is(terminal.RunFinished)))
 	if _, err := window.Work.Decline(t.Context(), run); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +166,8 @@ func TestWindowsHearEachOther(t *testing.T) {
 	}
 	run = build("Greet")
 	onPage("one more result", run, true, false)
-	if _, err := window.Work.Accept(t.Context(), run); err != nil {
+	hears("one more result", inTerminal(run, is(terminal.RunFinished)))
+	if _, err := window.Work.Accept(t.Context(), run, ""); err != nil {
 		t.Fatal(err)
 	}
 	onPage("the accept in the terminal", run, false, false)

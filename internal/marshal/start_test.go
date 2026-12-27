@@ -1,11 +1,11 @@
 package marshal
 
 import (
+	"errors"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -92,22 +92,30 @@ func TestFolderIsFoundByPresses(t *testing.T) {
 	}
 }
 
-// A second start in the same folder has a fresh link to the page of the Marshal that runs.
-func TestSecondStartFindsThePage(t *testing.T) {
+// A second start in the same folder is refused with one sentence and a fresh link to the page
+// of the Marshal that runs. It changes nothing there, and once that one is closed it opens.
+func TestSecondStartIsRefused(t *testing.T) {
 	folder, state := t.TempDir(), t.TempDir()
 	r, _ := begin(t, folder, state)
+	p, f := startPage(t, r)
+	p.say(f, "Keep this")
+	p.until("the reply", complete)
+	second, err := open(newHeads(), folder, state, 0)
+	there := (*openedElsewhere)(nil)
+	if second != nil || !errors.As(err, &there) {
+		t.Fatalf("not refused: %v", err)
+	}
+	if got := err.Error(); got != "Marshal is already open in this folder, in another window or terminal." {
+		t.Errorf("it says %q", got)
+	}
+	if !strings.HasPrefix(there.link, p.base+"/?t=") {
+		t.Fatalf("no link to %s: %q", p.base, there.link)
+	}
+	visitLink(t, there.link).until("the page of the first one", func(f frame) bool { return f.Top.Project == filepath.Base(folder) })
+	r.close()
+	r, _ = begin(t, folder, state)
 	defer r.close()
-	if r.other != "" {
-		t.Fatalf("there is no other one: %s", r.other)
-	}
-	p, _ := startPage(t, r)
-	second, _ := begin(t, folder, state)
-	defer second.close()
-	if !strings.HasPrefix(second.other, p.base+"/?t=") {
-		t.Fatalf("no link to %s: %q", p.base, second.other)
-	}
-	visitLink(t, second.other).until("the page of the first one", func(f frame) bool { return f.Top.Project == filepath.Base(folder) })
-	if !slices.ContainsFunc(second.before.notes, func(n notice) bool { return n.text == isOpenElsewhere }) {
-		t.Fatal("the second one does not say it")
+	if all, err := r.conversations(); err != nil || len(all) != 1 {
+		t.Fatalf("what was there is not whole: %+v %v", all, err)
 	}
 }

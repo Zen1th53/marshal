@@ -863,6 +863,9 @@ function createConsoleThread() {
         put(key, {view: rows.get(key) || two.presses(), kind: "time", text: "", state: "", data: presses});
       }
     }
+    function remarks(turn, past) {
+      turn.after?.forEach((line, i) => add(turn, "after/" + i, "note", line, "complete", past, {kind: "note"}));
+    }
     running = [];
     match(snapshot.turns, snapshot.earlier || 0);
     for (const [at, turn] of snapshot.turns.entries()) {
@@ -872,6 +875,7 @@ function createConsoleThread() {
       if (!turn.second || !two) {
         if (!turn.absent) reply(turn, past);
         if (turn.second) reply(turn.second, past);
+        remarks(turn, past);
         continue;
       }
       const pair = pairs.get(turn.id) || two.columns();
@@ -884,6 +888,7 @@ function createConsoleThread() {
       lane = pair.second;
       reply(turn.second, past, "second");
       lane = null;
+      remarks(turn, past);
     }
 
     steady([...next.values()].map(({view}) => view), () => draw(snapshot, next));

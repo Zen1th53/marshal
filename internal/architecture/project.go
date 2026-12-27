@@ -38,10 +38,11 @@ type Project struct {
 	looked   *inside.Book   // what engines read in the parts
 	builders *builders.Book // whom the user chose for the parts
 
-	growing sync.Mutex // the tree is being written
+	following sync.Mutex
+	scans     links.Cache
+	growing   sync.Mutex // the tree is being written
 
 	mu    sync.Mutex
-	shown bool // the offer to study is on the screen
 	busy  bool // a map is being drawn or a part is being read
 	asked map[string]*asked
 	count int // of the questions so far
@@ -86,7 +87,7 @@ func project(folder, keep, of string, n Needs) *Project {
 			return out, nil
 		},
 		Read:  func(p string) ([]byte, error) { return files.Read(folder, p) },
-		Tools: p.mapTools(),
+		Tools: p.mapTools,
 		Guard: p.guarded,
 	})
 	return p
@@ -346,6 +347,10 @@ func (p *Project) code(ctx context.Context, commit string) ([]files.File, []link
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	return scanCode(ctx, tree)
+}
+
+func scanCode(ctx context.Context, tree *files.Tree) ([]files.File, []links.Use, []links.Problem, error) {
 	paths := make([]string, len(tree.Files))
 	for i, f := range tree.Files {
 		paths[i] = f.Path

@@ -50,6 +50,9 @@ export function mountConsoleAttention(slot, board) {
       result = await response.json().catch(() => null);
       // The token is spent. Read the next one before the card is used again.
       await board.refresh();
+      if (response.status === 409 && choice.value?.startsWith("ask:") && frame?.act?.card !== shown.act.card) {
+        board.feedback?.("bad", "This question is no longer open.");
+      }
     } finally {
       sending = false;
     }

@@ -469,6 +469,7 @@ func (p *Page) Read(ask func(string) string) any {
 }
 
 type request struct {
+	Conversation string `json:"conversation"`
 	Selection
 	Name     string `json:"name"`
 	Words    string `json:"words"`
@@ -546,7 +547,9 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		if err != nil {
 			return p.failed(err)
 		}
-		p.around.Pointed(q.Name, pointed.Text)
+		if why := p.around.Pointed(q.Conversation, q.Name, pointed.Text); why != "" {
+			return refused(errors.New(why))
+		}
 		return fields{"status": "done", "gone": append([]string{}, pointed.Gone...)}
 	default:
 		return refused(errors.New("This is not offered here."))
@@ -672,6 +675,12 @@ func (p *Page) draw(part string, who Builder, events func(context.Context) <-cha
 
 // take adds one event. It needs the page's mu.
 func (d *drawing) take(e Event, card string) {
+	if e.Kind == Asked && e.Question.Withdrawn {
+		if d.question != nil && d.question.ID == e.Question.ID {
+			d.question = nil
+		}
+		return
+	}
 	if e.Kind != Progress {
 		d.progress = ""
 	}
@@ -734,7 +743,7 @@ func (p *Page) answer(card, choice string) any {
 	d := p.drawing
 	if !p.underway() || d.question == nil || d.card != card {
 		p.mu.Unlock()
-		return refused(errors.New("This question is already settled."))
+		return refused(errors.New("This question is no longer open."))
 	}
 	asked := d.question
 	d.say(slices.ContainsFunc(asked.Choices, func(c Choice) bool { return c.ID == choice && c.No }))

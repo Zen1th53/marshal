@@ -103,13 +103,18 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 			h.wake() // after the records are free again
 		}
 	}()
-	h.records.Lock()
-	defer h.records.Unlock()
+	unlock, lockErr := h.lockWork()
+	if lockErr != nil {
+		return EarlierAnswer{Notes: []string{lockErr.Error()}, Marks: []EarlierMark{{Again: true}}}
+	}
+	defer unlock()
+	h.taskWrites.Lock()
+	defer h.taskWrites.Unlock()
 	var before told
 	r, found, err := h.needs.Store.Load(earlierKind, earlierKey)
 	readable := err == nil
 	if found && readable {
-		_ = json.Unmarshal(r.Data, &before) // a damaged note is told and written again
+		readable = readRecord(r, &before) == nil
 	}
 	now, mode := before, e.Mode
 	now.Auto = e.Mode == "auto"
@@ -132,6 +137,9 @@ func (h *Head) TakeEarlier(ctx context.Context, e Earlier) EarlierAnswer {
 	}
 	var a EarlierAnswer
 	say := func(note string, m EarlierMark) { a.Notes, a.Marks = append(a.Notes, note), append(a.Marks, m) }
+	if !readable {
+		say("The saved list of earlier work could not be read. It was left unchanged.", EarlierMark{Again: true})
+	}
 	notes := auto.Settle(mode, e.Held, runs)
 	for i, note := range notes {
 		var m EarlierMark

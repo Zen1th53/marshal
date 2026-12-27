@@ -20,7 +20,11 @@ func (r *root) measured(w worker, one func(engines.Event) work.Event) func(engin
 	return func(e engines.Event) work.Event {
 		switch e.Kind {
 		case engines.KindQuestion:
-			silence.Waiting()
+			if withdrawn(e) { // it goes on without the answer
+				silence.Heard()
+			} else {
+				silence.Waiting()
+			}
 		case engines.KindFinished, engines.KindFailed:
 			_ = silence.End()
 		case engines.KindQuiet, engines.KindWaits: // the engines branch says these, not the worker

@@ -112,16 +112,26 @@ func (c Choice) Draw(id string, degrees bool) []Row {
 // Click changes the choice as the id of an option says. ok is false when there is no
 // such option. A click means the same whatever was changed in another window meanwhile.
 func (c Choice) Click(id, option string) (now Choice, ok bool) {
-	path := strings.Split(option, "/")
-	if path[0] != id {
-		return c, false
+	// Only accept a visible choice, including a temperature imported with
+	// a fractional part. Selecting the current value must preserve Until.
+	for _, row := range c.Draw(id, true) {
+		for _, o := range row.Options {
+			if o.ID != option {
+				continue
+			}
+			if o.Chosen {
+				return c, true
+			}
+			return c.apply(strings.Split(option, "/")[1:])
+		}
 	}
-	switch path = path[1:]; {
-	case len(path) == 1 && (path[0] == "on" || path[0] == "off"):
+	return c, false
+}
+
+func (c Choice) apply(path []string) (Choice, bool) {
+	if len(path) == 1 {
 		c.Off = path[0] == "off"
 		return c, true
-	case len(path) != 2:
-		return c, false
 	}
 	n, err := strconv.Atoi(path[1])
 	if err != nil {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -187,6 +186,7 @@ func (t *turn) uses(s script.Step) error {
 	path := filepath.Join(t.folder, filepath.FromSlash(text))
 	call := object{"toolCallId": t.next("call"), "title": text, "status": "in_progress"}
 	before, broken := "", ""
+	missing := false
 	commands, asks := t.asks()
 	switch s.Kind {
 	case script.Run:
@@ -194,10 +194,10 @@ func (t *turn) uses(s script.Step) error {
 		call["kind"], call["rawInput"] = "execute", object{"command": text}
 	case script.Read:
 		call["kind"], call["rawInput"] = "read", object{"path": path}
-		_, broken = t.file(text, nil)
+		_, broken = t.read(text)
 	case script.Edit:
-		if before, broken = t.file(text, nil); broken == notThere {
-			broken = "" // then the edit makes it
+		if before, broken = t.read(text); broken == notThere {
+			missing, broken = true, "" // then the edit makes it
 		}
 		call["kind"], call["rawInput"] = "edit", object{"path": path}
 		call["content"] = []object{{"type": "diff", "path": path, "oldText": before, "newText": body}}
@@ -240,12 +240,7 @@ func (t *turn) uses(s script.Step) error {
 		broken = "In this mode it only reads."
 	}
 	if s.Kind == script.Edit && !s.Fails && broken == "" {
-		now, why := t.file(text, nil)
-		if why != "" && why != notThere || now != before {
-			broken = "The file has changed in the meantime."
-		} else {
-			_, broken = t.file(text, []byte(body))
-		}
+		broken = t.edit(text, before, missing, strings.NewReader(body))
 	}
 	switch {
 	case s.Kind == script.Run && s.Fails:
@@ -261,33 +256,6 @@ func (t *turn) uses(s script.Step) error {
 		end("completed", object{})
 	}
 	return t.steps(s.Yes)
-}
-
-const notThere = "The file is not there."
-
-// file reads a file of the project folder, or writes it when there is something to write.
-// It never leaves the folder, also not by a link. why is a sentence when it does not work.
-func (t *turn) file(path string, write []byte) (text, why string) {
-	root, err := os.OpenRoot(t.folder)
-	if err != nil {
-		return "", "The project folder cannot be opened."
-	}
-	defer root.Close()
-	path = filepath.FromSlash(path)
-	if write != nil {
-		if root.MkdirAll(filepath.Dir(path), 0o755) != nil || root.WriteFile(path, write, 0o644) != nil {
-			return "", "The file cannot be written."
-		}
-		return "", ""
-	}
-	data, err := root.ReadFile(path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return "", notThere
-	case err != nil:
-		return "", "The file cannot be read."
-	}
-	return string(data), ""
 }
 
 // question asks the user and goes on with the steps of the answer.

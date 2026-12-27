@@ -11,7 +11,7 @@ var start = own{
 	first: write(Beginning{}),
 	fits: func(data []byte) bool {
 		var s *Beginning
-		return json.Unmarshal(data, &s) == nil && s != nil
+		return json.Unmarshal(data, &s) == nil && s != nil && s.valid()
 	},
 	draw: func(data []byte, o Offered) ([]Part, string, string) {
 		s, note := ReadStart(data), o.start.note
@@ -36,6 +36,11 @@ type Beginning struct {
 	ModelName  string `json:"modelName"`
 	Effort     string `json:"effort"`
 	EffortName string `json:"effortName"`
+}
+
+func (s Beginning) valid() bool {
+	return (s.Engine != "" || s.Model == "" && s.EngineName == "") &&
+		(s.Model != "" || s.Effort == "" && s.ModelName == "") && (s.Effort != "" || s.EffortName == "")
 }
 
 // Named is an engine, a model or an effort.
@@ -70,6 +75,7 @@ func (a Asked) Ask(ctx context.Context, engineID string) Offer {
 		o.models, err = a.Models(ctx, engineID)
 	}
 	if a.Models == nil || err != nil {
+		o.models = nil
 		o.note = "The models could not be listed just now."
 	}
 	return o

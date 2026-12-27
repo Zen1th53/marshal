@@ -30,11 +30,12 @@ const (
 
 // Order says which engine to open and how.
 type Order struct {
-	Engine  string   // "claude", "codex" or "antigravity"
-	Program string   // starts the adapter, with Args
-	Args    []string //
-	Env     []string // the environment that the adapter may see
-	Extra   []string // what the adapter needs besides
+	Engine   string   // "claude", "codex" or "antigravity"
+	Download string   // page for an updated program
+	Program  string   // starts the adapter, with Args
+	Args     []string //
+	Env      []string // the environment that the adapter may see
+	Extra    []string // what the adapter needs besides
 	// Commands are more variables for what the engine runs, as NAME=value. They count
 	// before those of Env, and those of Extra before them.
 	Commands []string
@@ -197,17 +198,20 @@ type Session struct {
 	usual    string // the mode that the session started in by itself
 	heard    string // the mode that the engine told last by itself
 	told     Modes  // what the user of the session knows
-	signedIn *bool  // nil until the engine says something
-	account  Account
-	news     chan struct{} // gets one when the engine says something about the account
-	usable   []Function
-	turn     *turn
-	context  Room
-	ran      string // the model that answered last, when it is not certain that it is the chosen one
-	asks     map[string]*ask
-	ready    bool // it is open, so another mode is a change
-	closing  bool
-	gone     bool
+
+	accountRevision uint64 // orders status requests and notifications
+	signedIn        *bool  // nil until the engine says something
+	account         Account
+	news            chan struct{} // gets one when the engine says something about the account
+
+	usable  []Function
+	turn    *turn
+	context Room
+	ran     string // the model that answered last, when it is not certain that it is the chosen one
+	asks    map[string]*ask
+	ready   bool // it is open, so another mode is a change
+	closing bool
+	gone    bool
 
 	telling  sync.Mutex // held while ModesChanged runs
 	close    sync.Once
@@ -273,7 +277,7 @@ func (s *Session) explain(err error) error {
 			s.mu.Unlock()
 			return s.signInProblem()
 		}
-		return &Problem{Text: why.text, Limit: why.limit}
+		return &Problem{Text: why.text, Limit: why.limit, Label: why.label, Page: why.page}
 	case errors.Is(err, context.DeadlineExceeded):
 		return &Problem{Text: s.kind.title + " did not answer in time.", Adapter: true}
 	}
@@ -338,7 +342,7 @@ func (s *Session) greet(ctx context.Context) error {
 		} `json:"authMethods"`
 	}
 	if json.Unmarshal(raw, &hello) != nil || hello.Version != protocol {
-		return &Problem{Text: s.kind.title + " and Marshal do not speak the same version of their protocol.", Adapter: true}
+		return &Problem{Text: s.kind.title + " and Marshal do not speak the same version of their protocol.", Adapter: true, Label: "Get " + s.kind.title, Page: s.order.Download}
 	}
 	offers := func(field json.RawMessage) bool { return len(field) > 0 && string(field) != "null" }
 	agent := hello.Agent

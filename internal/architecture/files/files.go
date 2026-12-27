@@ -31,14 +31,50 @@ type File struct {
 
 // Tree is the project's files at one moment.
 type Tree struct {
-	Files []File
-	each  func(ctx context.Context, paths []string, visit func(path string, data []byte, problem string)) error
+	Files    []File
+	observed map[string][32]byte
+	each     func(ctx context.Context, paths []string, visit func(path string, data []byte, problem string)) error
 }
 
 // Each reads the named files in order. A file that cannot be read is visited
 // with the reason.
 func (t *Tree) Each(ctx context.Context, paths []string, visit func(path string, data []byte, problem string)) error {
-	return t.each(ctx, paths, visit)
+	if t.observed == nil {
+		return t.each(ctx, paths, visit)
+	}
+	return t.each(ctx, paths, func(path string, data []byte, problem string) {
+		if problem == "" {
+			t.observed[path] = sha256.Sum256(data)
+		}
+		visit(path, data, problem)
+	})
+}
+
+// Watch records the content of files read through Each while drawing a map.
+// The caller reads the tree sequentially until it checks the result.
+func (t *Tree) Watch() {
+	t.observed = make(map[string][32]byte)
+}
+
+// Matches checks the file list and the bytes used by the drawing, even when
+// an edit preserved both the size and the modification time.
+func (t *Tree) Matches(ctx context.Context, now *Tree) (bool, error) {
+	if !slices.Equal(t.Files, now.Files) {
+		return false, nil
+	}
+	var paths []string
+	for _, f := range t.Files {
+		if _, ok := t.observed[f.Path]; ok {
+			paths = append(paths, f.Path)
+		}
+	}
+	same := true
+	err := now.Each(ctx, paths, func(path string, data []byte, problem string) {
+		if problem != "" || sha256.Sum256(data) != t.observed[path] {
+			same = false
+		}
+	})
+	return same, err
 }
 
 // Folder lists the files as they are in the folder now. In a Git project these

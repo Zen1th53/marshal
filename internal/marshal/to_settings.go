@@ -20,19 +20,13 @@ func (r *root) needsOfSettings() settings.Needs {
 	return settings.Needs{
 		LockEngines: func() (func(), error) { return lockFile(filepath.Join(r.place, "settings.lock")) },
 		User: settings.Store{
-			Get: func(name string) ([]byte, error) {
-				p, _, err := r.project.GetUser(settingKind, name)
-				return p.Bytes, err
-			},
+			Get: func(name string) ([]byte, error) { return bytesOf(r.project.GetUser(settingKind, name)) },
 			Put: func(name string, data []byte) error {
 				return r.project.PutUser(project.Record{Kind: settingKind, Key: name, Bytes: data})
 			},
 		},
 		Project: settings.Store{
-			Get: func(name string) ([]byte, error) {
-				p, _, err := r.opened.Get(settingKind, name)
-				return p.Bytes, err
-			},
+			Get: func(name string) ([]byte, error) { return bytesOf(r.opened.Get(settingKind, name)) },
 			Put: func(name string, data []byte) error {
 				return r.opened.Put(project.Record{Kind: settingKind, Key: name, Bytes: data})
 			},
@@ -68,6 +62,14 @@ func (r *root) needsOfSettings() settings.Needs {
 		Remembered: func(context.Context) ([]string, error) { return r.remembered() },
 		Degrees:    r.computer.tellsDegrees,
 	}
+}
+
+// bytesOf is a record for a branch that tells a missing one, which is nil, from an empty one.
+func bytesOf(p project.Record, found bool, err error) ([]byte, error) {
+	if found && p.Bytes == nil {
+		return []byte{}, err
+	}
+	return p.Bytes, err
 }
 
 // start is what a new conversation starts with, as far as somebody chose it. The

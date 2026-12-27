@@ -658,8 +658,8 @@ func TestHeat(t *testing.T) {
 		}
 	}
 	p.user["heat"] = []byte(`{"from":500}`)
-	if p.values().Heat != (Heat{}) {
-		t.Fatalf("%+v", p.values().Heat)
+	if v, err := p.h.Values(); err == nil || v.Heat != (Heat{}) {
+		t.Fatalf("%+v %v", v.Heat, err)
 	}
 }
 

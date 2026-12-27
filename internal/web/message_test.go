@@ -86,6 +86,13 @@ func TestWhatWaitsIsOneLineOnAPhone(t *testing.T) {
 	b.says(`[hid("ul"), host.querySelector(".cw-fold").textContent].join()`, "false,Hide what waits for your word")
 	b.run(`box.update([one, {place: "chat", id: "c", name: "Other", text: "Which?", blocks: true}], {lead: "Marshal is working.", talking: false})`)
 	b.says(`[hid("ul"), hid("h2"), hid(".cw-fold")].join()`, "false,false,true")
+	b.run(`globalThis.many = [{...one, blocks:true, start:true, choices:[{label:"Start"}]}, {...one, id:"two", blocks:true}, one];
+	  box.update(many, {talking:true}); timers()`)
+	b.says(`host.querySelectorAll("li").filter(n => !n.hidden).length + ":" + hid("ul")`, "1:false")
+	b.run(`press(host, "Show all 3")`)
+	b.says(`host.querySelectorAll("li").filter(n => !n.hidden).length`, "3")
+	b.run(`press(host, "Show fewer"); box.update(many, {talking:true, card:true})`)
+	b.says(`hid("ul")`, "true")
 	b.calm()
 }
 

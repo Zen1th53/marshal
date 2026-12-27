@@ -1,96 +1,244 @@
 package backup
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // Restore puts a copy in the place of what home has now. The whole copy is
 // checked before anything is touched. What is there now is first saved as a copy
-// of its own, which is returned, so that the way back is the same click. When
-// something fails, home is as it was. A named place that was not there when the
+// of its own, which is returned, so that the way back is the same click. An
+// interrupted rollback keeps its plan for the next opening. A named place that was not there when the
 // copy was made is not there afterwards either.
 //
 // The journal is brought back only when there is none: what happened since then
 // did happen. now says which project home belongs to.
-func (s *Shelf) Restore(id, home string, now Manifest) (before Copy, err error) {
+func (s *Shelf) Restore(id, home string, now Manifest, validRecord func(string) bool) (before Copy, err error) {
 	file, err := s.find(id)
 	if err != nil {
-		return Copy{}, err
+		return Copy{}, plain(err, "Marshal could not find the copy.")
 	}
-	m, err := check(file, nil)
+	stage, err := os.MkdirTemp(home, ".stage-*")
 	if err != nil {
-		return Copy{}, err
+		return Copy{}, errors.New("Marshal could not make room to unpack the copy.")
 	}
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		return Copy{}, err
-	}
-	// Beside what it replaces, so that putting it there is a rename.
-	work, err := os.MkdirTemp(home, ".restore-*")
+	defer os.RemoveAll(stage)
+	fresh := filepath.Join(stage, "new")
+	m, err := check(file, func(name string, in io.Reader) error {
+		file := filepath.Join(fresh, filepath.FromSlash(name))
+		if err := unpack(file, in); err != nil {
+			return err
+		}
+		if recordName.MatchString(name) && !validRecord(file) {
+			return ErrDamaged
+		}
+		return nil
+	})
 	if err != nil {
-		return Copy{}, fmt.Errorf("the copy cannot be unpacked: %w", err)
-	}
-	defer os.RemoveAll(work)
-	fresh, old := filepath.Join(work, "new"), filepath.Join(work, "old")
-	if _, err := check(file, func(name string, in io.Reader) error {
-		return unpack(filepath.Join(fresh, filepath.FromSlash(name)), in)
-	}); err != nil {
-		return Copy{}, fmt.Errorf("the copy cannot be unpacked: %w", err)
+		return Copy{}, plain(err, "Marshal could not unpack the copy.")
 	}
 	named := slices.Concat(m.Places, m.Absent)
+	// A named directory also covers any missing children.
+	slices.Sort(named)
 	now.Places, now.Safety = named, true
 	if before, err = s.Save(home, now); err != nil {
 		return Copy{}, err
 	}
 
-	parts := []string{records}
+	names := []string{records}
 	for _, p := range named {
-		parts = append(parts, path.Join(places, p))
+		if !covered(names, path.Join(places, p)) {
+			names = append(names, path.Join(places, p))
+		}
 	}
 	if _, err := os.Lstat(filepath.Join(home, journal)); errors.Is(err, fs.ErrNotExist) {
-		parts = append(parts, journal)
+		names = append(names, journal)
 	}
-	var back []func() error
-	for _, part := range parts {
-		part = filepath.FromSlash(part)
-		undo, err := replace(filepath.Join(home, part), filepath.Join(fresh, part), filepath.Join(old, part))
-		back = append(back, undo...)
+	var plan []part
+	for _, name := range names {
+		had, err := exists(filepath.Join(home, name))
 		if err != nil {
-			for i := len(back) - 1; i >= 0; i-- {
-				err = errors.Join(err, back[i]())
-			}
-			return before, fmt.Errorf("the copy cannot be brought back: %w", err)
+			return before, errors.New("Marshal could not inspect the current project data.")
 		}
+		plan = append(plan, part{name, had})
+	}
+	f, err := os.OpenFile(filepath.Join(stage, "plan"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err == nil {
+		data, errEncode := json.Marshal(plan)
+		sum := sha256.Sum256(data)
+		_, errWrite := f.Write(append(sum[:], data...))
+		err = errors.Join(errEncode, errWrite, f.Sync(), f.Close())
+	}
+	active := filepath.Join(home, pending)
+	if err != nil || Pending(home) || os.Rename(stage, active) != nil {
+		return before, errors.New("Marshal could not save the restore instructions.")
+	}
+
+	// Publish the complete plan before moving anything. Retire it with
+	// one rename only after every part is in place.
+	for _, p := range plan {
+		if err = p.install(home, active); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		err = os.Rename(active, stage)
+	}
+	if err != nil {
+		if err := Recover(home); err != nil {
+			return before, err
+		}
+		return before, errors.New("Marshal could not restore the copy and kept the previous data.")
 	}
 	return before, nil
 }
 
-// replace moves what is at place to old and fresh to place. Either may be
-// missing. undo are the steps back, for what was done.
-func replace(place, fresh, old string) (undo []func() error, err error) {
-	move := func(from, to string) error {
-		if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
-			return err
-		}
-		err := os.Rename(from, to)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err == nil {
-			undo = append(undo, func() error { return os.Rename(to, from) })
-		}
+const pending = ".restoring"
+
+type part struct {
+	Name string
+	Had  bool
+}
+
+func covered(names []string, name string) bool {
+	return slices.ContainsFunc(names, func(parent string) bool { return parent == name || strings.HasPrefix(name, parent+"/") })
+}
+
+func exists(file string) (bool, error) {
+	_, err := os.Lstat(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func move(from, to string) error {
+	if err := os.MkdirAll(filepath.Dir(to), 0700); err != nil {
 		return err
 	}
-	if err = move(place, old); err == nil {
-		err = move(fresh, place)
+	return os.Rename(from, to)
+}
+
+func (p part) install(home, active string) error {
+	live := filepath.Join(home, p.Name)
+	if p.Had {
+		if err := move(live, filepath.Join(active, "old", p.Name)); err != nil {
+			return err
+		}
 	}
-	return undo, err
+	fresh := filepath.Join(active, "new", p.Name)
+	if ok, err := exists(fresh); err != nil || !ok {
+		return err
+	}
+	return move(fresh, live)
+}
+
+// CheckEarlier detects abandoned work from versions without a saved plan.
+// There is no safe way to infer which missing parts were absent originally.
+func CheckEarlier(home string) error {
+	entries, err := os.ReadDir(home)
+	if err != nil {
+		return errors.New("Marshal could not check for an interrupted restore.")
+	}
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), ".restore-") {
+			return errors.New("An older restore was interrupted and needs recovery before this project can open.")
+		}
+	}
+	return nil
+}
+
+// Pending also stops helpers that opened the project before a crash.
+func Pending(home string) bool {
+	ok, err := exists(filepath.Join(home, pending))
+	return ok || err != nil
+}
+
+var interrupted = errors.New("Marshal could not undo an interrupted restore and kept the recovery files.")
+
+// Recover runs under the same locks as Restore. Every reverse move can
+// itself be interrupted. An original already back has no entry in old.
+func Recover(home string) error {
+	if !Pending(home) {
+		return nil
+	}
+	active := filepath.Join(home, pending)
+	data, err := os.ReadFile(filepath.Join(active, "plan"))
+	var plan []part
+	if err != nil || len(data) <= sha256.Size {
+		return interrupted
+	}
+	sum := sha256.Sum256(data[sha256.Size:])
+	if !bytes.Equal(data[:sha256.Size], sum[:]) || json.Unmarshal(data[sha256.Size:], &plan) != nil || len(plan) == 0 || plan[0].Name != records {
+		return interrupted
+	}
+	var names []string
+	for _, p := range plan {
+		name := p.Name
+		if name != records && !(name == journal && !p.Had) && !(strings.HasPrefix(name, places+"/") && placeName.MatchString(strings.TrimPrefix(name, places+"/"))) {
+			return interrupted
+		}
+		if covered(names, name) || slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, name+"/") }) || !safeParents(home, name) {
+			return interrupted
+		}
+		names = append(names, name)
+	}
+	for i := len(plan) - 1; i >= 0; i-- {
+		if err := plan[i].undo(home, active); err != nil {
+			return interrupted
+		}
+	}
+	stage, err := os.MkdirTemp(home, ".stage-*")
+	if err != nil {
+		return interrupted
+	}
+	defer os.RemoveAll(stage)
+	if os.Rename(active, filepath.Join(stage, "done")) != nil {
+		return interrupted
+	}
+	return nil
+}
+
+func (p part) undo(home, active string) error {
+	live, old, fresh := filepath.Join(home, p.Name), filepath.Join(active, "old", p.Name), filepath.Join(active, "new", p.Name)
+	saved, err := exists(old)
+	if err != nil {
+		return err
+	}
+	there, err := exists(live)
+	if err != nil {
+		return err
+	}
+	if saved && !p.Had {
+		return interrupted
+	}
+	if p.Had && !saved {
+		if !there {
+			return interrupted
+		}
+		return nil
+	}
+	if there {
+		if ok, err := exists(fresh); err != nil || ok {
+			return interrupted
+		}
+		if err := move(live, fresh); err != nil {
+			return err
+		}
+	}
+	if saved {
+		return move(old, live)
+	}
+	return nil
 }
 
 func unpack(to string, in io.Reader) error {

@@ -133,24 +133,22 @@ func Compare(in Input) []Finding {
 	}
 	used, said := map[string]bool{}, map[[2]string]bool{}
 	for _, u := range in.Uses {
-		from, to, fine := owner[u.From], "", false
+		from := owner[u.From]
 		for _, f := range u.To {
 			id := owner[f]
 			if from == "" || id == "" {
-				fine = true // said above: this file is in no part
+				// This file is already reported above.
 				continue
 			}
 			lines, ok := allowed(from, id)
 			for _, l := range lines {
 				used[l] = true
 			}
-			fine = fine || ok
-			to = id
-		}
-		if key := [2]string{u.From, to}; !fine && !said[key] {
-			said[key] = true
-			out = append(out, Finding{Key: "uses " + to + " " + u.From, Part: from, File: u.From, At: u.Line,
-				Text: fmt.Sprintf("%q uses %q (%s, line %d: %s), but the map has no such line.", names[from], names[to], u.From, u.Line, u.Name)})
+			if key := [2]string{u.From, id}; !ok && !said[key] {
+				said[key] = true
+				out = append(out, Finding{Key: "uses " + id + " " + u.From, Part: from, File: u.From, At: u.Line,
+					Text: fmt.Sprintf("%q uses %q (%s, line %d: %s), but the map has no such line.", names[from], names[id], u.From, u.Line, u.Name)})
+			}
 		}
 	}
 	unreadIn := map[string]bool{}

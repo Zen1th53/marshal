@@ -89,7 +89,7 @@ func (h *Head) Leftovers(ctx context.Context) ([]Leftover, error) {
 
 func (h *Head) leftOf(ctx context.Context, k kept) Leftover {
 	one := Leftover{ID: k.ID, Title: k.Task.Title, State: k.State, Ended: k.Ended}
-	if k.State == Running || k.Brought || k.Reviewing {
+	if k.State == Running || k.Brought || k.Reviewing || k.PendingSource != "" {
 		return one
 	}
 	one.Folder = leftover.There(k.Path)
@@ -120,6 +120,11 @@ type Removed struct {
 // with lose, which a window must ask for by its own click. A folder with files that
 // are in no commit stays. The list of runs keeps every run.
 func (h *Head) RemoveLeftovers(ctx context.Context, ids []string, branches, lose bool) (Removed, error) {
+	unlock, lockErr := h.lockWork()
+	if lockErr != nil {
+		return Removed{}, lockErr
+	}
+	defer unlock()
 	var done Removed
 	h.folders.Lock()
 	defer h.folders.Unlock()
@@ -149,13 +154,17 @@ func (h *Head) RemoveLeftovers(ctx context.Context, ids []string, branches, lose
 			size := leftover.Size(ctx, k.Path)
 			h.clear(ctx, k)
 			if leftover.There(k.Path) {
-				stays(one.Title, "stays, because its folder has files that are in no commit.")
+				stays(one.Title, "stays because Git could not safely remove its folder.")
 				continue
 			}
 			done.Folders++
 			done.Freed += size
 		}
 		if !branches || one.Branch == "" {
+			continue
+		}
+		if k.Commit != "" && one.tip != k.Commit || k.Commit == "" && one.Commits {
+			stays(one.Title, "keeps its branch because its last commit could not be matched to the saved work.")
 			continue
 		}
 		if one.Commits && !lose {

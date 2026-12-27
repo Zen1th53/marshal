@@ -68,6 +68,12 @@ func (h *Head) LookInFile(file []byte) ([]InFile, error) {
 // TakeFromFile keeps the memories with these IDs of LookInFile and returns how
 // many are new. Only a click of the user, who saw them, may lead here.
 func (h *Head) TakeFromFile(file []byte, ids []string) (int, error) {
+	release, lockErr := h.beginChange()
+	if lockErr != nil {
+		return 0, lockErr
+	}
+	defer release()
+
 	found, err := h.LookInFile(file)
 	if err != nil {
 		return 0, err

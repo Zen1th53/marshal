@@ -102,6 +102,11 @@ func (h *Head) BranchChanges(ctx context.Context, branch string) (Diff, error) {
 // be looked at, reviewed, tested, sent back and merged like that of a worker. The
 // branch itself is never changed or taken away.
 func (h *Head) Bring(ctx context.Context, branch string) (Run, error) {
+	unlock, lockErr := h.lockWork()
+	if lockErr != nil {
+		return Run{}, lockErr
+	}
+	defer unlock()
 	if h.leftToOlder(branch) {
 		return Run{}, errors.New("The older Marshal still has this folder open and can go on with this work, so it is left alone here until that one is closed.")
 	}

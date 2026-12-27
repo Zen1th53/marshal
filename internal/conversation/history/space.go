@@ -29,11 +29,14 @@ func (b *Book) MakeRoom(limit int64, keep func(conversation string) bool) ([]Hea
 			return nil, err
 		}
 		c := room.Conversation{ID: h.ID}
-		for _, bytes := range h.Sizes {
+		for id, bytes := range h.Sizes {
+			for _, line := range h.After[id] {
+				bytes += len(line)
+			}
 			c.Bytes += int64(bytes)
-		}
-		if len(h.Turns) > 1 && n < len(all)-1 && !h.Pinned {
-			c.Frees = c.Bytes - int64(h.Sizes[h.Turns[len(h.Turns)-1]])
+			if len(h.Turns) > 1 && n < len(all)-1 && !h.Pinned && id != h.Turns[len(h.Turns)-1] {
+				c.Frees += int64(bytes)
+			}
 		}
 		sizes = append(sizes, c)
 	}
@@ -43,10 +46,12 @@ func (b *Book) MakeRoom(limit int64, keep func(conversation string) bool) ([]Hea
 			continue // the next time there is another chance
 		}
 		h, err := b.clear(id)
+		if h.ID != "" {
+			cleared = append(cleared, h)
+		}
 		if err != nil {
 			return cleared, err
 		}
-		cleared = append(cleared, h)
 	}
 	return cleared, nil
 }
@@ -66,7 +71,7 @@ func (b *Book) measured(h Heading) (Heading, error) {
 		if _, known := h.Sizes[id]; known {
 			continue
 		}
-		r, _, err := b.store.Load(kindTurn, turnKey(h.ID, id))
+		r, err := b.readTurn(h, id)
 		if err != nil {
 			return h, errRead
 		}
@@ -79,18 +84,25 @@ func (b *Book) clear(conversation string) (Heading, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	h, err := b.heading(conversation)
-	if err != nil || len(h.Turns) < 2 {
-		return h, err
+	if err != nil || h.Pinned || len(h.Turns) < 2 {
+		return Heading{}, err
 	}
 	last := len(h.Turns) - 1
-	// The turns go first. When it ends in the middle, the heading still names all
-	// and the rest can be removed the next time.
-	for _, id := range h.Turns[:last] {
+	// Publish the shorter list before removing any bodies.
+	removed := h.Turns[:last]
+	for _, id := range removed {
+		delete(h.After, id)
+		delete(h.Sizes, id)
+		delete(h.Pending, id)
+	}
+	h.Turns, h.Cleared = h.Turns[last:], true
+	if err := b.save(h); err != nil {
+		return Heading{}, err
+	}
+	for _, id := range removed {
 		if b.store.Delete(kindTurn, turnKey(conversation, id)) != nil {
 			return h, errWrite
 		}
-		delete(h.Sizes, id)
 	}
-	h.Turns, h.Cleared = h.Turns[last:], true
-	return h, b.save(h)
+	return h, nil
 }

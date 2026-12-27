@@ -29,7 +29,7 @@ func (r *resolver) resolve(file, spec string) (to string, known bool) {
 	if relative(spec) {
 		p := path.Join(dir, spec)
 		if p == ".." || strings.HasPrefix(p, "../") {
-			return "", true // outside the project
+			return "", false // outside the project
 		}
 		return r.must(spec, p)
 	}

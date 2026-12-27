@@ -57,7 +57,7 @@ When you start `marshal` in a terminal, the terminal window opens immediately. I
 
 ## What is only in one window
 
-Almost everything works in both windows. The main difference is **Architecture**, the drawn map of the project: it is in the Web window only. The cards of a project that is [built as a tree](tree.md) are in both windows; the terminal shows a choice made on the page after its next start.
+Almost everything works in both windows. The main difference is **Architecture**, the drawn map of the project: it is in the Web window only. The cards of a project that is [built as a tree](tree.md) are in both windows; a choice made in one is shown in the other at once.
 
 Some things have another name in the terminal. To look at your own changes and have them reviewed, use **Changed outside a task** on the **Tasks** page of the Web window, or **Actions → Functions → What has changed** in the terminal.
 
@@ -72,5 +72,7 @@ Every time you start Marshal, both windows open on a fresh conversation so you c
 - If a worker’s result is just being merged into your branch, Marshal finishes the merge before it ends.
 - When you close the terminal itself, Marshal ends without asking.
 - Closing only the Web page leaves Marshal running.
+- A page that is still open after the end says **Marshal is closed. Start it again in this folder to go on.**
+- One project is open in one Marshal at a time. A second start in the same folder says **Marshal is already open in this folder, in another window or terminal.** and ends.
 
 On restart, look on **Tasks** for workers marked **Cut off**. Click **Go on** if offered. **Accept what is there** requires a branch with changes. A reply that was interrupted is offered again in its conversation.

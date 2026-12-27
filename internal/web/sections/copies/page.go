@@ -25,7 +25,8 @@ type Needs struct {
 	Restore func(id string) (then string, err error)
 	Remove  func(id string) error
 	// Open gives a copy as one file for a download, and Take adds such a file to the
-	// list. The caller closes what Open gives.
+	// list. The caller closes what Open gives. Take must read to EOF before
+	// publishing the copy and discard partial data on any read error.
 	Open func(id string) (name string, content io.ReadCloser, err error)
 	Take func(from io.Reader) error
 }

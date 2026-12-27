@@ -2,7 +2,6 @@ package recall
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"strings"
 	"unicode/utf8"
@@ -82,12 +81,9 @@ func (e Engine) recall(question string) (string, error) {
 		}
 		return nothingKept, nil
 	}
-	found := fill(fitting(kept, question), toolLimit)
-	switch {
-	case len(found.Memories) == 0:
+	found := fillSaying(fitting(kept, question), toolLimit, "More notes fit. Ask a narrower question to find them.")
+	if len(found.Memories) == 0 {
 		return "Nothing that is kept fits this question.", nil
-	case found.Left > 0:
-		return fmt.Sprintf("%s%d more fit but are left out for length; ask a narrower question to get them.", found.Text, found.Left), nil
 	}
 	return found.Text, nil
 }

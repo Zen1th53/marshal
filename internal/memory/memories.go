@@ -37,9 +37,12 @@ func (h *Head) Connect(n Needs) {
 // Propose adds a candidate, which waits for the user. When the same text already
 // waits or is kept, that memory is returned instead.
 func (h *Head) Propose(t Text, by Proposer, conversation string) (Memory, error) {
-	if h.book == nil {
-		return Memory{}, errNotConnected
+	release, lockErr := h.beginChange()
+	if lockErr != nil {
+		return Memory{}, lockErr
 	}
+	defer release()
+
 	m, err := h.book.Propose(t.Title, t.Body, string(t.Kind), string(by), conversation, "")
 	return shown(m), err
 }
@@ -87,9 +90,12 @@ func short(title string) string {
 // saw it: seen is its Changed. When it was changed since then, nothing happens and the
 // error says so. A zero seen is not compared.
 func (h *Head) ChooseSeen(id, choice string, seen time.Time) error {
-	if h.book == nil {
-		return errNotConnected
+	release, lockErr := h.beginChange()
+	if lockErr != nil {
+		return lockErr
 	}
+	defer release()
+
 	switch choice {
 	case keep:
 		return h.book.Keep(id, seen, nil)
@@ -102,27 +108,36 @@ func (h *Head) ChooseSeen(id, choice string, seen time.Time) error {
 // KeepSeen keeps the proposal and checks the memory shown beside it.
 // Pass an empty target and zero changed if no memory was shown.
 func (h *Head) KeepSeen(id string, seen time.Time, target string, changed time.Time) error {
-	if h.book == nil {
-		return errNotConnected
+	release, lockErr := h.beginChange()
+	if lockErr != nil {
+		return lockErr
 	}
+	defer release()
+
 	return h.book.Keep(id, seen, &remember.Target{ID: target, Changed: changed})
 }
 
 // EditSeen changes a candidate, which then still waits, or a kept memory. The text
 // it had stays in its History. seen is as in ChooseSeen.
 func (h *Head) EditSeen(id string, t Text, seen time.Time) error {
-	if h.book == nil {
-		return errNotConnected
+	release, lockErr := h.beginChange()
+	if lockErr != nil {
+		return lockErr
 	}
+	defer release()
+
 	return h.book.Edit(id, t.Title, t.Body, string(t.Kind), seen)
 }
 
 // Forget removes a candidate or a kept memory with all its earlier texts. Its title
 // stays in Gone, with the user's reason, which may be empty. seen is as in ChooseSeen.
 func (h *Head) Forget(id, why string, seen time.Time) error {
-	if h.book == nil {
-		return errNotConnected
+	release, lockErr := h.beginChange()
+	if lockErr != nil {
+		return lockErr
 	}
+	defer release()
+
 	return h.book.Delete(id, why, seen)
 }
 

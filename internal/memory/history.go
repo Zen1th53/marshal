@@ -37,9 +37,12 @@ func (h *Head) History(id string) ([]Step, error) {
 // BringBack gives a memory the text of Step.Before again; at is the At of that
 // step. The text it has now goes into the history.
 func (h *Head) BringBack(id string, at time.Time) error {
-	if h.book == nil {
-		return errNotConnected
+	release, lockErr := h.beginChange()
+	if lockErr != nil {
+		return lockErr
 	}
+	defer release()
+
 	return h.book.BringBack(id, at)
 }
 

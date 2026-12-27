@@ -48,6 +48,7 @@ func (w *window) followChanges(each time.Duration) {
 }
 
 func (w *window) lookAround() {
+	w.refreshTree()
 	if w.needs.Work.Jobs != nil && w.needs.Work.Watch != nil {
 		w.askJobs() // one that has just begun is followed at once
 	}
@@ -108,22 +109,42 @@ func (w *window) readAgain() {
 func (w *window) runs() ([]Run, error) {
 	all, err := w.needs.Work.Runs()
 	all = slices.Clone(all)
+	// Index follow-up work once for the whole list.
+	active, continued := map[string]bool{}, map[string]bool{}
+	latest := map[Task]time.Time{}
 	for i := range all {
-		all[i].takenUp = slices.ContainsFunc(all, func(r Run) bool { return r.State == RunRunning && r.From != "" && r.From == all[i].ID })
-		all[i].triedAgain = slices.ContainsFunc(all, func(r Run) bool {
-			return r.ID != all[i].ID && (r.State == RunRunning || r.Branch != "") &&
-				(r.From != "" && r.From == all[i].ID || r.Started.After(all[i].Started) && r.Task.same(all[i].Task))
-		})
+		r := &all[i]
+		if r.State != RunRunning && r.Branch == "" {
+			continue
+		}
+		if r.From != "" {
+			if r.State == RunRunning {
+				active[r.From] = true
+			}
+			if r.From != r.ID {
+				continued[r.From] = true
+			}
+		}
+		key := r.Task.key()
+		if at, ok := latest[key]; !ok || r.Started.After(at) {
+			latest[key] = r.Started
+		}
+	}
+	for i := range all {
+		r := &all[i]
+		r.takenUp = active[r.ID]
+		at, ok := latest[r.Task.key()]
+		r.triedAgain = continued[r.ID] || ok && at.After(r.Started)
 	}
 	return all, err
 }
 
-// same reports whether it is the same task: by its ID, or by its words when it has none.
-func (t Task) same(o Task) bool {
-	if t.ID != "" || o.ID != "" {
-		return t.ID == o.ID
+// An unnamed task is identified by its words.
+func (t Task) key() Task {
+	if t.ID != "" {
+		return Task{ID: t.ID}
 	}
-	return t == o
+	return t
 }
 
 // earlierTry identifies a failed attempt superseded by a retry.
