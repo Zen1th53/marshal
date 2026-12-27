@@ -382,3 +382,18 @@ func TestFirstSentence(t *testing.T) {
 		}
 	}
 }
+
+func TestStatedUseInsidePackage(t *testing.T) {
+	p := holding(t, map[string]string{"go.mod": "module shop\n", "main.go": "package main\nfunc main() { total() }", "price.go": "package main\nfunc total() {}"})
+	p.converseWith = says(`{"title":"Shop","parts":[{"id":"start","name":"Start","files":["main.go"]},{"id":"price","name":"Price","files":["price.go"]}],"links":[{"from":"start","to":"price","label":"asks for the total"},{"from":"price","to":"start","label":"answers"}]}`)
+	finished(t, p.CreateWith(t.Context(), "Show who asks whom.", Worker{}))
+	lines := must(p.Map()).Lines
+	if len(lines) != 2 {
+		t.Fatal(lines)
+	}
+	for _, l := range lines {
+		if inside := l.From == "start"; l.Package != inside || l.Stated == inside || inside && l.Label != "asks for the total (uses main.total inside the same package)" {
+			t.Error(l)
+		}
+	}
+}

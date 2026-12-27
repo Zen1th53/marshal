@@ -379,6 +379,11 @@ func drawSplit(ctx context.Context, tree *files.Tree, m *revisions.Map) error {
 		inside = append(inside, create.Use{From: u.From, Name: u.Name, To: u.To, Package: true})
 	}
 	for _, l := range create.Lines(parts, inside) {
+		// What the engine stated about these two parts is seen in the code now.
+		if i := slices.IndexFunc(m.Lines, func(x revisions.Line) bool { return x.Stated && x.From == l.From && x.To == l.To }); i >= 0 {
+			l.Label = m.Lines[i].Label + " (" + l.Label + ")"
+			m.Lines = slices.Delete(m.Lines, i, i+1)
+		}
 		m.Lines = append(m.Lines, revisions.Line(l))
 	}
 	m.Split = split
