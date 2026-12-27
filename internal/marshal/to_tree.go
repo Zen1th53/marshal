@@ -163,7 +163,7 @@ func (r *root) mapOfTerminal(_ context.Context, revision int) (terminal.TreeMap,
 		}
 	}
 	below("", 1)
-	out.Text = strings.Join(lines, "\n")
+	out.Text = strings.Join(lines, "\n") + linksInWords(m)
 	all, err := r.mapped.History()
 	if err != nil {
 		return out, plainly(err)
@@ -239,4 +239,31 @@ func (r *root) withPlan(one func(conversation.Event) terminal.Event) func(conver
 		}
 		return out
 	}
+}
+
+// linksInWords are the links of a map, and apart from them what only the engine has said.
+func linksInWords(m architecture.Map) string {
+	names := map[string]string{}
+	for _, p := range m.Parts {
+		names[p.ID] = p.Name
+	}
+	var read, stated string
+	for _, l := range m.Lines {
+		line := "\n  " + names[l.From] + " → " + names[l.To]
+		if l.Label != "" {
+			line += ": " + l.Label
+		}
+		if l.Stated {
+			stated += line
+		} else {
+			read += line
+		}
+	}
+	if read != "" {
+		read = "\n\nLinks in the code" + read
+	}
+	if stated != "" {
+		stated = "\n\nSaid by the engine, not found in the code" + stated
+	}
+	return read + stated
 }
