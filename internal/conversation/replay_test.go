@@ -436,3 +436,188 @@ func TestReplayWholePlan(t *testing.T) {
 		t.Error("the new adviser did not receive just the allowed message")
 	}
 }
+
+func afterForget(string) Replay {
+	return Replay{Revision: "after", Allow: func(ids []string, _ time.Time, _ ...string) bool {
+		return len(ids) > 0 && !slices.Contains(ids, "forgotten")
+	}}
+}
+
+func TestPickedPartAfterForget(t *testing.T) {
+	d := newDuo()
+	d.ReplayFor = afterForget
+	h := connected(d.Needs)
+	defer h.Close()
+	events := h.Take(t.Context(), Message{Engine: "a", Second: &Voice{Engine: "b"}, Text: "Explain this part", About: "Routes incoming orders", AboutName: "Router"})
+	for _, place := range []string{"lead a", "second b"} {
+		text, s := d.got(t, place, 1)
+		if !strings.Contains(text, "Routes incoming orders") {
+			t.Errorf("%s missed the selected part", place)
+		}
+		s.reply("ok")
+	}
+	rest(t, events)
+}
+
+func TestAddedPartAfterForget(t *testing.T) {
+	s := newStage()
+	var added string
+	s.Add = func(_ context.Context, _ Session, m EngineMessage) error { added = m.Text; return nil }
+	h := connected(Needs{Store: memoryStore(), Engine: s.Engine, ReplayFor: replaySince(time.Now())})
+	defer h.Close()
+	events := h.Take(t.Context(), Message{Text: "first"})
+	first, _ := next(t, events)
+	eventually(t, "sent", func() bool { return len(s.received()) == 1 })
+	id, err := h.Queue(Message{Conversation: first.Conversation, Text: "Explain this too", About: "Validates orders", AboutName: "Validator"})
+	must(t, err)
+	must(t, h.SendNow(first.Conversation, id))
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	words, err := h.ForEngine(first.Conversation, "worker")
+	must(t, err)
+	if len(words) != 1 || !strings.Contains(words[0].Reply, "Explain this too") {
+		t.Fatalf("missing addition after cutoff: %v", words)
+	}
+	if !strings.Contains(added, "Validates orders") {
+		t.Fatal("added message lost its selection")
+	}
+}
+
+func TestProjectContextAfterForget(t *testing.T) {
+	d := newDuo()
+	d.ReplayFor = func(engine string) Replay {
+		p := afterForget(engine)
+		p.AllowText = func(text string) bool { return !strings.Contains(text, "forgotten") }
+		return p
+	}
+	d.KnownFor = func(string, string) string { return "Keep invoices" }
+	d.KnownForSecond = d.KnownFor
+	d.Work = func() string { return "Checking orders" }
+	h := connected(d.Needs)
+	defer h.Close()
+	events := h.Take(t.Context(), Message{Origin: &Origin{Engine: "a", Session: "old", Title: "Order history"}, Second: &Voice{Engine: "b"}, Text: "What next?"})
+	for _, place := range []string{"lead a", "second b"} {
+		text, s := d.got(t, place, 1)
+		if s.Resume != "" {
+			t.Error("reopened a session from before Forget")
+		}
+		for _, want := range []string{"Keep invoices", "Checking orders", "Order history"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s missed %s", place, want)
+			}
+		}
+		s.reply("ok")
+	}
+	rest(t, events)
+}
+
+func replaySince(cutoff time.Time) func(string) Replay {
+	return func(string) Replay {
+		return Replay{Revision: "after", Allow: func(ids []string, oldest time.Time, _ ...string) bool {
+			return len(ids) > 0 && oldest.After(cutoff)
+		}}
+	}
+}
+
+func TestRetryAfterCutoff(t *testing.T) {
+	s := newStage()
+	n := Needs{Engine: s.Engine, Store: memoryStore(), ReplayFor: replaySince(time.Now())}
+	h := connected(n)
+	first, _ := next(t, h.Take(t.Context(), Message{Engine: "a", Text: "Finish this"}))
+	eventually(t, "sent", func() bool { return len(s.received()) == 1 })
+	h.Close()
+	n.Engine = scripted(Event{Kind: Finished})
+	h = connected(n)
+	defer h.Close()
+	must(t, h.SendAgain(first.Conversation, first.Turn))
+	free(t, h, first.Conversation)
+	if got := last(t, h, first.Conversation); got.State != TurnFinished {
+		t.Fatalf("retry failed: %s", got.Failure)
+	}
+}
+
+func TestContinueAfterCutoff(t *testing.T) {
+	d := newDuo()
+	d.ReplayFor = replaySince(time.Now())
+	d.TakeOver = func(string, string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "Other"}} }
+	send := scripted(Event{Kind: Finished}).Send
+	d.Engine.Send = func(ctx context.Context, s Session, m EngineMessage) <-chan Event {
+		if s.(*seat).Engine == "a" {
+			return scripted(Event{Kind: TextPiece, Text: "Stock counted"}, Event{Kind: Failed, Limit: &Limit{}, Text: "Limit reached."}).Send(ctx, s, m)
+		}
+		if !strings.Contains(m.Text, "Stock counted") {
+			t.Error("lost partial reply")
+		}
+		return send(ctx, s, m)
+	}
+	h := connected(d.Needs)
+	defer h.Close()
+	events := h.Take(t.Context(), Message{Engine: "a", Text: "Check orders"})
+	all := until(t, events, Asked)
+	must(t, h.Answer(all[0].Conversation, all[len(all)-1].Question.ID, "engine:b"))
+	all = rest(t, events)
+	if end := all[len(all)-1]; end.Kind != Finished {
+		t.Fatal(end.Text)
+	}
+}
+
+func TestFreshQueueAfterForget(t *testing.T) {
+	for _, now := range []bool{true, false} {
+		t.Run(map[bool]string{true: "add", false: "wait"}[now], func(t *testing.T) {
+			s := newStage()
+			s.ends = make(chan Event, 2)
+			s.Add = func(context.Context, Session, EngineMessage) error { return nil }
+			h := connected(Needs{Store: memoryStore(), Engine: s.Engine, ReplayFor: func(string) Replay {
+				p := afterForget("")
+				p.Allow = func(ids []string, _ time.Time, texts ...string) bool {
+					return len(ids) > 0 && !strings.Contains(texts[0], "price")
+				}
+				return p
+			}})
+			defer h.Close()
+			events := h.Take(t.Context(), Message{Text: "first"})
+			first, _ := next(t, events)
+			eventually(t, "sent", func() bool { return len(s.received()) == 1 })
+			id, err := h.Queue(Message{Conversation: first.Conversation, Text: "Where does the tea price go?"})
+			must(t, err)
+			if now {
+				must(t, h.SendNow(first.Conversation, id))
+			}
+			s.ends <- Event{Kind: Finished}
+			rest(t, events)
+			if now {
+				return
+			}
+			s.ends <- Event{Kind: Finished}
+			eventually(t, "queue drained", func() bool {
+				got := last(t, h, first.Conversation)
+				return got.ID == id && got.State != TurnRunning
+			})
+			if got := last(t, h, first.Conversation); got.ID != id || got.State != TurnFinished {
+				t.Errorf("queued message failed: %s", got.Failure)
+			}
+		})
+	}
+}
+
+func TestWithheldHistoryNotice(t *testing.T) {
+	d := newDuo()
+	d.Engine.Send = scripted(Event{Kind: Finished}).Send
+	n := d.Needs
+	h := connected(n)
+	first := rest(t, h.Take(t.Context(), Message{Text: "Original", Engine: "a"}))[0]
+	h.Close()
+	n.ReplayFor = replaySince(time.Now())
+	h = connected(n)
+	defer h.Close()
+	rest(t, h.Take(t.Context(), Message{Conversation: first.Conversation, Text: "Next", Second: &Voice{Engine: "b"}}))
+	turn := last(t, h, first.Conversation)
+	if turn.State != TurnFinished || turn.SecondReply == nil || turn.SecondReply.State != TurnFinished {
+		t.Fatal("both voices must answer")
+	}
+	for _, notes := range [][]string{turn.Notes, turn.SecondReply.Notes} {
+		if !slices.Contains(notes, "Marshal left out 1 earlier message to protect your privacy.") {
+			t.Errorf("missing notice: %v", notes)
+		}
+	}
+}

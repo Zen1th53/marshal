@@ -83,12 +83,13 @@ prepare:
 		return failed(err), ""
 	}
 	p := h.replay(m.Second.Engine)
-	if !maySend(p, a.live, m) {
+	if !maySend(p, a.live, m, earlier, false) {
 		return reply.Result{Failure: withheld}, ""
 	}
 	a.policy = p
 	origin := originFor(p, originOf(m, earlier))
 	s, err := h.quietSession(stop, a, m, h.resumeSecond(earlier, *m.Second, p))
+	total := len(earlier)
 	earlier = historyFor(p, earlier)
 	if stop.Err() != nil {
 		return reply.Result{Stopped: true}, ""
@@ -129,12 +130,12 @@ prepare:
 		}
 		known := ""
 		if h.needs.KnownForSecond != nil {
-			known = p.Text(h.needs.KnownForSecond(m.Conversation, m.Second.Engine))
+			known = introduction(p, h.needs.KnownForSecond(m.Conversation, m.Second.Engine))
 		}
 		known = inFront(known, h.previous(p, m.Conversation, m.Second.Engine))
-		text = voice.IntroduceAs(pair.Role(leads), known, before, inFront(state, again, p.Text(m.About)), m.Text)
+		text = voice.IntroduceAs(pair.Role(leads), known, before, inFront(state, again, m.aboutFor(p)), m.Text)
 	} else {
-		text = voice.Say(inFront(state, h.missed(SeatSecond, earlier), again, p.Text(m.About), pair.Reminder(leads)), m.Text)
+		text = voice.Say(inFront(state, h.missed(SeatSecond, earlier), again, m.aboutFor(p), pair.Reminder(leads)), m.Text)
 	}
 	if !s.Noted && h.needs.Engine.Notes != nil {
 		for _, sentence := range h.needs.Engine.Notes(s.Handle) {
@@ -148,6 +149,9 @@ prepare:
 			goto prepare
 		}
 		return reply.Result{Failure: withheld}, ""
+	}
+	if omitted := total - len(earlier); introducing && omitted > 0 {
+		note(privacyNotice(omitted))
 	}
 	s.Noted = true
 

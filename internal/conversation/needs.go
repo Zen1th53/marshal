@@ -60,6 +60,7 @@ type Needs struct {
 	// the user chooses, so it has to be quick, and it may not call this head. It may be nil:
 	// then the effort stays open.
 	UsualEffort func(engine, model string) string
+	// With AllowText set, both introductions must already be filtered by memory.
 	// KnownFor is a text about the project, such as what is remembered of it, that every new
 	// engine session is told before the first message; "" for nothing. It is for one
 	// conversation and the engine whose session is told, so that it can leave out this

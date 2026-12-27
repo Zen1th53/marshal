@@ -292,7 +292,7 @@ func (h *Head) add(live *running, id string, w written) error {
 		return errNotAdds
 	}
 	p := h.replay(live.target.Engine)
-	if p.Revision == "" || p.Revision != live.revision || !p.Check([]string{id}, w.QueuedAt, toSaid(Turn{Text: w.Text, Files: w.Files}).User, "") || len(w.Sources) != 0 {
+	if p.Revision == "" || p.Revision != live.revision || len(w.Sources) != 0 {
 		return errNotAdds
 	}
 	if h.line.Mark(live.conversation, live.turn) != nil {
@@ -303,7 +303,7 @@ func (h *Head) add(live *running, id string, w written) error {
 	}
 	ctx, end := context.WithTimeout(context.Background(), h.patience)
 	defer end()
-	if err := h.needs.Engine.Add(ctx, live.handle, EngineMessage{ReplayRevision: p.Revision, Text: voice.Say(p.Text(w.About), w.Text), Files: w.Files}); err != nil {
+	if err := h.needs.Engine.Add(ctx, live.handle, EngineMessage{ReplayRevision: p.Revision, Text: voice.Say(w.message(live.conversation).aboutFor(p), w.Text), Files: w.Files}); err != nil {
 		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, ErrUnconfirmed) {
 			return ErrUnconfirmed
 		}
