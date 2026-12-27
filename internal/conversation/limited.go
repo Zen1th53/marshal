@@ -135,7 +135,7 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 // not get a model that they never chose. Both are empty when neither is known.
 func (h *Head) lastWith(m Message, isNew bool) (model, effort string) {
 	if !isNew {
-		c, _ := h.Open(m.Conversation)
+		c, _ := h.open(m.Conversation)
 		for _, t := range slices.Backward(c.Turns) {
 			if t.Engine == m.Engine {
 				return t.Model, t.Effort

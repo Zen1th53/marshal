@@ -28,7 +28,7 @@ func (h *Head) CutOffs() ([]CutOff, error) {
 		if err != nil || json.Unmarshal(body, &t) != nil || !t.CutOff && !t.secondCutOff() {
 			continue
 		}
-		c, err := h.Open(one.ID) // which knows what still counts
+		c, err := h.open(one.ID) // which knows what still counts
 		if err != nil || len(c.Turns) == 0 {
 			continue
 		}

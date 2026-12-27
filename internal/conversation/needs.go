@@ -32,7 +32,9 @@ type Needs struct {
 	// TreeProtocol returns the tree rules for the lead’s own changes. Return
 	// an empty string or leave it nil when the project is not held to a tree.
 	TreeProtocol func() string
-	// ReplayFor returns fresh permission for each recipient, including the adviser.
+	// ReplayFor returns fresh permission for each recipient, including the adviser. It is
+	// also asked each time a window opens a conversation, so it has to be quick, and it may
+	// not call this head.
 	ReplayFor func(engine string) Replay
 	// Previous optionally selects earlier project turns for either voice.
 	// Keep turn IDs and omit titles. Supply these separately from KnownFor.
