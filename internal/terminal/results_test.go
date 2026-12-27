@@ -351,9 +351,9 @@ func TestVersionsOfATask(t *testing.T) {
 	needs.Work = Work{
 		Functions: func(context.Context) []Function { return []Function{{ID: "deliver", Name: "Deliver", Ready: true}} },
 		Runs: func() ([]Run, error) {
-			return []Run{{ID: "r3", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b3", Started: at, Dropped: []Dropped{{Path: "greet.go", Lines: []string{"\treturn \"HELLO\""}}}},
-				{ID: "r2", Task: Task{Title: "Water"}, State: RunAccepted, Branch: "b2", Started: at.Add(-time.Hour), GoneOn: true, Next: "r3"},
-				{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b1", Started: at.Add(-2 * time.Hour), GoneOn: true, Next: "r3"}}, nil
+			return []Run{{ID: "r3", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b3", Started: at.Add(-time.Minute), Ended: at, Dropped: []Dropped{{Path: "greet.go", Lines: []string{"\treturn \"HELLO\""}}}},
+				{ID: "r2", Task: Task{Title: "Water"}, State: RunAccepted, Branch: "b2", Started: at.Add(-time.Hour - time.Minute), Ended: at.Add(-time.Hour), GoneOn: true, Next: "r3"},
+				{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b1", Started: at.Add(-2*time.Hour - time.Minute), Ended: at.Add(-2 * time.Hour), GoneOn: true, Next: "r3"}}, nil
 		},
 		Accept: func(context.Context, string, string, string) (Delivery, error) { return Delivery{}, nil },
 	}
@@ -523,4 +523,33 @@ func TestMergeBeforeRepaint(t *testing.T) {
 	}
 	s.did(clicked, "first")
 	s.sees("This work changed.")
+}
+
+func TestResultEndTimes(t *testing.T) {
+	_, needs := joined()
+	start := time.Date(2026, 1, 5, 6, 8, 40, 0, time.Local)
+	needs.Work.Runs = func() ([]Run, error) {
+		return []Run{
+			{ID: "orders", Task: Task{Title: "Build orders"}, Branch: "orders", State: RunFinished, Started: start, Ended: start.Add(85 * time.Second)},
+			{ID: "basket", Task: Task{Title: "Build basket"}, Branch: "basket", State: RunFinished, Started: start, Ended: start.Add(56 * time.Second)},
+		}, nil
+	}
+	s := sit(t, needs)
+	s.tap("[ 2 results wait for you ]")
+	s.sees("finished  06:10")
+	s.sees("finished  06:09")
+	s.tap("Build orders")
+	s.sees("finished · 06:10")
+	s.sees("1 min 25 s")
+}
+
+func TestResultWithOnlyStartTime(t *testing.T) {
+	_, needs := joined()
+	needs.Work.Runs = func() ([]Run, error) {
+		return []Run{{ID: "shop", Task: Task{Title: "Build shop"}, Branch: "shop", State: RunFinished,
+			Started: time.Date(2026, 1, 5, 6, 8, 0, 0, time.Local)}}, nil
+	}
+	s := sit(t, needs)
+	s.tap("[ A result waits for you ]")
+	s.sees("06:08 (start)")
 }

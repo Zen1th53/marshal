@@ -1008,7 +1008,7 @@ func (w *window) movingOf(k *talk) screen.Moving {
 	}
 	if t == nil || !t.stopped && (k.asking() != nil || k.rests()) {
 		if t != nil && k.asking() == nil && k.rests() { // it stands still, and says why
-			return screen.Moving{Reply: true, Word: cmp.Or(oneLine(k.job.standing), w.state(k)), Still: true, For: w.now().Sub(t.since)}
+			return screen.Moving{Reply: true, Word: cmp.Or(oneLine(k.job.standing), w.state(k)), Still: true}
 		}
 		return screen.Moving{}
 	}

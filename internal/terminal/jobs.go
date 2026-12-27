@@ -61,6 +61,9 @@ func (w *window) askJobs() {
 					if k.job.paused != j.Paused { // another button stands in the place of the one there
 						w.moved = w.now()
 					}
+					if j.What == "build" && !j.Started.IsZero() {
+						k.turn.since = j.Started
+					}
 					k.job.asks, k.job.standing, k.job.paused = j.Asks, j.Waits, j.Paused
 				}
 			}
