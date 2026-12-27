@@ -134,10 +134,8 @@ export function mountTree(slot, map, send, open, focus) {
       const buttons = row();
       if (branch.Choices?.length) {
         for (const c of branch.Choices) action(buttons, c.Label, "father", {choice: c.ID});
-      } else {
-        action(buttons, branch.Yes, "grow", {}, true);
-        action(buttons, branch.No, "cancel");
-      }
+      } else action(buttons, branch.Yes, "grow", {}, true);
+      action(buttons, branch.No || "Not now", "cancel"); // none of the places may be the right one
       if (branch.Why) disclose(buttons, "Why this way?", [branch.Why]);
     } else if ((map || chosen && study && !study.Saved) && state.CanGrow && !state.Running) {
       const buttons = row(), words = make("input", "", null, {placeholder: "What should the branch do?", "aria-label": "What should the branch do?"});
