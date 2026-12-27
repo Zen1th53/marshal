@@ -57,8 +57,8 @@ type Engine struct {
 	// where they are not known yet. It is empty again when Models is read. Both are of the
 	// usual account; for another one see Head.Known.
 	Soon Models
-	// Modes are its permission modes: those that a session told last, and before that
-	// the ones that its adapter is known to have. Now is empty here.
+	// Modes are the permission modes reported by a fresh session that can lead,
+	// or the known adapter modes before that. Now is empty here.
 	Modes Modes
 	// Advice says how it is as one that only advises, such as the second of two models.
 	Advice Advice

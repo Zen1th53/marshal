@@ -245,7 +245,10 @@ func (h *Head) try(ctx context.Context, who key, o session.Order, without string
 	}
 	if !o.Look {
 		h.reach.worked(o.Engine, launch.Version)
-		h.offers(who, o.Folder, talk.Modes())
+		// Advisers and earlier conversations can start in a mode of their own.
+		if !o.Advises && o.Resume == "" {
+			h.offers(who, o.Folder, talk.Modes())
+		}
 		h.told(who, o, talk)
 	}
 	release := sync.OnceFunc(launch.Release)
