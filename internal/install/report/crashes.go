@@ -131,20 +131,20 @@ func (r *Reporter) deliverCrash(ctx context.Context, t crash.Trace, body []byte,
 		return Outcome{Sentence: "Marshal could not save the report. The crash trace is still here."}
 	}
 	address := send.Address(r.Address)
+	if address != preview {
+		address = ""
+	}
 	o := Outcome{File: file}
-	switch {
-	case address == "" || address != preview:
-		o.Sentence = "Marshal kept this report offline. The report is in " + file + "."
-	case send.Post(ctx, address, "/v1/crash-reports", body) != nil:
-		o.Sentence = "The report could not be sent. It is in " + file + "."
-	default:
-		o.Sent = true
-		o.Sentence = "The report was sent. Thank you."
+	sent, why := deliver(ctx, address, "/v1/crash-reports", body)
+	if sent {
+		o.Sent, o.Sentence = true, thanks
 		if err := os.Remove(file); err == nil || errors.Is(err, os.ErrNotExist) {
 			o.File = ""
 		} else {
 			o.Sentence += " A copy remains in " + file + "."
 		}
+	} else {
+		o.Sentence = inFile(why, file)
 	}
 	if warning := retire(t); warning != "" {
 		o.Sentence += " " + warning
