@@ -46,6 +46,8 @@ type Needs struct {
 	// or settled by the user meanwhile: nothing left to do is no error.
 	Settle func(ctx context.Context, run, decision string, files []string, aside bool) (string, error)
 
+	// FixTree checks the displayed decision and returns the findings and optional note to the same worker once.
+	FixTree func(ctx context.Context, run, decision, note string) <-chan Event
 	// GoOn lets a worker go on from what a run has already, on the run's branch:
 	// after a stop or a failure, when the user sends the work back, or when it could
 	// not be merged. note is what the worker is told, and may be empty; with may
@@ -550,6 +552,7 @@ type Delivery struct {
 
 // TreeCheck keeps the first new finding beside the decision on a run.
 type TreeCheck struct {
+	Fixing           bool // one repair is underway on this running build
 	Refused, Unclear bool
 	First            string
 	Findings         []TreeFinding

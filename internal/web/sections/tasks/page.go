@@ -387,6 +387,14 @@ func (p *Page) Frame() any {
 	jobs, runs := []any{}, []any{}
 	for _, j := range p.jobs {
 		row := j.draw(p.started(j))
+		if j.kind == "build" && j.state == "running" {
+			for _, r := range p.runs {
+				if r.ID == j.run && r.State == RunRunning && r.Tree != nil && r.Tree.Fixing {
+					row["fixing"] = "Sent back to be fixed: " + r.Tree.First
+					break
+				}
+			}
+		}
 		if why := p.waits(j); why != "" {
 			row["waits"] = why
 		}
@@ -405,9 +413,11 @@ func (p *Page) Frame() any {
 		if r.Tree != nil {
 			row["tree"] = r.Tree
 		}
-		if r.CanUndoJoin && p.needs.UndoJoin != nil {
+		if r.Tree != nil && r.Tree.Refused {
+			row["breaks"] = r.Tree.breaks()
+		} else if r.CanUndoJoin && p.needs.UndoJoin != nil {
 			row["canUndoJoin"], row["join"] = true, r.Join
-		} else if !r.CanUndoJoin && r.Join != "" && p.needs.JoinBranch != nil {
+		} else if !r.CanUndoJoin && r.needsConnection() && p.needs.JoinBranch != nil {
 			row["join"], row["joinID"] = r.Join, r.JoinID
 		}
 		if r.AccountGone {
@@ -457,7 +467,7 @@ func (p *Page) Frame() any {
 		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
 			"accept": n.Accept != nil, "decline": n.Decline != nil, "settle": n.Settle != nil && n.Accept != nil, "prepare": n.Prepare != nil, "prepareAs": n.PrepareAs != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
-			"goon": n.GoOn != nil, "goonafter": n.GoOnAfter != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
+			"fixtree": n.FixTree != nil, "goon": n.GoOn != nil, "goonafter": n.GoOnAfter != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
 			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil, "pause": n.Pause != nil, "pauseall": n.PauseAll != nil, "reopen": n.Reopen != nil,
 			"notes": n.SaveNotes != nil, "forget": n.ForgetGoal != nil, "design": n.Design != nil, "reviewplan": n.ReviewPlan != nil,
 			"leftovers": n.Leftovers != nil && n.RemoveLeftovers != nil, "bring": n.Branches != nil && n.Bring != nil},
@@ -553,8 +563,8 @@ type request struct {
 	Mode         string `json:"mode"`
 	Account      string `json:"account"`  // one of Run.Accounts
 	Findings     bool   `json:"findings"` // what the reviewer found goes with the words
-	TreeRepair   bool   `json:"treeRepair"`
-	Repair       bool   `json:"repair"` // why the work could not be merged goes with them
+	treeRepair   bool
+	Repair       bool `json:"repair"` // why the work could not be merged goes with them
 
 	After []string `json:"after"`
 	Files []string `json:"files"`
@@ -675,7 +685,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		if p.underway("plan", "") {
 			return refused(errors.New("A plan is being made already."))
 		}
-		p.start(&job{kind: "plan", title: name(Task{Do: text}), with: with},
+		p.start(&job{kind: "plan", retry: action, order: q.Text, title: name(Task{Do: text}), with: with},
 			func(ctx context.Context) <-chan Event { return n.Plan(ctx, q.Text, nil, with) })
 	case action == "build" && n.Build != nil:
 		p.buildStart.Lock()
@@ -697,7 +707,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		} else if text == "" {
 			return refused(errors.New("Write first what is to be built."))
 		}
-		p.start(&job{kind: "build", title: name(task), task: q.ID, with: with},
+		p.start(&job{kind: "build", retry: action, order: task.Do, title: name(task), task: q.ID, with: with},
 			func(ctx context.Context) <-chan Event { return n.Build(ctx, task, with) })
 	case action == "design" && n.Design != nil:
 		if text == "" {
@@ -706,7 +716,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		if p.underway("design", "") {
 			return refused(errors.New("A design is being written already."))
 		}
-		p.start(&job{kind: "design", title: name(Task{Do: text}), order: text, with: with},
+		p.start(&job{kind: "design", retry: action, title: name(Task{Do: text}), order: text, with: with},
 			func(ctx context.Context) <-chan Event { return n.Design(ctx, q.Text, nil, with) })
 	case action == "reviewplan" && n.ReviewPlan != nil:
 		if p.underway("review", thePlan) {
@@ -721,7 +731,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		if p.underway("plan", "") {
 			return refused(errors.New("A plan is being made already."))
 		}
-		p.start(&job{kind: "plan", title: name(Task{Do: text}), with: with},
+		p.start(&job{kind: "plan", retry: action, order: q.Text, title: name(Task{Do: text}), with: with},
 			func(ctx context.Context) <-chan Event { return n.ChangePlan(ctx, text, with) })
 	case action == "again" && n.Build != nil:
 		run, there := p.run(q.ID)
@@ -735,6 +745,10 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		}
 		p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, from: run.ID, with: with, mode: of.name(cmp.Or(with.Mode, of.Now))},
 			func(ctx context.Context) <-chan Event { return n.Build(ctx, run.Task, with) })
+	case action == "fixtree" && n.FixTree != nil:
+		return p.anew(request{ID: q.ID, Decision: q.Decision, Text: q.Text, treeRepair: true}, func(ctx context.Context, note string, _ With) <-chan Event {
+			return n.FixTree(ctx, q.ID, q.Decision, note)
+		})
 	case action == "goon" && n.GoOn != nil:
 		return p.goOn(q)
 	case action == "reopen" && n.Reopen != nil:

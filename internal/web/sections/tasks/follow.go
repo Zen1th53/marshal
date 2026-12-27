@@ -104,10 +104,11 @@ func (s stand) words() string {
 	runs := []string{}
 	for _, r := range s.runs {
 		if r.State == RunRunning {
-			r = Run{ID: r.ID, State: r.State, Waits: r.Waits, Next: r.Next, Paused: r.Paused, Reviewing: r.Reviewing}
+			r = Run{ID: r.ID, State: r.State, Tree: r.Tree, Waits: r.Waits, Next: r.Next, Paused: r.Paused, Reviewing: r.Reviewing}
 		}
 		r.Report = ""
-		one, _ := json.Marshal(r)
+		// Decision and connection fields are private to the buttons, but can change alone.
+		one, _ := json.Marshal([]any{r, r.Decision, r.JoinID, r.Joining, r.CanUndoJoin})
 		runs = append(runs, string(one))
 	}
 	slices.Sort(runs)

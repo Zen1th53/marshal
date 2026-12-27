@@ -45,7 +45,11 @@ func (p *Pages) waits(frame, console fields) {
 	}
 	p.memories(add, &out)
 	for _, r := range p.work.Finished() {
-		add("tasks", r.Run, r.Title, "It is built and waits for your word.", false)
+		text := "It is built and waits for your word."
+		if r.State == "failed" {
+			text = "Choose how this work goes on."
+		}
+		add("tasks", r.Run, r.Title, text, false)
 	}
 	for _, r := range p.work.Held() {
 		why := "Its worker met a limit."

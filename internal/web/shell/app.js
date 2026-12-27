@@ -562,13 +562,13 @@
       mapTree = slot && treeModule.mountTree(slot, true, send, () => {
         consoleArchitecture?.reload();
         $("console-map").querySelector(".ca-root")?.scrollIntoView?.({block: "start"});
-      });
+      }, () => goSection("chat"));
     }
     mapTree?.update(architectureOpen && state, f?.folder);
   }
   function updateWaits(f) {
     var waits = f && !downAt && f.waits || [];
-    if (!waits.length && !waitsHost) return;
+    if (!waits.length && !waitsHost && !f?.places?.work?.jobs?.some(j => j.fixing)) return;
     if (!waitsModule) {
       if (!waitsLoading) waitsLoading = import("/console-waits.js").then(function (x) { waitsModule = x; updateWaits(frame); }).catch(function () { waitsLoading = null; });
       return;
@@ -576,7 +576,7 @@
     if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => wait.place === "tasks" ?
       pressPlace(b, "work", choice.action || "answer", choice.action ? {id: wait.id, decision: wait.run?.decision, ...choice.fields} : {id: wait.job, question: wait.question, choice: choice.id, ...choice.fields}) :
       pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen, target: wait.target, targetSeen: wait.targetSeen}));
-    waitsHost.update(waits, {...waitsPage, work: f?.places?.work, engines: f?.settings?.engines});
+    waitsHost.update(waits, {...waitsPage, work: !downAt && f?.places?.work, engines: f?.settings?.engines});
   }
   function openWait(wait, button) {
     if (wait.place !== "chat") return goSection(wait.place, wait.id);

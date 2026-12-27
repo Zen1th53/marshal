@@ -132,6 +132,14 @@ func TestTreeCards(t *testing.T) {
 	}
 	b.run(`document.querySelector('[data-section="chat"]').click()`)
 	feed()
+	show(web.TreeState{Failure: "The tree could not be planned."}, "Ask Marshal")
+	p.says(p.do("tree", "plan", fields{"version": version}), "refused")
+	b.run(`press(chatTree,"Ask Marshal")`)
+	if !b.run(`document.activeElement === document.querySelector(".cc-input")`).ToBoolean() {
+		t.Fatal("no way back to the conversation")
+	}
+	show(web.TreeState{CanPlan: true}, "Plan this as a tree")
+	click("chatTree", "Plan this as a tree", "plan")
 	show(web.TreeState{Plan: &web.TreePlan{Text: "Shop\norders: Takes orders.", Start: "Start this tree", Change: "Change the plan"}}, "Takes orders.")
 	click("chatTree", "Start this tree", "start")
 	b.says("chatTree.textContent", "There is a folder orders already.")
@@ -296,31 +304,184 @@ func TestTaskConnection(t *testing.T) {
 }
 
 func TestTreeRepair(t *testing.T) {
+	var decision kept[string]
+	decision.set("old")
 	n := newOutside().needs()
 	n.Work.Runs = func() ([]web.Run, error) {
-		return []web.Run{{ID: "r", State: web.RunFailed, Engine: "codex", Task: web.Task{Title: "Shop"}, Tree: &web.TreeCheck{Refused: true, First: "Sideways import", Findings: []web.TreeFinding{{Text: "Sideways import"}, {Text: "Missing parent"}}}}}, nil
+		return []web.Run{{ID: "r", Decision: decision.get(), Join: "Connect it?", JoinID: "link", State: web.RunFailed, Engine: "codex", Task: web.Task{Title: "Shop"}, Tree: &web.TreeCheck{Refused: true, First: "shop/a.go, line 1 points sideways.", Findings: []web.TreeFinding{{Text: "shop/a.go, line 1 points sideways."}, {Text: "shop/b.go, line 3 skips its parent."}}}}}, nil
 	}
 	notes := make(chan string, 1)
-	n.Work.GoOn = func(_ context.Context, id, note string, _ web.WorkWith) <-chan web.WorkEvent {
-		notes <- id + " " + note
+	n.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+	n.Work.Decline = func(context.Context, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+	n.Work.JoinBranch = func(context.Context, string, string, string, bool) error { return nil }
+	n.Work.FixTree = func(_ context.Context, id, decision, note string) <-chan web.WorkEvent {
+		notes <- id + " " + decision + " " + note
 		out := make(chan web.WorkEvent)
 		close(out)
 		return out
 	}
 	_, p := openWith(t, n)
-	board := p.shows("waits.0.id", "r")
+	p.shows("places.work.runs.0.decision", "old")
+	decision.set("shown")
+	board := p.shows("places.work.runs.0.decision", "shown")
 	b, draw := drawn(t, p)
 	draw()
-	const label = "Let the worker repair it"
-	b.says(`document.querySelector("#console-waits").textContent`, label)
+	const label = "Fix again"
+	b.says(`document.querySelector("#console-waits").textContent`, label, "Accept", "Decline", "shop/b.go, line 3 skips its parent.")
 	tasks := newBrowser(t)
 	tasks.section("tasks", "console-tasks.js")
 	tasks.js.Set("places", board["places"])
 	tasks.run(`show(places)`)
-	tasks.says("slot.textContent", label)
-	b.run(`press(document.querySelector("#console-waits"),"Let the worker repair it")`)
+	if strings.Contains(tasks.says("slot.textContent", label, "Accept", "Decline", "shop/b.go, line 3 skips its parent."), "Connect") {
+		t.Fatal("unrelated connection")
+	}
+	tasks.run(`press(slot, "Fix again")`)
+	tasks.last(`"decision":"shown"`, `"text":""`)
+	p.says(p.do("work", "fixtree", fields{"id": "r", "decision": "old"}), "refused")
+	b.run(`document.querySelector("#console-waits .tree-note-input").value="Keep the tests"; press(document.querySelector("#console-waits"),"Fix again")`)
 	p.waitFor("repair", func() bool { return len(notes) > 0 })
-	if note := <-notes; note != "r Sideways import\nMissing parent" {
+	if note := <-notes; note != "r shown shop/a.go, line 1 points sideways.\nshop/b.go, line 3 skips its parent.\n\nKeep the tests" {
 		t.Error(note)
+	}
+}
+
+func TestTreeFixing(t *testing.T) {
+	n := newOutside().needs()
+	var fixing kept[bool]
+	const finding = "basket/index.js, line 1 points sideways to lists."
+	n.Work.Runs = func() ([]web.Run, error) {
+		return []web.Run{{ID: "r", State: web.RunRunning, Task: web.Task{Title: "Basket"}, Tree: &web.TreeCheck{Fixing: fixing.get(), First: finding}}}, nil
+	}
+	events := make(chan web.WorkEvent)
+	n.Work.Watch = func(ctx context.Context, _ string) (<-chan web.WorkEvent, bool) {
+		go func() { <-ctx.Done(); close(events) }()
+		return events, true
+	}
+	stopped := make(chan string, 1)
+	n.Work.StopJob = func(id string) { stopped <- id }
+	_, p := openWith(t, n)
+	p.shows("places.work.jobs.0.run", "r")
+	fixing.set(true)
+	p.shows("places.work.runs.0.tree.Fixing", true)
+	b, draw := drawn(t, p)
+	b.run(`document.querySelector('[data-section="tasks"]').click()`)
+	draw()
+	for _, id := range []string{"console-section", "console-waits"} {
+		b.says(`document.querySelector("#`+id+`").textContent`, "Sent back to be fixed: "+finding, "Stop")
+	}
+	b.run(`document.querySelector('[data-section="chat"]').click()`)
+	draw()
+	b.run(`press(document.querySelector("#console-waits"),"Stop")`)
+	if len(stopped) != 1 || <-stopped != "r" {
+		t.Fatal("repair still running")
+	}
+}
+
+func TestAcceptedTreeBreak(t *testing.T) {
+	n := newOutside().needs()
+	const finding = "shop/main.go, line 3 skips a branch."
+	n.Work.Runs = func() ([]web.Run, error) {
+		return []web.Run{{ID: "r", State: web.RunAccepted, Task: web.Task{Title: "Shop"}, Tree: &web.TreeCheck{Refused: true, First: finding}}}, nil
+	}
+	n.Map.Show = func(web.MapLook) (web.Drawing, error) {
+		return web.Drawing{Revision: 1, Accepted: true, Parts: []web.MapBox{{ID: "shop", Name: "Shop"}}}, nil
+	}
+	_, p := openWith(t, n)
+	p.shows("places.work.loaded", true)
+	p.shows("places.map.state", "map")
+	b, draw := drawn(t, p)
+	for _, pair := range [][2]string{{"tasks", "console-section"}, {"architecture", "console-map"}} {
+		b.run(`document.querySelector('[data-section="` + pair[0] + `"]').click()`)
+		draw()
+		if strings.Contains(b.says(`document.querySelector("#`+pair[1]+`").textContent`, "Accepted tree break", finding), "Fix again") {
+			t.Fatal("already accepted")
+		}
+	}
+}
+
+func TestRetryUnfinishedWork(t *testing.T) {
+	n := newOutside().needs()
+	const order = "Make a shop.\nInclude a basket."
+	plans := make(chan string, 2)
+	n.Work.Plan = func(_ context.Context, text string, _ []web.WorkFile, _ web.WorkWith) <-chan web.WorkEvent {
+		plans <- text
+		out := make(chan web.WorkEvent, 1)
+		out <- web.WorkEvent{Kind: web.WorkFailed, Text: "The planner stopped."}
+		close(out)
+		return out
+	}
+	n.Work.Runs = func() ([]web.Run, error) {
+		return []web.Run{{ID: "r", State: web.RunFailed, Task: web.Task{Title: "Shop"}, Tree: &web.TreeCheck{Unclear: true, First: "Could not follow the import."}}}, nil
+	}
+	n.Work.GoOn = func(context.Context, string, string, web.WorkWith) <-chan web.WorkEvent {
+		out := make(chan web.WorkEvent)
+		close(out)
+		return out
+	}
+	n.Work.Decline = func(context.Context, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+	_, p := openWith(t, n)
+	p.says(p.do("work", "plan", fields{"text": order}), "done")
+	p.shows("places.work.jobs.0.state", "failed")
+	b, draw := drawn(t, p)
+	b.run(`document.querySelector('[data-section="tasks"]').click()`)
+	draw()
+	for _, id := range []string{"console-section", "console-waits"} {
+		b.says(`document.querySelector("#`+id+`").textContent`, "Could not follow the import.", "Go on", "Decline")
+	}
+	b.run(`press(document.querySelector("#console-section"),"Try again")`)
+	p.waitFor("second plan", func() bool { return len(plans) == 2 })
+	if <-plans != order || <-plans != order {
+		t.Fatal("the order changed")
+	}
+}
+
+func TestNoConnectionNeeded(t *testing.T) {
+	n := newOutside().needs()
+	n.Work.Runs = func() ([]web.Run, error) {
+		return []web.Run{{ID: "shop", State: web.RunFinished, Task: web.Task{Title: "Shop"}, JoinID: "link", Join: "None needed."}}, nil
+	}
+	n.Work.JoinBranch = func(context.Context, string, string, string, bool) error { return nil }
+	n.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+	_, p := openWith(t, n)
+	p.shows("waits.0.id", "shop")
+	b, draw := drawn(t, p)
+	b.run(`document.querySelector('[data-section="tasks"]').click()`)
+	draw()
+	for _, id := range []string{"console-section", "console-waits"} {
+		if strings.Contains(b.says(`document.querySelector("#`+id+`").textContent`, "Shop", "Accept"), "Connect the branch") {
+			t.Error(id)
+		}
+	}
+}
+
+func TestUnavailableWorkHasAWayBack(t *testing.T) {
+	b := newBrowser(t)
+	b.section("tasks", "console-tasks.js")
+	b.run(`show({work:{ready:false}})`)
+	b.says("slot.textContent", "Open the conversation")
+	b.run(`show({work:{ready:true, loaded:true, version:1, can:{build:true}, functions:[{id:"build",name:"Build",ready:false,why:"No worker is available."}], tasks:[{id:"basket",title:"Basket",do:"Add a basket."}], runs:[{id:"r",state:"failed",title:"Shop"}], jobs:[]}})`)
+	if got := b.run(`[...slot.querySelectorAll(".ct-row")].filter(row=>[...row.querySelectorAll("button")].some(b=>!b.disabled && b.textContent==="Open the conversation")).length`).ToInteger(); got != 3 {
+		t.Fatalf("%d of three rows have a way forward", got)
+	}
+}
+
+func TestOnlyLatestTreeResultWaits(t *testing.T) {
+	n := newOutside().needs()
+	n.Work.Runs = func() ([]web.Run, error) {
+		return []web.Run{
+			{ID: "old", State: web.RunFinished, Next: "new", Task: web.Task{Title: "First version"}},
+			{ID: "new", State: web.RunFailed, Decision: "shown", Task: web.Task{Title: "Second version"}, Tree: &web.TreeCheck{Refused: true, First: "shop/cart.go, line 2 points sideways."}},
+		}, nil
+	}
+	n.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+	_, p := openWith(t, n)
+	p.shows("places.work.loaded", true)
+	b, draw := drawn(t, p)
+	b.run(`document.querySelector('[data-section="tasks"]').click()`)
+	draw()
+	for _, id := range []string{"console-section", "console-waits"} {
+		if got := strings.Count(b.says(`document.querySelector("#`+id+`").textContent`, "Second version", "Accept"), "Accept"); got != 1 {
+			t.Errorf("%s offers %d versions", id, got)
+		}
 	}
 }
