@@ -189,3 +189,48 @@ func TestUnreadableLinkLabel(t *testing.T) {
 		t.Fatal(lines)
 	}
 }
+
+func TestRefreshKeepsRequestedConnection(t *testing.T) {
+	p := holding(t, map[string]string{"a/run.js": "", "b/lib.js": ""})
+	p.converseWith = says(pairMap[:len(pairMap)-1] + `,"links":[{"from":"a","to":"b","label":"sends reports"}]}`)
+	finished(t, p.CreateWith(t.Context(), "Show how A sends reports to B.", Worker{}))
+	p.converseWith = says(pairMap)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	lines := must(p.Show(Look{})).Lines
+	if len(lines) != 1 || !lines[0].Stated || lines[0].Label != "sends reports" {
+		t.Fatal(lines)
+	}
+}
+
+func TestMissingRequestedConnection(t *testing.T) {
+	p := holding(t, map[string]string{"a/run.js": "", "b/lib.js": ""})
+	p.converseWith = says(pairMap)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	for _, answer := range []string{pairMap, pairMap[:len(pairMap)-1] + `,"links":[]}`} {
+		p.converseWith = says(answer)
+		var notes string
+		for e := range p.CreateWith(t.Context(), "Show how A sends reports to B.", Worker{}) {
+			notes += e.Text
+		}
+		if !strings.Contains(notes, "The engine supplied no connections") {
+			t.Fatal(notes)
+		}
+	}
+}
+
+func TestReviseKeepsConnectionsUnlessReplaced(t *testing.T) {
+	p := holding(t, map[string]string{"a/run.js": "", "b/lib.js": ""})
+	p.converseWith = says(pairMap[:len(pairMap)-1] + `,"links":[{"from":"a","to":"b","label":"sends reports"}]}`)
+	finished(t, p.CreateWith(t.Context(), "Show how A sends reports to B.", Worker{}))
+	renamed := strings.Replace(pairMap, `"A"`, `"Reports"`, 1)
+	p.converseWith = says(renamed)
+	finished(t, p.CreateWith(t.Context(), "Rename A to Reports.", Worker{}))
+	if lines := must(p.Show(Look{})).Lines; len(lines) != 1 || !lines[0].Stated || lines[0].Label != "sends reports" {
+		t.Fatal(lines)
+	}
+	p.converseWith = says(renamed[:len(renamed)-1] + `,"links":[]}`)
+	finished(t, p.CreateWith(t.Context(), "Remove the reports connection.", Worker{}))
+	if lines := must(p.Show(Look{})).Lines; len(lines) != 0 {
+		t.Fatal(lines)
+	}
+}

@@ -49,6 +49,12 @@ func write(o Order) string {
 	}
 	if o.Wish != "" {
 		b.WriteString(`If the user requests connections other than imports, include "links": [{"from":"part id","to":"part id","label":"how they relate"}]. Marshal marks these as stated connections.`)
+		if o.Before != nil && len(o.Before.Lines) > 0 {
+			b.WriteString("\nReturn the full list of stated links, keeping those the user did not ask to change. Return an empty list only to remove them all. Current stated links:\n")
+			for _, l := range o.Before.Lines {
+				fmt.Fprintf(&b, "- %s to %s: %q\n", l.From, l.To, l.Label)
+			}
+		}
 		b.WriteString("\nThe user wants: " + o.Wish + "\n")
 	} else if o.Before != nil {
 		b.WriteString("\nBring the map up to date with the code.\n")

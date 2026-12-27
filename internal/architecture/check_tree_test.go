@@ -253,3 +253,12 @@ func TestNamedFilesOnlyExtendScope(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestConnectExistingFolderWithoutCards(t *testing.T) {
+	base := map[string]treeFile{"main.js": text(""), "screens/ui.js": text("")}
+	worker := with(base, "screens/ui.js", "export function show() {}")
+	joined := with(worker, "main.js", "import {show} from './screens/ui.js'; show()")
+	if got := guard.Check(".", "screens", snapshot(base), snapshot(worker), snapshot(joined), true); len(got) != 0 {
+		t.Fatal(got)
+	}
+}
