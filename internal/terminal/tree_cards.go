@@ -32,6 +32,11 @@ func (w *window) treeCards() []screen.Entry {
 			add(n)
 		}
 	}
+	if v.CanPlan && v.Plan == nil && !v.busy && !v.planning && !v.growing && v.drawing == nil && w.main.turn == nil && w.ready() {
+		n := &note{entry: screen.Entry{Kind: screen.Facts}}
+		n.button("Plan this as a tree", func() { w.sendDraft(true) })
+		add(n)
+	}
 	return cards
 }
 
@@ -137,7 +142,7 @@ func (w *window) projectCard() *note {
 			if t.Start != nil {
 				button(p.Start, func() {
 					w.treeCall(func() error { return t.Start(w.ctx) }, func() {
-						v.progress, v.Plan = "✓ "+p.Start, nil
+						v.progress, v.Plan, v.CanPlan = "✓ "+p.Start, nil, false
 					})
 				})
 			}
@@ -194,22 +199,54 @@ func (w *window) projectCard() *note {
 
 func (w *window) workTreeCard(r Run) *note {
 	v := w.tree
+	if r.State == RunRunning && r.breaksTree() {
+		n := &note{entry: screen.Entry{Kind: screen.Facts, Text: "Sent back to be fixed: " + oneLine(r.TreeCheck.First)}}
+		if stop := w.needs.Work.StopJob; stop != nil {
+			n.button("Stop", func() {
+				w.later(func() func() {
+					stop(r.ID)
+					return w.askResults
+				})
+			})
+		}
+		return n
+	}
 	n := treeNote(r.name(), r.Why)
 	if c := r.TreeCheck; c != nil {
 		n.entry.Text = c.Lines(v.details[r.ID])
 		n.entry.QuietLines = c.Limits
-		if (c.Refused || len(c.Findings) > 0) && !v.details[r.ID] {
+		if !v.details[r.ID] && n.entry.Text != c.Lines(true) {
 			n.button("Show all", func() { v.details[r.ID] = true })
 		}
 	}
 	if r.Why == uncommittedPlace || r.Why == stalePlace {
-		n.entry.Text = r.Why
+		if r.TreeCheck != nil {
+			n.entry.Text = strings.TrimSpace(n.entry.Text + "\n" + r.Why)
+		}
+		if !r.breaksTree() {
+			n.button("Show the work", func() { w.openRun(r.ID, w.closePage) })
+		}
 	}
-	if r.Why == stalePlace && w.needs.Tree.Map != nil {
+	if r.Why == uncommittedPlace && r.Button != nil && w.needs.Press != nil {
+		n.button(r.Button.Title, func() { w.press(*r.Button) })
+	}
+	if (r.Why == stalePlace || r.Why == uncommittedPlace) && w.needs.Tree.Map != nil {
 		n.button("Open the map", func() { w.placeMap(0, r.ID, r.Decision) })
 	}
 	choice := r.joinChoice()
-	if r.refused() {
+	if r.breaksTree() {
+		if r.decidableBreak() {
+			if len(r.InTheWay) > 0 {
+				n.entry.Text += "\nYour uncommitted changes block the merge. Open the work to commit them or put them aside.\n" + strings.Join(r.InTheWay, "\n")
+			}
+			if len(r.Dropped) > 0 {
+				for _, row := range droppedRows(r.Dropped, w.cols) {
+					n.entry.Text += "\n" + row.Label
+				}
+			}
+			w.breakButtons(r, n.button)
+		}
+		n.button("Show the work", func() { w.openRun(r.ID, w.closePage) })
 		n.button("Close", func() { v.dismissed[r.ID] = choice })
 		return n
 	}
@@ -225,7 +262,33 @@ func (w *window) workTreeCard(r Run) *note {
 	return n
 }
 
-func (r Run) refused() bool { return r.TreeCheck != nil && r.TreeCheck.Refused }
+func (r Run) breaksTree() bool { return r.TreeCheck != nil && r.TreeCheck.Refused }
+
+func (r Run) decidableBreak() bool {
+	return r.breaksTree() && r.State != RunRunning && r.State != RunAccepted && r.State != RunDeclined &&
+		!r.Joining && !r.GoneOn && !r.takenUp && !r.Empty && r.Branch != ""
+}
+
+func (w *window) breakButtons(r Run, button func(string, func())) {
+	work := w.needs.Work
+	chat := r.Conversation
+	if chat == "" {
+		chat = w.main.conversation
+	}
+	if work.Accept != nil {
+		button("Accept", w.treeAction(r, func() error {
+			_, err := work.Accept(w.ctx, r.ID, r.Decision, chat)
+			return err
+		}))
+	}
+	w.fixButtons(r, button, w.closePage)
+	if work.Decline != nil {
+		button("Decline", w.treeAction(r, func() error {
+			_, err := work.Decline(w.ctx, r.ID, r.Decision)
+			return err
+		}))
+	}
+}
 
 func (r Run) needsJoin() bool {
 	return !r.CanUndoJoin && !r.Joining && len(r.Connections) > 0
@@ -237,29 +300,7 @@ func (w *window) joinButtons(r Run, button func(string, func())) {
 		return
 	}
 	act := func(label string, call func() error) {
-		button(label, func() {
-			v.joiningNow++
-			v.joining[r.ID] = choice
-
-			w.later(func() func() {
-				err := call()
-				return func() {
-					v.joiningNow--
-					if w.tree != v {
-						return
-					}
-					if err != nil {
-						if v.joining[r.ID] == choice {
-							delete(v.joining, r.ID)
-						}
-						w.notice = sentence(err)
-					}
-					w.askResults()
-					w.readAgain()
-					w.moved = w.now()
-				}
-			})
-		})
+		button(label, w.treeAction(r, call))
 	}
 	t := w.needs.Tree
 	if r.needsJoin() && t.Join != nil {
@@ -268,6 +309,36 @@ func (w *window) joinButtons(r Run, button func(string, func())) {
 		}
 	} else if r.CanUndoJoin && t.UndoJoin != nil {
 		act("Choose again", func() error { return t.UndoJoin(w.ctx, r.ID, r.Decision) })
+	}
+}
+
+func (w *window) treeAction(r Run, call func() error) func() {
+	v, choice := w.tree, r.joinChoice()
+	return func() {
+		if pending, ok := v.joining[r.ID]; ok && pending == choice {
+			return
+		}
+		v.joiningNow++
+		v.joining[r.ID] = choice
+
+		w.later(func() func() {
+			err := call()
+			return func() {
+				v.joiningNow--
+				if w.tree != v {
+					return
+				}
+				if err != nil {
+					if v.joining[r.ID] == choice {
+						delete(v.joining, r.ID)
+					}
+					w.notice = sentence(err)
+				}
+				w.askResults()
+				w.readAgain()
+				w.moved = w.now()
+			}
+		})
 	}
 }
 

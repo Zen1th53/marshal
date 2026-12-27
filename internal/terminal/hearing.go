@@ -114,6 +114,9 @@ func (w *window) runs() ([]Run, error) {
 	latest := map[Task]time.Time{}
 	for i := range all {
 		r := &all[i]
+		r.Connections = slices.DeleteFunc(slices.Clone(r.Connections), func(c TreeJoin) bool {
+			return strings.EqualFold(strings.TrimSuffix(oneLine(c.Text), "."), "none needed")
+		})
 		if r.State != RunRunning && r.Branch == "" {
 			continue
 		}

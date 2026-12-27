@@ -9,6 +9,7 @@ type Finding struct {
 }
 
 type Check struct {
+	// Refused marks a new break. The user can still accept it.
 	Refused, Unclear bool
 	First            string
 	Findings         []Finding
@@ -24,7 +25,7 @@ func (c Check) Lines(all bool) string {
 			firstUnknown = firstUnknown || f.Unknown
 			continue
 		}
-		if !all {
+		if !all && (!c.Refused || f.Existing || f.Unknown) {
 			continue
 		}
 		switch {

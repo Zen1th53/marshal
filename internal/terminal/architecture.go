@@ -11,7 +11,7 @@ import (
 )
 
 // Tree is optional. All text and errors are display words supplied by the root.
-// Send handles first requests and returns a TreePlan on the planning events.
+// Send returns a TreePlan only when the lead or user requests a plan.
 type Tree struct {
 	Open        func(context.Context) (TreeState, error)
 	DeferStudy  func(context.Context) error
@@ -28,10 +28,11 @@ type Tree struct {
 }
 
 type TreeState struct {
-	Offer  StudyOffer
-	Study  *Study
-	Choice string
-	Plan   *TreePlan
+	CanPlan bool // the project can start a first tree
+	Offer   StudyOffer
+	Study   *Study
+	Choice  string
+	Plan    *TreePlan
 }
 
 type StudyOffer struct {
