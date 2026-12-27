@@ -65,22 +65,30 @@ func TestDiscountIsConnectedInAnOldFolder(t *testing.T) {
 	const price = "package price\n\nfunc Total(n int) int { return n * 350 }\n"
 	const uses = "package price\n\nimport \"example.org/shop/price/discount\"\n\nfunc Total(n int) int { return discount.Off(n * 350) }\n"
 	const card = `{"address":"price","does":"Works out what a customer pays.","children":["discount"]}`
-	for name, asked := range map[string]string{"the call": "price/price.go call the discount from Total", "the card": "price/node.json list the discount"} {
+	const root, rootAfter = `{"address":"","does":"Runs the shop.","children":[]}`, `{"address":"","does":"Runs the shop.","children":["price"]}`
+	for name, asked := range map[string]string{"the call": "price/price.go call the discount from Total", "the card": "price/node.json list the discount",
+		"below a root with a card": "price/price.go call the discount from Total"} { // it names the old folder as soon as that has a card
 		t.Run(name, func(t *testing.T) {
-			w := plant(t, map[string]string{
+			files := map[string]string{
 				"go.mod":         "module example.org/shop\n\ngo 1.24\n",
 				"main.go":        "package main\n\nimport \"example.org/shop/web\"\n\nfunc main() { web.Serve() }\n",
 				"web/web.go":     "package web\n\nimport \"example.org/shop/price\"\n\nfunc Serve() { println(price.Total(2)) }\n",
 				"price/price.go": price,
 				"store/store.go": "package store\n\nimport \"example.org/shop/web\"\n\nvar Serve = web.Serve\n",
-			})
+			}
+			above := ""
+			if strings.HasPrefix(name, "below") {
+				files["node.json"] = root
+				above = "  wait: 200ms\n  edit: node.json\n    | " + rootAfter + "\n"
+			}
+			w := plant(t, files)
 			w.playing(`{"id":"start","name":"Start","does":"Starts the shop.","files":["main.js"]}`, `{"id":"start","name":"Start","does":"Starts the shop.","files":["main.go","go.mod","store/"]}`,
 				`"files":["screens/"]`, `"files":["web/"]`, `"files":["lists/"]`, `"files":["price/"]`,
 				"    head: refunds\n", "    head: price/discount\n",
 				"  edit: refunds/index.js\n    | export const refunds = []\n", "  edit: price/discount/discount.go\n    | package discount\n    |\n    | func Off(n int) int { return n * 9 / 10 }\n",
 				"  say: Refunds are there.\n", "  say\n    | The discount is there.\n    |\n    | Join: "+asked+"\n",
 				"  edit: main.js\n    | import './screens/shop.js'\n    | import * as screens from './screens/counter.js'\n    | open(screens)\n  wait: 200ms\n  edit: node.json\n    | {\"does\":\"Runs the shop.\",\"children\":[\"screens\"]}\n",
-				"  edit: price/node.json\n    | "+card+"\n  wait: 200ms\n  edit: price/price.go\n    | "+strings.ReplaceAll(strings.TrimSpace(uses), "\n", "\n    | ")+"\n")
+				"  edit: price/node.json\n    | "+card+"\n  wait: 200ms\n  edit: price/price.go\n    | "+strings.ReplaceAll(strings.TrimSpace(uses), "\n", "\n    | ")+"\n"+above)
 			w.click(w.study(), "choose", map[string]any{"choice": "Grow new features as new branches"})
 			w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow })
 			k := w.ordersRefunds()
@@ -96,6 +104,9 @@ func TestDiscountIsConnectedInAnOldFolder(t *testing.T) {
 			}
 			if why := w.accept(k); why != "" || w.read("price/node.json") != card+"\n" || w.read("price/price.go") != uses {
 				t.Fatalf("%q %q %q", why, w.read("price/node.json"), w.read("price/price.go"))
+			}
+			if above != "" && w.read("node.json") != rootAfter+"\n" {
+				t.Errorf("the card of the root is %q", w.read("node.json"))
 			}
 		})
 	}

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/web"
 )
@@ -178,5 +179,46 @@ func TestSentBackAndUnchanged(t *testing.T) {
 	}
 	if again := w.sentBackFrom(k); !again.Unchanged {
 		t.Errorf("not said: %+v", again)
+	}
+}
+
+// The engine orders work in a branch that is not there yet, with the reference of the place where it
+// looked. The user presses "Grow this branch", which changes the map, and the worker begins.
+func TestWorkBeginsInTheBranchJustGrown(t *testing.T) {
+	for name, reference := range map[string]func(*wood) (string, error){
+		"from the tool tree_find": func(w *wood) (string, error) {
+			head, err := w.r.mapped.TreeHead(w.Context(), "screens", "")
+			return head.Reference, err
+		},
+		"of a part on the map": func(w *wood) (string, error) {
+			m, err := w.r.mapped.Map()
+			if err != nil {
+				return "", err
+			}
+			at, err := w.r.resolvePlace(w.Context(), architecture.Selection{Kind: "part", ID: "screens", Revision: m.Revision, Digest: m.Digest}, "")
+			return at.Reference, err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := keptAsTree(t)
+			at, err := reference(w)
+			if err != nil || at == "" {
+				t.Fatalf("%q %v", at, err)
+			}
+			w.playing("    head: refunds\n", "    head: screens/refunds\n    reference: "+at+"\n",
+				"  edit: refunds/index.js\n", "  edit: screens/refunds/index.js\n")
+			w.say("Please refund")
+			w.p.decide(w.p.until("the question", asks), "Grow this branch", "")
+			if f := w.p.shows("the end of the reply", ended(1)); strings.Contains(said(f), "This place changed") {
+				t.Fatalf("the click came to nothing: %s", said(f))
+			}
+			k := w.run("the refunds", "Give refunds", finished)
+			if head := w.r.savedRun(k.ID).Task.Head; head != "screens/refunds" {
+				t.Errorf("it began in %q", head)
+			}
+			if why := w.accept(k); why != "" || !w.has("screens/refunds/index.js") {
+				t.Errorf("not merged: %q", why)
+			}
+		})
 	}
 }

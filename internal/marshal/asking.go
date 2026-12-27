@@ -262,7 +262,11 @@ func (r *root) resolve(ctx context.Context, t work.Task) (work.TreeHead, error) 
 		return work.TreeHead{}, leftForLater{}
 	}
 	head, err := delivers(r, func() (architecture.TreeHead, error) {
-		return r.grow(context.WithoutCancel(ctx), address, words)
+		head, err := r.grow(context.WithoutCancel(ctx), address, words)
+		if err == nil && t.Reference != "" { // the task keeps the place with which it was ordered
+			head, err = r.headToBegin(context.WithoutCancel(ctx), address, t.Reference)
+		}
+		return head, plainly(err)
 	})
 	return toWorkHead(head), err
 }

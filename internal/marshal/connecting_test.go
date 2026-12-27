@@ -72,8 +72,9 @@ func TestAcceptBeforeTheConnection(t *testing.T) {
 func TestConnectedByAnImportedName(t *testing.T) {
 	const old = "    | import * as screens from './screens/counter.js'\n    | open(screens)\n"
 	for name, c := range map[string]struct{ call, says string }{
-		"a call":         {"    | tally()\n", ""},
-		"an import only": {"", "could not find a new call"},
+		"a call":           {"    | tally()\n", ""},
+		"an import only":   {"", "could not find a new call"},
+		"a list handed on": {"    | export const shop = { tally }\n", ""}, // it only has data, nothing to call
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, _ := withCounter(t)
@@ -89,7 +90,7 @@ func TestConnectedByAnImportedName(t *testing.T) {
 				}
 				return
 			}
-			if why := w.accept(w.isConnected("counter")); why != "" || !strings.HasSuffix(w.read("main.js"), "\ntally()\n") {
+			if why := w.accept(w.isConnected("counter")); why != "" || !strings.HasSuffix(w.read("main.js"), strings.TrimPrefix(c.call, "    | ")) {
 				t.Fatalf("%q %q", why, w.read("main.js"))
 			}
 		})
