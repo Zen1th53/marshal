@@ -79,8 +79,11 @@ func (r *root) hear(e conversation.News) {
 	}
 	ours := n.waited[e.Turn]
 	if e.Kind == conversation.NewsEnded {
-		r.talks.lookAgain()                       // what the engine changed just at the end
-		r.beside.Go(func() { r.lookAtTree(nil) }) // it can have written the first files
+		r.talks.lookAgain() // what the engine changed just at the end
+		r.beside.Go(func() {
+			r.wishedPlan(e.Conversation)
+			r.lookAtTree(nil) // it can have written the first files
+		})
 	}
 	switch e.Kind {
 	case conversation.NewsAsked, conversation.NewsAnswered, conversation.NewsWithdrawn, conversation.NewsEnded:

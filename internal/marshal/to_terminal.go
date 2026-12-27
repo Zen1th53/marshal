@@ -28,6 +28,8 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			said := fromTerminalMessage(m)
 			if m.ChangePlan {
 				r.expectChange()
+			} else if m.PlanTree {
+				r.expectPlan(m.Text)
 			}
 			return telling(&r.moved, relay(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said)), r.withPlan(toTerminalEvent)))
 		},
@@ -53,6 +55,8 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			Add: func(_ context.Context, m terminal.Message) error {
 				if m.ChangePlan {
 					r.expectChange()
+				} else if m.PlanTree {
+					r.expectPlan(m.Text)
 				}
 				return r.queue(fromTerminalMessage(m))
 			},

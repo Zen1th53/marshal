@@ -84,6 +84,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			d, err := r.accept(ctx, run, decision, conversation)
 			return terminal.Delivery(d), err
 		},
+		FixAgain: func(_ context.Context, run, decision, words string) error { return r.fixBeside(run, decision, words) },
 		AcceptPast: func(ctx context.Context, run, decision, conversation string, files []string, aside bool) (terminal.Delivery, string, error) {
 			d, said, err := r.acceptPast(ctx, run, decision, conversation, files, aside)
 			return terminal.Delivery(d), said, err

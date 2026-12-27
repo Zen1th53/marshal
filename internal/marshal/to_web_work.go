@@ -85,6 +85,9 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		GoOn: func(ctx context.Context, run, note string, with web.WorkWith) <-chan web.WorkEvent {
 			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode), Account: with.Account, Solve: r.conflicts(run)}), toWebWorkEvent)
 		},
+		FixTree: func(ctx context.Context, run, decision, note string) <-chan web.WorkEvent {
+			return relay(r.fixAgain(ctx, run, decision, note), toWebWorkEvent)
+		},
 		GoOnAfter: func(ctx context.Context, run, note string, with web.WorkWith, at time.Time) <-chan web.WorkEvent {
 			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode), Solve: r.conflicts(run), NotBefore: at}), toWebWorkEvent)
 		},

@@ -105,14 +105,8 @@ func (r *root) converse(ctx context.Context, who architecture.Worker, text strin
 		if told { // the last line of the opening is no longer true
 			out <- architecture.Event{Kind: architecture.KindProgress}
 		}
-		plan, _ := ctx.Value(planTalkKey{}).(*planTalk)
-		if plan != nil {
-			out <- plan.waits()
-		}
 		for e := range r.engines.Send(ctx, s, engines.Message{Text: text}) {
-			for _, e := range plan.hears(toMapEvent(e)) {
-				out <- e
-			}
+			out <- toMapEvent(e)
 		}
 	}()
 	return out, func(question, choice string) error { return r.answer(s, question, choice) }

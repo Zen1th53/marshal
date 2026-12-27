@@ -94,6 +94,7 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 	h.install.Connect(r.needsOfInstall())
 	h.conversation.Connect(r.needsOfConversation())
 	r.branches.connected()
+	r.lookAtTree(nil)
 	r.followTurns()
 	r.beside.Go(r.followModes)
 	r.before.over, r.before.left = make(chan struct{}), make(chan struct{})

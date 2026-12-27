@@ -43,6 +43,8 @@ func (r *root) treeOfWeb() web.TreeNeeds {
 				return r.answerStudy(a.Question, a.Choice)
 			case "choose":
 				return r.chooseTree(a.Version, a.Choice)
+			case "plan":
+				return r.planLast(a.Version)
 			case "start":
 				return r.startTree(a.Version)
 			case "change":
@@ -63,7 +65,7 @@ func (r *root) treeOfWeb() web.TreeNeeds {
 
 func toWebTree(s standing) web.TreeState {
 	out := web.TreeState{Version: s.Version, Offer: web.TreeOffer{Show: s.Offer.Show, Text: s.Offer.Text, Study: s.Offer.Study, Later: s.Offer.Later},
-		Progress: s.Progress, Failure: s.Failure, Running: s.Running, Stale: s.StaleRun != "", StaleRun: s.StaleRun, CanGrow: s.Held, Chosen: s.Choice}
+		Progress: s.Progress, Failure: s.Failure, Running: s.Running, Stale: s.StaleRun != "", StaleRun: s.StaleRun, CanGrow: s.Held, CanPlan: s.Said, Chosen: s.Choice}
 	if q := s.Question; q != nil {
 		out.Question = &web.TreeQuestion{ID: q.ID, Text: q.Text, Reason: q.Reason, Plan: q.Plan,
 			Choices: convert(q.Choices, func(c architecture.Choice) web.TreeChoice { return web.TreeChoice{ID: c.ID, Label: c.Label} })}
@@ -95,7 +97,7 @@ func (r *root) treeOfTerminal() terminal.Tree {
 			r.lookAtTree(nil)
 			s := r.treeNow()
 			out := terminal.TreeState{Offer: terminal.StudyOffer{Text: s.Offer.Text, Study: s.Offer.Study, Later: s.Offer.Later, Show: s.Offer.Show},
-				Choice: s.Choice, Plan: toTerminalPlan(s.Plan)}
+				CanPlan: s.CanPlan, Choice: s.Choice, Plan: toTerminalPlan(s.Plan)}
 			if x := s.Study; x != nil {
 				p := x.Proposal
 				out.Study = &terminal.Study{Summary: p.Summary, Choice: p.Choice, Leave: p.Leave, Ask: p.Ask, Why: p.Why, Findings: findingsOf(x), Limits: x.Limits}

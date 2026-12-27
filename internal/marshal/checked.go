@@ -219,6 +219,53 @@ func (r *root) repairs(run string) string {
 	return ""
 }
 
+// fixAgain is the click on "Fix again": the work goes back once more with what the check found, and
+// with the words that the user added. note is from a window that puts those findings before the
+// words; the work branch adds them itself.
+func (r *root) fixAgain(ctx context.Context, run, decision, note string) <-chan work.Event {
+	k := r.savedRun(run)
+	if c := r.checkOf(k); c != nil {
+		var broken []string
+		for _, f := range c.Findings {
+			if !f.Existing && !f.Unknown {
+				broken = append(broken, f.Text)
+			}
+		}
+		note = strings.TrimSpace(strings.TrimPrefix(note, strings.Join(broken, "\n")))
+	}
+	if k.CanUndoJoin { // the connection is written again, on the same work
+		ctx = ofRun(ctx, run)
+	}
+	r.sayOfRun(run, "")
+	return r.job("build", "Repair", "Repair"+named(r.titleOf(run)), func() <-chan work.Event {
+		return r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.FixAgain(ctx, run, decision, note) })
+	})
+}
+
+// fixBeside is fixAgain for a window that does not follow it. An error says why it did not begin.
+func (r *root) fixBeside(run, decision, words string) error {
+	first := make(chan work.Event, 1)
+	r.beside.Go(func() {
+		for e := range r.fixAgain(r.untilClosed(r.life), run, decision, words) {
+			if e.Job != "" {
+				r.begun.add(e.Job)
+			}
+			select {
+			case first <- e:
+			default:
+			}
+		}
+	})
+	select {
+	case e := <-first:
+		if e.Kind == work.Failed && e.Job == "" {
+			return errors.New(e.Text)
+		}
+	case <-time.After(time.Second): // the engine is being opened
+	}
+	return nil
+}
+
 // keepBreaks writes on the map which breaks of the tree the user has accepted with a result. The
 // work is merged by now.
 func (r *root) keepBreaks(ctx context.Context, c work.TreeChange, broken work.TreeFindings) error {

@@ -36,6 +36,9 @@ func (r *root) chatTools(conversation string) []engines.ToolServer {
 	if err != nil {
 		return all
 	}
+	if state, err := r.treeCanBePlanned(); err == nil && state {
+		all = append(all, engines.ToolServer{Name: planServer, Command: program, Args: []string{planWord, r.opened.Folder, conversation}, Env: []string{stateVariable + "=" + r.place}})
+	}
 	start, err := r.work.ToolsFor(program, conversation)
 	if err != nil {
 		r.note("work", err.Error())
@@ -92,6 +95,8 @@ func (h *heads) toolTitle(server, tool string, arguments []byte) string {
 		return architecture.ToolTitle(tool, arguments)
 	case "marshal-work": // the Name of work's Tools
 		return h.work.ToolTitle(tool)
+	case planServer:
+		return "Ask for the plan of a first tree"
 	}
 	return ""
 }
@@ -122,7 +127,10 @@ func serveTools(args []string, in io.Reader, out io.Writer) (asked bool, err err
 		return true, err
 	}
 	folder, conversation, asked := memory.ToolsStarted(args)
-	if !asked {
+	plans := len(args) == 3 && args[0] == planWord
+	if plans {
+		folder, conversation = args[1], args[2]
+	} else if !asked {
 		return false, nil
 	}
 	p := project.New()
@@ -132,6 +140,9 @@ func serveTools(args []string, in io.Reader, out io.Writer) (asked bool, err err
 	opened, err := p.Open(folder)
 	if err != nil {
 		return true, err
+	}
+	if plans {
+		return true, servePlan(opened, conversation, in, out)
 	}
 	m := memory.New()
 	m.Connect(storeOfMemory(opened))
