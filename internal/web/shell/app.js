@@ -526,7 +526,7 @@
   function updateFirst(f) {
     var host = $("console-first"), install = f?.places?.install;
     if (!host) return;
-    var needed = install && ((install.checks || []).some(c => !c.ready && !c.canWait) || install.question || install.outcome);
+    var needed = install && ((install.checks || []).some(c => !c.ready && !c.canWait) || install.question || install.outcome || install.moved);
     if (!needed && !firstHost) return;
     if (!firstModule) {
       if (!firstLoading) firstLoading = Promise.all([import("/console-report.js"), sectionStyle("report")]).then(function (x) {
