@@ -349,6 +349,7 @@ func TestMapNamesAndLayers(t *testing.T) {
 	needs := newOutside().needs()
 	needs.Map.Show = func(web.MapLook) (web.Drawing, error) {
 		d := web.Drawing{Revision: 1, Digest: "one", Accepted: true}
+		d.Lines = []web.MapLine{{ID: "publish", From: "p0", To: "p2", Label: "publishes documentation versions", Stated: true}}
 		for i, name := range names {
 			d.Parts = append(d.Parts, web.MapBox{ID: fmt.Sprint("p", i), Name: name})
 		}
@@ -364,6 +365,10 @@ func TestMapNamesAndLayers(t *testing.T) {
 		}
 	}
 	b.says(`slot.querySelector(".ca-layers").textContent`, "Connections", "Areas", "Problems")
+	b.says(`slot.querySelector(".ca-layers").textContent`, "The engine added the dotted lines.")
+
+	b.says(`slot.querySelector(".ca-edge").getAttribute("aria-label")`, "added by the engine")
+	b.says(`slot.querySelector(".ca-edge path").getAttribute("stroke-dasharray")`, "2 4")
 
 	// The pointer does not unlight what was chosen together.
 	b.run(`const at = name => slot.querySelectorAll(".ca-node").find(e => e.getAttribute("aria-label") === name);

@@ -188,7 +188,8 @@
 #console-shell .ca-canvas .ca-logic-badge-text { fill:var(--accent); font:600 11px var(--mono); }
 #console-shell .ca-logic-badge:is(:hover,:focus-visible) .ca-logic-badge-bg { fill:color-mix(in oklab,var(--accent) 18%,var(--panel)); }
 #console-shell .ca-edge path { fill:none; stroke:var(--muted); stroke-width:1.5; stroke-opacity:.5; }
-#console-shell [data-layers~="changes"] .ca-edge[data-change]:not([data-change=""]) path:first-child { stroke:var(--accent); stroke-opacity:.9; stroke-dasharray:7 5; }
+#console-shell [data-layers~="changes"] .ca-edge[data-change]:not([data-change=""]) path:first-child { stroke:var(--accent); stroke-opacity:.9; }
+#console-shell [data-layers~="changes"] .ca-edge[data-change]:not([data-change=""]) path:first-child:not([stroke-dasharray]) { stroke-dasharray:7 5; }
 #console-shell [data-layers~="problems"] .ca-edge[data-problem="bad"] path:first-child { stroke:var(--bad); stroke-opacity:.85; }
 #console-shell [data-layers~="problems"] .ca-edge[data-problem="warn"] path:first-child { stroke:var(--warn); stroke-opacity:.85; }
 #console-shell [data-layers~="problems"] .ca-edge[data-problem="info"] path:first-child { stroke:var(--accent); stroke-opacity:.85; }

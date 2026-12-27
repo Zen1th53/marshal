@@ -240,6 +240,9 @@ const (
 
 // Selection is what the user chose on the drawn map.
 type Selection struct {
+	// Run and Decision identify the work shown when choosing its place again.
+	Run      string   `json:"run,omitempty"`
+	Decision string   `json:"decision,omitempty"`
 	Kind     string   `json:"kind"`
 	ID       string   `json:"id"`    // of the part or the line
 	Parts    []string `json:"parts"` // of an area: every part that it touches

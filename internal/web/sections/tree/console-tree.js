@@ -3,7 +3,8 @@
 import {make, press} from "./console-places.js";
 
 export function mountTree(slot, map, send, open, focus) {
-  let key, grow, progress;
+  let key, grow, progress, changing;
+  const hint = make("p", "tree-note", "Your next message below changes the plan.", {role: "status"});
   function update(state, folder) {
     const next = JSON.stringify([folder, state?.Running ? {...state, Version: undefined, Progress: undefined} : state?.Version]);
     if (next === key) {
@@ -16,6 +17,7 @@ export function mountTree(slot, map, send, open, focus) {
     grow = null;
     if (!state) return;
     const {Offer: offer, Study: study, Plan: plan, Question: q, Suggestion: branch, Chosen: chosen} = state;
+    if (plan?.Text !== changing) changing = undefined;
     const card = make("section", "tree-card", null, {"aria-label": "Project tree"});
     const error = make("p", "tree-error", "", {role: "alert"});
     const line = (text, cls) => { if (text) card.append(make("p", cls, text)); };
@@ -31,7 +33,13 @@ export function mountTree(slot, map, send, open, focus) {
         if (!data) return;
         const answer = await send(b, kind, {version: state.Version, ...data});
         if (answer?.status === "done") {
-          if (kind === "change") focus();
+          if (kind === "change") {
+            changing = plan.Text;
+            error.remove();
+            slot.querySelector(".tree-card")?.append(hint);
+            hint.scrollIntoView?.({block: "nearest"});
+            focus();
+          }
         } else {
           error.textContent = answer?.text || "Marshal is not answering.";
           box.after(error);
@@ -71,6 +79,9 @@ export function mountTree(slot, map, send, open, focus) {
       const buttons = row();
       action(buttons, offer.Study, "study", {}, true);
       if (offer.Show) action(buttons, offer.Later, "later");
+    }
+    if (!map && !state.Running && !offer.Show && (state.Progress || state.Failure) && (offer.Study || study)) {
+      action(row(), "Study again", "study");
     }
     if (study && (map || !study.Saved && !state.Running && !branch)) {
       const p = study.Proposal;
@@ -130,6 +141,10 @@ export function mountTree(slot, map, send, open, focus) {
     if (!card.children.length) return;
     card.append(error);
     slot.append(card);
+    if (changing) {
+      card.append(hint);
+      hint.scrollIntoView?.({block: "nearest"});
+    }
   }
   return {update, grow: (...args) => grow?.(...args)};
 }

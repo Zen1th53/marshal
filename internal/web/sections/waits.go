@@ -94,6 +94,7 @@ func (p *Pages) memories(add func(place, id, name, text string, blocks bool), ou
 			if m.Replaces != nil {
 				one["target"], one["targetSeen"] = m.Replaces.ID, m.Replaces.Changed
 				one["replaces"] = cmp.Or(m.Replaces.Title, "a memory")
+				one["previous"] = m.Replaces.Body
 			}
 		}
 	}

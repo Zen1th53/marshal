@@ -98,7 +98,8 @@ func TestTreeCards(t *testing.T) {
 	}
 	p.says(p.do("tree", "answer", fields{"version": version - 1, "question": "secret", "choice": "yes"}), "refused", "no longer open")
 	click("chatTree", "Stop", "stop")
-	show(web.TreeState{Progress: "Stopped."}, "Stopped.")
+	show(web.TreeState{Progress: "Stopped.", Offer: offer}, "Stopped.")
+	click("chatTree", "Study again", "study")
 	proposal := web.TreeProposal{Summary: "This project is a tree.", Choice: "Keep it a tree", Leave: "Leave it as it is", Ask: "Why this way?", Why: "I found 2 main folders."}
 	study := &web.TreeStudy{Proposal: proposal, Findings: []string{"old link"}, Limits: []string{"unknown use"}}
 	show(web.TreeState{Study: study}, proposal.Summary)
@@ -128,6 +129,8 @@ func TestTreeCards(t *testing.T) {
 	click("chatTree", "Start this tree", "start")
 	b.says("chatTree.textContent", "There is a folder orders already.")
 	click("chatTree", "Change the plan", "change")
+	b.says("chatTree.textContent", "Your next message below changes the plan.")
+	show(web.TreeState{Plan: &web.TreePlan{Text: "Shop\norders: Takes orders.", Start: "Start this tree", Change: "Change the plan"}}, "Your next message below changes the plan.")
 	if !b.run(`document.activeElement === document.querySelector(".cc-input")`).ToBoolean() {
 		t.Fatal("no cursor")
 	}
@@ -153,7 +156,7 @@ func TestTreeResultCard(t *testing.T) {
 	joined := make(chan bool, 2)
 	n.Work = web.WorkNeeds{Runs: func() ([]web.Run, error) {
 		return []web.Run{
-			{ID: "r", Task: web.Task{Title: "Basket"}, State: web.RunFailed, Tree: &web.TreeCheck{First: first, Refused: true, Findings: []web.TreeFinding{{Text: first}, {Text: "old break", Existing: true}, {Text: "unknown", Unknown: true}}, Limits: []string{"scripts only"}}},
+			{ID: "r", Task: web.Task{Title: "Basket"}, State: web.RunFailed, Join: "Add the sideways import to the root card.", Tree: &web.TreeCheck{First: first, Refused: true, Findings: []web.TreeFinding{{Text: first}, {Text: "old break", Existing: true}, {Text: "unknown", Unknown: true}}, Limits: []string{"scripts only"}}},
 			{ID: "j", Decision: "offered", Task: web.Task{Title: "Connect"}, State: web.RunFinished, JoinID: "link", Join: "main.js — Import the new cart.", Tree: &web.TreeCheck{Unclear: true, First: "Could not check the file."}},
 		}, nil
 	}, JoinBranch: func(_ context.Context, run, join, decision string, on bool) error {
@@ -169,6 +172,9 @@ func TestTreeResultCard(t *testing.T) {
 	feed()
 	b.run(`globalThis.cards=document.querySelector("#console-waits")`)
 	text := b.says("cards.textContent", first, "scripts only", "Not checked", "Could not check the file.", "main.js")
+	if strings.Count(text, "Connect the branch") != 1 || strings.Count(text, "Keep separate") != 1 {
+		t.Error("the refused sideways import offers a connection")
+	}
 	if strings.Contains(text, "old break") || strings.Count(text, first) != 1 {
 		t.Fatal(text)
 	}
@@ -239,5 +245,45 @@ func TestAcceptWaitsForConnection(t *testing.T) {
 	draw()
 	for _, id := range []string{"console-waits", "console-section"} {
 		b.says(`document.querySelector("#`+id+`").textContent`, "Accept", "Put my changes aside, then accept")
+	}
+}
+
+func TestTaskConnection(t *testing.T) {
+	n := newOutside().needs()
+	var choice kept[string]
+	n.Work.Runs = func() ([]web.Run, error) {
+		c := choice.get()
+		return []web.Run{{ID: "counter", Task: web.Task{Title: "Screens"}, State: web.RunFinished, Decision: "shown" + c, JoinID: "link", Join: "main.js calls the counter", CanUndoJoin: c != "", Joining: c == "connecting"}}, nil
+	}
+	n.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+	n.Work.JoinBranch = func(_ context.Context, id, join, decision string, on bool) error {
+		if id == "counter" && join == "link" && decision == "shown" {
+			if on {
+				choice.set("connecting")
+			} else {
+				choice.set("separate")
+			}
+		}
+		return nil
+	}
+	n.Work.UndoJoin = func(_ context.Context, id, decision string) error {
+		if id == "counter" && decision == "shown"+choice.get() {
+			choice.set("")
+		}
+		return nil
+	}
+	_, p := openWith(t, n)
+	p.shows("places.work.loaded", true)
+	b, draw := drawn(t, p)
+	b.run(`document.querySelector('[data-section="tasks"]').click(); globalThis.tasks=document.querySelector("#console-section")`)
+	draw()
+	for _, step := range [][3]string{{"Connect the branch", "connecting", "Connecting the branch…"}, {"Choose again", "", "Keep separate"}, {"Keep separate", "separate", "Accept"}} {
+		if strings.Contains(b.says("tasks.textContent", "main.js calls the counter", step[0]), "Accept") {
+			t.Fatal("early acceptance")
+		}
+		b.run(`press(tasks,"` + step[0] + `")`)
+		p.shows("places.work.runs.0.decision", "shown"+step[1])
+		draw()
+		b.says("tasks.textContent", step[2])
 	}
 }

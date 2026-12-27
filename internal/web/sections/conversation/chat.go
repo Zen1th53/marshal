@@ -59,6 +59,7 @@ type Chat struct {
 	ended    func() // called after every reply
 	metLimit func(engine string)
 	signs    func(SignIn) (Signing, bool)
+	lastPick Voice    // last lead model chosen in this window
 	start    start    // what a new conversation starts with, as it was told last
 	notices  []string // sentences that belong to no reply, until they are closed
 	told     []*told  // those that Needs.Told gives
@@ -457,12 +458,22 @@ func (c *Chat) begin(t *talk) {
 	s := c.starts()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if s.engine != c.start.engine || s.model != c.start.model || s.effort != c.start.effort {
+		c.lastPick = Voice{}
+	}
 	c.start = s
-	if c.needs.Start == nil || len(t.turns) > 0 || t.picked {
+	if len(t.turns) > 0 || t.picked {
 		return
 	}
-	t.engine, t.model, t.effort = s.engine, s.model, s.effort
-	t.chosen, t.leveled = s.model != "", s.effort != ""
+	if c.needs.Start != nil {
+		t.engine, t.model, t.effort = s.engine, s.model, s.effort
+		t.chosen, t.leveled = s.model != "", s.effort != ""
+	}
+	if last := c.lastPick; last.Engine != "" {
+		if _, ok := c.offered(last.Engine, last.Model); ok {
+			t.engine, t.model, t.chosen = last.Engine, last.Model, true
+		}
+	}
 }
 
 // modeOf is the permission mode a message of t goes out with, when e answers.

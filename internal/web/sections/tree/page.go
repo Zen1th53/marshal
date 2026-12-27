@@ -29,6 +29,7 @@ type State struct {
 	Offer                   Offer
 	Progress, Failure       string
 	Running, Stale, CanGrow bool
+	StaleRun                string // run whose place must be chosen again
 	Question                *Question
 	Study                   *Study
 	Chosen                  string
