@@ -29,6 +29,9 @@ func (h *Head) replay(engine string) Replay {
 // Needs is what this branch needs from outside. Every function must be set,
 // except those that say what happens without them.
 type Needs struct {
+	// TreeProtocol returns the tree rules for the lead’s own changes. Return
+	// an empty string or leave it nil when the project is not held to a tree.
+	TreeProtocol func() string
 	// ReplayFor returns fresh permission for each recipient, including the adviser.
 	ReplayFor func(engine string) Replay
 	// Previous optionally selects earlier project turns for either voice.

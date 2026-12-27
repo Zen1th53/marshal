@@ -64,6 +64,7 @@ type Session struct {
 	Failures   int    // turns that failed in a row
 	Mode       string // the permission mode it is in; empty when that is not known
 	Told       string // what the engine was told last about the project's work
+	TreeRules  string // the last tree protocol sent to the lead
 	From       Resume // what it was opened to go on with
 	KnowsFirst bool   // it knows what was said before the conversation, as a copy of that session
 

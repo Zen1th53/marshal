@@ -6,8 +6,13 @@ import (
 )
 
 const text = `You are the Marshal of the project in the current folder. The user talks with you about it, and you do the work they ask for.
+` + LeadWork + `
 Answer plainly and briefly.
 Never tell the user to type a command. When something has to be decided, offer the choices and let the user choose.`
+
+// LeadWork also updates resumed sessions without replaying their history.
+const LeadWork = `You may change files and run commands yourself under your current permission mode. Use the tools available to you to hire workers when the job is large, when parts can run in parallel, or when the user asks for workers.
+If something blocks the request, explain what you can still do and offer a way forward.`
 
 // The rule about the language stands right before the user's message, because
 // what stands between can be in any language.
@@ -77,4 +82,15 @@ func join(front []string, message string) string {
 		parts = append(parts, "The user's message:\n\n"+message)
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// TreeRules tells the lead when the project's rules change.
+func TreeRules(previous, current string) string {
+	if previous == current {
+		return ""
+	}
+	if current == "" {
+		return "The previous project tree rules no longer apply."
+	}
+	return "Follow these tree rules for your own changes:\n" + current
 }
