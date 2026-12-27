@@ -336,6 +336,7 @@ type News struct {
 
 // Message is what the user sends and where it goes.
 type Message struct {
+	PlanTree   bool // the user chose to plan this message as a first tree
 	ChangePlan bool
 	Text       string
 	Files      []File
@@ -732,6 +733,8 @@ type Work struct {
 	Diff      func(ctx context.Context, run string) (Diff, error)
 	Accept    func(ctx context.Context, run, decision, conversation string) (Delivery, error)
 	Decline   func(ctx context.Context, run, decision string) (Delivery, error)
+	// FixAgain sends this version and its findings to the same worker once.
+	FixAgain func(ctx context.Context, run, decision, words string) error
 	// AcceptPast is Accept for a run with InTheWay: these files of the user are first
 	// committed or, with aside, put aside. files are those that the user has seen on the page.
 	// When another one is in the way by now, nothing is done, the error says so, and InTheWay
@@ -976,9 +979,9 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
-	Conversation   string // conversation that ordered the work, empty for work outside a conversation
-	Decision       string // opaque version of the work shown with a choice
-	TreeCheck      *TreeCheck
+	Conversation   string     // conversation that ordered the work, empty for work outside a conversation
+	Decision       string     // opaque version of the work shown with a choice
+	TreeCheck      *TreeCheck // with RunRunning, Refused and First describe the repair in progress
 	Connections    []TreeJoin
 	CanUndoJoin    bool
 	Joining        bool // the connection is still being written

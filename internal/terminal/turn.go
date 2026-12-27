@@ -99,11 +99,13 @@ type questionOnCard struct {
 
 // send gives what is written to the conversation, or lets it wait there for the
 // end of the reply that is coming.
-func (w *window) send() {
+func (w *window) send() { w.sendDraft(false) }
+
+func (w *window) sendDraft(plan bool) {
 	if !w.ready() {
 		return
 	}
-	m := Message{Text: w.written(), Files: w.files, To: w.who}
+	m := Message{PlanTree: plan, Text: w.written(), Files: w.files, To: w.who}
 	if w.treeMessage(&m) {
 		return
 	}
@@ -740,15 +742,10 @@ func (w *window) fail(k *talk, sentence string, b *Button, at *SignInPlace) {
 		sentence = "The reply broke off."
 	}
 	k.trouble = true
-	if sentence == stalePlace || sentence == uncommittedPlace {
-		card := screen.Entry{Kind: screen.Question, Title: "Architecture", Text: sentence}
-		if sentence == stalePlace && w.needs.Tree.Map != nil {
-			card.Choices = []screen.Button{{ID: "treeMap", Label: "Open the map"}}
-		}
-		w.say(k, card)
-		return
-	}
 	entry := w.say(k, screen.Entry{Kind: screen.Trouble, Text: sentence})
+	if (sentence == stalePlace || sentence == uncommittedPlace) && w.needs.Tree.Map != nil {
+		entry.Choices = []screen.Button{{ID: "treeMap", Label: "Open the map"}}
+	}
 	if at != nil && w.needs.SignInAt != nil {
 		label := "Sign in"
 		if name := w.engineTitle(at.Engine); name != "" {

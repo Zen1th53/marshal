@@ -155,8 +155,9 @@ func (w *window) openRun(id string, back func()) {
 		rows = append(rows, words(w.figures(r), screen.Quiet, 0, width)...)
 		limited := w.limitRows(r, width)
 		if c := r.TreeCheck; c != nil {
-			rows = append(rows, words(c.Lines(w.tree.details[id]), screen.Wrong, 0, width)...)
-			if !w.tree.details[id] && (c.Refused || len(c.Findings) > 0) {
+			findings := c.Lines(w.tree.details[id])
+			rows = append(rows, words(findings, screen.Wrong, 0, width)...)
+			if !w.tree.details[id] && findings != c.Lines(true) {
 				rows = append(rows, push("Show all", func() { w.tree.details[id] = true }))
 			}
 			for _, l := range c.Limits {
@@ -165,7 +166,7 @@ func (w *window) openRun(id string, back func()) {
 		} else if len(limited) == 0 { // they say the same as it is now, and it can be long ago
 			rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
 		}
-		if r.Why == stalePlace && w.needs.Tree.Map != nil && w.needs.Tree.ChoosePlace != nil {
+		if (r.Why == stalePlace || r.Why == uncommittedPlace) && w.needs.Tree.Map != nil && w.needs.Tree.ChoosePlace != nil {
 			rows = append(rows, push("Open the map", func() { w.placeMap(0, id, r.Decision) }))
 		}
 		rows = append(rows, words(r.Warning, screen.Wrong, 0, width)...)
@@ -238,7 +239,11 @@ func (w *window) openRun(id string, back func()) {
 				decline := func(ctx context.Context, id string) (Delivery, error) {
 					return n.Decline(ctx, id, r.Decision)
 				}
-				rows = append(rows, push("Put it aside", decide(r.Decision, decline, func(Delivery) string {
+				label := "Put it aside"
+				if r.decidableBreak() {
+					label = "Decline"
+				}
+				rows = append(rows, push(label, decide(r.Decision, decline, func(Delivery) string {
 					return "The work is put aside. It is not lost: it stays under All workers."
 				})))
 			}
@@ -246,8 +251,10 @@ func (w *window) openRun(id string, back func()) {
 		if ended && !merged && r.Empty && (r.met() || r.waitsCut()) { // it does not wait any more then
 			aside()
 		}
-		if r.Branch == "" && r.waitsCut() {
-			rows = append(rows, words("The worker had not begun yet.", screen.Quiet, 0, width)...)
+		if r.Branch == "" && (r.waitsCut() || r.State == RunFailed && !r.GoneOn && !r.takenUp && !r.Settled) {
+			if r.waitsCut() {
+				rows = append(rows, words("The worker had not begun yet.", screen.Quiet, 0, width)...)
+			}
 			if n.Build != nil {
 				rows = append(rows, with.rows(w)...)
 				rows = append(rows, push("Build it now", func() { w.build(r.Task, with) }))
@@ -255,7 +262,7 @@ func (w *window) openRun(id string, back func()) {
 			aside()
 		}
 		canDecide := ended && !merged && !r.Empty && !r.takenUp && r.State != RunAccepted && n.Accept != nil
-		if canDecide && !r.refused() && !r.GoneOn && r.State != RunDeclined {
+		if canDecide && !r.breaksTree() && !r.GoneOn && r.State != RunDeclined {
 			if r.Joining {
 				rows = append(rows, words("Connecting the branch…", screen.Normal, 0, width)...)
 			} else if len(r.Connections) > 0 {
@@ -263,7 +270,7 @@ func (w *window) openRun(id string, back func()) {
 			}
 			w.joinButtons(r, func(label string, do func()) { rows = append(rows, push(label, do)) })
 		}
-		if canDecide && !r.refused() && !r.Joining && !r.needsJoin() {
+		if canDecide && (r.decidableBreak() || !r.breaksTree() && !r.Joining && !r.needsJoin()) {
 			conversation := r.Conversation
 			if conversation == "" {
 				conversation = w.main.conversation
@@ -273,7 +280,9 @@ func (w *window) openRun(id string, back func()) {
 				into = r.Into
 			}
 			label := "Merge it into " + into
-			if r.GoneOn { // the newest one can have come to nothing
+			if r.decidableBreak() {
+				label = "Accept"
+			} else if r.GoneOn { // the newest one can have come to nothing
 				label = "Merge this earlier version into " + into
 			}
 			accept := func(ctx context.Context, id string) (Delivery, error) {
@@ -301,6 +310,9 @@ func (w *window) openRun(id string, back func()) {
 			}
 		}
 		if canDecide && r.State != RunDeclined && !r.GoneOn {
+			if r.decidableBreak() {
+				w.fixButtons(r, func(label string, do func()) { rows = append(rows, push(label, do)) }, func() { w.openRun(id, back) })
+			}
 			aside()
 		}
 		if r.ReviewWhy != "" {

@@ -100,6 +100,26 @@ func (w *window) rework(r Run, with *pick, back func()) []row {
 	return rows
 }
 
+func (w *window) fixButtons(r Run, button func(string, func()), back func()) {
+	fix := w.needs.Work.FixAgain
+	if fix == nil {
+		return
+	}
+	send := func(words string) func() {
+		return w.treeAction(r, func() error { return fix(w.ctx, r.ID, r.Decision, words) })
+	}
+	button("Fix again", send(""))
+	button("Add instructions", func() {
+		text := &editor.Text{}
+		submit := func() {
+			back()
+			send(strings.TrimSpace(text.String()))()
+		}
+		w.openSheet(&sheet{title: r.name(), wide: true, back: back, field: text, label: "Optional instructions", enter: submit,
+			rows: func(int) []row { return []row{push("Fix again", submit)} }})
+	})
+}
+
 // openReturn asks what is to be different. The reviewer's findings go along
 // unless the user takes them out.
 func (w *window) openReturn(r Run, with *pick, back func()) {
@@ -263,7 +283,7 @@ func (w *window) openSource(s Source) {
 
 // waits reports whether a run is finished and waits for the user's word.
 func (r Run) waits() bool {
-	return r.State == RunFinished && r.Branch != "" && !r.Empty && !r.GoneOn && !r.takenUp
+	return r.decidableBreak() || r.State == RunFinished && r.Branch != "" && !r.Empty && !r.GoneOn && !r.takenUp
 }
 
 const pressResult = "result.0"
@@ -292,7 +312,10 @@ func (w *window) askResults() {
 					}
 				}
 				for _, r := range all {
-					if !r.GoneOn && !r.Settled && r.State != RunAccepted && r.State != RunDeclined && (r.Joining || r.CanUndoJoin || r.TreeCheck != nil || len(r.Connections) > 0 || r.Why == stalePlace || r.Why == uncommittedPlace) {
+					if r.GoneOn || r.takenUp && r.State != RunRunning || r.Settled || r.State == RunAccepted || r.State == RunDeclined {
+						continue
+					}
+					if r.Joining || r.CanUndoJoin || r.TreeCheck != nil || len(r.Connections) > 0 || r.Why == stalePlace || r.Why == uncommittedPlace {
 						project.work = append(project.work, r)
 					}
 				}
