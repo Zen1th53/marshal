@@ -56,12 +56,13 @@ func (r *root) workOfTerminal() terminal.Work {
 			return r.ofTerminal(r.review(r.untilClosed(ctx), work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Runs: func() ([]terminal.Run, error) {
+			connects := r.connects()
 			all, err := r.work.Runs()
 			return convert(all, func(k work.Run) terminal.Run {
 				out := toTerminalRun(k)
 				out.TreeCheck = toTerminalTreeCheck(r.checkOf(k))
 				out.CanUndoJoin = k.CanUndoJoin
-				id, text, writes := r.connectionOf(k)
+				id, text, writes := connectionOf(k, connects)
 				if out.Joining = writes; id != "" {
 					out.Connections = []terminal.TreeJoin{{ID: id, Text: text}}
 				}

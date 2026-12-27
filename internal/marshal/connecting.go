@@ -20,22 +20,25 @@ import (
 
 // connectionOf is what a window shows about the connection that a worker asked for, with an ID
 // that is another one for each version of the work, and whether an engine writes it now. The rest
-// is empty when nobody asked, and while it is being written.
-func (r *root) connectionOf(k work.Run) (id, text string, writes bool) {
-	writes = r.connects(k.ID)
+// is empty when nobody asked, and while it is being written. connects is from before the runs were
+// read: a run from before the end of its connection must not look like a connected one.
+func connectionOf(k work.Run, connects map[string]bool) (id, text string, writes bool) {
+	writes = connects[k.ID]
 	if writes || k.Connection == nil && !k.CanUndoJoin {
 		return "", "", writes
 	}
 	return "join-" + k.Decision, strings.Join(k.Join, "\n"), false
 }
 
-func (r *root) connects(run string) bool {
+// connects are the runs whose connection is being written.
+func (r *root) connects() map[string]bool {
+	runs := map[string]bool{}
 	for _, j := range r.work.Jobs() {
-		if j.What == "join" && j.Run == run {
-			return true
+		if j.What == "join" {
+			runs[j.Run] = true
 		}
 	}
-	return false
+	return runs
 }
 
 // joinBranch is the click on what a worker asks to have connected outside its branch. The

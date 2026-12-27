@@ -136,3 +136,95 @@ func TestFeatureIsPutWhereItsCodeIs(t *testing.T) {
 		return len(found) == 1
 	})
 }
+
+// ordersRefunds lets the conversation order a worker for a new branch, and waits for its work.
+func (w *wood) ordersRefunds() web.Run {
+	w.Helper()
+	w.say("Please refund")
+	w.p.decide(w.p.until("the question", asks), "Grow this branch", "")
+	return w.run("the refunds", "Give refunds", finished)
+}
+
+// connected is true when no engine writes the connection any more.
+func connected(k web.Run) bool { return chosenOnce(k) && !k.Joining && k.JoinID != "" }
+
+const asksForRefunds = "  say\n    | Refunds are there.\n    |\n    | Join: main.js calls the refunds\n"
+
+// Two workers were finished before either was connected, and both want a line in the same file. The
+// second is connected after the first was merged, on the file as it is by then.
+func TestConnectedAfterTheProjectMoved(t *testing.T) {
+	w := keptAsTree(t)
+	const shop, counter, refunds = "import './screens/shop.js'\n", "import './screens/counter.js'\n", "import './refunds/index.js'\n"
+	w.playing("  say: Refunds are there.\n", asksForRefunds,
+		"when it begins: Connect the branch at", "when it begins: Connect the branch at refunds\n  edit: main.js\n    | "+
+			strings.ReplaceAll(strings.TrimSpace(shop+counter+refunds), "\n", "\n    | ")+"\n  say: The start calls the refunds now.\n\nwhen it begins: Connect the branch at")
+	order := w.at("screens")
+	order["action"], order["words"] = "order", "Add a counter"
+	if got := w.p.ask("/api/do", order); got["status"] != "done" {
+		t.Fatalf("%v", got)
+	}
+	first := w.run("the counter", "counter", finished)
+	second := w.ordersRefunds()
+	for _, one := range []struct {
+		k     web.Run
+		title string
+		main  string
+	}{{first, "counter", shop + counter}, {second, "Give refunds", shop + counter + refunds}} {
+		if one.k.JoinID == "" {
+			t.Fatalf("not asked: %+v", one.k)
+		}
+		k := w.run("the question as it stands now", one.title, asksAgain)
+		if why := w.connects(k, true); why != "" {
+			t.Fatal(why)
+		}
+		k = w.later("the connected work", one.title, connected)
+		if why := w.accept(k); why != "" || w.read("main.js") != one.main {
+			t.Fatalf("%s: %q %q", one.title, why, w.read("main.js"))
+		}
+	}
+}
+
+// A review that ends while an engine writes the connection does not undo it, and Accept takes the
+// work with its connection.
+func TestReviewEndsWhileABranchConnects(t *testing.T) {
+	w, k := withCounter(t)
+	w.playing("when it begins: Connect the branch at\n  wait: 600ms\n", "when it begins: Connect the branch at\n  wait: 4s\n",
+		"when it begins: You review the work of somebody else.\n  wait: 200ms\n", "when it begins: You review the work of somebody else.\n  wait: 1500ms\n")
+	k = w.run("the work after a restart", "counter", asksAgain)
+	if got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "review", "id": k.ID}); got["status"] != "done" {
+		t.Fatalf("%v", got)
+	}
+	k = w.later("the start of the review", "counter", func(k web.Run) bool { return k.Reviewing && asksAgain(k) })
+	if why := w.connects(k, true); why != "" {
+		t.Fatal(why)
+	}
+	w.later("the end of the review before that of the connection", "counter", func(k web.Run) bool { return k.Joining && !k.Reviewing && k.Review != nil })
+	w.p.until("the news of it", rawHas("is connected. Look at the changes, then accept the work."))
+	k = w.run("the connected work", "counter", chosenOnce)
+	if why := w.accept(k); why != "" || !strings.Contains(w.read("main.js"), "counter") {
+		t.Fatalf("%q %q", why, w.read("main.js"))
+	}
+}
+
+// A worker of a new branch below a folder without a card asks for one there, which names the
+// branch: a new file outside the branch, in a project that has no card at its root.
+func TestBranchIsConnectedByACardAboveIt(t *testing.T) {
+	w := plant(t, tangled)
+	w.click(w.study(), "choose", map[string]any{"choice": "Grow new features as new branches"})
+	w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow })
+	const file, card = "screens/node.json", `{"address":"screens","does":"Shows the shop.","children":["refunds"]}`
+	w.playing("    head: refunds\n", "    head: screens/refunds\n", "  edit: refunds/index.js\n", "  edit: screens/refunds/index.js\n",
+		"  say: Refunds are there.\n", "  say\n    | Refunds are there.\n    |\n    | Join: "+file+" add the child refunds\n",
+		"  edit: main.js\n    | import './screens/shop.js'\n    | import './screens/counter.js'\n", "  edit: "+file+"\n    | "+card+"\n")
+	k := w.ordersRefunds()
+	if !strings.Contains(k.Join, file) || k.JoinID == "" {
+		t.Fatalf("not asked: %+v", k)
+	}
+	if why := w.connects(k, true); why != "" {
+		t.Fatal(why)
+	}
+	k = w.later("the connected work", "Give refunds", connected)
+	if why := w.accept(k); why != "" || !w.has("screens/refunds/index.js") || w.read(file) != card+"\n" {
+		t.Fatalf("%q %q", why, w.read(file))
+	}
+}
