@@ -50,7 +50,11 @@ func TestReplayCopyAndHandover(t *testing.T) {
 		events = h.Take(t.Context(), Message{Conversation: id, Engine: "b", Text: "next", About: "private summary"})
 		text, s := d.got(t, "lead b", i+1)
 		s.reply("done")
-		rest(t, events)
+		if !slices.ContainsFunc(rest(t, events), func(event Event) bool {
+			return event.Kind == Note && event.Text == "Another engine is taking over from A."
+		}) {
+			t.Error("missing handover notice for filtered history")
+		}
 		if strings.Contains(text, "private") || strings.Contains(text, "echo") || !strings.Contains(text, "unrelated") || !strings.Contains(text, "allowed") {
 			t.Error(text)
 		}

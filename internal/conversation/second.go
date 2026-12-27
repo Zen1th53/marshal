@@ -125,7 +125,7 @@ prepare:
 		}
 		before, whole := reply.Before(told, contextOfSecond(earlier, *m.Second))
 		if !whole {
-			note("The engine was told what was said so far, without the middle, which is too long.")
+			note(shorterHistory)
 		}
 		known := ""
 		if h.needs.KnownForSecond != nil {

@@ -57,17 +57,20 @@ func tookOver(from left, earlier []Turn, m Message, whole bool) string {
 			from = left{name: last.Facts.Engine, account: last.Engine == m.Engine}
 		}
 	}
-	told := "what was said so far"
-	if !whole {
-		told += ", without the middle, which is too long"
-	}
+	var line string
 	switch {
 	case from.name != "" && from.account:
-		return fmt.Sprintf("Another account of %s goes on here. The engine was told %s.", from.name, told)
+		line = fmt.Sprintf("Another account of %s goes on here.", from.name)
 	case from.name != "":
-		return fmt.Sprintf("Another engine goes on here after %s. It was told %s.", from.name, told)
-	case !whole:
-		return "The engine was told anew " + told + "."
+		line = fmt.Sprintf("Another engine is taking over from %s.", from.name)
 	}
-	return ""
+	if !whole {
+		if line != "" {
+			line += " "
+		}
+		line += shorterHistory
+	}
+	return line
 }
+
+const shorterHistory = "Marshal shortened the conversation to fit the engine’s limit."
