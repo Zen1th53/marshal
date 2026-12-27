@@ -25,7 +25,8 @@ type Plan struct {
 
 const ask = `Plan the first folders of a new software project as a tree: one root and only the branches that this request needs. Change nothing.
 A branch never uses another branch. What two of them need is written in each. The root connects them.
-Answer with one JSON object of this shape and nothing else:
+If the request asks for nothing to be built, answer only: no project
+Otherwise answer with one JSON object of this shape and nothing else:
 {"name":"Shop","does":"Runs the shop.","language":"go","branches":[{"name":"accounts","does":"Keeps the customers.","imports":[]},{"name":"orders","does":"Takes orders.","imports":[]}]}
 Rules:
 - "name" of a branch is a folder name: small letters, digits and _, beginning with a letter.
@@ -55,7 +56,7 @@ func Draft(ctx context.Context, request string, before *Plan, check func(map[str
 		if err != nil {
 			return Plan{}, err
 		}
-		if strings.EqualFold(strings.TrimSpace(said), "no project") {
+		if !strings.Contains(said, "{") && strings.HasPrefix(strings.ToLower(strings.TrimSpace(said)), "no project") {
 			return Plan{}, nil
 		}
 		p, wrong := read(said)

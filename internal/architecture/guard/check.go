@@ -191,6 +191,12 @@ func (s Snapshot) inspect(root string, legacy map[string]bool, report func(Findi
 			branch, _, _ := strings.Cut(name, "/")
 			to := path.Join(root, branch)
 			if _, ok := cards[to]; ok && to != root {
+				// A bare package name can also be a sibling's folder name.
+				if name == dep && slices.ContainsFunc(s.Uses, func(u Use) bool {
+					return u.External == dep && !s.Files[u.File].Foreign && within(u.File, dir)
+				}) {
+					continue
+				}
 				s.Uses = append(s.Uses, Use{File: path.Join(dir, cardName), Folder: to, Name: dep})
 			}
 		}

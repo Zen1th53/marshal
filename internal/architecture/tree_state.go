@@ -26,7 +26,7 @@ type TreeState struct {
 // treeKept is what is remembered outside the project.
 type treeKept struct {
 	Folder, Choice, Language string
-	Held                     bool
+	Held, Starting           bool
 }
 
 func (p *Project) treeFile(name string) string { return filepath.Join(p.home, "tree", name) }
@@ -71,7 +71,14 @@ func (p *Project) Tree() (TreeState, error) {
 func (p *Project) kept() (treeKept, error) {
 	var k treeKept
 	err := load(p.treeFile("tree.json"), &k)
-	if err == nil || !errors.Is(err, fs.ErrNotExist) {
+	if err == nil && !k.Starting {
+		return k, nil
+	}
+	// A damaged record can be reconstructed from the project. Keep real
+	// filesystem errors visible so a temporary outage cannot reset a choice.
+	var syntax *json.SyntaxError
+	var invalid *json.UnmarshalTypeError
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.As(err, &syntax) && !errors.As(err, &invalid) {
 		return k, err
 	}
 	for _, folder := range []string{tree.Root, "."} {

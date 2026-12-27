@@ -183,7 +183,7 @@ func build(o Order, text string, check func(Map) []string) (Map, []string) {
 	if len(a.Parts) == 0 {
 		problem("the drawing has no parts")
 	}
-	repair := false
+	repair, duplicate := false, false
 	renamed := map[string]string{}
 	claimed := map[string]bool{}
 	nextPart := 1
@@ -232,12 +232,18 @@ func build(o Order, text string, check func(Map) []string) (Map, []string) {
 				}
 			}
 			if other, ok := claims[claim]; ok && other != p.ID {
+				problem("some files are named in two parts")
+				duplicate = true
+				repair = true
 				continue
 			}
 			claims[claim] = p.ID
 		}
 	}
 
+	if duplicate {
+		m.Omissions = append(m.Omissions, "When two parts listed the same file or folder, I kept it in the first part.")
+	}
 	resolve := func(id string) string {
 		if replacement := renamed[id]; replacement != "" {
 			return replacement
@@ -306,6 +312,21 @@ func build(o Order, text string, check func(Map) []string) (Map, []string) {
 		}
 	}
 	m.connect(o.Uses, a, full)
+	if o.Before != nil && o.Wish != "" && a.Links != nil {
+		present := map[string]bool{}
+		for _, line := range m.Lines {
+			present[line.ID] = true
+		}
+		names := map[string]string{}
+		for _, part := range o.Before.Parts {
+			names[part.ID] = part.Name
+		}
+		for _, line := range o.Before.Lines {
+			if !present[line.ID] {
+				m.Omissions = append(m.Omissions, fmt.Sprintf("The revised map leaves out the connection from %s to %s (%s).", names[line.From], names[line.To], line.Label))
+			}
+		}
+	}
 	areas := map[string]bool{}
 	for _, area := range a.Areas {
 		area.Parts = slices.DeleteFunc(area.Parts, func(id string) bool { return !full[id] })

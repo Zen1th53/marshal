@@ -26,6 +26,12 @@ func TestTreeProtocol(t *testing.T) {
 	s := must(p.Tree())
 	lead := s.LeadProtocol()
 	order := s.BranchProtocol("src/orders", "Takes orders.", []string{"guide.md"})
+	if strings.Contains(lead, "first tree plan") {
+		t.Error("the project already has a tree")
+	}
+	if !strings.Contains(order, "The person connecting") || strings.Contains(order, "Include the parent's card") {
+		t.Error("the worker should request a connection and leave the parent card to the person connecting it")
+	}
 	for _, prompt := range []string{lead, order} {
 		n := len(strings.Fields(prompt))
 		t.Log(n, "words")

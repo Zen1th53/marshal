@@ -56,10 +56,20 @@ func (t *Tree) Watch() {
 	t.observed = make(map[string][32]byte)
 }
 
-// Matches checks the file list and the bytes used by the drawing, even when
+// Matches checks source and configuration paths and the bytes used by the drawing, even when
 // an edit preserved both the size and the modification time.
-func (t *Tree) Matches(ctx context.Context, now *Tree) (bool, error) {
-	if !slices.EqualFunc(t.Files, now.Files, func(a, b File) bool { return a.Path == b.Path }) {
+func (t *Tree) Matches(ctx context.Context, now *Tree, relevant func(string) bool) (bool, error) {
+	// Ignore unrelated files that appear or disappear during a drawing.
+	inputs := func(list []File) []string {
+		var names []string
+		for _, f := range list {
+			if _, read := t.observed[f.Path]; read || f.Source || relevant(f.Path) {
+				names = append(names, f.Path)
+			}
+		}
+		return names
+	}
+	if !slices.Equal(inputs(t.Files), inputs(now.Files)) {
 		return false, nil
 	}
 	var paths []string
