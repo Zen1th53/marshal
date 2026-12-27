@@ -22,7 +22,7 @@ type Tree struct {
 	Suggest     func(ctx context.Context, feature, part string) (TreeSuggestion, error)
 	Grow        func(ctx context.Context, address, feature string) error
 	Map         func(ctx context.Context, revision int) (TreeMap, error)
-	ChoosePlace func(ctx context.Context, run, part string) error
+	ChoosePlace func(ctx context.Context, run, decision, part string) error
 	Join        func(ctx context.Context, run, decision, connection string, connect bool) error
 	UndoJoin    func(ctx context.Context, run, decision string) error
 }
@@ -64,6 +64,7 @@ type TreeJoin struct{ ID, Text string }
 
 const (
 	architecture     = "architecture"
+	studyStopped     = "Stopped."
 	treeButton       = "tree."
 	uncommittedPlace = "The chosen files have changes that are in no commit yet, so a worker would not see them. Commit them first."
 	stalePlace       = "This place changed. Choose it again."
@@ -80,7 +81,7 @@ type architectureView struct {
 	cancel                             context.CancelFunc
 	reading, refresh                   bool
 	revision                           uint64
-	placeRun                           string
+	placeRun, placeDecision            string
 	questions                          []*Event
 	seen                               map[string]bool
 	question                           *Event
@@ -257,7 +258,7 @@ func (w *window) studyProject() {
 						v.progress, v.failure = e.Text, ""
 						switch {
 						case e.Stopped:
-							v.progress = "Stopped."
+							v.progress = studyStopped
 						case e.Kind == Failed:
 							v.failure, v.progress = e.Text, ""
 							if strings.TrimSpace(v.failure) == "" {
@@ -277,7 +278,7 @@ func (w *window) studyProject() {
 		w.post(func() {
 			if v == w.tree && v.cancel != nil {
 				defer w.refreshPending()
-				v.cancel, v.busy, v.question, v.progress = nil, false, nil, "Stopped."
+				v.cancel, v.busy, v.question, v.progress = nil, false, nil, studyStopped
 				w.moved = w.now()
 			}
 		})
@@ -367,9 +368,9 @@ func (w *window) openArchitecture() {
 	}})
 }
 
-func (w *window) treeMap(revision int) { w.placeMap(revision, "") }
+func (w *window) treeMap(revision int) { w.placeMap(revision, "", "") }
 
-func (w *window) placeMap(revision int, run string) {
+func (w *window) placeMap(revision int, run, decision string) {
 	if w.tree.busy {
 		return
 	}
@@ -382,7 +383,7 @@ func (w *window) placeMap(revision int, run string) {
 		var err error
 		drawing, err = w.needs.Tree.Map(w.ctx, revision)
 		return err
-	}, func() { v.drawing, v.placeRun = &drawing, run })
+	}, func() { v.drawing, v.placeRun, v.placeDecision = &drawing, run, decision })
 }
 
 func (w *window) beginGrowth(part string) {

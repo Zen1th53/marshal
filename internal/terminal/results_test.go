@@ -184,7 +184,7 @@ func TestRunTellsTestsReviewAndMode(t *testing.T) {
 func TestOwnChangesInTheWay(t *testing.T) {
 	_, needs := joined()
 	var mu sync.Mutex
-	run := Run{Decision: "shown", ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "worker-1"}
+	run := Run{Conversation: "here", Decision: "shown", ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "worker-1"}
 	did := make(chan string, 2)
 	needs.Work = Work{
 		Functions: func(context.Context) []Function { return nil },
@@ -216,7 +216,7 @@ func TestOwnChangesInTheWay(t *testing.T) {
 		},
 	}
 	s := sit(t, needs)
-	s.post(func(w *window) { w.main.conversation = "here"; w.openRun("r1", w.closePage) })
+	s.post(func(w *window) { w.main.conversation = "another"; w.openRun("r1", w.closePage) })
 	s.tap("[ Merge it into your branch ]")
 	s.sees("Nothing was merged.")
 	s.sees("beds.txt")

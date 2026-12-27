@@ -65,6 +65,9 @@ func (w *window) projectCard() *note {
 		}
 		n.button("Stop", v.cancel)
 	case v.planning:
+		if v.Plan != nil {
+			line(v.Plan.Text)
+		}
 	case v.growing:
 		n.entry.Title = "Grow a branch"
 		n.entry.Text = v.feature
@@ -100,10 +103,10 @@ func (w *window) projectCard() *note {
 		d := v.drawing
 		n.entry.Text = d.Text
 		for _, p := range d.Parts {
-			if run := v.placeRun; !v.busy && run != "" && t.ChoosePlace != nil {
+			if run, decision := v.placeRun, v.placeDecision; !v.busy && run != "" && t.ChoosePlace != nil {
 				n.entry.ChoiceLabels = append(n.entry.ChoiceLabels, p.Label)
 				button("Choose this place", func() {
-					w.treeCall(func() error { return t.ChoosePlace(w.ctx, run, p.ID) }, func() {
+					w.treeCall(func() error { return t.ChoosePlace(w.ctx, run, decision, p.ID) }, func() {
 						v.drawing = nil
 						v.hidden = true
 						w.askResults()
@@ -140,11 +143,14 @@ func (w *window) projectCard() *note {
 			}
 			button(p.Change, func() { w.treeChat(); w.again(""); v.editing = true })
 		} else {
-			line("✓ " + p.Change)
+			line("What should change? Use the message box below to revise the plan.")
 		}
 	case v.Study != nil:
 		s := v.Study
 		line(s.Summary)
+		if t.Study != nil && v.progress == studyStopped {
+			button("Study again", w.studyProject)
+		}
 		if v.Choice != "" {
 			line("✓ " + v.Choice)
 		}
@@ -200,17 +206,38 @@ func (w *window) workTreeCard(r Run) *note {
 		n.entry.Text = r.Why
 	}
 	if r.Why == stalePlace && w.needs.Tree.Map != nil {
-		n.button("Open the map", func() { w.placeMap(0, r.ID) })
+		n.button("Open the map", func() { w.placeMap(0, r.ID, r.Decision) })
 	}
 	choice := r.joinChoice()
-	if len(r.Connections) > 0 {
-		n.entry.Text = strings.TrimSpace(n.entry.Text + "\n" + r.Connections[0].Text)
-	}
-	if pending, ok := v.joining[r.ID]; ok && pending == choice {
+	if r.refused() {
+		n.button("Close", func() { v.dismissed[r.ID] = choice })
 		return n
 	}
+	if r.Joining {
+		n.entry.Text = strings.TrimSpace(n.entry.Text + "\nConnecting the branch…")
+	} else if len(r.Connections) > 0 {
+		n.entry.Text = strings.TrimSpace(n.entry.Text + "\n" + r.Connections[0].Text)
+	}
+	w.joinButtons(r, n.button)
+	if !r.needsJoin() {
+		n.button("Close", func() { v.dismissed[r.ID] = choice })
+	}
+	return n
+}
+
+func (r Run) refused() bool { return r.TreeCheck != nil && r.TreeCheck.Refused }
+
+func (r Run) needsJoin() bool {
+	return !r.CanUndoJoin && !r.Joining && len(r.Connections) > 0
+}
+
+func (w *window) joinButtons(r Run, button func(string, func())) {
+	v, choice := w.tree, r.joinChoice()
+	if pending, ok := v.joining[r.ID]; ok && pending == choice {
+		return
+	}
 	act := func(label string, call func() error) {
-		n.button(label, func() {
+		button(label, func() {
 			v.joiningNow++
 			v.joining[r.ID] = choice
 
@@ -228,33 +255,30 @@ func (w *window) workTreeCard(r Run) *note {
 						w.notice = sentence(err)
 					}
 					w.askResults()
+					w.readAgain()
 					w.moved = w.now()
 				}
 			})
 		})
 	}
 	t := w.needs.Tree
-	if !r.CanUndoJoin && len(r.Connections) > 0 && t.Join != nil {
+	if r.needsJoin() && t.Join != nil {
 		for _, label := range []string{"Connect the branch", "Keep separate"} {
 			act(label, func() error { return t.Join(w.ctx, r.ID, r.Decision, choice.connection, label == "Connect the branch") })
 		}
-	} else {
-		if r.CanUndoJoin && t.UndoJoin != nil {
-			act("Choose again", func() error { return t.UndoJoin(w.ctx, r.ID, r.Decision) })
-		}
-		n.button("Close", func() { v.dismissed[r.ID] = choice })
+	} else if r.CanUndoJoin && t.UndoJoin != nil {
+		act("Choose again", func() error { return t.UndoJoin(w.ctx, r.ID, r.Decision) })
 	}
-	return n
 }
 
 // A new choice can refer to the same connection after a decision.
 type joinChoice struct {
 	decision, connection string
-	undo                 bool
+	undo, joining        bool
 }
 
 func (r Run) joinChoice() joinChoice {
-	c := joinChoice{decision: r.Decision, undo: r.CanUndoJoin}
+	c := joinChoice{decision: r.Decision, undo: r.CanUndoJoin, joining: r.Joining}
 	if len(r.Connections) > 0 {
 		c.connection = r.Connections[0].ID
 	}

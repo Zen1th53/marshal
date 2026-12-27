@@ -974,10 +974,12 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
+	Conversation   string // conversation that ordered the work, empty for work outside a conversation
 	Decision       string // opaque version of the work shown with a choice
 	TreeCheck      *TreeCheck
 	Connections    []TreeJoin
 	CanUndoJoin    bool
+	Joining        bool // the connection is still being written
 	ID             string
 	Task           Task
 	Engine, Model  string
