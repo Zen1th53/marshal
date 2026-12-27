@@ -10,6 +10,7 @@ import (
 // Input is the accepted map and the code to hold against it.
 type Input struct {
 	Exact  bool
+	Split  bool // the map draws the uses inside a Go package that several parts have
 	Parts  []Part
 	Lines  []Line
 	Files  []File
@@ -27,6 +28,7 @@ type Part struct {
 type Line struct {
 	ID, From, To string
 	Stated       bool // never visible in the code
+	Package      bool // a use inside one Go package, no import
 }
 
 // File is a file of the project.
@@ -42,6 +44,8 @@ type Use struct {
 	Line int
 	Name string
 	To   []string
+
+	Package bool // between files of one Go package
 }
 
 // Finding is one plain sentence about a place.
@@ -112,9 +116,13 @@ func Compare(in Input) []Finding {
 		}
 	}
 
-	drawn := map[[2]string]string{}
+	drawn, inside := map[[2]string]string{}, map[[2]string]string{}
 	strict := map[string]bool{}
 	for _, l := range in.Lines {
+		if l.Package {
+			inside[[2]string{l.From, l.To}] = l.ID
+			continue
+		}
 		drawn[[2]string{l.From, l.To}] = l.ID
 		strict[l.ID] = !l.Stated && (in.Exact || slices.Contains(within(l.From), l.To) || slices.Contains(within(l.To), l.From))
 	}
@@ -135,8 +143,11 @@ func Compare(in Input) []Finding {
 		}
 		return ids, len(ids) > 0
 	}
-	used, said := map[string]bool{}, map[[2]string]bool{}
+	used, said := map[string]bool{}, map[string]bool{}
 	for _, u := range in.Uses {
+		if u.Package && !in.Split {
+			continue // a map from before says nothing about these
+		}
 		from := owner[u.From]
 		for _, f := range u.To {
 			id := owner[f]
@@ -145,13 +156,19 @@ func Compare(in Input) []Finding {
 				continue
 			}
 			lines, ok := allowed(from, id)
+			where, key := "", "uses "+id+" "+u.From
+			if u.Package && from != id { // an import between them is something else
+				line := inside[[2]string{from, id}]
+				lines, ok = []string{line}, line != ""
+				where, key = " inside one package", "inside "+key
+			}
 			for _, l := range lines {
 				used[l] = true
 			}
-			if key := [2]string{u.From, id}; !ok && !said[key] {
+			if !ok && !said[key] {
 				said[key] = true
-				out = append(out, Finding{Key: "uses " + id + " " + u.From, Part: from, File: u.From, At: u.Line,
-					Text: fmt.Sprintf("%q uses %q (%s, line %d: %s), but the map has no such line.", names[from], names[id], u.From, u.Line, u.Name)})
+				out = append(out, Finding{Key: key, Part: from, File: u.From, At: u.Line,
+					Text: fmt.Sprintf("%q uses %q%s (%s, line %d: %s), but the map has no such line.", names[from], names[id], where, u.From, u.Line, u.Name)})
 			}
 		}
 	}
@@ -163,7 +180,11 @@ func Compare(in Input) []Finding {
 	}
 	for _, l := range in.Lines {
 		if !l.Stated && !used[l.ID] && full[l.From] && full[l.To] && !otherIn[l.From] && !unreadIn[l.From] {
-			out = append(out, Finding{Key: "unused " + l.ID, Line: l.ID, Text: fmt.Sprintf("The map says that %q uses %q, but the code does not show it.", names[l.From], names[l.To])})
+			where := ""
+			if l.Package {
+				where = " inside one package"
+			}
+			out = append(out, Finding{Key: "unused " + l.ID, Line: l.ID, Text: fmt.Sprintf("The map says that %q uses %q%s, but the code does not show it.", names[l.From], names[l.To], where)})
 		}
 	}
 	for _, f := range in.Unread {

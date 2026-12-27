@@ -1,0 +1,5 @@
+{
+  "address": "architecture/links/within",
+  "does": "What files of one Go package use of each other.",
+  "children": []
+}

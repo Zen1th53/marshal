@@ -28,6 +28,7 @@ type Part struct {
 type Line struct {
 	From, To, Label string
 	Stated          bool
+	Package         bool // a use inside one Go package, no import
 }
 
 func (m Map) part(id string) *Part {
@@ -185,7 +186,7 @@ func Changed(before, now Map, part string) []string {
 		}
 	}
 	joins := func(m Map, l Line) bool {
-		return slices.ContainsFunc(m.Lines, func(x Line) bool { return x.From == l.From && x.To == l.To })
+		return slices.ContainsFunc(m.Lines, func(x Line) bool { return x.From == l.From && x.To == l.To && x.Package == l.Package })
 	}
 	for _, l := range now.Lines {
 		if (part == "" || l.From == part || l.To == part) && !joins(before, l) {

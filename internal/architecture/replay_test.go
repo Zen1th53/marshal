@@ -2,9 +2,16 @@ package architecture
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/architecture/revisions"
+	"github.com/Zen1th53/marshal/internal/architecture/tree"
 )
 
 const hooks = `{"title":"Hooks","parts":[
@@ -104,7 +111,20 @@ func TestCommandPartsSharePackage(t *testing.T) {
 	ctx := t.Context()
 	finished(t, p.CreateWith(ctx, "", Worker{}))
 	m := must(p.Map())
-	if len(m.Lines) != 1 || m.Lines[0].ID != "cli>hooks" {
+	var imports, inside []string
+	for _, l := range m.Lines {
+		if l.Package {
+			inside = append(inside, l.From+" to "+l.To+": "+l.Label)
+		} else {
+			imports = append(imports, l.ID)
+		}
+	}
+	slices.Sort(inside)
+	if !slices.Equal(imports, []string{"cli>hooks"}) || !slices.Equal(inside, []string{
+		"hooks to reports: uses command.Report inside the same package",
+		"output to hooks: uses command.Hook inside the same package",
+		"reports to hooks: uses command.Hook inside the same package",
+	}) {
 		t.Fatal(m.Lines)
 	}
 	if err := p.Accept(m.Revision, m.Digest); err != nil {
@@ -112,6 +132,76 @@ func TestCommandPartsSharePackage(t *testing.T) {
 	}
 	if r := must(p.Conform(ctx, "")); !r.Matches {
 		t.Fatal(r.Findings)
+	}
+	at := slices.IndexFunc(m.Lines, func(l Line) bool { return l.Package && l.From == "output" })
+	place := must(p.Point(ctx, Selection{Kind: "line", ID: m.Lines[at].ID, Revision: m.Revision, Digest: m.Digest}, ""))
+	if !strings.Contains(place.Text, "internal/command/output.go:2-2 (uses command.Hook of internal/command/hooks.go)") {
+		t.Fatal(place.Text)
+	}
+	written(t, p.folder, map[string]string{"internal/command/output.go": "package command\nfunc Log(){Report()}"})
+	r := must(p.Conform(ctx, ""))
+	if len(r.Findings) != 2 || !strings.Contains(r.Findings[0].Text, `"Output and metrics" uses "Run reports" inside one package`) ||
+		!strings.Contains(r.Findings[1].Text, `"Output and metrics" uses "Hook management" inside one package, but the code does not show it`) {
+		t.Fatal(r.Findings)
+	}
+}
+
+// A map accepted before these uses were drawn must not get problems from them.
+func TestOlderMapOfSplitPackage(t *testing.T) {
+	p := holding(t, map[string]string{"a.go": "package a\nfunc A(){B()}", "b.go": "package a\nfunc B(){}"})
+	m := save(t, p, revisions.Map{Exact: true, Title: "Older", Parts: []revisions.Part{
+		{ID: "a", Name: "A", Files: []string{"a.go"}}, {ID: "b", Name: "B", Files: []string{"b.go"}}}}, 0, "Drawn before")
+	if err := p.Accept(m.Revision, m.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if r := must(p.Conform(t.Context(), "")); len(r.Findings) != 0 {
+		t.Fatal(r.Findings)
+	}
+}
+
+func TestUsesInsidePackage(t *testing.T) {
+	project := map[string]string{
+		"task.go":        "package task\nimport \"example.org/log\"\ntype Executor struct{ out log.Out; Dir string }\nfunc (e *Executor) Run(){ e.watch(); e.out.watch(); e.out.Setup() }",
+		"watch.go":       "package task\nfunc (e *Executor) watch(){ open() }",
+		"setup.go":       "package task\nfunc (e *Executor) Setup(){}",
+		"open_unix.go":   "//go:build unix\n\npackage task\nfunc open(){}",
+		"open_other.go":  "//go:build !unix\n\npackage task\nfunc open(){}",
+		"local.go":       "package task\nfunc local(open func()){ open() }",
+		"generate.go":    "//go:build ignore\n\npackage task\nfunc main(){ open() }",
+		"task_test.go":   "package task_test\nfunc helper(){}",
+		"broken_test.go": "package task_test\nfunc test(){ helper(); open() }",
+	}
+	var parts []string
+	for f := range project {
+		id := strings.ReplaceAll(strings.TrimSuffix(f, ".go"), "_", "-")
+		parts = append(parts, fmt.Sprintf(`{"id":%q,"name":%q,"files":[%q]}`, id, id, f))
+	}
+	p := holding(t, project)
+	p.converseWith = says(`{"title":"Task","parts":[` + strings.Join(parts, ",") + `]}`)
+	var last string
+	for e := range p.CreateWith(t.Context(), "", Worker{}) {
+		if strings.HasPrefix(e.Text, "Parts:") {
+			last = e.Text
+		}
+	}
+	var got []string
+	for _, l := range must(p.Map()).Lines {
+		got = append(got, l.From+" > "+l.To+" "+strings.TrimSuffix(strings.TrimPrefix(l.Label, "uses "), " inside the same package"))
+	}
+	slices.Sort(got)
+	want := []string{
+		"broken-test > task-test task_test.helper",
+		"setup > task task.Executor",
+		"task > watch task.Executor.watch",
+		"watch > open-other task.open",
+		"watch > open-unix task.open",
+		"watch > task task.Executor",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if !strings.Contains(last, "Connections from imports: 0.") || !strings.Contains(last, "Uses inside one package: 6.") {
+		t.Fatal(last)
 	}
 }
 
@@ -232,5 +322,86 @@ func TestReviseKeepsConnectionsUnlessReplaced(t *testing.T) {
 	finished(t, p.CreateWith(t.Context(), "Remove the reports connection.", Worker{}))
 	if lines := must(p.Show(Look{})).Lines; len(lines) != 0 {
 		t.Fatal(lines)
+	}
+}
+
+// piecesShop is a small shop with its map, in which few descriptions use the user's words.
+func piecesShop(t *testing.T) *Project {
+	t.Helper()
+	var shop struct {
+		Files map[string]string
+		Map   json.RawMessage
+	}
+	if err := json.Unmarshal(must(os.ReadFile("testdata/pieces.json")), &shop); err != nil {
+		t.Fatal(err)
+	}
+	p := holding(t, shop.Files)
+	p.converseWith = says(string(shop.Map))
+	finished(t, p.StudyWith(t.Context(), Worker{}))
+	if _, _, err := p.ChooseTree(t.Context(), must(p.LastStudy()).Proposal.Choice); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestDiscountOffersPrice(t *testing.T) {
+	p := piecesShop(t)
+	s := must(p.SuggestBranch(t.Context(), "Give a 10 percent discount for ten or more pieces of one product", ""))
+	if !slices.ContainsFunc(s.Choices, func(c Choice) bool { return c.ID == "pricing" }) {
+		t.Fatalf("price is not among the places: %+v", s)
+	}
+	if s.No != "Not now" {
+		t.Fatalf("the question cannot be left: %+v", s)
+	}
+	t.Log(s.Choices)
+}
+
+func TestCardHoldsOneSentence(t *testing.T) {
+	p := piecesShop(t)
+	order := `A stock note in site: a TypeScript function that adds "few left" after a name when fewer than 3 pieces are left. The function label in site/label.ts must call it; ask for that connection of your branch, do not write that file yourself.`
+	must(p.GrowBranch(t.Context(), TreeBranch{Address: "site/stock_note_site", Does: order}))
+	for _, f := range []string{"node.json", "index.ts"} {
+		text := string(must(os.ReadFile(filepath.Join(p.folder, "site/stock_note_site", f))))
+		if strings.Contains(text, "do not write") || !strings.Contains(text, "pieces are left") {
+			t.Errorf("%s: %s", f, text)
+		}
+	}
+}
+
+func TestFirstSentence(t *testing.T) {
+	for order, want := range map[string]string{
+		"Takes orders":                                                     "Takes orders",
+		"Takes orders. Do not touch the site.":                             "Takes orders.",
+		"Reads site/label.ts and e.g. Markdown":                            "Reads site/label.ts and e.g. Markdown",
+		"Speaks HTTP 1.1 only! Nothing else.":                              "Speaks HTTP 1.1 only!",
+		"Says \"few left.\" The label calls it.":                           "Says \"few left.\"",
+		"Rounds to 0.5 cents. then stops":                                  "Rounds to 0.5 cents. then stops",
+		"1. Add a stock note. 2. Call it from label.ts.":                   "1. Add a stock note.",
+		"Hi! Add a stock note. The label calls it.":                        "Hi! Add a stock note.",
+		"Adds a stock note. site/label.ts must call it; do not write it.":  "Adds a stock note.",
+		"Adds a stock note. label.ts must call it.":                        "Adds a stock note.",
+		"Adds a stock note. `label` must call it.":                         "Adds a stock note.",
+		"Adds a stock note. \"label\" must call it.":                       "Adds a stock note.",
+		"Adds a stock note. (The label calls it.)":                         "Adds a stock note.",
+		"Adds a stock note, e.g. (few left) or i.e. `none`. Nothing else.": "Adds a stock note, e.g. (few left) or i.e. `none`.",
+	} {
+		if got := tree.Sentence(order); got != want {
+			t.Errorf("%q: %q", order, got)
+		}
+	}
+}
+
+func TestStatedUseInsidePackage(t *testing.T) {
+	p := holding(t, map[string]string{"go.mod": "module shop\n", "main.go": "package main\nfunc main() { total() }", "price.go": "package main\nfunc total() {}"})
+	p.converseWith = says(`{"title":"Shop","parts":[{"id":"start","name":"Start","files":["main.go"]},{"id":"price","name":"Price","files":["price.go"]}],"links":[{"from":"start","to":"price","label":"asks for the total"},{"from":"price","to":"start","label":"answers"}]}`)
+	finished(t, p.CreateWith(t.Context(), "Show who asks whom.", Worker{}))
+	lines := must(p.Map()).Lines
+	if len(lines) != 2 {
+		t.Fatal(lines)
+	}
+	for _, l := range lines {
+		if inside := l.From == "start"; l.Package != inside || l.Stated == inside || inside && l.Label != "asks for the total (uses main.total inside the same package)" {
+			t.Error(l)
+		}
 	}
 }

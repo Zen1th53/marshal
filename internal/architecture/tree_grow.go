@@ -172,7 +172,8 @@ type TreeGrowth struct {
 }
 
 // GrowBranch makes the folder and the card of a new branch, names it in the card of
-// its father and puts it on the map. Of the old files only cards change.
+// its father and puts it on the map. Of the old files only cards change. Does may be
+// the user's whole order: the card gets its first sentence.
 func (p *Project) GrowBranch(ctx context.Context, b TreeBranch) (TreeGrowth, error) {
 	p.growing.Lock()
 	defer p.growing.Unlock()
@@ -220,7 +221,7 @@ func (p *Project) GrowBranch(ctx context.Context, b TreeBranch) (TreeGrowth, err
 			return TreeGrowth{}, err
 		}
 	}
-	made, changed, err := tree.Grow(ctx, p.folder, fathers, tree.Branch{Name: path.Base(b.Address), Does: b.Does, Imports: b.Imports}, language)
+	made, changed, err := tree.Grow(ctx, p.folder, fathers, tree.Branch{Name: path.Base(b.Address), Does: tree.Sentence(b.Does), Imports: b.Imports}, language)
 	out := TreeGrowth{Made: made, Changed: changed}
 	if err != nil {
 		return out, err
@@ -462,5 +463,5 @@ func (p *Project) followLinks(ctx context.Context, list *files.Tree, m *revision
 			m.Lines = append(m.Lines, l)
 		}
 	}
-	return ctx.Err()
+	return drawSplit(ctx, list, m)
 }

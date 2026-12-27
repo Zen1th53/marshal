@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/architecture/files"
 	"github.com/Zen1th53/marshal/internal/architecture/lookup"
 	"github.com/Zen1th53/marshal/internal/architecture/point"
 	"github.com/Zen1th53/marshal/internal/architecture/tree"
@@ -280,10 +281,15 @@ type TreeSuggestion struct {
 	Address, Father string // the free address; the father's name on the map, "the root" for the root
 	Why             string
 	Question        string // what the card asks
-	Yes, No         string // its two buttons
+	Yes, No         string // its two buttons; beside Choices only No
 	Choices         []Choice
 	fatherID        string
 }
+
+const (
+	mostChoices = 3
+	notNow      = "Not now"
+)
 
 // SuggestBranch finds the best father for a feature. part is the one that the user
 // chose, or "". Nothing is made; "Grow this branch" is GrowBranch with the address and
@@ -325,6 +331,11 @@ func (p *Project) suggest(ctx context.Context, v treeView, feature, part string,
 		}
 		// A feature may also be a part ID. Only a click selects that part.
 		matches := point.Find(pointMap(v.drawing), v.cards, feature, evidence, sourceLanguages)
+		if len(matches) > mostChoices { // not all can be offered, so equal ones are told apart by their code
+			if err := p.byCode(ctx, v.drawing, matches, feature); err != nil {
+				return TreeSuggestion{}, err
+			}
+		}
 		why = "No branch fits, so it is a new one at the root."
 		bestWords := 0
 		var choices []Choice
@@ -343,15 +354,15 @@ func (p *Project) suggest(ctx context.Context, v treeView, feature, part string,
 				continue
 			}
 			choices = append(choices, Choice{ID: match.ID, Label: card.Name + " (" + folder + ")"})
-			if len(choices) == 3 {
+			if len(choices) == mostChoices {
 				break
 			}
 		}
 		if len(choices) > 1 {
-			return TreeSuggestion{Question: "Where does this belong? I suggest " + choices[0].Label + ".", Choices: choices, Why: why}, nil
+			return TreeSuggestion{Question: "Where does this belong? I suggest " + choices[0].Label + ".", No: notNow, Choices: choices, Why: why}, nil
 		}
 	}
-	s := TreeSuggestion{Father: "the root", Why: why, Yes: "Grow this branch", No: "Not now"}
+	s := TreeSuggestion{Father: "the root", Why: why, Yes: "Grow this branch", No: notNow}
 	folder := root
 	if c := v.cards[part]; c != nil {
 		s.fatherID = part
@@ -377,6 +388,32 @@ func (p *Project) suggest(ctx context.Context, v treeView, feature, part string,
 	s.Address = addressOf(root, path.Join(folder, child))
 	s.Question = fmt.Sprintf("Grow %s under %s?", s.Address, s.Father)
 	return s, nil
+}
+
+// byCode puts equal matches in order: first the part whose code has more of the words
+// of the feature.
+func (p *Project) byCode(ctx context.Context, m Map, matches []point.Match, feature string) error {
+	in := map[string]string{} // a file with code to its part
+	var paths []string
+	for _, x := range m.Parts {
+		if !slices.ContainsFunc(matches, func(match point.Match) bool { return match.ID == x.ID }) {
+			continue
+		}
+		for _, f := range x.Files {
+			if files.Source(f) {
+				in[f] = x.ID
+				paths = append(paths, f)
+			}
+		}
+	}
+	said := point.NewSaid(feature)
+	if err := files.Reader(p.folder)(ctx, paths, func(file string, data []byte, _ string) {
+		said.Read(in[file], string(data))
+	}); err != nil {
+		return err
+	}
+	said.Order(matches)
+	return nil
 }
 
 func (v treeView) has(folder string) bool {

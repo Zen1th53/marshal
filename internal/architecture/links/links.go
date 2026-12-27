@@ -18,6 +18,8 @@ type Use struct {
 	Line int      // the first line that does so
 	Name string   // what is used
 	To   []string // the file that defines it; several when each build has its own, or when an import names nothing
+
+	Package bool // both files are in one Go package, so there is no import
 }
 
 // Problem is a file whose uses are not all known.

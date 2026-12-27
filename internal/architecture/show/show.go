@@ -22,6 +22,7 @@ type Part struct {
 type Line struct {
 	ID, From, To, Label string
 	Stated              bool
+	Package             bool
 }
 
 // Area is a named group of parts.

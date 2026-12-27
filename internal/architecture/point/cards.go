@@ -1,6 +1,7 @@
 package point
 
 import (
+	"cmp"
 	"path"
 	"slices"
 	"strings"
@@ -143,6 +144,36 @@ func Find(m Map, cards map[string]*Card, query string, evidence map[string][]Sig
 	}
 	slices.SortStableFunc(out, func(a, b Match) int { return b.score - a.score })
 	return out
+}
+
+// Said counts the words of a request that the code of each part has.
+type Said struct {
+	terms []string
+	found map[string]map[string]bool // the words by part
+}
+
+// NewSaid begins a count for a request.
+func NewSaid(query string) *Said {
+	return &Said{terms: telling(query), found: map[string]map[string]bool{}}
+}
+
+// Read adds a file of a part.
+func (s *Said) Read(part, text string) {
+	for _, word := range words(text) {
+		if slices.Contains(s.terms, word) {
+			if s.found[part] == nil {
+				s.found[part] = map[string]bool{}
+			}
+			s.found[part][word] = true
+		}
+	}
+}
+
+// Order sorts matches that fit equally well by these words. No match passes a better one.
+func (s *Said) Order(found []Match) {
+	slices.SortStableFunc(found, func(a, b Match) int {
+		return cmp.Or(b.score-a.score, len(s.found[b.ID])-len(s.found[a.ID]))
+	})
 }
 
 // Tied counts the best matches, of which one has to be chosen when there are several.
