@@ -50,6 +50,9 @@ func (w *wood) onGlass(k web.Run) terminal.Run {
 
 func chosenOnce(k web.Run) bool { return finished(k) && k.CanUndoJoin }
 
+// errStaleChoice is what the work branch says to a click on an earlier version.
+const errStaleChoice = "The work changed since this choice was shown. Check the latest version and choose again."
+
 func asksAgain(k web.Run) bool { return finished(k) && k.JoinID != "" && !k.CanUndoJoin }
 
 // again presses "Choose again" on the page.
@@ -84,7 +87,7 @@ func TestBranchIsConnected(t *testing.T) {
 		t.Fatal("the user's own file changed before Accept")
 	}
 	k = w.run("the choice", "counter", chosenOnce)
-	if why := w.connects(old, true); why != "This changed meanwhile. Look at it again." {
+	if why := w.connects(old, true); why != errStaleChoice {
 		t.Fatalf("an old click: %q", why)
 	}
 
@@ -147,15 +150,19 @@ func TestConnectingIsStopped(t *testing.T) {
 	if why := w.connects(k, true); why != "" {
 		t.Fatal(why)
 	}
-	soonTrue(t, "the job", func() bool { return w.r.connects(k.ID) })
-	if asks := w.onGlass(k).Connections; len(asks) != 0 {
-		t.Fatalf("asked while an engine writes it: %+v", asks)
+	k = w.later("the job", "counter", func(k web.Run) bool { return k.Joining })
+	if on := w.onGlass(k); len(on.Connections) != 0 || k.JoinID != "" || k.Join != "" {
+		t.Fatalf("asked while an engine writes it: %+v %+v", on.Connections, k)
 	}
+	w.p.until("that the page knows it and offers no Accept", rawHas(`"joining":true`))
 	for _, j := range w.r.needsOfTerminal(nil).Work.Jobs() {
 		w.r.needsOfTerminal(nil).Work.StopJob(j.ID)
 	}
-	soonTrue(t, "its end", func() bool { return !w.r.connects(k.ID) })
-	k = w.run("the question again", "counter", asksAgain)
+	k = w.later("the question again", "counter", asksAgain)
+	if k.Joining {
+		t.Fatalf("still written: %+v", k)
+	}
+	w.p.until("the same on the page", func(f frame) bool { return !rawHas(`"joining":true`)(f) && rawHas(`"joining":false`)(f) })
 	if why := w.accept(k); why == "" {
 		t.Fatal("merged without its connection")
 	}
@@ -163,4 +170,65 @@ func TestConnectingIsStopped(t *testing.T) {
 	if why := w.connects(k, false); why != "" {
 		t.Fatal(why)
 	}
+}
+
+// While the engine writes the connection the choice can be taken back on the page, and what that
+// engine still wrote is not used.
+func TestConnectingIsTakenBack(t *testing.T) {
+	w, k := withCounter(t)
+	if why := w.connects(k, true); why != "" {
+		t.Fatal(why)
+	}
+	k = w.later("the job", "counter", func(k web.Run) bool { return k.Joining && k.CanUndoJoin })
+	if why := w.again(k); why != "" {
+		t.Fatal(why)
+	}
+	k = w.later("the question again", "counter", func(k web.Run) bool { return asksAgain(k) && !k.Joining })
+	if why := w.connects(k, false); why != "" {
+		t.Fatal(why)
+	}
+	k = w.run("the other choice", "counter", chosenOnce)
+	if why := w.accept(k); why != "" || strings.Contains(w.read("main.js"), "counter") {
+		t.Fatalf("%q %q", why, w.read("main.js"))
+	}
+}
+
+// reviewed lets another engine look at the work, which makes another version of it.
+func (w *wood) reviewed(k web.Run) web.Run {
+	w.Helper()
+	soonTrue(w.T, "the start of the review", func() bool { // the page itself hears a little later that the last one is over
+		return w.p.ask("/api/do", map[string]any{"section": "work", "action": "review", "id": k.ID})["status"] == "done"
+	})
+	return w.later("the review", strings.Fields(k.Task.Title)[2], func(now web.Run) bool {
+		return finished(now) && now.Review != nil && !now.Reviewing && now.Decision != k.Decision
+	})
+}
+
+// A review that ended after the buttons were drawn makes the click on each of them too old, in
+// both windows: the user has not seen what it found.
+func TestChoiceUnderAReviewIsRefused(t *testing.T) {
+	w, old := withCounter(t)
+	k := w.reviewed(old)
+	tree := w.r.needsOfTerminal(nil).Tree
+	if why := w.connects(old, false); why != errStaleChoice {
+		t.Fatalf("kept separate by an old click: %q", why)
+	}
+	if err := tree.Join(t.Context(), old.ID, old.Decision, old.JoinID, false); err == nil || err.Error() != errStaleChoice {
+		t.Fatalf("the same in the terminal: %v", err)
+	}
+	if why := w.connects(k, false); why != "" {
+		t.Fatal(why)
+	}
+	old = w.run("the choice", "counter", chosenOnce)
+	k = w.reviewed(old)
+	if why := w.again(old); why != errStaleChoice {
+		t.Fatalf("taken back by an old click: %q", why)
+	}
+	if err := tree.UndoJoin(t.Context(), old.ID, old.Decision); err == nil || err.Error() != errStaleChoice {
+		t.Fatalf("the same in the terminal: %v", err)
+	}
+	if why := w.again(k); why != "" {
+		t.Fatal(why)
+	}
+	w.run("the question again", "counter", asksAgain)
 }

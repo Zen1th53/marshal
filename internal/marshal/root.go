@@ -35,14 +35,15 @@ type root struct {
 	end      context.CancelFunc
 	beside   sync.WaitGroup // what is done beside the turns, and ends with life
 	marks    sync.Mutex     // one look at the user's folder at a time
-	underWay atomic.Int32   // how many plans, builds, map drawings and the like run; see noted
+	gate     gate           // counts what the windows have begun, and lets nothing begin while Marshal is being removed
+	removals moved          // tells the terminal window when a removal begins or was refused
 	again    chan after     // what is to be done for the next start; see again.go
 	quit     chan struct{}  // closed when a window closes Marshal
 	ending   ending         // whether that, or the next start, was asked for
 	remove   func() error   // takes the program away; the tests have their own
 	crashes  crashWatch
 	merges   deliveries
-	versions versions
+	places   newPlaces
 	asked    asking // the question to all engines that is under way
 	begun    begunInTerminal
 	held     heldUp
@@ -137,6 +138,9 @@ func (r *root) endAll() {
 // the journal how the turn went.
 func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversation.Event {
 	m, err := r.goingOn(m)
+	if err == nil {
+		err = r.gate.enter()
+	}
 	if err != nil {
 		out := make(chan conversation.Event, 1)
 		out <- conversation.Event{Kind: conversation.Failed, Text: err.Error()}
@@ -150,6 +154,7 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 	in, out := r.conversation.Take(ctx, m), make(chan conversation.Event)
 	go func() {
 		defer close(out)
+		defer r.gate.leave()
 		if m.Conversation == "" {
 			defer r.firsts.Add(-1)
 		}

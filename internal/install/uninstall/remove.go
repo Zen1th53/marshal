@@ -56,8 +56,11 @@ func same(path string, info os.FileInfo) bool {
 }
 
 func (in installation) remove(home, shell, folder string, program func(string) bool) error {
-	if filepath.Base(in.path) != "marshal" {
+	if in.path == "" {
 		return changed
+	}
+	if filepath.Base(in.path) != "marshal" {
+		return errors.New("Marshal did not install this program file. Delete it by hand.")
 	}
 	if _, err := os.Lstat(in.path); errors.Is(err, os.ErrNotExist) && in.info != nil {
 		return nil

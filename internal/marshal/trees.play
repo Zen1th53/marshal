@@ -35,6 +35,10 @@ when it begins: Connect the branch at
     | import './screens/counter.js'
   say: The start calls the counter now.
 
+when it begins: You review the work of somebody else.
+  wait: 200ms
+  say: No findings.
+
 when it begins: You plan work.
   say
     | Task: Pay by card

@@ -343,6 +343,10 @@ func (w *window) watchLimits(each time.Duration) {
 	})
 }
 
+func (w *window) removalPending() bool {
+	return w.removing || w.removed || w.needs.Removing != nil && w.needs.Removing()
+}
+
 func (w *window) happened(e device.Event, open bool) {
 	if !open {
 		w.leaving = true
@@ -360,6 +364,9 @@ func (w *window) happened(e device.Event, open bool) {
 		return
 	case device.Ended:
 		w.leaving = true
+		return
+	}
+	if w.removalPending() {
 		return
 	}
 	w.presence.Pressed(w.now())
@@ -782,6 +789,13 @@ func (w *window) paint() {
 	}
 	if w.quitting != nil && w.page == w.quitting {
 		v.QuitWarning = w.quitWarning
+	}
+	if w.removalPending() {
+		v.Writing.Ready = false
+		v.Notice = "Marshal is being removed. No new work can start."
+		if w.removed {
+			v.Notice = "Marshal was removed."
+		}
 	}
 	before := w.frame
 	w.frame = w.screen.Paint(v)

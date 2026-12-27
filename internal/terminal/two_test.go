@@ -27,12 +27,12 @@ func two() (*world, Needs, chan told, chan string) {
 			chosen <- told{id, lead, second}
 			return nil
 		},
-		Stop: func(_ context.Context, id string, second bool) error {
+		Stop: func(_ context.Context, id, turn string, second bool) error {
 			which := "lead"
 			if second {
 				which = "second"
 			}
-			stopped <- id + " " + which
+			stopped <- id + " " + turn + " " + which
 			return nil
 		},
 	}
@@ -81,7 +81,7 @@ func TestTwoModels(t *testing.T) {
 	if m.Second.EngineID != "two" || m.Second.ModelID != "swift" || m.To != Both {
 		t.Fatalf("sent %+v", m)
 	}
-	w.stream <- Event{Kind: TextPiece, Second: true, Conversation: "c9", Text: "By the "}
+	w.stream <- Event{Kind: TextPiece, Second: true, Conversation: "c9", Turn: "pair", Text: "By the "}
 	w.stream <- Event{Kind: TextPiece, Text: "At the "}
 	w.stream <- Event{Kind: TextPiece, Second: true, Text: "fence."}
 	w.stream <- Event{Kind: Activity, Title: "Read a.md", State: ActivityStarted}
@@ -243,7 +243,7 @@ func TestStopOneAndBoth(t *testing.T) {
 	s.sees("Engine One Large")
 	s.add()
 	s.say(w, "first")
-	w.stream <- Event{Kind: TextPiece, Conversation: "c9", Text: "Lead."}
+	w.stream <- Event{Kind: TextPiece, Conversation: "c9", Turn: "displayed", Text: "Lead."}
 	w.stream <- Event{Kind: TextPiece, Second: true, Text: "Advice."}
 	s.sees("Advice.")
 	s.sees("Writing")
@@ -264,7 +264,7 @@ func TestStopOneAndBoth(t *testing.T) {
 		}
 		return false
 	})
-	s.did(stopped, "c9 second")
+	s.did(stopped, "c9 displayed second")
 	s.sees("Stopping")
 	w.stream <- Event{Kind: Finished, Second: true, Stopped: true}
 	s.sees("Stopped · Engine Two · Swift")
@@ -821,7 +821,7 @@ func TestLiveColumns(t *testing.T) {
 	tt.you = w.addYou(w.main, "And then?", nil, "14:03")
 	w.main.turn = tt
 	w.asks(w.main, tt, w.present(), w.second, Both)
-	w.take(w.main, tt, Event{Kind: TextPiece, Second: true, Text: "Check the drainage."})
+	w.take(w.main, tt, Event{Kind: TextPiece, Second: true, Turn: "later", Text: "Check the drainage."})
 	w.take(w.main, tt, Event{Kind: TextPiece, Text: strings.Repeat("Follow the wall.\n", 40)})
 	if text := draw("", 120); strings.Count(text, "[ Stop this one ]") != 2 || !strings.Contains(text, "Check the drainage.") {
 		t.Fatal(text)

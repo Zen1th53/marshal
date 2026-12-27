@@ -12,7 +12,7 @@ Marshal follows imports in Go, Python, JavaScript, TypeScript, Vue and Svelte. W
 
 1. Start Marshal in an empty folder and write what you want made.
 2. Marshal first plans the folders. The card shows the root, the first branches and what each is for. Nothing is written to your folder yet.
-3. Click **Start this tree**, or **Change the plan** and write what should be different.
+3. Click **Start this tree**, or **Change the plan** and write below what should be different. The plan stays there until the new one comes.
 
 After **Start this tree** Marshal makes the folders with their cards and commits them. If the folder is not a Git repository yet, it becomes one. Then your request goes to the model you talk with, which hands the first work to a worker in one of the branches.
 
@@ -47,8 +47,8 @@ When the model you talk with, or a plan, wants to put work into a branch that is
 - **One worker in a branch at a time.** A second order for the same branch waits until the first result is merged or put aside, and says so.
 - **A worker's result is checked.** If it changed files outside its branch, or its code reaches into a branch beside it, the work is refused with one sentence that names the file and the line, for example: “basket/index.js, line 1: basket points sideways to lists.” Breaks that were in your old code before are shown and do not stop the work.
 - **What Marshal could not follow** is shown as unclear, and you decide with the usual **Accept** or **Decline**.
-- **A place you chose on the map** goes to the worker with your words. If the files there change before the result is merged, Marshal says **This place changed. Choose it again.** On the **Architecture** page click the part and then **Ask the Marshal about this**. In the terminal click **Open the map** and then the part. After that accept the work.
-- **New code that nothing uses yet.** When a worker's branch has to be used from a file outside it, the finished work asks: **Connect the branch** or **Keep separate**. After **Connect the branch** an engine edits only the named files, in the worker's copy. Look at the changes, then accept the work. Until you accept it, **Choose again** brings the two buttons back.
+- **A place you chose on the map** goes to the worker with your words. If the files there change before the result is merged, Marshal says **This place changed. Choose it again.** On the **Architecture** page click the part and then **Ask the Marshal about this**. In the terminal click **Open the map** and then the part. After that accept the work. If the work changed since the refusal, for example by a review, Marshal says so instead: look at it and choose the place once more.
+- **New code that nothing uses yet.** When a worker's branch has to be used from a file outside it, the finished work asks: **Connect the branch** or **Keep separate**. After **Connect the branch** an engine edits only the named files, in the worker's copy. While it writes, the Web window offers no **Accept**. Look at the changes, then accept the work. Until you accept it, **Choose again** brings the two buttons back; pressed while the engine still writes, it stops the engine. A button that you saw before the work changed is refused, and you look at the latest version first.
 
 The check looks at the result. Nothing holds a worker inside its branch while it runs: the worker has its own copy of the project, and only an accepted result reaches your branch.
 

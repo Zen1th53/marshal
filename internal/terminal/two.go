@@ -460,7 +460,7 @@ func (w *window) goOnAlone(second bool) {
 
 // stopButton is the Stop of one of the two replies.
 func (w *window) stopButton(k *talk) screen.Button {
-	if t := k.turn; w.needs.Two.Stop == nil || w.main.conversation == "" || t.stopped || t.ending || t.ended {
+	if t := k.turn; w.needs.Two.Stop == nil || w.main.turn.id == "" || w.main.conversation == "" || t.stopped || t.ending || t.ended {
 		return screen.Button{}
 	}
 	i := 0
@@ -478,12 +478,12 @@ func (w *window) stopOne(second bool) {
 	if k == nil || k.turn == nil || k.turn.by == nil || w.stopButton(k).ID == "" {
 		return
 	}
-	t, id := k.turn, w.main.conversation
+	t, id, turnID := k.turn, w.main.conversation, w.main.turn.id
 	t.ending, w.moved = true, w.now()
 	w.later(func() func() {
-		err := w.needs.Two.Stop(w.ctx, id, second)
+		err := w.needs.Two.Stop(w.ctx, id, turnID, second)
 		return func() {
-			if err != nil && !t.ended {
+			if err != nil && k.turn == t && !t.ended {
 				t.ending = false
 				w.notice = "This reply could not be stopped."
 			}

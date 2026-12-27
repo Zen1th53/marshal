@@ -75,7 +75,9 @@ func (r *root) planFirst(ctx context.Context, t *talk, ordinary func() <-chan co
 				r.introducedWith(t)
 			}
 		}()
-		planned := r.notedMap(ctx, "The first tree", r.mapped.PlanTreeWith(ctx, turn.Text+noProject, r.workerNamed(who)))
+		planned := r.notedMap(ctx, "The first tree", func() <-chan architecture.Event {
+			return r.mapped.PlanTreeWith(ctx, turn.Text+noProject, r.workerNamed(who))
+		})
 		for e := range planned {
 			switch e.Kind {
 			case architecture.KindProgress:

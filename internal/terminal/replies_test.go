@@ -66,7 +66,10 @@ func TestFollowAndPieces(t *testing.T) {
 	_, needs := joined()
 	events, stopped := make(chan Event), make(chan string, 1)
 	followed := make(chan context.Context, 1)
-	needs.StopReply = func(_ context.Context, conversation string) error { stopped <- conversation; return nil }
+	needs.StopReply = func(_ context.Context, conversation, turn string) error {
+		stopped <- conversation + " " + turn
+		return nil
+	}
 	needs.Follow = func(ctx context.Context, _ string) (<-chan Event, bool) { followed <- ctx; return events, true }
 	needs.OpenConversation = func(_ context.Context, id string) ([]Past, error) {
 		if id == "c1" {
@@ -75,7 +78,7 @@ func TestFollowAndPieces(t *testing.T) {
 		return []Past{{FromUser: true, Text: "Before"}, {Pieces: []PastPiece{
 			{Text: "First words."}, {Activity: &PastActivity{Title: "Change two.txt", State: ActivityFailed}},
 			{Question: &PastQuestion{Text: "May I?", Answer: "No, leave it", No: true}}, {Text: "Last words."}}},
-			{FromUser: true, Text: "Now", Running: true, Choice: Choice{EngineID: "two", ModelID: "swift", Effort: "h"}}}, nil
+			{FromUser: true, Text: "Now", Turn: "shown", Running: true, Choice: Choice{EngineID: "two", ModelID: "swift", Effort: "h"}}}, nil
 	}
 	s := sit(t, needs)
 	open := func(title string) {
@@ -121,7 +124,7 @@ func TestFollowAndPieces(t *testing.T) {
 	}
 	s.pass(time.Second)
 	s.click("[ Stop ]")
-	if c := <-stopped; c != "c2" {
+	if c := <-stopped; c != "c2 shown" {
 		t.Fatalf("stopped %q", c)
 	}
 	events <- Event{Kind: Finished, Stopped: true}

@@ -229,7 +229,7 @@ func (w *window) goOn(s standing) {
 	switch {
 	case s.events != nil:
 		asked := s.past[s.running]
-		t := &turn{cancel: s.cancel, followed: true, since: asked.At, you: w.main.lastYou()}
+		t := &turn{cancel: s.cancel, id: asked.Turn, followed: true, since: asked.At, you: w.main.lastYou()}
 		w.begin(w.main, t, func() <-chan Event { return s.events })
 		lead, second := asked.Choice, asked.Second
 		if asked.Asked.EngineID != "" {

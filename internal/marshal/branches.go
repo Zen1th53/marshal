@@ -36,7 +36,7 @@ type branches struct {
 	fresh    bool               // the study is shown in the conversation, not only in Architecture
 	changing bool               // the next message changes the plan of the first tree
 	planned  string             // the conversation whose last message went to the plan
-	stale    string             // the run whose chosen place changed, or empty
+	stale    refusedPlace       // the run whose chosen place changed
 	orderer  string             // the conversation whose engine ordered work last
 	asks     map[string]chan string
 	opened   bool // the conversations are connected
@@ -182,7 +182,7 @@ func (r *root) lookAtTree(change func(*standing)) {
 	var first firstWork
 	if there, _ := r.keptTree(treeFirst, &first); there && first.Plan != nil {
 		now.Plan = first.Plan
-	} else if state.Empty && !b.changing {
+	} else if state.Empty { // also while the next message is to change it: the user reads it until then
 		if plan, err := r.mapped.TreePlan(); err == nil {
 			now.Plan = &plan
 		}
@@ -301,7 +301,7 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 	r.beside.Go(func() {
 		defer close(out)
 		defer cancel()
-		for e := range r.notedMap(ctx, "Study", r.mapped.StudyWith(ctx, r.workerNamed(who))) {
+		for e := range r.notedMap(ctx, "Study", func() <-chan architecture.Event { return r.mapped.StudyWith(ctx, r.workerNamed(who)) }) {
 			ended, failure := false, ""
 			switch e.Kind {
 			case architecture.KindProgress:

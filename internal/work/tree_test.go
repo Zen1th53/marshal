@@ -357,11 +357,24 @@ func TestChoosePlaceAfterRefusal(t *testing.T) {
 	if _, err := h.checkedTree(t.Context(), &k, "target", "combined", true); !errors.Is(err, placeChanged) {
 		t.Fatal(err)
 	}
-	if err := h.ChoosePlace(t.Context(), k.ID, "wrong"); !errors.Is(err, placeChanged) {
+	view, err := h.SavedRuns()
+	if err != nil || len(view) != 1 {
+		t.Fatal(view, err)
+	}
+	shown := view[0].Decision
+	if _, err := h.ChoosePlace(t.Context(), k.ID, shown, "wrong"); !errors.Is(err, placeChanged) {
 		t.Fatal(err)
 	}
-	if err := h.ChoosePlace(t.Context(), k.ID, "selection"); err != nil {
+	next, err := h.ChoosePlace(t.Context(), k.ID, shown, "selection")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if got, err := h.ChoosePlace(t.Context(), k.ID, shown, "selection"); !errors.Is(err, staleDecision) || got != "" {
+		t.Error("accepted a stale place choice", err)
+	}
+	view, err = h.SavedRuns()
+	if err != nil || len(view) != 1 || next == shown || view[0].Decision != next {
+		t.Fatal("missing updated decision", err)
 	}
 	saved, err := h.load(k.ID)
 	if err != nil || saved.Task.Reference != "selection" || saved.Owner != k.Owner || saved.Scope.Revision != 4 {
@@ -396,7 +409,10 @@ func TestEntryChoice(t *testing.T) {
 		if _, err := h.checkedTree(t.Context(), &k, "target", "combined", true); err == nil {
 			t.Fatal("joined without a click")
 		}
-		if err := h.AnswerJoin(k.ID, connect); err != nil {
+		if err := h.AnswerJoin(k.ID, "", connect); !errors.Is(err, staleDecision) {
+			t.Fatal(err)
+		}
+		if err := h.AnswerJoin(k.ID, runs[0].Decision, connect); err != nil {
 			t.Fatal(err)
 		}
 		saved, err := h.load(k.ID)
@@ -584,7 +600,14 @@ func TestConnectBeforeDelivery(t *testing.T) {
 	if _, err := h.Accept(t.Context(), k.ID); err == nil || !strings.Contains(err.Error(), "changed after review") {
 		t.Fatal(err)
 	}
-	if err := h.UndoJoin(k.ID); err != nil {
+	if err := h.UndoJoin(k.ID, view[0].Decision); !errors.Is(err, staleDecision) {
+		t.Fatal("old click undid the new connection", err)
+	}
+	current, err := h.SavedRuns()
+	if err != nil || len(current) != 1 || !current[0].CanUndoJoin {
+		t.Fatal(current, err)
+	}
+	if err := h.UndoJoin(k.ID, current[0].Decision); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.setJoin(saved, saved.JoinJob, "late"); !errors.Is(err, staleDecision) {
@@ -601,7 +624,7 @@ func TestConnectBeforeDelivery(t *testing.T) {
 	if last := click(view[0].Decision); last.Kind != Failed || last.Text == staleDecision.Error() {
 		t.Fatal(last)
 	}
-	if err := h.AnswerJoin(k.ID, false); err != nil {
+	if err := h.AnswerJoin(k.ID, view[0].Decision, false); err != nil {
 		t.Fatal(err)
 	}
 	separate, err := h.load(k.ID)
@@ -629,10 +652,64 @@ func TestConnectAfterReplacement(t *testing.T) {
 	if err := h.save(kept{Run: replacement}); err != nil {
 		t.Fatal(err)
 	}
+	if err := h.AnswerJoin(original.ID, view[0].Decision, false); !errors.Is(err, staleDecision) {
+		t.Errorf("keep separate after replacement: %v", err)
+	}
 	var last Event
 	for last = range h.JoinTreeAt(t.Context(), original.ID, view[0].Decision) {
 	}
 	if last.Kind != Failed || last.Text != staleDecision.Error() {
 		t.Fatal(last)
+	}
+}
+
+func TestRefusalKeepsDecision(t *testing.T) {
+	h := connected(shop(t))
+	defer h.Close()
+	k := kept{Run: Run{ID: "pay", Branch: "work", State: RunFinished}}
+	if err := h.save(k); err != nil {
+		t.Fatal(err)
+	}
+	shown, err := h.SavedRuns()
+	if err != nil || len(shown) != 1 {
+		t.Fatal(shown, err)
+	}
+	k.Refused, k.InTheWay = true, []string{"orders.go"}
+	if err := h.save(k); err != nil {
+		t.Fatal(err)
+	}
+	after, err := h.SavedRuns()
+	if err != nil || len(after) != 1 || after[0].Decision != shown[0].Decision || len(after[0].InTheWay) != 1 {
+		t.Fatal("refusal invalidated the displayed choice or lost the file list", err)
+	}
+}
+
+func TestReviewDuringPlaceLookup(t *testing.T) {
+	n := shop(t)
+	h := New()
+	k := kept{Run: Run{ID: "pay", Task: Task{Head: "orders", Reference: "old"}, Branch: "work", State: RunFinished}, Scope: TreeHead{Head: "orders", Folder: "src/orders", Reference: "old"}}
+	resolve := n.Resolve
+	n.Resolve = func(ctx context.Context, task Task) (TreeHead, error) {
+		k.ReviewID = "new-review"
+		if err := h.save(k); err != nil {
+			t.Fatal(err)
+		}
+		return resolve(ctx, task)
+	}
+	h.Connect(n)
+	defer h.Close()
+	if err := h.save(k); err != nil {
+		t.Fatal(err)
+	}
+	view, err := h.SavedRuns()
+	if err != nil || len(view) != 1 {
+		t.Fatal(view, err)
+	}
+	if next, err := h.ChoosePlace(t.Context(), k.ID, view[0].Decision, "selection"); !errors.Is(err, staleDecision) || next != "" {
+		t.Fatal("place changed despite intervening review", err)
+	}
+	view, err = h.SavedRuns()
+	if err != nil || len(view) != 1 || view[0].Task.Reference != "old" {
+		t.Fatal(view, err)
 	}
 }

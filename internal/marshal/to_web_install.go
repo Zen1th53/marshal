@@ -45,7 +45,7 @@ func (r *root) installOfWeb() web.InstallNeeds {
 			}), nil
 		},
 		InstallUpdate: func(ctx context.Context, version string) <-chan web.UpdateLine {
-			return relay(r.install.InstallUpdate(ctx, version), func(p install.Progress) web.UpdateLine { return web.UpdateLine(p) })
+			return relay(r.update(ctx, version), func(p install.Progress) web.UpdateLine { return web.UpdateLine(p) })
 		},
 		PrepareReportWith: func(words, contact string) (web.Report, error) {
 			b, err := r.install.PrepareReportWithContact(words, contact)

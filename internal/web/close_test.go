@@ -139,3 +139,62 @@ func TestClosingPages(t *testing.T) {
 	w.Close()
 	p.until("shutdown", func(f frame) bool { return f.Closing })
 }
+
+func TestRemovedInAnotherWindow(t *testing.T) {
+	w, p := open(t, newOutside())
+	b := newBrowser(t)
+	feed := b.whole(p)
+	w.Removed()
+	w.Closing()
+	feed()
+	b.run(`timers()`)
+	b.says(`document.querySelector("#console-offline").textContent`, "Marshal was removed.")
+	b.says(`document.querySelector("#console-retry-now").hidden`, "true")
+	p.shows("removed", true)
+}
+
+func TestOrdersDuringRemoval(t *testing.T) {
+	n := newOutside().needs()
+	var closed atomic.Bool
+	var window kept[*web.Window]
+	n.Close = func() {
+		if window.get().Removing() {
+			t.Error("removal started inside an active order")
+		}
+		closed.Store(true)
+	}
+	n.Install.Uninstall = func() error {
+		if !window.get().Removing() {
+			t.Error("the removal request blocked itself")
+		} else {
+			window.get().Removed()
+		}
+		return nil
+	}
+	w, p := openWith(t, n)
+	window.set(w)
+	b, draw := drawn(t, p)
+	if !w.Removing() || w.Removing() {
+		t.Fatal("only one removal may start")
+	}
+	draw()
+	const why = "Marshal is being removed."
+	b.says(`document.querySelector("#console-offline").textContent`, why)
+	for _, path := range []string{"/api/act", "/api/conversation", "/api/conversation/provider", "/api/conversation/file", "/api/copies", "/api/link"} {
+		p.says(p.json("POST", path, fields{"action": "send", "text": "Begin", "request": "one"}), "refused", why)
+	}
+	p.says(p.do("window", "close", nil), "refused", why)
+	if closed.Load() {
+		t.Fatal("close reached the owner during removal")
+	}
+	w.RemovalFailed()
+	draw()
+	b.says(`document.querySelector("#console-offline").hidden`, "true")
+	p.says(p.do("window", "close", nil), "done")
+	if !closed.Load() {
+		t.Fatal("orders did not resume")
+	}
+	p.says(p.do("install", "uninstall", fields{"confirmed": true}), "done")
+	p.shows("removed", true)
+	p.says(p.do("window", "close", nil), "refused")
+}

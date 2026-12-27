@@ -13,6 +13,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/terminal"
 )
 
 // What two branches do together, seen from the windows. Only the engines are played.
@@ -206,11 +207,11 @@ func TestMarshalIsRemoved(t *testing.T) {
 			if traces() != 1 {
 				t.Fatalf("%d records of a crash", traces())
 			}
-			r.underWay.Add(1)
+			_ = r.gate.enter()
 			if why := remove(true); why == "" || asked.Load() != 0 {
 				t.Fatalf("removed under running work: %q", why)
 			}
-			r.underWay.Add(-1)
+			r.gate.leave()
 
 			beside, err := r.project.Open(t.TempDir())
 			if err != nil {
@@ -233,7 +234,7 @@ func TestMarshalIsRemoved(t *testing.T) {
 			if why := remove(true); why != "" {
 				t.Fatal(why)
 			}
-			p.until("that Marshal is closed", rawHas(`"closing":true`))
+			p.until("that Marshal is closed", rawHas(`"closing":true`, `"removed":true`))
 			select {
 			case <-r.life.Done():
 			case <-time.After(10 * time.Second):
@@ -247,4 +248,170 @@ func TestMarshalIsRemoved(t *testing.T) {
 			}
 		})
 	}
+}
+
+// While Marshal is being removed neither window takes an order, however it is given, and both say
+// so. When the removal fails, the same orders are taken.
+func TestNoOrderDuringARemoval(t *testing.T) {
+	for _, from := range []string{"page", "terminal"} {
+		t.Run(from, func(t *testing.T) {
+			starts := living(t, t.TempDir(), t.TempDir())
+			r := next(t, starts)
+			begun, result := make(chan struct{}), make(chan error)
+			r.remove = func() error { begun <- struct{}{}; return <-result }
+			p, f := startPage(t, r)
+			p.say(f, "Before it")
+			f = p.until("the reply", complete)
+			soonTrue(t, "that nothing runs", func() bool { return !r.atWork() })
+			c, err := r.conversation.Conversations()
+			if err != nil || len(c) != 1 {
+				t.Fatalf("%+v %v", c, err)
+			}
+			id, window := c[0].ID, r.needsOfTerminal(nil)
+			signals := window.Changed(t.Context())
+			removed := make(chan string, 1)
+			remove := func() {
+				if from == "page" {
+					got := p.ask("/api/do", map[string]any{"section": "install", "action": "uninstall", "confirmed": true})
+					removed <- fmt.Sprint(got["status"])
+				} else if err := window.Install.Uninstall(); err != nil {
+					removed <- "refused"
+				} else {
+					removed <- "done"
+				}
+			}
+			send := func(text string) (last terminal.Event) {
+				for last = range window.Send(t.Context(), terminal.Message{Conversation: id, Text: text}) {
+				}
+				return last
+			}
+			const why = "Marshal is being removed."
+			go remove()
+			next(t, begun)
+			next(t, signals)
+			if !window.Removing() {
+				t.Fatal("the terminal is not told")
+			}
+			p.until("that the page says it", rawHas(`"removing":"`+why+`"`))
+			if got := p.ask("/api/act", map[string]any{"action": "say", "text": "Meanwhile", "card": f.Act.Card, "token": f.Act.Tokens["say"]}); got["status"] != "refused" || got["text"] != why {
+				t.Errorf("the page took a message: %v", got)
+			}
+			if got := p.ask("/api/do", map[string]any{"section": "work", "action": "plan", "text": "Meanwhile"}); got["status"] != "refused" || got["text"] != why {
+				t.Errorf("the page took work: %v", got)
+			}
+			if last := send("Meanwhile"); last.Kind != terminal.Failed || !strings.HasPrefix(last.Text, why) {
+				t.Errorf("the terminal took a message: %+v", last)
+			}
+			for what, err := range map[string]error{
+				"a waiting message": window.Queue.Add(t.Context(), terminal.Message{Conversation: id, Text: "Meanwhile"}),
+				"Send now":          window.Queue.SendNow(t.Context(), id, "any"),
+				"Go on":             window.Queue.GoOn(t.Context(), id),
+				"Send again":        window.SendAgain(t.Context(), id, "any"),
+				"another removal":   window.Install.Uninstall(),
+				"another folder":    window.Install.OpenFolder(t.Context(), t.TempDir()),
+				"another branch":    window.Work.Bring(t.Context(), "any"),
+				"a new tree":        window.Tree.Start(t.Context()),
+				"a new branch":      window.Tree.Grow(t.Context(), "orders", "Take orders"),
+			} {
+				if err == nil || !strings.HasPrefix(err.Error(), why) {
+					t.Errorf("%s: %v", what, err)
+				}
+			}
+			var last terminal.Event
+			for last = range window.Work.Plan(t.Context(), "Meanwhile", nil, terminal.Choice{}) {
+			}
+			if last.Kind != terminal.Failed || !strings.HasPrefix(last.Text, why) {
+				t.Errorf("the terminal took work: %+v", last)
+			}
+			for line := range window.Install.InstallUpdate(t.Context(), "v9.9.9") { // it would bring the program back
+				if !line.Failed || !strings.HasPrefix(line.Line, why) {
+					t.Errorf("an update: %+v", line)
+				}
+			}
+			if now, err := r.conversation.Open(id); err != nil || len(now.Turns) != 1 || now.Summary.Waiting != 0 {
+				t.Errorf("something was kept of it: %+v %v", now, err)
+			}
+
+			result <- errors.New("Marshal could not remove the installed program.")
+			if got := next(t, removed); got != "refused" {
+				t.Fatalf("it says %q", got)
+			}
+			next(t, signals)
+			if window.Removing() {
+				t.Fatal("the terminal still waits for a removal")
+			}
+			p.until("the page without it", func(f frame) bool { return !rawHas(`"removing":`)(f) })
+			if last := send("After it"); last.Kind != terminal.Finished {
+				t.Fatalf("the terminal: %+v", last)
+			}
+			f = p.until("a page that takes messages", func(f frame) bool { return f.Act.Tokens["say"] != "" && strings.Contains(f.raw, `"run":"ready"`) })
+			p.say(f, "And on the page")
+			soonTrue(t, "its reply", func() bool {
+				now, _ := r.conversation.Open(id)
+				return len(now.Turns) == 3 && now.Turns[2].State == conversation.TurnFinished && !r.atWork()
+			})
+
+			go remove()
+			next(t, begun)
+			result <- nil
+			if got := next(t, removed); got != "done" {
+				t.Fatalf("it says %q", got)
+			}
+			p.until("why the page ends", rawHas(`"closing":true`, `"removed":true`))
+			if last := send("Too late"); last.Kind != terminal.Failed {
+				t.Fatalf("taken after the removal: %+v", last)
+			}
+		})
+	}
+}
+
+// A reply that began by itself, because its message had waited, holds the removal back too,
+// from its first moment on.
+func TestWaitingMessageHoldsTheRemovalBack(t *testing.T) {
+	r, _ := beginDuo(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	r.remove = func() error { return errors.New("removed under a reply") }
+	p, f := startPage(t, r)
+	p.say(f, "Begin")
+	p.until("the reply", complete)
+	c, _ := r.conversation.Conversations()
+	window := r.needsOfTerminal(nil)
+	for range 20 {
+		soonTrue(t, "that nothing runs", func() bool { return !r.atWork() && !r.replies() })
+		if err := window.Queue.Add(t.Context(), terminal.Message{Conversation: c[0].ID, Text: "Now wait"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := window.Install.Uninstall(); err != errStillRuns {
+			t.Fatalf("it says %v", err)
+		}
+		soonTrue(t, "its Stop", func() bool {
+			now, err := r.conversation.Open(c[0].ID)
+			return err == nil && window.StopReply(t.Context(), c[0].ID, now.Turns[len(now.Turns)-1].ID) == nil
+		})
+	}
+}
+
+// A program with another name was not put there by the installer. Both windows say so in one
+// sentence, nothing is removed, and Marshal goes on. This is the real remover: the program of the
+// tests has such a name.
+func TestOtherProgramIsNotRemoved(t *testing.T) {
+	program, err := os.Executable()
+	if err != nil || filepath.Base(program) == "marshal" {
+		t.Skip("only for a program with another name")
+	}
+	r, _ := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	p, _ := startPage(t, r)
+	const why = "Marshal did not install this program file. Delete it by hand."
+	if got := p.ask("/api/do", map[string]any{"section": "install", "action": "uninstall", "confirmed": true}); got["status"] != "refused" || got["text"] != why {
+		t.Errorf("the page says %v", got)
+	}
+	if err := r.needsOfTerminal(nil).Install.Uninstall(); err == nil || err.Error() != why {
+		t.Errorf("the terminal says %v", err)
+	}
+	if _, err := os.Stat(program); err != nil {
+		t.Fatal(err)
+	}
+	p.say(p.shows("the page", func(f frame) bool { return f.Act.Tokens["say"] != "" }), "Still here")
+	p.until("the reply", complete)
 }

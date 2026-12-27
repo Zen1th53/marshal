@@ -230,6 +230,9 @@ func TestRemoveMarshal(t *testing.T) {
 	b.run(`removeApp(); press(settingsPane, "Yes, remove Marshal")`)
 	draw()
 	b.says("settingsPane.textContent", "Marshal was removed.")
+	b.run(`if (deliver) cut(); timers()`)
+	b.says(`document.querySelector("#console-offline").textContent`, "Marshal was removed.")
+	b.says(`document.querySelector("#console-retry-now").hidden`, "true")
 	p.says(p.do("install", "uninstall", fields{"confirmed": true}), "refused")
 	if attempts.get() != 2 {
 		t.Fatal(attempts.get())

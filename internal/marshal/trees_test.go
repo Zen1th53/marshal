@@ -183,6 +183,16 @@ func (w *wood) run(what, title string, ok func(web.Run) bool) (found web.Run) {
 	return found
 }
 
+// later is run for what comes after a finished state that still shows the old thing.
+func (w *wood) later(what, title string, ok func(web.Run) bool) (found web.Run) {
+	w.Helper()
+	soonTrue(w.T, what, func() bool {
+		found = w.run("the work", title, func(web.Run) bool { return true })
+		return ok(found)
+	})
+	return found
+}
+
 func finished(k web.Run) bool { return k.State == web.RunFinished }
 
 func (w *wood) accept(k web.Run) (refused string) {
@@ -223,10 +233,12 @@ func TestNewProjectBeginsAsATree(t *testing.T) {
 
 	// The plan is changed by the next message, and waits over a restart.
 	w.click(s, "change", nil)
-	w.tree("the plan is away", func(s web.TreeState) bool { return s.Plan == nil })
+	if w.r.lookAtTree(nil); w.r.treeNow().Plan == nil {
+		t.Fatal("the user cannot read what is to be changed")
+	}
 	w.say("Make it small")
-	s = w.tree("the plan again", func(s web.TreeState) bool { return s.Plan != nil })
 	w.p.shows("the end of the second reply", ended(2))
+	s = w.tree("the plan again", func(s web.TreeState) bool { return s.Plan != nil })
 	old := s.Version
 	w.restart()
 	s = w.tree("the plan after a restart", func(s web.TreeState) bool { return s.Plan != nil })
@@ -606,6 +618,53 @@ func TestChosenPlaceChanged(t *testing.T) {
 	w.tree("the warning is away", func(s web.TreeState) bool { return !s.Stale && s.Failure == "" })
 	if why := w.accept(k); why != "" || !w.has("screens/greeting.js") {
 		t.Fatalf("not merged: %s", why)
+	}
+}
+
+// A review ends between the refusal and the choice of the place: the choice is not taken for a
+// version that the user has not seen, and the next one is. Both windows have that way.
+func TestPlaceIsChosenUnderAReview(t *testing.T) {
+	for _, from := range []string{"page", "terminal"} {
+		t.Run(from, func(t *testing.T) {
+			w := keptAsTree(t)
+			order := w.at("screens")
+			order["action"], order["words"] = "order", "Add a greeting"
+			w.p.post("/api/do", order)
+			old := w.run("the work", "greeting", finished)
+			w.write("screens/shop.js", "import '../lists/goods.js'\nexport const mine = 1\n")
+			w.commit()
+			if why := w.accept(old); why != "This place changed. Choose it again." {
+				t.Fatalf("%q", why)
+			}
+			k := w.reviewed(old)
+			choose := func() (refused string) {
+				if from == "terminal" {
+					if err := w.r.needsOfTerminal(nil).Tree.ChoosePlace(t.Context(), k.ID, "screens"); err != nil {
+						return err.Error()
+					}
+					return ""
+				}
+				point := w.at("screens")
+				point["action"], point["words"] = "point", ""
+				w.p.post("/api/do", point)
+				if w.r.runNamed(k.ID).Decision == k.Decision {
+					return w.r.before.said()
+				}
+				return ""
+			}
+			if why := choose(); !strings.Contains(why, errStaleChoice) {
+				t.Fatalf("the first choice: %q", why)
+			}
+			if why := choose(); why != "" {
+				t.Fatalf("the second choice: %q", why)
+			}
+			if why := w.accept(old); why != errStaleChoice || w.has("screens/greeting.js") {
+				t.Fatalf("an Accept from before the review: %q", why)
+			}
+			if why := w.accept(k); why != "" || !w.has("screens/greeting.js") {
+				t.Fatalf("not merged: %q", why)
+			}
+		})
 	}
 }
 

@@ -241,7 +241,9 @@ func (r *root) reviewOwn(ctx context.Context, id string, c work.EngineChoice, mo
 		close(out)
 		return out
 	}
-	return noted(r, "review", "Review", "Review of “"+s.Title+"”", r.work.ReviewChanges(ctx, s, c, mode), endOfWork)
+	return r.job("review", "Review", "Review of “"+s.Title+"”", func() <-chan work.Event {
+		return r.work.ReviewChanges(ctx, s, c, mode)
+	})
 }
 
 func toWorkRecord(p project.Record) work.Record {

@@ -42,10 +42,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			}
 			return relayUntil(ctx, r.eachEnd(ctx, events, false), r.withPlan(toTerminalEvent)), true
 		},
-		StopReply: func(_ context.Context, id string) error {
-			r.conversation.Stop(id)
-			return nil
-		},
+		StopReply: func(_ context.Context, id, turn string) error { return r.stopReply(id, turn, "") },
 		AnswerIn: func(_ context.Context, conversation, question, choice string) error {
 			return r.conversation.Answer(conversation, question, choice)
 		},
@@ -75,9 +72,9 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				return r.conversation.RemoveWaiting(conversation, id)
 			},
 			SendNow: func(_ context.Context, conversation, id string) error {
-				return r.conversation.SendNow(conversation, id)
+				return r.sendNow(conversation, id)
 			},
-			GoOn: func(_ context.Context, conversation string) error { return r.conversation.GoOn(conversation) },
+			GoOn: func(_ context.Context, conversation string) error { return r.goOn(conversation) },
 		},
 		Two: terminal.Two{
 			Choose: func(_ context.Context, id string, lead, second terminal.Choice) error {
@@ -87,13 +84,11 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				other := fromTerminalVoice(second)
 				return r.keepVoices(id, fromTerminalVoice(lead), &other)
 			},
-			Stop: func(_ context.Context, id string, second bool) error {
-				who := conversation.SeatLead
+			Stop: func(_ context.Context, id, turn string, second bool) error {
 				if second {
-					who = conversation.SeatSecond
+					return r.stopReply(id, turn, conversation.SeatSecond)
 				}
-				r.conversation.StopOne(id, who)
-				return nil
+				return r.stopReply(id, turn, conversation.SeatLead)
 			},
 		},
 		SendAgain: func(_ context.Context, conversation, turn string) error {
@@ -141,6 +136,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 			})
 		},
 		Busy:         r.atWork,
+		Removing:     r.gate.closed,
 		PutAway:      func(_ context.Context, id string) { r.before.putAway(id, true) },
 		Limits:       func(ctx context.Context) string { return limitWords(r.limitsNow(ctx)) },
 		LimitList:    r.limitsOfTerminal,

@@ -36,7 +36,7 @@ Each model is told what the other model said since its last reply, so they stay 
 
 While both are writing, their replies stand side by side: the lead on the left, the second on the right. When both are done, they fold into one column, the lead first. In a narrow window they stand one below the other from the start.
 
-While both are replying, each reply has its own **Stop** button so you can stop one while the other finishes, or stop both with **■** on the Web or **Stop** in the terminal.
+While both are replying, each reply has its own **Stop** button so you can stop one while the other finishes, or stop both with **■** on the Web or **Stop** in the terminal. A Stop counts only for the reply it was shown with, never for the next one.
 
 ## Acting on advice and swapping roles
 

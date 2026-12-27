@@ -106,7 +106,7 @@ func (w *window) letGo() {
 
 // enqueue lets a message wait.
 func (w *window) enqueue(m Message) {
-	if w.needs.Queue.Add == nil || m.Conversation == "" {
+	if w.needs.Queue.Add == nil || m.Conversation == "" || w.removalPending() {
 		w.queue.Add(m.Conversation, m)
 		w.screen.Follow()
 		return
@@ -279,7 +279,7 @@ func (w *window) changeQueued(q Queued) {
 
 // sendQueued sends one that this window keeps.
 func (w *window) sendQueued(id string) {
-	if w.main.turn != nil || w.busy {
+	if w.main.turn != nil || w.busy || w.removalPending() {
 		return
 	}
 	if i, ok := w.queue.Take(id); ok {

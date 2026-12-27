@@ -52,6 +52,26 @@ func (r *root) needsOfInstall() install.Needs {
 	return needs
 }
 
+// update puts a newer version in place. It is something that runs, and does not begin while
+// Marshal is being removed: it would bring the program back.
+func (r *root) update(ctx context.Context, version string) <-chan install.Progress {
+	out := make(chan install.Progress, 1)
+	if err := r.gate.enter(); err != nil {
+		out <- install.Progress{Line: err.Error(), Failed: true}
+		close(out)
+		return out
+	}
+	in := r.install.InstallUpdate(ctx, version)
+	go func() {
+		defer close(out)
+		defer r.gate.leave()
+		for p := range in {
+			out <- p
+		}
+	}()
+	return out
+}
+
 // firstUse are the checks of the first use. To an engine that is switched off nobody has to
 // sign in.
 func (r *root) firstUse(ctx context.Context) []install.Check {

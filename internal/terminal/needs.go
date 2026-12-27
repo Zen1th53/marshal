@@ -11,8 +11,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/terminal/answers"
 )
 
-// Needs is everything the window needs from outside. All of it is called away
-// from the painting, so it may take its time. What may be nil says so. An error
+// Needs is everything the window needs from outside. Except for Removing, calls
+// run away from painting and may take their time. What may be nil says so. An error
 // is normally given in the window’s own words. Work, Install and Tree can
 // supply plain failures for display.
 type Needs struct {
@@ -20,6 +20,10 @@ type Needs struct {
 	// Busy reports work in either window, including reading or drawing the map.
 	// Without it Quit counts only the replies and jobs it knows about.
 	Busy func() bool
+	// Removing is a nonblocking check on the window goroutine. Set it before
+	// checking for work, clear it on refusal and signal Changed on both edges.
+	// It may be nil when removal is unavailable.
+	Removing func() bool
 
 	// Send gives a message to the conversation that it names and returns the reply
 	// as a stream: any events, then exactly one Finished or Failed, then the
@@ -40,10 +44,10 @@ type Needs struct {
 	// runs any more. The end of ctx ends only the following. Without it a turn
 	// that runs elsewhere is named, but not shown.
 	Follow func(ctx context.Context, conversation string) (<-chan Event, bool)
-	// StopReply stops the running turn of a conversation. For a turn that this
-	// window sent itself the context of Send ends right after it; one that it only
-	// follows has no Stop here without it.
-	StopReply func(ctx context.Context, conversation string) error
+	// StopReply stops only the named turn and returns an error if it ended.
+	// For a local turn the context of Send ends right after it. A followed
+	// turn has no Stop without both this callback and a turn ID.
+	StopReply func(ctx context.Context, conversation, turn string) error
 
 	// News tells what goes on in the conversations, whichever window began it:
 	// first one ReplyBegan (or ReplyAsks) for each reply that is coming now, then
@@ -184,9 +188,9 @@ type Two struct {
 	// is also called while a reply is coming. A conversation that has no ID yet is not
 	// told: its first Message says it. Without Choose there is nothing to choose.
 	Choose func(ctx context.Context, conversation string, lead, second Choice) error
-	// Stop stops one of the two replies that are coming, and the other one goes on. The
+	// Stop stops one reply of the named turn, returning an error if it ended. The
 	// stopped one ends with Finished and Stopped. It may be nil: then only both can be stopped.
-	Stop func(ctx context.Context, conversation string, second bool) error
+	Stop func(ctx context.Context, conversation, turn string, second bool) error
 }
 
 // Who says which of two models are to answer a message.
@@ -411,7 +415,7 @@ type Event struct {
 	Change       string        // of an activity: what it changed in files, in lines that begin with "- ", "+ " or two spaces; or ""
 	Took         time.Duration // of an activity that has ended, and with Quiet; 0 is not known
 	Steps        []ToDoStep
-	Turn         string // the reply it belongs to, for SendAgain, Leave and CopyConversation; "" when not known
+	Turn         string // the reply it belongs to, including for Stop; "" when not known
 	QuestionID   string
 	Withdrawn    bool   // Question with this ID is no longer open
 	StartID      string // choice that starts the job, with the proposed settings below
@@ -511,7 +515,7 @@ type Past struct {
 	// far the engine came, and the user has not decided about it yet. Stopped does not
 	// count then.
 	CutOff bool
-	// Turn names the message and its reply for SendAgain, Leave and CopyConversation. It
+	// Turn names the message and its reply for Stop, SendAgain, Leave and CopyConversation. It
 	// stands on both, or is "" when that cannot be done with them.
 	Turn string
 	// Steps, on a reply: the engine's own list of what there was to do, as it was told last.

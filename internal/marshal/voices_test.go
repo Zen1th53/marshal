@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/web"
 )
 
 // Two models in one conversation, seen from the Web page and the terminal, and what the
@@ -431,6 +432,74 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 	}
 }
 
+// Stop names the reply that the window showed. One that comes late, for one of two models or for
+// both, leaves the next reply alone, in both windows.
+func TestOldStopLeavesTheNextReplyAlone(t *testing.T) {
+	r, _ := beginDuo(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	p, f := startPage(t, r)
+	f = p.addSecond(f)
+	window, page := r.needsOfTerminal(nil), r.needsOfWeb().Conversation
+	var id string
+	at := func(turns int) conversation.Turn {
+		p.until("both at work", func(f frame) bool {
+			all := drawn(f).Thread.Turns
+			return len(all) == turns && all[turns-1].text() != "" && all[turns-1].Second != nil && all[turns-1].Second.text() != ""
+		})
+		all, err := r.conversation.Conversations()
+		if err != nil || len(all) != 1 {
+			t.Fatalf("%+v %v", all, err)
+		}
+		id = all[0].ID
+		c, err := r.conversation.Open(id)
+		if err != nil || len(c.Turns) != turns {
+			t.Fatalf("%+v %v", c.Turns, err)
+		}
+		return c.Turns[turns-1]
+	}
+	p.say(f, "wait")
+	first := at(1)
+	if err := window.Two.Stop(t.Context(), id, first.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	p.until("the end of the second", func(f frame) bool {
+		all := drawn(f).Thread.Turns
+		return all[0].Second.State == "interrupted" && all[0].State == "streaming"
+	})
+	if err := window.StopReply(t.Context(), id, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	f, _ = p.both("the end of both", 1)
+	r.reallyOver(t, 1)
+	p.say(f, "wait")
+	second := at(2)
+	for what, err := range map[string]error{
+		"the whole reply in the terminal": window.StopReply(t.Context(), id, first.ID),
+		"the lead in the terminal":        window.Two.Stop(t.Context(), id, first.ID, false),
+		"the second in the terminal":      window.Two.Stop(t.Context(), id, first.ID, true),
+		"the whole reply on the page":     page.StopTurn(id, first.ID),
+		"the lead on the page":            page.Two.StopTurn(id, first.ID, web.OnlyLead),
+		"the second on the page":          page.Two.StopTurn(id, first.ID, web.OnlySecond),
+	} {
+		if err == nil || err.Error() != "The reply has already ended." {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if c, _ := r.conversation.Open(id); c.Turns[1].State != conversation.TurnRunning || c.Turns[1].SecondReply == nil || c.Turns[1].SecondReply.State != conversation.TurnRunning {
+		t.Fatalf("an old Stop met the next reply: %+v", c.Turns[1])
+	}
+	// The page's own button names the turn of now.
+	p.press(p.last, map[string]any{"action": "stop", "value": "lead"})
+	p.until("the end of the lead", func(f frame) bool {
+		all := drawn(f).Thread.Turns
+		return all[1].State == "interrupted" && all[1].Second.State == "streaming"
+	})
+	if err := window.StopReply(t.Context(), id, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	p.both("the end", 2)
+}
+
 func TestTwoModelsOverARestart(t *testing.T) {
 	folder, state := t.TempDir(), t.TempDir()
 	r, d := beginDuo(t, folder, state)
@@ -504,7 +573,7 @@ func TestTwoModelsInTheTerminal(t *testing.T) {
 	for e := range followed {
 		if e.Kind == terminal.TextPiece {
 			if texts[e.Second] = true; len(texts) == 2 {
-				if err := window.StopReply(t.Context(), id); err != nil {
+				if err := window.StopReply(t.Context(), id, e.Turn); err != nil {
 					t.Fatal(err)
 				}
 			}
