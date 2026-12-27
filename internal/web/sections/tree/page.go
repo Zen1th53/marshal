@@ -29,6 +29,7 @@ type State struct {
 	Offer                   Offer
 	Progress, Failure       string
 	Running, Stale, CanGrow bool
+	CanPlan                 bool   // the current conversation has an order for a first tree
 	StaleRun                string // run whose place must be chosen again
 	Question                *Question
 	Study                   *Study
@@ -169,6 +170,8 @@ func (s State) offers(a Action) bool {
 		return false
 	}
 	switch a.Kind {
+	case "plan":
+		return s.CanPlan && s.Plan == nil && s.Suggestion == nil && s.Question == nil
 	case "study":
 		return s.Offer.Study != "" || s.Study != nil
 	case "later":

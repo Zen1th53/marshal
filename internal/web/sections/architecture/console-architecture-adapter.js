@@ -19,6 +19,8 @@ const lookups = ["find", "uses", "search", "related", "overview", "lines"];
 //   chat()}, which opens the conversation
 export function mountConsoleArchitecture(slot, component, controller) {
   const page = slot.ownerDocument;
+  const breaks = page.createElement("div");
+  breaks.className = "tree-breaks";
   const notice = page.createElement("p");
   notice.setAttribute("role", "status");
   notice.hidden = true;
@@ -105,7 +107,7 @@ export function mountConsoleArchitecture(slot, component, controller) {
     map = component.architecture(root, actions());
     const tree = page.createElement("div");
     tree.className = "tree-slot";
-    slot.replaceChildren(tree, root, notice);
+    slot.replaceChildren(tree, breaks, root, notice);
     renderKey = null;
   }
 
@@ -154,6 +156,9 @@ export function mountConsoleArchitecture(slot, component, controller) {
 
   function render() {
     if (!visible || !frame) return;
+    const accepted = past?.snapshot ? [] : (frame.places?.work?.runs || []).filter(r => r.state === "accepted" && r.breaks?.length);
+    const report = accepted.map(r => "Accepted tree break in “" + r.title + "”\n" + r.breaks.join("\n")).join("\n");
+    if (breaks.textContent !== report) breaks.textContent = report;
     const job = state.drawing || null, running = job?.state === "running";
     const now = !state.ready ? "missing" : running ? "drawing" : offline && !snapshot ? "offline" : phase || (state.state === "loading" ? "loading" : state.state === "failed" ? "failed" : "");
     const named = who => who?.engine ? [engineName(who.engine), modelName(who.model), levelName(who.effort)].filter(Boolean).join(" · ") : "";

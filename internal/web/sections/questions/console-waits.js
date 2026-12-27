@@ -70,7 +70,8 @@ function result(words, w) {
     if (tree.Unclear && !tree.Refused) words.append(make("b", "", "Not checked"));
     if (first) words.append(make("span", "cw-body", first));
     const more = make("div");
-    const rest = (tree.Findings || []).filter(f => f.Text !== first || f.Existing);
+    for (const line of run.breaks || []) if (line !== first) words.append(make("p", "cw-body", line));
+    const rest = (tree.Findings || []).filter(f => f.Existing || f.Text !== first && (!tree.Refused || f.Unknown));
     for (const [title, findings] of [
       ["", rest.filter(f => !f.Existing && !f.Unknown)],
       [tree.Unclear && !tree.Refused ? "" : "Not checked", rest.filter(f => !f.Existing && f.Unknown)],
@@ -96,7 +97,12 @@ function result(words, w) {
   }
   if (run.refused && run.refused !== tree?.First) words.append(make("span", "", run.refused));
   if (run.conflict?.length) words.append(make("span", "", "Conflicts in " + run.conflict.join(", ")));
-  if (goes && tree?.Refused) add("Let the worker repair it", "goon", {treeRepair: true});
+  const broken = tree?.Refused && run.yours && !run.joining && !run.cut && !run.held;
+  if (broken && can.fixtree) {
+    const note = make("input", "tree-note-input", null, {placeholder: "Optional note for the worker", "aria-label": "Optional note for the worker"});
+    words.append(note);
+    add("Fix again", "fixtree", {get text() { return note.value; }});
+  }
   if (goes && (run.conflict?.length || /conflict marks/.test(run.refused))) add("Let a worker repair it", "goon", {repair: true});
   if (run.reviewWhy) words.append(make("span", "", "Review incomplete. " + run.reviewWhy));
   if (run.reviewed) {
@@ -105,6 +111,10 @@ function result(words, w) {
     if (goes && run.findings) add("Send back with findings", "goon", {findings: true});
   }
   const finished = run.state === "finished";
+  if (!broken && !run.cut && !run.held && run.state === "failed") {
+    if (goes) add("Go on", "goon");
+    if (can.build) add("Build it anew", "again");
+  }
   if (run.cut || run.held) {
     if (w.waiting && can.goonafter) add("Go on after the limit resets", "goonafter");
     if (goes && !w.waiting && !(run.cut && !run.branch)) add("Go on", "goon");
@@ -114,18 +124,18 @@ function result(words, w) {
     }
     if (can.build) add("Build it anew", "again");
   }
-  if (can.accept && !run.joining && !tree?.Refused && (!run.join || run.canUndoJoin) && !run.empty && (finished || run.branch)) {
+  if (can.accept && !run.joining && (!tree?.Refused || broken) && (!run.join || run.canUndoJoin) && !run.empty && (broken || finished || run.branch)) {
     if (run.myFiles?.length) words.append(make("span", "", "Your uncommitted changes are in " + run.myFiles.join(", ")));
     if (run.inWay && run.myFiles?.length && can.settle) {
       add("Commit my changes, then accept", "settle", {on: false, files: run.myFiles});
       add("Put my changes aside, then accept", "settle", {on: true, files: run.myFiles});
     }
-    add(!finished ? "Accept what is there" : run.into ? "Accept into " + run.into : "Accept", "accept");
+    add(broken ? "Accept" : !finished ? "Accept what is there" : run.into ? "Accept into " + run.into : "Accept", "accept");
   }
   if (can.decline) add("Decline", "decline");
   if (can.review && !run.reviewing) add(run.reviewed ? "Review again" : "Review", "review");
   // What can be accepted as it stands is offered first, as in Tasks.
-  const accept = finished && !run.conflict?.length && !run.inWay ? actions.findIndex(a => a.action === "accept") : -1;
+  const accept = (broken || finished) && !run.conflict?.length && !run.inWay ? actions.findIndex(a => a.action === "accept") : -1;
   if (accept > 0) actions.unshift(...actions.splice(accept, 1));
   return actions;
 }
@@ -231,6 +241,20 @@ export function mountWaits(slot, open, choose) {
   // whether the card of a question does, and what time it is.
   return {update(next, page) {
     const work = page?.work;
+    const repairs = (work?.jobs || []).filter(j => j.fixing);
+    let lines = slot.querySelector(".tree-repairs");
+    if (!repairs.length) lines?.remove();
+    else {
+      if (!lines) {
+        lines = make("div", "tree-repairs");
+        slot.append(lines);
+      }
+      rows(lines, repairs, j => JSON.stringify([j.id, j.fixing]), j => {
+        const line = make("div", "tree-actions tree-note");
+        line.append(make("span", "", j.fixing), press("Stop", b => choose(b, {place: "tasks", id: j.id}, {action: "stop"}), "cv-act quiet"));
+        return line;
+      });
+    }
     if (!next?.length) all = shown = false;
     waits = (next || []).map(w => {
       if (w.place !== "tasks") return w;

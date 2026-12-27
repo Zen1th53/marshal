@@ -66,10 +66,10 @@ func (p *Page) Finished() []Item {
 	defer p.mu.Unlock()
 	var out []Item
 	for _, r := range p.runs {
-		pending := r.Tree != nil && (r.Tree.Refused || r.Tree.Unclear) || r.CanUndoJoin && p.needs.UndoJoin != nil || !r.CanUndoJoin && r.Join != "" && p.needs.JoinBranch != nil
+		pending := r.Tree != nil && (r.Tree.Refused || r.Tree.Unclear) || r.CanUndoJoin && p.needs.UndoJoin != nil || !r.CanUndoJoin && r.needsConnection() && p.needs.JoinBranch != nil
 		result := pending && (r.State == RunFailed || r.State == RunFinished) && !p.cut(r) && !p.held(r) && !p.goesOn(r) && r.Next == ""
 		if result || p.waitsForWord(r) && (p.needs.Accept != nil || p.needs.Decline != nil) {
-			out = append(out, Item{ID: r.ID, Run: r.ID, Kind: "build", Title: name(r.Task)})
+			out = append(out, Item{ID: r.ID, Run: r.ID, Kind: "build", State: r.State, Title: name(r.Task)})
 		}
 	}
 	return out
@@ -79,11 +79,11 @@ func (p *Page) Finished() []Item {
 // the user: it is built, it changed something, and no other run took its place. One
 // that was stopped, failed or was declined did not take it. It needs mu.
 func (p *Page) waitsForWord(r Run) bool {
-	if r.State != RunFinished || r.Empty || p.goesOn(r) {
+	if r.Empty || p.goesOn(r) || (r.State != RunFinished && (!r.treeChoice() || p.held(r) || p.cut(r))) {
 		return false
 	}
 	return r.Next == "" || slices.ContainsFunc(p.runs, func(next Run) bool {
-		return next.ID == r.Next && (next.State == RunStopped || next.State == RunFailed || next.State == RunDeclined)
+		return next.ID == r.Next && !next.treeChoice() && (next.State == RunStopped || next.State == RunFailed || next.State == RunDeclined)
 	})
 }
 
@@ -134,7 +134,7 @@ func (p *Page) replaced(r Run) string {
 
 // tried reports whether r did not finish and does not wait for the user. It needs mu.
 func (p *Page) tried(r Run) bool {
-	return (r.State == RunFailed || r.State == RunStopped) && !p.held(r) && !p.cut(r)
+	return !r.treeChoice() && (r.State == RunFailed || r.State == RunStopped) && !p.held(r) && !p.cut(r)
 }
 
 const (
@@ -213,4 +213,29 @@ func (p *Page) Ends() []Item {
 		}
 	}
 	return out
+}
+
+func (t TreeCheck) breaks() []string {
+	var lines []string
+	if t.First != "" {
+		lines = append(lines, t.First)
+	}
+	for _, f := range t.Findings {
+		if f.Text != "" && !f.Existing && !f.Unknown && f.Text != t.First {
+			lines = append(lines, f.Text)
+		}
+	}
+	return lines
+}
+
+func (r Run) treeChoice() bool {
+	return r.Tree != nil && r.Tree.Refused && !r.Joining && !r.Empty && (r.State == RunFailed || r.State == RunFinished) && r.Next == ""
+}
+
+func (r Run) needsConnection() bool {
+	switch strings.ToLower(strings.Trim(strings.TrimSpace(r.Join), ".!")) {
+	case "", "none", "none needed", "no connection needed":
+		return false
+	}
+	return true
 }

@@ -117,6 +117,7 @@ export function mountTree(slot, map, send, open, focus) {
         if (!state.Stale) buttons.append(press("Open the map", open, "quiet"));
       }
     }
+    if (!map && state.CanPlan && !plan && !branch && !q && !state.Running) action(row(), "Plan this as a tree", "plan");
     if (!map && plan && !state.Running) {
       line(plan.Text);
       const buttons = row();
@@ -160,6 +161,7 @@ export function mountTree(slot, map, send, open, focus) {
     if (state.Stale || study && !study.Saved && !map && !branch && !state.Running) {
       row().append(press("Open the map", open, "quiet"));
     }
+    if (state.Failure && !card.querySelector("button")) row().append(press("Ask Marshal", focus, "quiet"));
     if (!card.children.length) return;
     card.append(error);
     slot.append(card);

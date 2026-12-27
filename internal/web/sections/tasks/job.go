@@ -26,7 +26,8 @@ type job struct {
 	kind     string // "plan", "build", "review", "design" or "check"
 	title    string
 	design   string // what came of it, for a design
-	order    string // the whole words of the user, for a design: the plan needs them again
+	order    string // the whole order, including lines omitted from the title
+	retry    string // original action when the job ends before it has a result
 	with     With
 	real     string // the Job of its events
 	task     string // the planned task that it builds
@@ -257,6 +258,9 @@ func (j *job) draw(started time.Time) map[string]any {
 	}
 	if j.design != "" {
 		out["design"] = j.design
+	}
+	if j.retry != "" && (j.state == "failed" || j.state == "stopped") {
+		out["retry"] = j.retry
 	}
 	if j.order != "" {
 		out["order"] = j.order
