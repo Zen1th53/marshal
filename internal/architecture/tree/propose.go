@@ -11,6 +11,9 @@ type Link = proposal.Link
 // Starting is the choice that gives a project its root card.
 const Starting = proposal.Start
 
+// Growing leaves old folders without cards in place.
+const Growing = proposal.Grow
+
 // Divides finds the folder below which the code of a project divides.
 func Divides(sources []string) string { return proposal.Root(sources) }
 

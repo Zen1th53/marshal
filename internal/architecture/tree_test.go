@@ -469,7 +469,7 @@ func TestTreeReads(t *testing.T) {
 	for range 2 {
 		read("grow", `{"feature":"otp","id":"b"}`, `"Address":"orders/otp_2"`, `"FatherID":"b"`)
 	}
-	read("grow", `{"feature":"Refunds"}`, `"FatherID":"b"`, `"Why":"Refunds"`)
+	read("grow", `{"feature":"Refunds"}`, `"FatherID":"b"`, `"Why":"This part includes Refunds."`)
 	read("grow", `{"feature":"a new shipping"}`, `"Address":"shipping"`, `"Father":"the root"`)
 	read("grow", `{"feature":"доставка"}`, `"Address":"branch"`)
 	if _, err := os.Stat(filepath.Join(p.folder, "src/orders/otp_2")); !os.IsNotExist(err) {
@@ -556,5 +556,28 @@ func TestDiscountBranch(t *testing.T) {
 	grown := must(p.GrowBranch(ctx, TreeBranch{Address: first.Address, Does: discount + "."}))
 	if !slices.Contains(grown.Made, "price/give_discount_ten/doc.go") {
 		t.Fatal(grown.Made)
+	}
+}
+
+func TestDiscountWithDifferentDescriptions(t *testing.T) {
+	ctx := t.Context()
+	p := holding(t, map[string]string{
+		"price/price.go":      "package price\nfunc Total(prices []int) int { sum:=0; for _,price:=range prices { sum+=price }; return sum }",
+		"site/money.ts":       "export function format(cents:number){return String(cents)}",
+		"site/price-label.ts": "export const label=1",
+	})
+	p.converseWith = says(`{"title":"Shop","parts":[
+ {"id":"site","name":"Website","does":"Shows a total in cents as text on the site.","files":["site/"]},
+ {"id":"price","name":"Orders","does":"Sums the prices of an order.","files":["price/"]}]}`)
+	finished(t, p.StudyWith(ctx, Worker{}))
+	if _, _, err := p.ChooseTree(ctx, must(p.LastStudy()).Proposal.Choice); err != nil {
+		t.Fatal(err)
+	}
+	s := must(p.SuggestBranch(ctx, "Give a discount of ten percent on a total in cents", ""))
+	if len(s.Choices) != 2 || s.Choices[0].ID != "price" || s.Choices[1].ID != "site" || !strings.Contains(s.Why, "Total") || !strings.Contains(s.Why, "price/price.go") || !strings.HasSuffix(s.Why, ".") {
+		t.Fatal(s)
+	}
+	if short := must(p.SuggestBranch(ctx, "price", "")); len(short.Choices) != 2 || short.Choices[0].ID != "price" || short.Choices[1].ID != "site" {
+		t.Fatal(short)
 	}
 }

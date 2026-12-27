@@ -66,6 +66,9 @@ func (p *Project) Tree() (TreeState, error) {
 		}
 		s.Rule = "This project is kept as a tree that begins in " + root + ". Fix behavior where it lives. Grow a new feature under the father that fits best, or as a new branch at the root. " +
 			"A folder uses only its own children, never one beside or above it. What two branches need is written in each. Leave old code as it is unless you are asked to change it."
+		if k.Choice == tree.Growing {
+			s.Rule += " To connect a branch, request the missing node.json of its parent even if the parent is the root. Use address for the folder path from the tree root (empty at the root), does for one line about its job, and children for the names of all direct folders with cards, including the new one. Leave old folders without cards out. Only the root and each branch's top card list external packages in imports."
+		}
 		return s, nil
 	}
 	s.Empty, err = p.empty()

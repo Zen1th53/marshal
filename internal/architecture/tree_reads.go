@@ -123,18 +123,18 @@ func (p *Project) find(ctx context.Context, v treeView, query string, of *place)
 }
 
 // evidence is what the code says about each part: its functions and its names.
-func (p *Project) evidence(ctx context.Context, m Map) (map[string][]string, error) {
+func (p *Project) evidence(ctx context.Context, m Map) (map[string][]point.Signal, error) {
 	functions, err := p.Functions()
 	if err != nil {
 		return nil, err
 	}
-	out, owner := map[string][]string{}, map[string]string{}
+	out, owner := map[string][]point.Signal{}, map[string]string{}
 	for _, part := range m.Parts {
 		for _, file := range part.Files {
 			owner[file] = part.ID
 		}
 		for _, f := range functions[part.ID] {
-			out[part.ID] = append(out[part.ID], f.Title)
+			out[part.ID] = append(out[part.ID], point.Signal{Name: f.Title, Evidence: f.Title, Why: "This part includes " + f.Title + "."})
 		}
 	}
 	symbols, err := p.index.Symbols(ctx)
@@ -143,7 +143,7 @@ func (p *Project) evidence(ctx context.Context, m Map) (map[string][]string, err
 	}
 	for _, s := range symbols {
 		if id := owner[s.File]; id != "" {
-			out[id] = append(out[id], fmt.Sprintf("%s %s %s:%d-%d", s.Kind, s.Name, s.File, s.From, s.To))
+			out[id] = append(out[id], point.Signal{Name: s.Name, Evidence: fmt.Sprintf("%s %s %s:%d-%d", s.Kind, s.Name, s.File, s.From, s.To), Why: s.File + " defines " + s.Name + "."})
 		}
 	}
 	return out, nil
@@ -304,40 +304,44 @@ func (p *Project) suggest(ctx context.Context, v treeView, feature, part string,
 	if err != nil {
 		return TreeSuggestion{}, err
 	}
-	why := "chosen by the user"
+	why := "You chose this part."
 	if part == "" && of != nil {
 		// What the user or the task points at is the father when it is one part.
 		if of.Kind == "part" {
 			part = of.ID
 		} else if of.Kind == kindBranch {
 			if at := point.Exact(pointMap(v.drawing), v.cards, of.ID); len(at) > 0 {
-				part, why = at[0].ID, "the branch of this task"
+				part, why = at[0].ID, "This task belongs to this branch."
 			}
 		}
 	}
 	if part == "" {
-		found, err := p.find(ctx, v, feature, nil)
+		if strings.TrimSpace(feature) == "" {
+			return TreeSuggestion{}, errors.New("a place or a few words are needed")
+		}
+		evidence, err := p.evidence(ctx, v.drawing)
 		if err != nil {
 			return TreeSuggestion{}, err
 		}
-		if len(found.Matches) > 1 {
-			var choices []Choice
-			seen := map[string]bool{}
-			for _, match := range found.Matches {
-				folder := v.cards[match.ID].Folder
-				if seen[folder] || root != "." && folder != root && !strings.HasPrefix(folder, root+"/") {
-					continue
-				}
-				seen[folder] = true
-				choices = append(choices, Choice{ID: match.ID, Label: match.Name + " (" + folder + ")"})
-			}
-			if len(choices) > 1 {
-				return TreeSuggestion{Question: "Where does this belong? I suggest " + choices[0].Label + ".", Choices: choices, Why: found.Matches[0].Evidence}, nil
-			}
-		}
+		// A feature may also be a part ID. Only a click selects that part.
+		matches := point.Find(pointMap(v.drawing), v.cards, feature, evidence, sourceLanguages)
 		why = "No branch fits, so it is a new one at the root."
-		if len(found.Matches) > 0 {
-			part, why = found.Matches[0].ID, found.Matches[0].Evidence
+		var choices []Choice
+		seen := map[string]bool{}
+		for _, match := range matches {
+			card := v.cards[match.ID]
+			folder := card.Folder
+			if seen[folder] || root != "." && folder != root && !strings.HasPrefix(folder, root+"/") {
+				continue
+			}
+			seen[folder] = true
+			if len(choices) == 0 {
+				part, why = match.ID, match.Why
+			}
+			choices = append(choices, Choice{ID: match.ID, Label: card.Name + " (" + folder + ")"})
+		}
+		if len(choices) > 1 {
+			return TreeSuggestion{Question: "Where does this belong? I suggest " + choices[0].Label + ".", Choices: choices, Why: why}, nil
 		}
 	}
 	s := TreeSuggestion{Father: "the root", Why: why, Yes: "Grow this branch", No: "Not now"}

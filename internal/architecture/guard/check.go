@@ -80,11 +80,28 @@ type identity struct{ kind, file, detail string }
 // Check holds after against the rules and tells which breaks were there before.
 // worker is what the writer of reserved made of before; it differs from after only
 // when somebody else added agreed changes elsewhere.
-func Check(root, reserved string, before, worker, after Snapshot) []Finding {
+func Check(root, reserved string, before, worker, after Snapshot, growing bool) []Finding {
 	var out []Finding
 	old := map[identity]int{}
-	before.inspect(root, func(f Finding, detail string) { old[identity{f.Kind, f.File, detail}]++ })
-	after.inspect(root, func(f Finding, detail string) {
+	// Only folders already present without a card may remain outside
+	// the new branches when an old project gains its first root card.
+	var legacy map[string]bool
+	if growing {
+		legacy = map[string]bool{}
+		for file, f := range before.Files {
+			if f.Foreign || !within(file, root) {
+				continue
+			}
+			for d := path.Dir(file); d != root && d != "." && !legacy[d]; d = path.Dir(d) {
+				if _, ok := before.Files[path.Join(d, cardName)]; ok {
+					break
+				}
+				legacy[d] = true
+			}
+		}
+	}
+	before.inspect(root, legacy, func(f Finding, detail string) { old[identity{f.Kind, f.File, detail}]++ })
+	after.inspect(root, legacy, func(f Finding, detail string) {
 		key := identity{f.Kind, f.File, detail}
 		if old[key] > 0 {
 			old[key]--
@@ -162,8 +179,8 @@ func order(all []Finding) {
 	})
 }
 
-func (s Snapshot) inspect(root string, report func(Finding, string)) {
-	s.uses(root, s.cards(root, report), report)
+func (s Snapshot) inspect(root string, legacy map[string]bool, report func(Finding, string)) {
+	s.uses(root, s.cards(root, legacy, report), report)
 }
 
 func (s Snapshot) uses(root string, cards map[string]card, report func(Finding, string)) (links int) {

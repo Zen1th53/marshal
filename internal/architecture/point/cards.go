@@ -19,8 +19,8 @@ func (m Map) Cards(root string, read func(string) ([]byte, error)) map[string]*C
 
 // Match is evidence for choosing a card.
 type Match struct {
-	ID, Evidence string
-	score        int
+	ID, Evidence, Why string
+	score             int
 }
 
 func words(text string) []string {
@@ -49,8 +49,13 @@ func telling(text string) []string {
 	return slices.DeleteFunc(words(text), func(word string) bool { return slices.Contains(filler, word) })
 }
 
+// Signal keeps the name to match separate from the location shown to the reader.
+type Signal struct {
+	Name, Evidence, Why string
+}
+
 // Find gives a named file priority over a language, then favors code over descriptions.
-func Find(m Map, cards map[string]*Card, query string, evidence map[string][]string, languages map[string]string) []Match {
+func Find(m Map, cards map[string]*Card, query string, evidence map[string][]Signal, languages map[string]string) []Match {
 	var out []Match
 	terms := telling(query)
 	var requested []string
@@ -71,20 +76,35 @@ func Find(m Map, cards map[string]*Card, query string, evidence map[string][]str
 	for _, p := range m.Parts {
 		c := cards[p.ID]
 		best := Match{ID: p.ID}
-		own := []string{c.Name, c.Does, path.Base(c.Address)}
-		for i, line := range slices.Concat(own, evidence[p.ID]) {
+		// Each tier outweighs every word in the tier below it.
+		unit := len(terms) + 1
+		consider := func(line, detail, why string, tier int) {
 			score := 0
 			for _, term := range terms {
 				if strings.Contains(strings.ToLower(line), term) {
-					score += 2
+					score++
 				}
 			}
-			if score > 0 && i >= len(own) {
-				score++
+			if score > 0 && tier*unit+score > best.score {
+				best.score, best.Evidence, best.Why = tier*unit+score, detail, why
 			}
-			if score > best.score {
-				best.score, best.Evidence = score, line
+		}
+		for _, line := range []string{c.Name, c.Does} {
+			consider(line, line, "The map associates "+c.Name+" with this request.", 0)
+		}
+		if c.Address != "" {
+			consider(path.Base(c.Address), c.Address, "The folder name "+c.Folder+" matches the request.", 0)
+		}
+		for _, signal := range evidence[p.ID] {
+			consider(signal.Name, signal.Evidence, signal.Why, 2)
+		}
+		for _, file := range p.Files {
+			stem := strings.TrimSuffix(path.Base(file), path.Ext(file))
+			tier := 1
+			if slices.Contains(terms, strings.ToLower(stem)) {
+				tier = 2
 			}
+			consider(stem, file, "The name of "+file+" matches the request.", tier)
 		}
 		priority := 0
 		for _, file := range p.Files {
@@ -100,13 +120,17 @@ func Find(m Map, cards map[string]*Card, query string, evidence map[string][]str
 			if rank > priority {
 				priority = rank
 				best.Evidence = file
+				best.Why = "This part contains " + file + "."
+				if rank == 1 {
+					best.Why = file + " uses the requested language."
+				}
 			}
 		}
 		if priority == 1 && best.score == 0 {
 			languageOnly = append(languageOnly, best)
 			continue
 		}
-		best.score += priority * (2*len(terms) + 2)
+		best.score += priority * 3 * unit
 		if best.score > 0 {
 			out = append(out, best)
 		}
