@@ -22,7 +22,7 @@ type Site struct {
 	Files []fs.FS
 	// Frame is everything the page draws. sign makes the one-use token of a
 	// button that belongs to card.
-	Frame func(sign func(card, action string) string) any
+	Frame func(sign func(card, action string) string) map[string]any
 	// Card names what the buttons of the present frame belong to.
 	Card func() string
 	// Act carries out a pressed button: "say" with a text, or "decide" with the

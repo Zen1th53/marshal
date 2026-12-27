@@ -193,8 +193,36 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request)) func(ht
 			refuse(w, http.StatusForbidden, "Actions are taken only from Marshal's own page.")
 			return
 		}
+		// Section presses identify the removal request in their body.
+		if q.URL.Path != "/api/do" {
+			if !s.beginOrder(w, false) {
+				return
+			}
+			defer s.endOrder()
+		}
 		next(w, q)
 	}
+}
+
+const removingMessage = "Marshal is being removed."
+
+func (s *Server) beginOrder(w http.ResponseWriter, uninstall bool) bool {
+	s.mu.Lock()
+	blocked := s.removing || s.removed.Load()
+	if !blocked && !uninstall {
+		s.orders++
+	}
+	s.mu.Unlock()
+	if blocked {
+		refuse(w, http.StatusOK, removingMessage)
+	}
+	return !blocked
+}
+
+func (s *Server) endOrder() {
+	s.mu.Lock()
+	s.orders--
+	s.mu.Unlock()
 }
 
 // body reads a whole request body, or answers why not.
@@ -305,6 +333,15 @@ func (s *Server) serveTalk(w http.ResponseWriter, q *http.Request) {
 
 func (s *Server) serveDo(w http.ResponseWriter, q *http.Request) {
 	if data, ok := s.jsonBody(w, q, maxTalkBody); ok {
+		// Uninstall itself calls Removing through the owner.
+		var press struct{ Section, Action string }
+		uninstall := json.Unmarshal(data, &press) == nil && press.Section == "install" && press.Action == "uninstall"
+		if !s.beginOrder(w, uninstall) {
+			return
+		}
+		if !uninstall {
+			defer s.endOrder()
+		}
 		answer(w, http.StatusOK, s.site.Do(data))
 	}
 }
@@ -368,13 +405,28 @@ func (c copyBody) Read(buf []byte) (int, error) {
 	return n, err
 }
 
-const closingFrame = `{"v":1,"closing":true}`
+func (s *Server) closingFrame() string {
+	if s.removed.Load() {
+		return `{"v":1,"closing":true,"removed":true}`
+	}
+	return `{"v":1,"closing":true}`
+}
 
 func (s *Server) frame() ([]byte, error) {
 	if s.closing.Load() {
-		return []byte(closingFrame), nil
+		return []byte(s.closingFrame()), nil
 	}
-	return json.Marshal(s.site.Frame(s.sign))
+	return s.board()
+}
+
+func (s *Server) board() ([]byte, error) {
+	frame := s.site.Frame(s.sign)
+	s.mu.Lock()
+	if s.removing {
+		frame["removing"] = removingMessage
+	}
+	s.mu.Unlock()
+	return json.Marshal(frame)
 }
 
 const restEvent = "event: rest\ndata: {}\n\n"
@@ -446,13 +498,13 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 	// Close may cancel the stream during the gap before the next frame.
 	defer func() {
 		if s.closing.Load() {
-			write("event: board\ndata: " + closingFrame + "\n\n")
+			write("event: board\ndata: " + s.closingFrame() + "\n\n")
 		}
 	}()
 	beat := time.NewTicker(heartbeatEvery)
 	defer beat.Stop()
 	for seq := 1; !s.closing.Load(); seq++ {
-		data, err := json.Marshal(s.site.Frame(s.sign))
+		data, err := s.board()
 		if err != nil || !write(fmt.Sprintf("id: %d\nevent: board\ndata: %s\n\n", seq, data)) {
 			return
 		}

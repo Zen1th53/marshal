@@ -126,7 +126,7 @@ func (h *Head) Serve(port int, needs Needs) (*Window, error) {
 	server, err := shell.Start(port, shell.Site{
 		PreviousSession: needs.PreviousSession,
 		Files:           append(pages.Files(), motion.Files()),
-		Frame: func(sign func(card, action string) string) any {
+		Frame: func(sign func(card, action string) string) map[string]any {
 			drawing.Lock()
 			defer drawing.Unlock()
 			frame := pages.Frame(sign, shell.SayMax)
@@ -183,6 +183,16 @@ func (w *Window) Restarting() string {
 // Link is the address to open in a browser. It opens one tab, once, within five
 // minutes; ask for a new one for every tab.
 func (w *Window) Link() (string, error) { return w.server.Link() }
+
+// Removing blocks new orders. If an order or removal is in progress,
+// it returns false and the caller must leave Marshal installed.
+func (w *Window) Removing() bool { return w.server.Removing() }
+
+// RemovalFailed resumes orders after an unsuccessful removal.
+func (w *Window) RemovalFailed() { w.server.RemovalFailed() }
+
+// Removed announces successful removal before shutdown.
+func (w *Window) Removed() { w.server.Removed() }
 
 // Closing announces a deliberate shutdown to the open pages before Close.
 func (w *Window) Closing() { w.server.Closing() }

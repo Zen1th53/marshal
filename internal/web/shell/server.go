@@ -34,6 +34,7 @@ type Server struct {
 	done    chan struct{}
 	stop    sync.Once
 	closing atomic.Bool
+	removed atomic.Bool
 
 	// actMu lets one action through at a time.
 	actMu  sync.Mutex
@@ -41,14 +42,16 @@ type Server struct {
 
 	keeping sync.Mutex // held while the door is kept, so that the newest is kept last
 
-	mu      sync.Mutex
-	epoch   uint64                          // rises with every accepted action, so that a button works once
-	token   string                          // the bearer of the open pages; empty after a link was used twice
-	revoked string                          // the last bearer that was taken back
-	links   map[string]time.Time            // unused one-time links and their end
-	keys    []string                        // hashes, one for each browser that opened a link; its key opens the page again
-	spent   map[string]string               // used links and the key of the browser that used it; empty once that is signed out
-	streams map[chan struct{}]chan struct{} // what says that something changed, and what asks the page to rest
+	mu       sync.Mutex
+	orders   int
+	removing bool
+	epoch    uint64                          // rises with every accepted action, so that a button works once
+	token    string                          // the bearer of the open pages; empty after a link was used twice
+	revoked  string                          // the last bearer that was taken back
+	links    map[string]time.Time            // unused one-time links and their end
+	keys     []string                        // hashes, one for each browser that opened a link; its key opens the page again
+	spent    map[string]string               // used links and the key of the browser that used it; empty once that is signed out
+	streams  map[chan struct{}]chan struct{} // what says that something changed, and what asks the page to rest
 }
 
 // Start listens on 127.0.0.1. Port 0 takes the one of the last time, so that an
@@ -105,6 +108,33 @@ func Start(port int, site Site) (*Server, error) {
 		_ = s.http.Serve(ln)
 	}()
 	return s, nil
+}
+
+// Removing excludes new orders before the caller checks for running work.
+func (s *Server) Removing() bool {
+	s.mu.Lock()
+	if s.orders != 0 || s.removing || s.closing.Load() {
+		s.mu.Unlock()
+		return false
+	}
+	s.removing = true
+	s.mu.Unlock()
+	s.Wake()
+	return true
+}
+
+// RemovalFailed opens the window to orders again.
+func (s *Server) RemovalFailed() {
+	s.mu.Lock()
+	s.removing = false
+	s.mu.Unlock()
+	s.Wake()
+}
+
+// Removed keeps the reason for closing even if Closing follows.
+func (s *Server) Removed() {
+	s.removed.Store(true)
+	s.Closing()
 }
 
 // Closing gives current and polling pages a final snapshot.

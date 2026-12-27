@@ -420,6 +420,7 @@ const (
 type Run struct {
 	Decision    string     `json:"-"` // version shown for a choice about this work
 	Tree        *TreeCheck `json:"tree,omitempty"`
+	Joining     bool       `json:"-"` // an engine is still writing the connection
 	CanUndoJoin bool       `json:"-"`
 	JoinID      string     `json:"-"`
 	Join        string     `json:"join,omitempty"` // the proposed connection to an old file
