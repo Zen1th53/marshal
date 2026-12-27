@@ -97,23 +97,27 @@ func TestSidewaysWorkIsNotConnected(t *testing.T) {
 // TypeScript, and each other place that fits is one click away.
 func TestFeatureIsPutWhereItsCodeIs(t *testing.T) {
 	w := plant(t, map[string]string{
-		"go.mod":               "module example.org/shop\n\ngo 1.24\n",
-		"src/main.go":          "package main\n\nimport (\n\t\"example.org/shop/src/catalog\"\n\t\"example.org/shop/src/orders\"\n)\n\nfunc main() { println(orders.Total(catalog.Prices())) }\n",
-		"src/catalog/goods.go": "package catalog\n\n// Prices are the prices of the goods in cents, before a discount.\nfunc Prices() []int { return []int{100, 250} }\n",
-		"src/orders/total.go":  "package orders\n\n// Total is the sum of the prices of an order in cents.\nfunc Total(prices []int) (cents int) {\n\tfor _, p := range prices {\n\t\tcents += p\n\t}\n\treturn cents\n}\n",
-		"site/index.ts":        "import { money } from './money'\ndocument.title = money(350)\n",
-		"site/money.ts":        "export function money(cents: number) { return (cents / 100).toFixed(2) }\n",
+		"go.mod":          "module example.org/shop\n\ngo 1.24\n",
+		"main.go":         "package main\n\nimport \"example.org/shop/web\"\n\nfunc main() { web.Serve() }\n",
+		"web/web.go":      "package web\n\nimport \"example.org/shop/price\"\n\nfunc Serve() { println(price.Total(2)) }\n",
+		"price/price.go":  "package price\n\nimport \"example.org/shop/store\"\n\nfunc Total(n int) int { return n * store.Tea * 112 / 100 }\n",
+		"store/store.go":  "package store\n\nconst Tea = 350\n",
+		"site/money.ts":   "export function money(cents: number) { return (cents / 100).toFixed(2) }\n",
+		"site/label.ts":   "import { money } from './money'\nexport const label = (name: string, cents: number) => name + ' ' + money(cents)\n",
+		"tools/report.py": "print('Prices')\n",
 	})
 	const parts = `    | {"title":"Shop","parts":[
     | {"id":"start","name":"Start","does":"Starts the shop.","files":["main.js"]},
     | {"id":"screens","name":"Screens","does":"Shows the shop.","files":["screens/"]},
     | {"id":"lists","name":"Lists","does":"Keeps the goods.","files":["lists/"]}],
     | "lines":[{"from":"start","to":"screens","label":"opens the shop"}]}`
-	w.playing(parts, `    | {"title":"Shop","parts":[
-    | {"id":"start","name":"Start","does":"Starts the shop.","files":["src/main.go","go.mod"]},
-    | {"id":"catalog","name":"Catalog","does":"Keeps the goods and their prices.","files":["src/catalog/"]},
-    | {"id":"orders","name":"Orders","does":"Works out what a customer pays for an order.","files":["src/orders/"]},
-    | {"id":"site","name":"Price text","does":"Turns amounts in cents into text such as 3.50 for display.","files":["site/"]}]}`)
+	w.playing(parts, `    | {"title":"Small shop","parts":[
+    | {"id":"helpers","name":"Python helpers","does":"Small Python helpers that tidy product names and print a price list.","files":["tools/"]},
+    | {"id":"pricing","name":"Price calculation","does":"Works out what a customer pays for a number of items, adding 12% tax.","files":["price/"]},
+    | {"id":"site-view","name":"Price text formatting","does":"Turns amounts in cents into text such as 3.50 and builds a name-and-price label for display.","files":["site/"]},
+    | {"id":"start","name":"Server start-up","does":"Starts the shop's web server on port 8080 and puts one product, tea, into the store.","files":["main.go","go.mod"]},
+    | {"id":"store","name":"Product store","does":"Keeps the list of products in memory and finds a product by its name.","files":["store/"]},
+    | {"id":"web","name":"Web page","does":"Answers web requests by showing the price of the product named in the address.","files":["web/"]}]}`)
 	w.click(w.study(), "choose", map[string]any{"choice": w.tree("the proposal", func(s web.TreeState) bool { return s.Study != nil }).Study.Proposal.Choice})
 	w.click(w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow }), "suggest", map[string]any{"words": "Give a discount of ten percent on a total in cents"})
 	s := w.tree("the suggestion", func(s web.TreeState) bool { return s.Suggestion != nil })
@@ -121,14 +125,14 @@ func TestFeatureIsPutWhereItsCodeIs(t *testing.T) {
 	for _, c := range s.Suggestion.Choices {
 		names = append(names, c.Label)
 	}
-	if len(names) == 0 || !strings.Contains(names[0], "Orders") || !slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, "Price text") }) {
+	if len(names) == 0 || !strings.HasPrefix(names[0], "Price calculation") || !slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, "Price text formatting") }) {
 		t.Fatalf("%q with the places %q", s.Suggestion.Question, names)
 	}
 	w.click(s, "father", map[string]any{"choice": s.Suggestion.Choices[0].ID})
 	s = w.tree("the place", func(s web.TreeState) bool { return s.Suggestion != nil && len(s.Suggestion.Choices) == 0 })
 	w.click(s, "grow", nil)
-	soonTrue(t, "the new branch below the orders", func() bool {
-		found, _ := filepath.Glob(filepath.Join(w.folder, "src", "orders", "*", "node.json"))
+	soonTrue(t, "the new branch below the prices", func() bool {
+		found, _ := filepath.Glob(filepath.Join(w.folder, "price", "*", "node.json"))
 		return len(found) == 1
 	})
 }

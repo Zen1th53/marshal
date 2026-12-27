@@ -23,7 +23,7 @@ Open **Memory** in the Web window.
 - **Search and filter:** search by text or filter by kind (such as **Decision**).
 - Click a kept memory to **Edit** it. **Open the conversation** appears only if the memory links to one. To remove it permanently, click **Forget it** and then **Yes, forget it**.
 - **See what was forgotten:** **What was forgotten** lists the names of forgotten memories. Their words are gone.
-- **What you drop or forget is not told again.** A new engine session gets neither the memory nor the earlier conversations that it came from or that repeat it. The conversation itself stays as it is: an engine that you go on with there, or that you add to it, can still be told what was said in it.
+- **What you drop or forget is not told again.** A new conversation and a worker get neither the memory nor the earlier conversations that it came from or that repeat it. The conversation itself stays as it is: an engine that you go on with there, or that you add to it, can still be told what was said in it.
 - **Bring back an earlier wording:** open a kept memory that was changed. Under **Where it comes from**, open **What it said until then** and click **Bring this back**.
 - **Choose what engines tell each other:** a new conversation starts with a few lines about what was done in the last ones. Under **What engines tell each other** you choose, for each engine, which engines are told what it did.
 

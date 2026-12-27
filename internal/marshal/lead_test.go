@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
 )
@@ -78,6 +79,11 @@ func TestNewConversationStartsWithTheLastModel(t *testing.T) {
 	p.conversation(f, "new", "")
 	f = p.until("a new one with the last model", fresh("small"))
 
+	for e := range r.take(t.Context(), conversation.Message{Text: "Before any list has come"}) {
+		if e.Kind == conversation.Finished && e.Facts.Model != "small" && e.Facts.Model != "Played Small" {
+			t.Fatalf("a message that names no model went to %q", e.Facts.Model)
+		}
+	}
 	r.needsOfTerminal(nil).GetReady(t.Context(), terminal.Next{Lead: terminal.Choice{EngineID: "played", ModelID: "middle"}})
 	r.close()
 	open()

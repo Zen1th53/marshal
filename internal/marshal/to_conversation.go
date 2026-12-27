@@ -21,8 +21,8 @@ func (r *root) needsOfConversation() conversation.Needs {
 		Engine: r.engineOfConversation(),
 		Store:  r.storeOfConversation(),
 		Start: func() conversation.EngineChoice {
-			start := r.startOrLeading()
-			return conversation.EngineChoice{Engine: start.Engine, Model: start.Model, Effort: start.Effort}
+			start := r.lead()
+			return conversation.EngineChoice{Engine: cmp.Or(start.Engine, r.leading()), Model: start.Model, Effort: start.Effort}
 		},
 		DefaultAccount: func(engine string) string { return r.accountOf(engine).ID },
 		StartMode:      r.startMode,

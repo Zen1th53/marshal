@@ -15,14 +15,14 @@ import (
 
 // notesPlay is what the played engine does with the two notes; the rest is in trees.play.
 const notesPlay = `
-when: depot
+when: firstnote
   call: marshal-memory memory_remember
     title: Depot code
     body: The depot opens with KESTREL42.
     kind: fact
   say: Understood, KESTREL42 opens the depot.
 
-when: harbour
+when: secondnote
   call: marshal-memory memory_remember
     title: Harbour word
     body: The harbour answers to HERONLAKE.
@@ -87,7 +87,7 @@ func TestForgottenNotesReachNoEngine(t *testing.T) {
 	}
 	script := filepath.Join(t.TempDir(), "notes.play")
 	const at = "# What the user says to the engine of the conversation.\n"
-	if err := os.WriteFile(script, []byte(strings.Replace(string(plain), at, at+notesPlay, 1)), 0o600); err != nil {
+	if err := os.WriteFile(script, []byte(strings.Replace(strings.Replace(string(plain), at, at+notesPlay, 1), "    order: Give refunds\n", "    order: Give refunds of the depot and the harbour\n", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	tools := &tee{}
@@ -104,7 +104,7 @@ func TestForgottenNotesReachNoEngine(t *testing.T) {
 		w.p.shows("a new conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 })
 	}
 	decide := func(word string, choice int) {
-		w.say("Remember the " + word)
+		w.say("Remember this " + word)
 		f := w.p.until("the proposal", func(f frame) bool { return ended(1)(f) && len(f.Places.Memory.Waiting) == 1 })
 		one := f.Places.Memory.Waiting[0]
 		w.p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[choice].ID})
@@ -119,8 +119,8 @@ func TestForgottenNotesReachNoEngine(t *testing.T) {
 	knows := func(what string) bool {
 		return strings.Contains(strings.Join(sent(), "\n"), what)
 	}
-	decide("depot", 1) // Drop
-	decide("harbour", 0)
+	decide("firstnote", 1) // Drop
+	decide("secondnote", 0)
 	w.say("What colour is the sky?")
 	w.p.until("the reply", ended(1))
 	if !knows("HERONLAKE") {
@@ -133,6 +133,10 @@ func TestForgottenNotesReachNoEngine(t *testing.T) {
 	if err := w.r.needsOfWeb().Memory.Forget(kept[0].ID, "", kept[0].Changed); err != nil {
 		t.Fatal(err)
 	}
+
+	w.p.do("memory", "propose", map[string]any{"title": "Refund rule", "body": "Refunds of the depot and the harbour go out on Fridays.", "kind": "decision"})
+	one := w.p.until("the third note", func(f frame) bool { return len(f.Places.Memory.Waiting) == 1 }).Places.Memory.Waiting[0]
+	w.p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})
 
 	restart()
 	tools.mu.Lock()
@@ -161,6 +165,9 @@ func TestForgottenNotesReachNoEngine(t *testing.T) {
 	w.say("Please refund")
 	w.p.decide(w.p.until("the question", asks), "Grow this branch", "")
 	k := w.run("the work", "Give refunds", finished)
+	if !strings.Contains(w.heard.message("The task: Give refunds"), "go out on Fridays") {
+		t.Errorf("a kept note does not reach the worker: %q", w.heard.message("The task: Give refunds"))
+	}
 	secret("a worker")
 	w.p.do("work", "review", map[string]any{"id": k.ID})
 	w.later("the review", "Give refunds", func(k web.Run) bool { return k.Review != nil && !k.Reviewing })

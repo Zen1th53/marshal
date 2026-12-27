@@ -53,3 +53,24 @@ func TestMapFromAnAnswerWithMistakes(t *testing.T) {
 	w.tree("the choice", func(s web.TreeState) bool { return s.Chosen != "" })
 	right(w.sheet("the map after the study", func(s sheet) bool { return len(s.Parts) >= 5 }))
 }
+
+// A project that was studied before can be studied again, and when the user stops that, the
+// conversation offers it once more. What was chosen is said with the proposal at once.
+func TestStudyIsStoppedAgain(t *testing.T) {
+	w := plant(t, tangled)
+	s := w.study()
+	before := s.Study.Proposal.Summary
+	w.click(s, "choose", map[string]any{"choice": s.Study.Proposal.Leave})
+	s = w.tree("the choice", func(s web.TreeState) bool { return s.Chosen != "" && !s.Offer.Show })
+	if s.Study.Proposal.Summary == before {
+		t.Fatalf("the choice changed nothing of %q", before)
+	}
+	w.click(s, "study", nil)
+	w.click(w.tree("the second study", func(s web.TreeState) bool { return s.Running && s.Progress != "" }), "stop", nil)
+	s = w.tree("the offer to study again", func(s web.TreeState) bool { return !s.Running && s.Offer.Show })
+	if s.Offer.Study != "Study again" || s.Offer.Later == "" || s.Study == nil {
+		t.Fatalf("%+v", s)
+	}
+	w.click(s, "study", nil)
+	w.tree("the third study", func(s web.TreeState) bool { return !s.Running && !s.Offer.Show && s.Study != nil })
+}

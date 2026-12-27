@@ -15,7 +15,7 @@ New:
 - Workers build in separate Git worktrees and branches; you inspect changes, run reviews and tests, send work back, or accept into your branch. Lines that name a coding tool are taken out of workers' commit messages.
 - The map of the project is drawn from real imports in Go, Python, JavaScript, TypeScript, Vue and Svelte, and a selected part can be sent straight into a conversation.
 - A project can be built as a tree of branches. In an empty folder the first request is planned as one; an old project is studied only after a click, and can be left as it is. The results of workers are then checked against the tree.
-- Marshal saves proposed memories as pending. Choose Keep to add one to project memory or Drop to discard it. You can edit, forget, export and import kept memories. What you drop or forget is not told to a new engine session again, not even by an earlier conversation that repeats it.
+- Marshal saves proposed memories as pending. Choose Keep to add one to project memory or Drop to discard it. You can edit, forget, export and import kept memories. What you drop or forget is not told to a new conversation again, not even by an earlier conversation that repeats it.
 - Dedicated pages for Limits, Activity, Logs, This computer, Settings (including Saved copies), and Report a problem.
 - **Remove Marshal from this computer** at the end of Settings takes the program and its local reports away after one confirmation. No new work starts meanwhile.
 - `install.sh` supports `--dry-run` and no longer asks for tmux. Release archives include third-party licences.
