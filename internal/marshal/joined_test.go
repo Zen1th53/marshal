@@ -44,7 +44,7 @@ func TestSendNowWithoutAChosenMode(t *testing.T) {
 	p, _ := startPage(t, r)
 	runs := func(turns int) func(frame) bool {
 		return func(f frame) bool {
-			return len(f.Thread.Turns) == turns && f.Thread.Turns[turns-1].State != "complete" && len(e.sessions("claude")) == 1 && e.count("claude") == turns
+			return len(f.Thread.Turns) == turns && f.Thread.Turns[turns-1].State == "streaming" && len(e.sessions("claude")) == 1 && e.count("claude") == turns
 		}
 	}
 	p.say(p.shows("the page", func(f frame) bool { return f.Act.Tokens["say"] != "" }), "First wait")
