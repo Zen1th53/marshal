@@ -681,9 +681,10 @@ func walk(t *testing.T, old, new string) string {
 }
 
 // The temporary folders of the tests are made in one of their own, because a start of Marshal
-// clears what a killed one left there. Its path is short, as that of a socket has to be.
+// clears what a killed one left there. Its path is short, as that of a socket has to be. It is
+// not in /tmp, where the sandbox of another program can put an empty .git for a moment.
 func TestMain(m *testing.M) {
-	folder, err := os.MkdirTemp("/tmp", "mr-")
+	folder, err := os.MkdirTemp("/var/tmp", "mr-")
 	if err != nil {
 		panic(err)
 	}

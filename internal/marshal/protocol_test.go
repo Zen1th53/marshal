@@ -18,7 +18,7 @@ const (
 	brokenLine = "basket/index.js, line 1 points sideways to lists."
 	sentBack   = "Sent back to be fixed: " + brokenLine
 	leavesIt   = "when it begins: Fix these tree violations\n  wait: 600ms\n  say: I leave it as it is.\n"
-	repairsIt  = "when it begins: Fix these tree violations\n  wait: 1500ms\n  edit: basket/index.js\n    | export const basket = []\n  say: Repaired.\n"
+	repairsIt  = "when it begins: Fix these tree violations\n  wait: 4500ms\n  edit: basket/index.js\n    | export const basket = []\n  say: Repaired.\n"
 )
 
 // basket lets a worker begin the branch basket, which reaches sideways to lists.
@@ -127,7 +127,7 @@ func TestBrokenWorkIsRepairedByItself(t *testing.T) {
 // Stop ends the repair, and what the worker had made stays, with something to do.
 func TestRepairIsStopped(t *testing.T) {
 	w := keptAsTree(t)
-	w.playing(leavesIt, strings.Replace(repairsIt, "1500ms", "20s", 1))
+	w.playing(leavesIt, strings.Replace(repairsIt, "4500ms", "20s", 1))
 	w.basket()
 	if got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "stop", "id": w.isFixing()}); got["status"] != "done" {
 		t.Fatalf("%v", got)
@@ -240,7 +240,7 @@ func TestUserDecidesAboutBrokenWork(t *testing.T) {
 // Marshal is closed while the work is being repaired, and while the card waits.
 func TestRestartWhileWorkIsRepaired(t *testing.T) {
 	w := keptAsTree(t)
-	w.playing(leavesIt, strings.Replace(repairsIt, "1500ms", "20s", 1))
+	w.playing(leavesIt, strings.Replace(repairsIt, "4500ms", "20s", 1))
 	w.basket()
 	w.isFixing()
 	w.playing(leavesIt, repairsIt) // restarts in the middle of it
