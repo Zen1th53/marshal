@@ -275,7 +275,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		if empty { // a copy that goes back to the beginning
-			c, err := h.Open(m.Conversation)
+			c, err := h.open(m.Conversation)
 			if err != nil {
 				return Event{Kind: Failed, Text: err.Error()}
 			}

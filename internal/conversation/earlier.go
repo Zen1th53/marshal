@@ -11,7 +11,7 @@ func (h *Head) earlier(conversation, turn string, isNew bool) ([]Turn, error) {
 	if isNew {
 		return nil, nil
 	}
-	c, err := h.Open(conversation)
+	c, err := h.open(conversation)
 	var all []Turn
 	for _, t := range c.Turns {
 		if t.ID != turn {

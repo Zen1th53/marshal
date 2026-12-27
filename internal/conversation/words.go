@@ -96,6 +96,8 @@ type Said struct {
 	Turn    string    `json:"turn,omitempty"` // stable source turn, empty when unknown
 	User    string    `json:"user,omitempty"`
 	Reply   string    `json:"reply,omitempty"`
+
+	Withheld bool `json:"-"` // as in Turn, only in Conversation.Before and Turn.Before of Head.Open
 }
 
 // EventKind says what an Event is.
@@ -339,6 +341,11 @@ type Part struct {
 
 // Turn is one message of the user and the reply to it.
 type Turn struct {
+	// Withheld says that no engine is told this turn any more, although the user still sees
+	// it, such as after a memory was forgotten. A window marks the turn with it. Head.Open
+	// finds it out anew each time and it is not saved. It is false while the turn runs.
+	Withheld bool `json:"-"`
+
 	QueuedAt  time.Time `json:"queuedAt,omitzero"`
 	Sources   []string  `json:"sources,omitempty"`
 	ID        string    `json:"id"`

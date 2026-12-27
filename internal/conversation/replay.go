@@ -26,10 +26,14 @@ func permitted(p Replay, t Turn, oldest time.Time) bool {
 	return p.Check(append([]string{t.ID}, t.sources()...), oldest, words.User, words.Reply)
 }
 
+func permittedImport(p Replay, s Said) bool {
+	return p.Check(append([]string{s.Turn}, s.Sources...), s.Oldest, s.User, s.Reply)
+}
+
 func importsFor(p Replay, before []Said) []Said {
 	var allowed []Said
 	for _, s := range before {
-		if p.Check(append([]string{s.Turn}, s.Sources...), s.Oldest, s.User, s.Reply) {
+		if permittedImport(p, s) {
 			allowed = append(allowed, s)
 		}
 	}
@@ -79,6 +83,22 @@ func historyFor(p Replay, turns []Turn) []Turn {
 	return allowed
 }
 
+// markWithheld marks what historyFor and importsFor leave out.
+func markWithheld(p Replay, c *Conversation) {
+	mark := func(before []Said) {
+		for i := range before {
+			before[i].Withheld = !permittedImport(p, before[i])
+		}
+	}
+	mark(c.Before)
+	dates := sourceDates(c.Turns)
+	for i := range c.Turns {
+		t := &c.Turns[i]
+		mark(t.Before)
+		t.Withheld = t.State != TurnRunning && !permitted(p, *t, dates[t.ID])
+	}
+}
+
 func originFor(p Replay, o *Origin) *Origin {
 	if o == nil || p.May("", o.Title, "") {
 		return o
@@ -123,7 +143,7 @@ func maySend(p Replay, live *running, m Message, earlier []Turn, continuing bool
 // Read at dispatch for the recipient. Titles and native sessions have no
 // reliable source turn. Open and Conversations remain for the windows.
 func (h *Head) ForEngine(conversation, engine string) ([]Said, error) {
-	c, err := h.Open(conversation)
+	c, err := h.open(conversation)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +185,7 @@ func (h *Head) linkSources(m *Message) error {
 	if !advice && len(m.Sources) == 0 {
 		return nil
 	}
-	c, err := h.Open(m.Conversation)
+	c, err := h.open(m.Conversation)
 	if err != nil {
 		return err
 	}

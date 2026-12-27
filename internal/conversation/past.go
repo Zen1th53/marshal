@@ -22,9 +22,20 @@ func (h *Head) Remark(conversation, text string) error {
 	return h.book.Remark(conversation, text, h.board.Remark)
 }
 
-// Open returns one conversation with all its turns. A turn that is still
-// running has the state TurnRunning and no reply yet.
+// Open returns one conversation with all its turns, as a window shows it. A turn that is
+// still running has the state TurnRunning and no reply yet. Turn.Withheld and Said.Withheld
+// say what engines are not told any more, by the permission for the engine that the
+// conversation goes on with.
 func (h *Head) Open(conversation string) (Conversation, error) {
+	c, err := h.open(conversation)
+	if err == nil {
+		markWithheld(h.replay(c.GoesOn.Engine), &c)
+	}
+	return c, err
+}
+
+// open is Open without what engines are not told.
+func (h *Head) open(conversation string) (Conversation, error) {
 	h.mu.Lock()
 	live := h.running[conversation]
 	h.mu.Unlock()
@@ -92,7 +103,7 @@ func (h *Head) GoesOn(conversation string) (Settings, error) {
 	}
 	var t Turn
 	if len(heading.Turns) > 0 && json.Unmarshal(body, &t) != nil { // the one before a damaged turn counts
-		c, err := h.Open(conversation)
+		c, err := h.open(conversation)
 		return c.GoesOn, err
 	}
 	if n := len(heading.Turns); n != 0 && t.ID != heading.Turns[n-1] {
