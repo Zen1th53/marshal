@@ -101,8 +101,9 @@ func TestMapOfThisRepository(t *testing.T) {
 		in += p.File_count
 	}
 	t.Logf("%d files in %d parts, %d lines", in, len(s.Parts), len(got))
-	if in != len(files) || len(stated) != 0 || len(s.Parts) != len(claims)+2 {
-		t.Errorf("%d of %d files, only named %v", in, len(files), stated)
+	code := len(files) - 1 // go.mod is no code, so nothing is drawn for it
+	if in != code || len(stated) != 0 || len(s.Parts) != len(claims)+1 {
+		t.Errorf("%d of %d files, only named %v", in, code, stated)
 	}
 	w.sameLines("lines between the parts", got, want)
 }
