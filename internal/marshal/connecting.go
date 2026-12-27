@@ -118,9 +118,12 @@ func (r *root) choosePart(ctx context.Context, run, part string) error {
 
 // placeAgain gives a run the place that was chosen for it.
 func (r *root) placeAgain(ctx context.Context, run, reference string) error {
+	before := r.savedRun(run)
 	if err := r.work.ChoosePlace(asksNobody(ctx), run, reference); err != nil {
 		return err
 	}
+	// The user has just chosen it, and both windows say that the work can be accepted now.
+	r.versions.keep(before, r.savedRun(run))
 	r.branches.mu.Lock()
 	if r.branches.stale == run {
 		r.branches.stale = ""

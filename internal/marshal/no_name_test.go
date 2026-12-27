@@ -63,8 +63,8 @@ func TestOrderWithoutANameInGit(t *testing.T) {
 	g.sees("set user.name and user.email in the settings of Git, then try again.")
 
 	runs, err := r.work.Runs()
-	if err != nil || len(runs) != 0 || len(r.work.Jobs()) != 0 || all() != before {
-		t.Fatalf("something was begun: %+v %v %s", runs, err, all())
+	if after := all(); err != nil || len(runs) != 0 || len(r.work.Jobs()) != 0 || after != before {
+		t.Fatalf("something was begun: %+v %v %q instead of %q", runs, err, after, before)
 	}
 
 	settingsOfGit(t, hasName)

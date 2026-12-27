@@ -187,11 +187,12 @@ func (d *deliveries) later(run string) {
 
 // versions are the versions of runs as the windows know them. A window sends the one that it
 // showed back with a click, and the work branch refuses the click when the run is another one
-// by now. A refused merge makes another version too, though the work is the same: it must not
-// make the next click too old, however late a window reads the runs again.
+// by now. A refused merge, and a place that the user has chosen again, make another version too,
+// though the work is the same: they must not make the next click too old, however late a window
+// reads the runs again.
 type versions struct {
 	mu    sync.Mutex
-	shown map[string]string // what the windows are given for a version that such a refusal made
+	shown map[string]string // what the windows are given for a version that was made so
 }
 
 func (v *versions) of(decision string) string {
@@ -200,13 +201,17 @@ func (v *versions) of(decision string) string {
 	return cmp.Or(v.shown[decision], decision)
 }
 
-func (v *versions) same(before, now string) {
+// keep lets the version of before go on to count, when the work is still the same.
+func (v *versions) keep(before, now work.Run) {
+	if before.Decision == now.Decision || !sameWork(before, now) {
+		return
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.shown == nil {
 		v.shown = map[string]string{}
 	}
-	v.shown[now] = cmp.Or(v.shown[before], before)
+	v.shown[now.Decision] = cmp.Or(v.shown[before.Decision], before.Decision)
 }
 
 // runsShown are the runs for a window.
@@ -233,8 +238,8 @@ func (r *root) decide(ctx context.Context, run, shown string, accept bool, own w
 		shown = before.Decision
 	}
 	d, said, err = r.work.Decide(ofRun(ctx, run), run, shown, accept, own, files)
-	if now := r.savedRun(run); accept && err != nil && shown == before.Decision && now.Decision != shown && sameWork(before, now) {
-		r.versions.same(shown, now.Decision)
+	if accept && err != nil && shown == before.Decision {
+		r.versions.keep(before, r.savedRun(run))
 	}
 	return d, said, before.State == work.RunAccepted, err
 }

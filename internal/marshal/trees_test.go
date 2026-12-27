@@ -105,9 +105,11 @@ func (w *wood) says(args ...string) string {
 	w.Helper()
 	cmd := exec.Command(w.git, args...)
 	cmd.Dir = w.folder
-	out, err := cmd.CombinedOutput()
+	var warned strings.Builder // no part of the answer
+	cmd.Stderr = &warned
+	out, err := cmd.Output()
 	if err != nil {
-		w.Fatalf("git %v: %v %s", args, err, out)
+		w.Fatalf("git %v: %v %s%s", args, err, out, &warned)
 	}
 	return strings.TrimSpace(string(out))
 }
