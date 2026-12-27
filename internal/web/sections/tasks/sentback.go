@@ -6,6 +6,9 @@ import "strings"
 // Marshal had sent its work back.
 const repaired = "After repair:"
 
+// saidMost is how many letters of that a page gets with every change.
+const saidMost = 2000
+
 // sentBack is what the user reads before accepting work that was sent back, one paragraph to a
 // line, or empty. Nobody else tells that something they ordered may be gone from it.
 func (r Run) sentBack() string {
@@ -17,7 +20,7 @@ func (r Run) sentBack() string {
 		out = append(out, "It was sent back, and nothing was changed.")
 	}
 	if says := r.afterRepair(); says != "" {
-		out = append(out, "Marshal sent this back once because it broke a rule of the tree. The worker then says:", says)
+		out = append(out, "Marshal sent this back because it broke a rule of the tree. The worker then says:", says)
 	}
 	return strings.Join(out, "\n")
 }
@@ -35,5 +38,9 @@ func (r Run) afterRepair() string {
 			said += line + "\n"
 		}
 	}
-	return strings.TrimSpace(said)
+	said = strings.TrimSpace(said)
+	if letters := []rune(said); len(letters) > saidMost {
+		said = strings.TrimSpace(string(letters[:saidMost])) + "…" // the opened work has the whole report
+	}
+	return said
 }

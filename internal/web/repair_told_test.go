@@ -33,7 +33,7 @@ func TestRepairIsToldInTheConversation(t *testing.T) {
 	draw()
 	card := `[...document.querySelectorAll("#console-waits .cw-words")].find(n => n.textContent.includes(%s)).textContent`
 	of := func(name string) string { return strings.Replace(card, "%s", `"`+name+`"`, 1) }
-	got := b.says(of("Import the goods"), "Marshal sent this back once because it broke a rule of the tree. The worker then says:", "Removed the sideways import from src/basket/index.js.")
+	got := b.says(of("Import the goods"), "Marshal sent this back because it broke a rule of the tree. The worker then says:", "Removed the sideways import from src/basket/index.js.")
 	for _, other := range []string{"Join:", "I kept the import"} {
 		if strings.Contains(got, other) {
 			t.Errorf("the card also says %q: %s", other, got)
