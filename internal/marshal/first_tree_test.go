@@ -63,6 +63,8 @@ func TestOrderSaysWhereItBelongs(t *testing.T) {
 // worker has changed nothing.
 func TestOwnTreeIsNotStudied(t *testing.T) {
 	w := plant(t, nil)
+	// The engine orders nothing itself: work of its own in that branch would have the other one wait for ever.
+	w.playing("when: start\n  call: marshal-work work_build\n    head: accounts\n    order: Keep customers by their name\n  say: A worker keeps the customers now.\n", "when: start\n  say: I begin.\n")
 	w.say("Something nice for my neighbours")
 	w.p.until("the reply", ended(1))
 	w.click(w.tree("the click for a plan", func(s web.TreeState) bool { return s.CanPlan }), "plan", w.lastSaid("Something nice for my neighbours"))
