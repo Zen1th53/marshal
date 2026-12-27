@@ -17,7 +17,7 @@ func (h *Head) Diff(ctx context.Context, run string) (Diff, error) {
 	if err != nil {
 		return Diff{}, err
 	}
-	tip, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch)
+	tip, err := deliver.Tip(ctx, deliver.Git(h.workers.Git), k.Top, k.Branch)
 	if err != nil {
 		return Diff{}, err
 	}
@@ -63,7 +63,7 @@ func (h *Head) Decide(ctx context.Context, run, decision string, accept bool, ow
 	if own != "" && own != OwnCommit && own != OwnAside {
 		return Delivery{}, "", errors.New("Marshal does not know what to do with your changes.")
 	}
-	return h.accept(ctx, run, own, false, slices.Clone(shown), nil, decision)
+	return h.accept(ctx, run, own, false, slices.Clone(shown), decision)
 }
 
 // A delivery is synchronous but can outlive its window. Register it before
@@ -89,7 +89,7 @@ const (
 	OwnAside OwnWay = "aside"
 )
 
-func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, shown []string, approved *approval, decision string) (_ Delivery, said string, err error) {
+func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, shown []string, decision string) (_ Delivery, said string, err error) {
 	if err := h.startDelivery(); err != nil {
 		return Delivery{}, "", err
 	}
@@ -136,13 +136,9 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	if k.Newer != "" || k.Reviewing {
 		return Delivery{}, "", errors.New("The work has a newer version or a review in progress. Check the list before merging.")
 	}
-	if approved != nil {
-		if approved.review != "" && approved.review == k.ReviewID {
-			notice.terms.conversation = k.ReviewConversation
-		}
-		if err := approved.check(k); err != nil {
-			return Delivery{}, "", err
-		}
+	if k.MergeChat {
+		notice.chat = true
+		notice.terms.conversation = k.MergeConversation
 	}
 
 	if held {
@@ -174,7 +170,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		if !held || k.Joined == "" || k.Commit == "" || k.Scope.Folder == "" || len(k.Join) == 0 {
 			return Delivery{}, "", errors.New("The connection is not ready. Connect the branch again or keep it separate.")
 		}
-		if expected != "" && expected != k.Commit || approved != nil && approved.tip != k.Commit {
+		if expected != "" && expected != k.Commit {
 			return Delivery{}, "", deliver.SourceChanged
 		}
 		expected = k.Commit
@@ -184,9 +180,6 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		if expected == "" {
 			return Delivery{}, "", deliver.SourceChanged
 		}
-	}
-	if approved != nil {
-		expected = approved.tip
 	}
 	if k.Review != nil && expected == "" {
 		return Delivery{}, "", deliver.SourceChanged
@@ -202,7 +195,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	if err := h.unsignEnded(ctx, k); err != nil {
 		return Delivery{}, "", fmt.Errorf("Nothing was merged. %w", err)
 	}
-	source, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch)
+	source, err := deliver.Tip(ctx, deliver.Git(h.workers.Git), k.Top, k.Branch)
 	if err != nil {
 		return Delivery{}, "", err
 	}
@@ -212,7 +205,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	if err := h.mergeable(ctx, k, source); err != nil {
 		return Delivery{}, "", err
 	}
-	dest, err := deliver.Into(ctx, git.Run, k.Top, k.Into)
+	dest, err := deliver.Into(ctx, deliver.Git(h.workers.Git), k.Top, k.Into)
 	if err != nil {
 		return Delivery{}, "", err
 	}
@@ -223,7 +216,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 				release()
 			}
 		}()
-		return deliver.Merge(ctx, git.Run, k.Top, k.Branch, dest, titleFor(k), source, func(base, result string) (string, error) {
+		return deliver.Merge(ctx, deliver.Git(h.workers.Git), k.Top, k.Branch, dest, titleFor(k), source, func(base, result string) (string, error) {
 			return h.checkedTree(ctx, &k, base, result, true)
 		}, func(c deliver.Checkout) error {
 			// Readers must not try to finish a checkout while Git is applying it.
@@ -248,6 +241,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		})
 	}
 	if err != nil {
+		breaks := k.Breaks
 		unclear := k.Unclear
 		var files []string // none when it was refused for something that no worker can repair
 		var conflict *deliver.Conflict
@@ -264,6 +258,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 				k.clearPending()
 			}
 			k.LocalBranch = ""
+			k.Breaks = breaks
 			k.Unclear = unclear
 			k.Conflict, k.InTheWay, k.Refused = files, mine, true
 		}) // the sentence has them too
@@ -280,6 +275,11 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		h.clear(ctx, k)
 	}
 	h.acceptEarlier(ctx, k, into, source)
+	if held && len(k.Breaks) > 0 && k.checked.Result != "" && h.needs.AcceptedBreaks != nil {
+		if e := h.needs.AcceptedBreaks(ctx, k.checked, k.Breaks); e != nil {
+			h.happened(notice, "The work was merged, but the map could not record the accepted rule breaks.")
+		}
+	}
 	if held && h.needs.FollowTree != nil {
 		if refresh := h.needs.FollowTree(ctx); refresh != nil {
 			h.happened(notice, "The branch was merged, but the map could not be refreshed.")
@@ -329,7 +329,13 @@ func (h *Head) decline(ctx context.Context, run string, chat bool, decision stri
 			return Delivery{}, errors.New("This work has a newer version. Check the list before putting it aside.")
 		}
 	}
-	err = h.change(run, func(k *kept) { k.State = RunDeclined; k.clearPending() })
+	err = h.change(run, func(k *kept) {
+		k.State = RunDeclined
+		if k.Follow == acceptInTasks {
+			k.Follow = ""
+		}
+		k.clearPending()
+	})
 	if err != nil {
 		return Delivery{}, errors.New("The decision could not be saved. The work was left in place.")
 	}
@@ -339,7 +345,13 @@ func (h *Head) decline(ctx context.Context, run string, chat bool, decision stri
 	h.clear(context.WithoutCancel(ctx), k)
 	for _, old := range all {
 		if err == nil && old.State != RunAccepted && old.PendingSource == "" && old.Newer == run && (old.Refused || old.State == RunStopped || old.State == RunFailed) {
-			err = h.change(old.ID, func(k *kept) { k.State = RunDeclined; k.clearPending() })
+			err = h.change(old.ID, func(k *kept) {
+				k.State = RunDeclined
+				if k.Follow == acceptInTasks {
+					k.Follow = ""
+				}
+				k.clearPending()
+			})
 			if err == nil {
 				h.clear(context.WithoutCancel(ctx), old)
 			}
@@ -359,7 +371,7 @@ func (h *Head) mergeable(ctx context.Context, k kept, tip string) error {
 	} else if len(marked) > 0 {
 		return errors.New("Nothing was merged. " + marksLeft(marked))
 	}
-	if files, _, _, err := deliver.Count(ctx, git.Run, k.Top, k.Base, tip); err != nil {
+	if files, _, _, err := deliver.Count(ctx, deliver.Git(h.workers.Git), k.Top, k.Base, tip); err != nil {
 		return err
 	} else if files == 0 {
 		return errors.New("This worker changed nothing, so there is nothing to merge.")
@@ -385,7 +397,7 @@ func (h *Head) acceptEarlier(ctx context.Context, k kept, into, tip string) {
 			return
 		}
 		_ = h.unsignEnded(ctx, old) // an earlier version left it as it was, and then it is not the one that was merged
-		if at, err := deliver.Tip(ctx, git.Run, old.Top, old.Branch); err != nil || !deliver.Has(ctx, git.Run, old.Top, at, tip) {
+		if at, err := deliver.Tip(ctx, deliver.Git(h.workers.Git), old.Top, old.Branch); err != nil || !deliver.Has(ctx, git.Run, old.Top, at, tip) {
 			return
 		}
 		h.clear(ctx, old)

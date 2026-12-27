@@ -30,7 +30,7 @@ func (h *Head) newReview(ctx context.Context, o ReviewOrder, chat bool) (*job, e
 }
 
 // ResumeReviews starts the reviews of workers' work again that were cut off because
-// Marshal was closed or killed, with the merge that was ordered to follow, and says how
+// Marshal was closed or killed, with any requested merge choice, and says how
 // many. Call it once after Connect, when the engines can be used. Each goes on by itself
 // only once; a review that the user stopped stays stopped, and so does one of work that
 // has been decided since. No window has its stream, so its Job has Chat set.
@@ -144,6 +144,12 @@ func (h *Head) review(ctx context.Context, j *job, k kept, choice EngineChoice, 
 		spoken = h.languageOf(k.Task)
 	}
 	task := k.Task
+	if k.Scope.Folder != "" {
+		task.Do += "\nReview Git branch " + k.Branch + " in this detached copy. Read the branch card in " + k.Scope.Folder + ". Files explicitly named in the order are in scope."
+		if files := k.orderedFiles(); len(files) > 0 {
+			task.Do += "\nOrdered files: " + strings.Join(files, ", ")
+		}
+	}
 	if tip == k.Joined && tip != "" {
 		files, err := deliver.Names(ctx, deliver.Git(h.workers.Git), k.Top, tip+"^", tip)
 		if err != nil {

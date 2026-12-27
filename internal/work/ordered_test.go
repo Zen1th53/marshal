@@ -116,7 +116,7 @@ func TestWorkerRunsAsTheConversation(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 	q := j.Question
-	for _, want := range []string{"Make made.txt", who, "merged into your branch"} {
+	for _, want := range []string{"Make made.txt", who, "Accept in Tasks"} {
 		if !strings.Contains(q.Text, want) {
 			t.Errorf("%q is not in %s", want, q.Text)
 		}
@@ -133,6 +133,7 @@ func TestWorkerRunsAsTheConversation(t *testing.T) {
 	if err := w.Answer(j.ID, q.ID, q.Choices[1].ID); err == nil {
 		t.Error("a second click was taken")
 	}
+	acceptReady(t, w.Head, j.ID)
 	until(t, "the merge", func() bool { return w.run(j.ID).State == RunAccepted && len(w.Jobs()) == 0 })
 	all := w.opens()
 	if len(all) != 2 || all[0].Role != Worker || all[1].Role != Reviewer {

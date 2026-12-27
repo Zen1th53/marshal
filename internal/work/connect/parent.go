@@ -16,17 +16,7 @@ func listsChild(data []byte, folder string) bool {
 // MissingEdit pairs the parent card with the source file. Never guess
 // between unrelated entry files.
 func MissingEdit(project, folder string, requests []string) (string, error) {
-	parent := path.Dir(folder)
-	var card, call bool
-	for _, request := range requests {
-		name := File(request)
-		if name == path.Join(parent, "node.json") {
-			card = true
-		} else if path.Dir(name) == parent && source(name) {
-			call = true
-		}
-	}
-	if card == call || folder == "." || project == "" {
+	if folder == "." || project == "" {
 		return "", nil
 	}
 	root, err := os.OpenRoot(project)
@@ -34,6 +24,22 @@ func MissingEdit(project, folder string, requests []string) (string, error) {
 		return "", err
 	}
 	defer root.Close()
+	parent := path.Dir(folder)
+	var card, call bool
+	for _, request := range requests {
+		name := File(request)
+		if name == path.Join(parent, "node.json") {
+			card = true
+		} else if path.Dir(name) == parent && source(name) {
+			if f, err := root.Lstat(name); err != nil || !f.Mode().IsRegular() {
+				return "", os.ErrInvalid
+			}
+			call = true
+		}
+	}
+	if card == call {
+		return "", nil
+	}
 	if call {
 		name := path.Join(parent, "node.json")
 		data, err := root.ReadFile(name)

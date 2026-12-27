@@ -11,6 +11,17 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/rework"
 )
 
+// FixAgain sends the displayed tree findings and optional words for one more turn.
+func (h *Head) FixAgain(ctx context.Context, run, decision, note string) <-chan Event {
+	if decision == "" {
+		return refuse(staleDecision.Error())
+	}
+	if k, err := h.ended(run); err == nil && k.Joined != "" && len(k.Breaks) > 0 {
+		return h.joinAt(ctx, run, decision, "Fix these findings in the connection:\n"+k.Breaks.Error()+"\n"+note)
+	}
+	return h.Rework(ctx, ReworkOrder{Run: run, decision: decision, Note: note, Same: true})
+}
+
 // Rework lets a new worker go on with the work of a run that has ended: with the
 // user's words, with what a review found, after a stop, with another engine, or to
 // solve the conflicts of a refused merge. It is a run of its own with a branch of
@@ -39,6 +50,12 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 	}
 	if err != nil {
 		return nil, err
+	}
+	if o.decision != "" {
+		if k.decision() != o.decision || len(k.Breaks) == 0 || k.State == RunAccepted || k.State == RunDeclined || k.PendingSource != "" {
+			return nil, staleDecision
+		}
+		k.Decision = o.decision
 	}
 	if o.Engine.Engine == "" {
 		model, effort := o.Engine.Model, o.Engine.Effort
@@ -77,8 +94,11 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 	if k.needsRepair() {
 		told.Refusal = k.Why
 	}
+	if !merged && len(k.Breaks) > 0 {
+		told.Findings = []string{k.Breaks.Error()}
+	}
 	if o.Findings {
-		told.Findings = found(k.Run)
+		told.Findings = append(told.Findings, found(k.Run)...)
 		if len(told.Findings) == 0 && note == "" {
 			return nil, errors.New("Neither a review nor the tests have found anything wrong with this work.")
 		}
@@ -137,8 +157,7 @@ func (h *Head) follow(run, tip string, then Then, chat bool) {
 	}
 }
 
-// mergeAfter merges a run when its review found nothing; r is nil when the review
-// did not come to its end.
+// mergeAfter reports whether the work is ready for the user to accept.
 func (h *Head) mergeAfter(run string, r *Review, chat bool, approved approval) {
 	switch {
 	case r == nil:
@@ -146,12 +165,38 @@ func (h *Head) mergeAfter(run string, r *Review, chat bool, approved approval) {
 	case len(r.Findings) > 0:
 		h.followed(run, fmt.Sprintf("It was not merged, because the review found something (%d).", len(r.Findings)))
 	default:
-		if _, _, err := h.accept(context.Background(), run, "", chat, nil, &approved, ""); err != nil {
+		k, err := h.ended(run)
+		if err == nil {
+			err = approved.check(k)
+		}
+		if err == nil {
+			err = k.failedJoin()
+		}
+		conversation := k.Conversation
+		if approved.review != "" {
+			conversation = k.ReviewConversation
+		}
+		if err != nil {
 			h.followed(run, err.Error())
+			h.happened(about{what: "merge", run: run, title: k.Task.Title, chat: chat, terms: Terms{conversation: conversation}}, "failed: "+err.Error())
 			return
 		}
-		h.followed(run, "It was merged by itself, as you ordered.")
+		_ = h.requestMerge(k.Run, conversation, chat)
 	}
+}
+
+const acceptInTasks = "Choose Accept in Tasks to merge this work."
+
+func (h *Head) requestMerge(r Run, conversation string, chat bool) error {
+	return h.updateRun(r.ID, func(k *kept) error {
+		if k.State != r.State || k.Commit != r.Commit {
+			return staleDecision
+		}
+		k.MergeChat = chat
+		k.MergeConversation = conversation
+		k.Follow = acceptInTasks
+		return nil
+	})
 }
 
 type approval struct{ review, tip string }
@@ -159,11 +204,11 @@ type approval struct{ review, tip string }
 func (a approval) check(k kept) error {
 	switch {
 	case k.State == RunDeclined || k.Newer != "" || k.Reviewing || k.ReviewID != a.review:
-		return errors.New("The decision changed, so the work was not merged automatically.")
+		return errors.New("The work changed. Check the latest version in Tasks.")
 	case k.ComparisonFailed || k.Met != "" && a.tip != k.Commit:
 		return errors.New(incomplete)
 	case len(k.Dropped) > 0:
-		return errors.New("It was not merged by itself, because it would take out lines that are in your branch.")
+		return errors.New("This work would remove lines from your branch. Review the changes before accepting it.")
 	case a.tip == "":
 		return errors.New("Git could not verify the work to merge.")
 	}

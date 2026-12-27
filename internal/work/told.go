@@ -254,6 +254,9 @@ func result(r Run) string {
 	if r.Why != "" {
 		say("%s", r.Why)
 	}
+	if len(r.Breaks) > 0 {
+		say("%s", r.Breaks.Error())
+	}
 	if r.Unclear != "" {
 		say("%s", r.Unclear)
 	}

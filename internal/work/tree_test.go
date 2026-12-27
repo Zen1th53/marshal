@@ -140,7 +140,7 @@ func TestShopPlanAndChat(t *testing.T) {
 		Close:   func(Session) {},
 		Send: func(_ context.Context, _ Session, m Message) <-chan Event {
 			checkReplyLanguage(t, m.Text)
-			if strings.HasPrefix(m.Text, "You plan") && (!strings.Contains(m.Text, "Keep old code in place.") || !strings.Contains(m.Text, "exactly one head")) {
+			if strings.Count(m.Text, "Keep old code in place.") != 1 || strings.HasPrefix(m.Text, "You plan") && !strings.Contains(m.Text, "exactly one head") {
 				t.Error(m.Text)
 			}
 			ch := make(chan Event, 2)
@@ -185,7 +185,7 @@ func TestShopPlanAndChat(t *testing.T) {
 	if err != nil || len(tasks) != 2 || tasks[0].Head != "accounts" || tasks[1].Head != "orders" || tasks[1].Reference != "selection" || strings.Contains(text, "selection") {
 		t.Fatal(tasks, err)
 	}
-	if !strings.Contains(guide, "Send every change") {
+	if strings.Contains(guide, "Send every change") || strings.Contains(guide, "read-only yourself") || !strings.Contains(guide, "edit files and run commands yourself") {
 		t.Fatal(guide)
 	}
 	_, err = h.toolBuild(t.Context(), tools.Call{"engine": []byte(`"test"`), "head": []byte(`"orders"`), "reference": []byte(`"stale"`), "order": []byte(`"Pay"`)})
@@ -220,7 +220,7 @@ func TestShopWorkerMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, old := range []earlier{{}, {key: "session", text: "Open again"}} {
-		j := &job{about: about{what: "build"}, scope: scope, grown: make(chan struct{}), heard: time.Now()}
+		j := &job{about: about{what: "build"}, branch: "work/orders", scope: scope, grown: make(chan struct{}), heard: time.Now()}
 		j.words = []said{{text: "One more"}}
 		_, last := h.converseFrom(t.Context(), j, old, Worker, n.Folder, EngineChoice{}, h.replyLanguage(language.Of("Open the shop with a catalog")), Message{Text: "Fresh"})
 		if last.Kind != Finished {
@@ -232,11 +232,11 @@ func TestShopWorkerMessages(t *testing.T) {
 	}
 	for _, m := range sent {
 		checkReplyLanguage(t, m)
-		if !strings.Contains(m, "smallest call or registration") || !strings.Contains(m, "Your branch starts at orders. Read its card, if it has one. Revision 4 (shop).") || !strings.Contains(m, "Import only your direct children") || !strings.Contains(m, "add or update node.json") {
+		if strings.Contains(m, "leave it alone") || !strings.Contains(m, "Git branch is work/orders") || !strings.Contains(m, "Keep old code in place.") || !strings.Contains(m, "smallest call or registration") || !strings.Contains(m, "Your branch starts at orders. Read its card, if it has one. Revision 4 (shop).") || !strings.Contains(m, "Import only your direct children") || !strings.Contains(m, "add or update node.json") {
 			t.Error(m)
 		}
 	}
-	if got := joins("Done.\nJoin: src/node.json needs orders\n"); len(got) != 1 || got[0] != "src/node.json needs orders" {
+	if got := joins(nil, "Done.\nJoin: src/node.json needs orders\n"); len(got) != 1 || got[0] != "src/node.json needs orders" {
 		t.Fatal(got)
 	}
 }
@@ -270,7 +270,7 @@ func TestCombinedTreeBeforeDelivery(t *testing.T) {
 	n := shop(t)
 	outside := errors.New("The worker changed accounts outside orders.")
 	n.CheckTree = func(_ context.Context, c TreeChange) (string, error) {
-		if c.Scope.Folder != "src/orders" || !c.Joining || c.Base != "target" || c.BeforeJoin != "combined" || c.Result != "joined" {
+		if len(c.OrderedFiles) != 1 || c.OrderedFiles[0] != "src/main.go" || c.Scope.Folder != "src/orders" || !c.Joining || c.Base != "target" || c.BeforeJoin != "combined" || c.Result != "joined" {
 			t.Error(c)
 		}
 		return "", outside
@@ -279,7 +279,7 @@ func TestCombinedTreeBeforeDelivery(t *testing.T) {
 	h.Connect(n)
 	defer h.Close()
 	h.workers.Git = connectionGit(t, "card", "entry")
-	k := kept{Joined: "prepared", Run: Run{Join: []string{"card", "entry"}}, ConnectBranch: new(true), Scope: TreeHead{Folder: "src/orders"}}
+	k := kept{Joined: "prepared", Run: Run{Task: Task{Do: "Change src/main.go."}, Join: []string{"card", "entry"}}, ConnectBranch: new(true), Scope: TreeHead{Folder: "src/orders"}}
 	git := func(_ context.Context, _ string, args ...string) (string, string, int) {
 		switch args[0] {
 		case "rev-parse":
@@ -580,6 +580,9 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 		Send: func(_ context.Context, s Session, m Message) <-chan Event {
 			checkReplyLanguage(t, m.Text)
 			if s == Reviewer {
+				if !strings.Contains(m.Text, "Keep old code in place.") || !strings.Contains(m.Text, "src/catalog") || !strings.Contains(m.Text, "Git branch work") {
+					t.Error("missing branch in review")
+				}
 				if strings.Contains(m.Text, "+catalog.List()") && (!strings.Contains(m.Text, "authorized connection") || !strings.Contains(m.Text, "src/main.go")) {
 					t.Error("review attributes the root edit to the catalog worker")
 				}
@@ -600,7 +603,7 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 			} else {
 				unlock()
 			}
-			if !strings.Contains(m.Text, "smallest call or registration") || !strings.Contains(m.Text, request) || !strings.Contains(m.Text, "add or update node.json") {
+			if !strings.Contains(m.Text, "Keep old code in place.") || !strings.Contains(m.Text, "detached") || !strings.Contains(m.Text, "smallest call or registration") || !strings.Contains(m.Text, request) || !strings.Contains(m.Text, "add or update node.json") {
 				t.Error(m.Text)
 			}
 			if err := os.MkdirAll(filepath.Dir(filepath.Join(s.(string), path)), 0700); err != nil {
@@ -691,8 +694,29 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 			if args[1] == "applied" && args[3] == "combined" {
 				return "final", "", 0
 			}
+		case "show":
+			if strings.HasSuffix(args[1], "site/main.js") {
+				if strings.HasPrefix(args[1], "prepared:") || strings.HasPrefix(args[1], "final:") {
+					return "register(give_discount_ten)", "", 0
+				}
+				return "start()", "", 0
+			}
+			if path == "src/main.go" {
+				if strings.HasSuffix(args[1], "node.json") {
+					return `{"children":["catalog"]}`, "", 0
+				}
+				if strings.HasPrefix(args[1], "prepared:") || strings.HasPrefix(args[1], "final:") {
+					return "package main\nimport \"shop/src/catalog\"\nfunc main(){catalog.List()}", "", 0
+				}
+				return "package main", "", 0
+			}
+			return content, "", 0
 		case "diff-tree":
-			return status + "\x00" + file + "\x00", "", 0
+			changes := status + "\x00" + file + "\x00"
+			if path == "site/node.json" {
+				changes += "M\x00site/main.js\x00"
+			}
+			return changes, "", 0
 		case "merge-tree":
 			if args[len(args)-2] == "target" && args[len(args)-1] == "worker" {
 				return "both", "", 0
@@ -706,6 +730,9 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 	}
 	k := kept{Run: Run{ID: "pay", Base: base, Into: "main", Branch: "work", State: RunFinished, Commit: "worker"}, Scope: TreeHead{Folder: folder}, Choice: EngineChoice{Engine: "played"}, Top: n.Folder, Owner: "pay"}
 	k.keepReport("Done.\nJoin: " + request)
+	if path == "site/node.json" {
+		k.keepReport("Join: site/main.js register give_discount_ten")
+	}
 	if err := h.save(k); err != nil {
 		t.Fatal(err)
 	}
@@ -1016,5 +1043,32 @@ func TestParentCallNeedsMissingCard(t *testing.T) {
 	runs, err := h.SavedRuns()
 	if err != nil || len(runs) != 1 || len(runs[0].Join) != 2 || !strings.HasPrefix(runs[0].Join[1], "src/node.json ") {
 		t.Fatal("missing parent card", runs, err)
+	}
+}
+
+func TestUnusableConnectionsStayOffTheCard(t *testing.T) {
+	for _, report := range []string{"Join: `none` needed.", "Join: src/main.go none needed.", "Join: src/accounts/user.go change accounts", "Join: src/orders/pay.go fix the worker's code", "Join: src/missing.js register orders"} {
+		n := shop(t)
+		h := connected(n)
+		defer h.Close()
+		k := kept{Run: Run{ID: "pay", Branch: "work", Commit: "tip"}, Scope: TreeHead{Folder: "src/orders"}, Path: n.Folder}
+		k.keepReport(report)
+		h.endRun(k, k.finishRequests(Event{Kind: Finished}))
+		runs, err := h.SavedRuns()
+		if err != nil || len(runs) != 1 || runs[0].Connection != nil || len(runs[0].Join) > 0 {
+			t.Error(report, err)
+		}
+	}
+}
+
+func TestNoJoinWithdrawsEarlierRequest(t *testing.T) {
+	h := connected(shop(t))
+	defer h.Close()
+	k := kept{Run: Run{ID: "orders", Branch: "work", Commit: "worker", Join: []string{"src/main.go register orders"}}, Scope: TreeHead{Folder: "src/orders"}}
+	k.keepReport("Join: none needed.")
+	h.endRun(k, k.finishRequests(Event{Kind: Finished}))
+	runs, err := h.SavedRuns()
+	if err != nil || len(runs) != 1 || len(runs[0].Join) != 0 || runs[0].Connection != nil || runs[0].State != RunFinished {
+		t.Fatal(runs, err)
 	}
 }

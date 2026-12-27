@@ -42,9 +42,9 @@ func start(ctx context.Context, dir string, more []string, input string, args []
 // Nameless reports whether git refuses to make a commit in dir because it does not know
 // whose it is. Git itself is asked, because it also takes a name from elsewhere than its
 // settings. It is false when git did not run.
-func Nameless(ctx context.Context, dir string) bool {
+func Nameless(ctx context.Context, dir string, run func(context.Context, string, ...string) (string, string, int)) bool {
 	for _, who := range []string{"GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"} {
-		if _, _, code := Run(ctx, dir, "var", who); code > 0 {
+		if _, _, code := run(ctx, dir, "var", who); code > 0 {
 			return true
 		}
 	}

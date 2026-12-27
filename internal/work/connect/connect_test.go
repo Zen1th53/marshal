@@ -2,6 +2,7 @@ package connect
 
 import (
 	"context"
+	"slices"
 	"testing"
 )
 
@@ -76,35 +77,80 @@ func Total(n int) int { return discount.Apply(n) }`
 
 func TestOrderedParentEdit(t *testing.T) {
 	const order = "Work out the price for a member: five percent off a total in cents, and let price.go offer it as MemberTotal"
-	var restored string
-	git := func(_ context.Context, _ string, args ...string) (string, string, int) {
-		switch args[0] {
-		case "diff-tree":
-			return "M\x00price/price.go\x00A\x00price/work_out_price/member.go\x00", "", 0
-		case "diff":
-			return "", "", 0
-		case "--literal-pathspecs":
-			if args[1] == "restore" && args[2] == "--source=base" {
-				restored = args[len(args)-1]
-				return "", "", 0
-			}
-		}
-		t.Fatal(args)
-		return "", "", 1
+	files := OrderedFiles("price/work_out_price", order+" Also update ./app/start.js and `docs/my file.md`.")
+	if !slices.Equal(files, []string{"price/price.go", "app/start.js", "docs/my file.md"}) {
+		t.Fatal(files)
 	}
-	separate := func(text string) string {
-		return Separate(t.Context(), git, "worker", "", "price/work_out_price", "base", "tip", text)
-	}
-	if separate("Work on another/price.go") != "" || restored != "" {
-		t.Fatal("an unrelated file was treated as part of the order")
-	}
-	if got := separate(order); got != "price/price.go" || restored != got {
-		t.Fatal("parent edit was not set aside for connection", got, restored)
+	if files := OrderedFiles("price/work_out_price", "Work on another/price.go and ../bad.go"); !slices.Equal(files, []string{"another/price.go"}) {
+		t.Fatal(files)
 	}
 }
 
 func TestNoParentSourceForCall(t *testing.T) {
 	if _, err := MissingEdit(t.TempDir(), "orders", []string{"node.json add orders"}); err == nil {
 		t.Fatal("a card alone cannot call orders")
+	}
+}
+
+func TestParentCardAloneIsNotAConnection(t *testing.T) {
+	git := func(context.Context, string, ...string) (string, string, int) {
+		return "A\x00price/node.json\x00", "", 0
+	}
+	if Check(t.Context(), git, ".", "", "price/discount", "before", "after", []string{"price/node.json list discount"}) == nil {
+		t.Fatal("accepted a card without a call")
+	}
+}
+
+func TestExistingCardStillNeedsUse(t *testing.T) {
+	git := func(_ context.Context, _ string, args ...string) (string, string, int) {
+		switch args[0] {
+		case "diff-tree":
+			return "M\x00price/price.go\x00", "", 0
+		case "show":
+			if args[1] == "after:price/node.json" {
+				return `{"children":["discount"]}`, "", 0
+			}
+			return "package price\n// discount.Apply()", "", 0
+		}
+		t.Error(args)
+		return "", "", 1
+	}
+	if Check(t.Context(), git, ".", "", "price/discount", "before", "after", []string{"price/price.go call discount"}) == nil {
+		t.Error("comment accepted with an existing card")
+	}
+}
+
+func TestScriptConnectionNeedsRegistration(t *testing.T) {
+	code := "// register(basket)"
+	git := func(_ context.Context, _ string, args ...string) (string, string, int) {
+		switch args[0] {
+		case "diff-tree":
+			return "M\x00app.js\x00", "", 0
+		case "show":
+			switch args[1] {
+			case "after:node.json":
+				return `{"children":["basket"]}`, "", 0
+			case "before:app.js":
+				return "start()", "", 0
+			case "after:app.js":
+				return code, "", 0
+			}
+		}
+		t.Error(args)
+		return "", "", 1
+	}
+	check := func() error {
+		return Check(t.Context(), git, ".", "", "basket", "before", "after", []string{"app.js register basket"})
+	}
+	if check() == nil {
+		t.Error("a comment connected the basket")
+	}
+	code = "register(orders)"
+	if check() == nil {
+		t.Error("another branch connected the basket")
+	}
+	code = "register(basket)"
+	if err := check(); err != nil {
+		t.Error(err)
 	}
 }

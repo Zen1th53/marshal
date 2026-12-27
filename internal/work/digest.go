@@ -157,6 +157,9 @@ func stateWords(r Run) string {
 	if r.connecting {
 		return "Marshal is connecting the branch"
 	}
+	if c := r.Repair; c != nil {
+		return "has tree rule violations. Choose " + c.Accept + ", " + c.Fix + " or " + c.Decline + " in Tasks."
+	}
 	if c := r.Connection; c != nil {
 		return "waits for the user to choose " + c.Connect + " or " + c.Separate
 	}

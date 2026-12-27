@@ -17,6 +17,8 @@ const (
 func wanted(all []kept, k kept) Wanted {
 	switch {
 	case k.Newer != "":
+	case (k.State == RunStopped || k.State == RunFailed) && len(k.Breaks) > 0 && !k.Empty && k.Branch != "" && k.Limit == nil && !k.AccountGone && !k.Closed:
+		return WantsWord
 	case k.State == RunFinished && !k.Empty:
 		return WantsWord
 	case k.State == RunFailed && (k.AccountGone || k.Limit != nil) && !slices.ContainsFunc(all, k.takenUp):

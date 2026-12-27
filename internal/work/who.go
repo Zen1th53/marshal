@@ -32,16 +32,16 @@ func (h *Head) SaveIdentity(ctx context.Context, name, email string) error {
 // nameless is why something that needs a commit is not begun, or nil when Git knows whose
 // commits they are. Marshal makes up no name. what was not done is a word such as "started".
 func (h *Head) nameless(ctx context.Context, what string) error {
-	return missingIdentity(ctx, h.needs.Folder, "Nothing was "+what)
+	return missingIdentity(ctx, identity.Git(h.workers.Git), h.needs.Folder, "Nothing was "+what)
 }
 
 // missingIdentity checks the folder where Git needs to make the commit.
-func missingIdentity(ctx context.Context, folder, what string) error {
-	if !git.Nameless(ctx, folder) {
+func missingIdentity(ctx context.Context, run identity.Git, folder, what string) error {
+	if !git.Nameless(ctx, folder, run) {
 		return nil
 	}
 	missing, settings := "your name and your email address", "user.name and user.email"
-	name, email := identity.Read(ctx, git.Run, folder)
+	name, email := identity.Read(ctx, run, folder)
 	switch {
 	case name != "" && email == "":
 		missing, settings = "your email address", "user.email"
@@ -75,7 +75,7 @@ func (h *Head) namelessMerge(ctx context.Context, k kept) error {
 
 // settleError explains a lost identity without showing Git's diagnostic or the worker's path.
 func settleError(ctx context.Context, folder string, err error) error {
-	if why := missingIdentity(ctx, folder, "The worker's changes remain in its folder without a commit"); why != nil {
+	if why := missingIdentity(ctx, git.Run, folder, "The worker's changes remain in its folder without a commit"); why != nil {
 		return why
 	}
 	return err

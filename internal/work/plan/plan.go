@@ -15,13 +15,13 @@ type Task struct {
 
 // Brief is what the engine is told for an order. language is a sentence that says in
 // which language it writes.
-func Brief(order, language string, held bool, rule string) string {
+func Brief(order, language string, held bool) string {
 	format := `Write a task exactly like this. The three words Task, Do and Done stay as they are here, at the start of a line; Marshal reads them. Everything after them is in the reply language:
 
 Task: a short title
 `
 	if held {
-		format = rule + "\n" + `Find each place with tree_find and read its card, if it has one. Give each task exactly one head. Split changes to separate heads into separate tasks. Leave parent cards, entry wiring, manifests and lockfiles outside that head to the joiner.
+		format = `Find each place with tree_find and read its card, if it has one. Give each task exactly one head. Split changes to separate heads into separate tasks. Keep files explicitly named by the user in the task even outside its head. Leave other parent connections to the joiner.
 Write a task exactly like this. The four words Task, Head, Do and Done stay as they are here, at the start of a line; Marshal reads them. Keep the address unchanged. Write the rest in the reply language.
 
 Task: a short title

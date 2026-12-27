@@ -40,7 +40,7 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 	if strings.TrimSpace(o.Text) == "" && len(o.Files) == 0 {
 		return nil, errors.New("There is no order to plan yet.")
 	}
-	held, rule, err := h.tree()
+	held, _, err := h.tree()
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 		g, _ := h.Goal()
 		spoken := language.Of(o.Text)
 		reply := h.replyLanguage(spoken)
-		text := plan.Brief(o.Text, reply.Ask(), held, rule) + g.notes()
+		text := plan.Brief(o.Text, reply.Ask(), held) + g.notes()
 		if change {
 			text += goal.Change(plan.Write(toPlan(open)))
 		}

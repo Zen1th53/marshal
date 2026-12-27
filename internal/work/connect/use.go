@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -59,6 +60,34 @@ func usesChild(ctx context.Context, git Git, top, file, folder, before, after st
 	for name, count := range next {
 		if ok && count > old[name] {
 			return true
+		}
+	}
+	return false
+}
+
+// Outside Go, require a new call or registration in the named parent file.
+// The tree check verifies the references in the combined result.
+var comments = regexp.MustCompile(`(?s)/\*.*?\*/|//[^\n]*|(?m:^\s*#[^\n]*)`)
+var invocation = regexp.MustCompile(`[\w.$]+\s*\([^;\n]*\)|[\w.$]+\s*[:=]\s*[\w.$]+`)
+
+func addedCall(ctx context.Context, git Git, top, file, folder, before, after string) bool {
+	child := regexp.MustCompile("(?i)\\b" + regexp.QuoteMeta(path.Base(folder)) + "\\b")
+	counts := make(map[string]int)
+	for _, commit := range []string{before, after} {
+		text, _, code := git(ctx, top, "show", commit+":"+file)
+		if code != 0 {
+			return false
+		}
+		for _, expr := range invocation.FindAllString(comments.ReplaceAllString(text, ""), -1) {
+			key := strings.Join(strings.Fields(expr), "")
+			if commit == before {
+				counts[key]++
+			} else {
+				counts[key]--
+				if counts[key] < 0 && child.MatchString(expr) {
+					return true
+				}
+			}
 		}
 	}
 	return false

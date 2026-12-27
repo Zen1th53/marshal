@@ -28,10 +28,15 @@ const runKind = "work-run"
 
 // kept is what the store has of a run.
 type kept struct {
-	JoinLock        string // held by the Marshal preparing this connection
-	JoinBase        string // destination used for the detached connection
-	JoinJob, Joined string // choice generation and detached commit
-	ConnectBranch   *bool  // nil while a connection is undecided
+	joinFindings    TreeFindings
+	joinUnclear     string
+	WorkerUnclear   string
+	TaskFiles       []string   // exact file list given to this worker
+	checked         TreeChange // combined result for the map after delivery
+	JoinLock        string     // held by the Marshal preparing this connection
+	JoinBase        string     // destination used for the detached connection
+	JoinJob, Joined string     // choice generation and detached commit
+	ConnectBranch   *bool      // nil while a connection is undecided
 	Scope           TreeHead
 	Owner           string // first run of the reservation, empty until admitted
 	Run
@@ -47,6 +52,8 @@ type kept struct {
 
 	ComparisonFailed                bool
 	ReviewID, ReviewTip, ReviewJoin string
+	MergeChat                       bool
+	MergeConversation               string // conversation waiting for a click in Tasks
 	ReviewConversation              string // tool conversation for a merge after review
 	PendingInto, PendingSource      string
 	Checkout                        deliver.Checkout
@@ -70,6 +77,9 @@ type kept struct {
 }
 
 func (k *kept) accepted(into string) {
+	if k.Follow == acceptInTasks {
+		k.Follow = ""
+	}
 	if k.PendingSource != "" {
 		k.Commit = k.PendingSource
 	}
@@ -189,7 +199,7 @@ func (h *Head) everyRun() ([]kept, error) {
 // decision includes the review and replacement the user saw, but not transient
 // progress or the local file list, which travels separately with the click.
 func (k kept) decision() string {
-	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin, k.ConnectBranch, k.JoinJob, k.Joined, k.Scope, k.PendingSource, k.LocalBranch, k.Check})
+	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin, k.ConnectBranch, k.JoinJob, k.Joined, k.Scope, k.PendingSource, k.LocalBranch, k.Check, k.Breaks, k.Unclear, k.Join})
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
@@ -228,7 +238,7 @@ func (h *Head) runs(look bool) ([]Run, error) {
 		k.CanUndoJoin = k.ConnectBranch != nil && k.State != RunAccepted && k.State != RunDeclined
 		k.connecting = k.CanUndoJoin && k.JoinJob != "" && k.Joined == ""
 		h.live(&k.Run)
-		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State != RunAccepted && k.State != RunDeclined && k.State != Running {
+		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State == RunFinished && k.Newer == "" && !k.Empty && len(k.Breaks) == 0 {
 			k.Connection = &Connection{Question: "Connect the branch?", Connect: "Connect the branch", Separate: "Keep separate"}
 		}
 		k.Ordered = k.Choice
@@ -245,6 +255,9 @@ func (h *Head) runs(look bool) ([]Run, error) {
 			k.Empty = true // one of an earlier version does not say so
 		}
 		k.Wants = wanted(all, k)
+		if len(k.Breaks) > 0 && k.Wants == WantsWord {
+			k.Repair = &RepairChoice{Accept: "Accept", Fix: "Fix again", Decline: "Decline"}
+		}
 		k.Reopens = k.State != Running && k.State != RunAccepted && k.reopens()
 		runs = append(runs, k.Run)
 	}

@@ -506,49 +506,62 @@ func TestDeliveryWithNewPlace(t *testing.T) {
 	}
 }
 
+func prepareRegistry(b *bench) {
+	b.needs.Resolve = func(_ context.Context, task Task) (TreeHead, error) {
+		head := strings.ToLower(task.Title)
+		return TreeHead{Head: head, Folder: head, Revision: 1, Digest: "shop", Reference: "first"}, nil
+	}
+	put(b.t, b.repo, "app.js", "one\n")
+	put(b.t, b.repo, "node.json", `{"children":["basket","orders","greet"]}`)
+	b.git("add", "app.js", "node.json")
+	b.git("commit", "-m", "Add the branch registry")
+}
+
 func TestConnectionReachesOnlyAcceptedBranch(t *testing.T) {
 	b := newBench(t)
+	prepareRegistry(b)
 	b.says(func(folder string, _ EngineChoice) []Event {
 		put(t, folder, "hello.txt", "hello")
-		return []Event{{Kind: TextPiece, Text: "Join: a.txt include the greeting"}, {Kind: Finished}}
+		return []Event{{Kind: TextPiece, Text: "Join: app.js include the greeting"}, {Kind: Finished}}
 	})
 	r := b.build("Greet")
 	b.says(func(folder string, _ EngineChoice) []Event {
-		put(t, folder, "a.txt", "connected")
+		put(t, folder, "app.js", "register(greet)")
 		return []Event{{Kind: Finished}}
 	})
 	if last := b.read(b.JoinTreeAt(t.Context(), r.ID, r.Decision)); last.Kind != Finished {
 		t.Fatal(last)
 	}
-	if b.git("show", "HEAD:a.txt") != "one" || b.git("show", r.Branch+":a.txt") != "one" {
+	if b.git("show", "HEAD:app.js") != "one" || b.git("show", r.Branch+":app.js") != "one" {
 		t.Fatal("branch changed before acceptance")
 	}
 	current := b.run(r.ID)
 	if _, _, err := b.Decide(t.Context(), r.ID, current.Decision, true, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if b.git("show", "HEAD:a.txt") != "connected" || b.git("show", "HEAD:hello.txt") != "hello" || b.git("show", r.Branch+":a.txt") != "one" {
+	if b.git("show", "HEAD:app.js") != "register(greet)" || b.git("show", "HEAD:hello.txt") != "hello" || b.git("show", r.Branch+":app.js") != "one" {
 		t.Fatal("incorrect connection")
 	}
 }
 
 func TestSuccessiveRootConnections(t *testing.T) {
 	b := newBench(t)
+	prepareRegistry(b)
 	var runs []Run
 	for _, name := range []string{"basket", "orders"} {
 		b.says(func(folder string, _ EngineChoice) []Event {
 			put(t, folder, name+".txt", name)
-			return []Event{{Kind: TextPiece, Text: "Join: a.txt register " + name}, {Kind: Finished}}
+			return []Event{{Kind: TextPiece, Text: "Join: app.js register " + name}, {Kind: Finished}}
 		})
 		runs = append(runs, b.build(name))
 	}
 	for _, r := range runs {
 		b.says(func(folder string, _ EngineChoice) []Event {
-			data, err := os.ReadFile(filepath.Join(folder, "a.txt"))
+			data, err := os.ReadFile(filepath.Join(folder, "app.js"))
 			if err != nil {
 				t.Error(err)
 			}
-			put(t, folder, "a.txt", strings.TrimSpace(string(data))+" "+r.Task.Title+"\n")
+			put(t, folder, "app.js", strings.TrimSpace(string(data))+" register("+r.Task.Title+")\n")
 			return []Event{{Kind: Finished}}
 		})
 		if last := b.read(b.JoinTreeAt(t.Context(), r.ID, r.Decision)); last.Kind != Finished {
@@ -558,12 +571,12 @@ func TestSuccessiveRootConnections(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := b.git("show", "HEAD:a.txt"); got != "one basket orders" {
+	if got := b.git("show", "HEAD:app.js"); got != "one register(basket) register(orders)" {
 		t.Fatal(got)
 	}
 }
 
-func TestMemberPriceWaitsForConnection(t *testing.T) {
+func TestMemberPriceIncludesOrderedEdit(t *testing.T) {
 	b := newBench(t)
 	if err := os.Mkdir(filepath.Join(b.repo, "price"), 0700); err != nil {
 		t.Fatal(err)
@@ -576,7 +589,7 @@ func TestMemberPriceWaitsForConnection(t *testing.T) {
 		if c.BeforeJoin != "" {
 			tip = c.BeforeJoin
 		}
-		if _, _, code := git.Run(ctx, c.Repository, "diff", "--quiet", c.Base, tip, "--", "price/price.go"); code != 0 {
+		if _, _, code := git.Run(ctx, c.Repository, "diff", "--quiet", c.Base, tip, "--", "price/price.go"); code != 0 && (len(c.OrderedFiles) != 1 || c.OrderedFiles[0] != "price/price.go") {
 			return "", errors.New("price/price.go: This file was changed, but it lies outside price/work_out_price, the branch of this work.")
 		}
 		return "", nil
@@ -593,16 +606,8 @@ func TestMemberPriceWaitsForConnection(t *testing.T) {
 	task := Task{Head: "price/work_out_price", Title: "Work out the price for a member: five percent off a total in cents, and let price.go offer it as MemberTotal"}
 	last := b.read(b.Build(t.Context(), BuildOrder{Task: task, Engine: EngineChoice{Engine: "played"}}))
 	r := b.run(last.Job)
-	if last.Kind != Finished || r.Connection == nil || len(r.Join) != 2 || b.git("show", r.Branch+":price/price.go") != "package price" {
+	if last.Kind != Finished || r.Connection != nil || len(r.Join) != 0 || b.git("show", r.Branch+":price/price.go") != member {
 		t.Fatal(last, r)
-	}
-	b.says(func(folder string, _ EngineChoice) []Event {
-		put(t, folder, "price/price.go", member)
-		put(t, folder, "price/node.json", `{"address":"price","children":["work_out_price"]}`)
-		return []Event{{Kind: Finished}}
-	})
-	if last := b.read(b.JoinTreeAt(t.Context(), r.ID, r.Decision)); last.Kind != Finished {
-		t.Fatal(last)
 	}
 	if _, _, err := b.Decide(t.Context(), r.ID, b.run(r.ID).Decision, true, "", nil); err != nil || b.git("show", "HEAD:price/price.go") != member {
 		t.Fatal(err)
