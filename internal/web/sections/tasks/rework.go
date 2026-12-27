@@ -160,6 +160,18 @@ func (p *Page) anew(q request, begin func(ctx context.Context, note string, with
 		mode = of.name(cmp.Or(with.Mode, of.Now))
 	}
 	var note []string
+	if q.TreeRepair {
+		if run.Tree == nil || !run.Tree.Refused {
+			return refused(errors.New("The tree check has changed. Look at Tasks again."))
+		}
+		lines := []string{run.Tree.First}
+		for _, f := range run.Tree.Findings {
+			if f.Text != "" && !f.Existing && !f.Unknown && f.Text != run.Tree.First {
+				lines = append(lines, f.Text)
+			}
+		}
+		note = append(note, strings.TrimSpace(strings.Join(lines, "\n")))
+	}
 	if words := strings.TrimSpace(q.Text); words != "" {
 		note = append(note, words)
 	}

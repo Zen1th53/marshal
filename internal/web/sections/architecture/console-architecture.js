@@ -1,4 +1,5 @@
 import "./console-ask.js";
+import {sectionDraft} from "./console-places.js";
 import "./console-reading.js"; // for the plan in a question, which console-ask.js shows
 
 function element(tag, text, attrs = {}, svg = false) {
@@ -365,7 +366,8 @@ export function architecture(root, actions = {}) {
   let nodes = new Map(), diagrams = new Map(), lines = [];
   let focusOn = "", query = "", results, opened = "", returning = false, returnText = "", drawn, drawnAs = "", finder, slides = false;
   let talkBox = null, besideEngine = ""; // the open talk beside a part, and who builds
-  const besideWords = new Map(); // by part, what is being written
+  let changes;
+  const besideWords = id => sectionDraft(projectOf(lastFrame), "map", "part", id);
   let picked = "", logic = "", mode = "parts"; // mode: "parts" | "logic"
   let severity = "", kindFilter = "", statusFilter = "";
   let sideTab = ""; // "" | "info" | "compare" | "region" | "revisions" | "look" | "area:<id>"
@@ -431,6 +433,10 @@ export function architecture(root, actions = {}) {
   function update(frame, next, beside = live) {
     const previous = document.activeElement;
     const focusKey = (panel.contains(previous) || head.contains(previous) || bands.contains(previous)) && previous.getAttribute("aria-label");
+    if (!changes) {
+      changes = sectionDraft(projectOf(frame), "map", "changes");
+      returnText = changes.read() || "";
+    }
     lastFrame = frame;
     live = beside || {};
     if (returning && !next) returning = false;
@@ -1513,9 +1519,12 @@ export function architecture(root, actions = {}) {
   // goes with the revision of the map that is on screen.
   function askButton(host, label, place, text = "Ask the Marshal about this", cls = "ca-ask", words = "") {
     if (!live.canAsk || !actions.ask || !place) return;
-    const item = button(null, event => actions.ask({ parts: [], lines: [], ...place, name: label, words }, event.currentTarget,
-      place.kind === "part" && !words ? besideWords.get(place.id) : ""),
-      { "aria-label": text + ": " + label, title: "It goes with your next message", class: cls });
+    const item = button(null, async event => {
+      const saved = place.kind === "part" && !words ? besideWords(place.id) : null;
+      const draft = saved?.read() || "";
+      const moved = await actions.ask({ parts: [], lines: [], ...place, name: label, words }, event.currentTarget, draft);
+      if (moved && draft && saved.read() === draft) saved.keep(null);
+    }, { "aria-label": text + ": " + label, title: "It goes with your next message", class: cls });
     const icon = shape("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", class: "ca-icon" });
     icon.append(shape("path", { d: "M2.500 3.500h11v7.500H7L4 13.500V11H2.500z" }));
     item.append(icon, element("span", text));
@@ -1770,7 +1779,7 @@ export function architecture(root, actions = {}) {
     host.append(element("h2", "What should be different"), element("p", (live.draws ? live.draws + ", as in the open conversation," : "The Marshal") + " reads it and draws the next revision. You accept it before it counts."));
     const text = element("textarea", null, { "aria-label": "What should be different", maxlength: 8000, rows: 5, placeholder: "What should be different?" });
     const send = button("Draw it anew", event => actions.comment(text.value.trim(), event.currentTarget), { "aria-label": "Draw it anew", class: "ca-accept" });
-    const ready = () => { returnText = text.value; send.disabled = !text.value.trim(); };
+    const ready = () => { returnText = text.value; changes.keep(returnText || null); send.disabled = !text.value.trim(); };
     text.value = returnText;
     text.oninput = ready;
     ready();
@@ -1887,7 +1896,7 @@ export function architecture(root, actions = {}) {
     const box = element("div", null, { class: "ca-beside" }), said = element("div", null, { role: "log", "aria-label": "Talk about " + nameOf(id) }), key = "part:" + id;
     const words = element("textarea", null, { "aria-label": "Words about " + nameOf(id), rows: 2, maxlength: 8000, placeholder: "Ask about it, or say what a worker should do" });
     const place = () => ({ kind: "part", id, name: nameOf(id), words: words.value.trim() }), acts = element("div", null, { class: "ca-picks" });
-    const sent = d => { if (d) { besideWords.delete(id); words.value = ""; ready(); } };
+    const sent = d => { if (d) { words.value = ""; ready(); } };
     const ask = actions.talk && button("Ask here", event => actions.talk(place(), event.currentTarget).then(sent), { "aria-label": "Ask here about " + nameOf(id) });
     const give = actions.order && button("Give it to a worker", event => actions.order({ ...place(), engine: besideEngine }, event.currentTarget).then(d => {
       sent(d);
@@ -1895,10 +1904,10 @@ export function architecture(root, actions = {}) {
     }), { "aria-label": "Give this work on " + nameOf(id) + " to a worker" });
     const told = element("p", "", { class: "ca-muted", role: "status" });
     function ready() {
-      if (words.value) besideWords.set(id, words.value); else besideWords.delete(id);
+      besideWords(id).keep(words.value || null);
       for (const b of [ask, give]) if (b) b.disabled = !words.value.trim();
     }
-    words.value = besideWords.get(id) || "";
+    words.value = besideWords(id).read() || "";
     words.oninput = ready;
     acts.append(...[ask, give].filter(Boolean));
     box.append(said, words, acts);
@@ -2062,7 +2071,7 @@ export function architecture(root, actions = {}) {
     return true;
   }
 
-  function returned() { returning = false; returnText = ""; if (lastFrame) redraw(); }
+  function returned() { returning = false; returnText = ""; changes.keep(null); if (lastFrame) redraw(); }
 
   // The view closes: the map gives the window back and remembers its place.
   function leave() {

@@ -2,7 +2,7 @@
 // user's word stands first and is answered on its card with one press; the rest
 // stands in groups by its kind. Its text is untrusted: textContent only.
 import {engineName} from "./console-engines.js";
-import {make, press, drawing, plural, ago, moment, heading, choices, rows, scene, waiting, drawer, copyLink} from "./console-places.js";
+import {sectionDraft, make, press, drawing, plural, ago, moment, heading, choices, rows, scene, waiting, drawer, copyLink} from "./console-places.js";
 
 const kinds = {decision: ["Decisions", "Decision"], preference: ["Preferences", "Preference"], fact: ["Facts", "Fact"], warning: ["Warnings", "Warning"]};
 const kindOf = e => kinds[e.kind] ? e.kind : "fact";
@@ -25,7 +25,7 @@ export function mountConsoleView(slot, board) {
   const side = drawer(root, "One memory", () => { open = ""; record = pending = null; mode = ""; paint(); });
 
   let state = null, offline = false, now = Date.now(), entries = [], phase = "loading", trouble = "", wanted = "", asked = 0, timer = null, gone = false;
-  let open = "", record = null, pending = null, mode = "", kind = "", draft = null, wish = "", drawn = "";
+  let folder, open = "", record = null, pending = null, mode = "", kind = "", draft = null, wish = "", drawn = "";
   let engines = [], steps = null, file = null; // the engines of the window; the history of the open memory; a file that is looked at
   // An answered card keeps its place with its answer until the next look, so
   // that the next card's button does not slide under a second click.
@@ -48,13 +48,13 @@ export function mountConsoleView(slot, board) {
         record = keptCopy(pending);
         if (record) { pending = null; mode = ""; past(record.id); }
         else if (!query && !state.waiting?.some(w => w.id === pending.e.id)) side.close(false);
-      } else if (record && mode !== "edit") {
+      } else if (record && mode !== "edit" && mode !== "forget") {
         const still = entries.find(e => e.id === record.id) || (state.waiting || []).find(e => e.id === record.id);
         if (still) record = still;
         else if (list && !query) side.close(false);
       }
       paint();
-      if (record && mode !== "edit") paintRecord();
+      if (record && mode !== "edit" && mode !== "forget") paintRecord();
     };
     return board.get("/api/places/memory?find=" + encodeURIComponent(query)).then(r => r.ok && r.d.entries ? done(r.d.entries, r.d.trouble) : done(null, r.d?.text || r.d?.trouble), () => done(null, "Marshal is not answering."));
   }
@@ -173,7 +173,7 @@ export function mountConsoleView(slot, board) {
     return tell("history&id=" + encodeURIComponent(id)).then(d => {
       if (!d || gone || record?.id !== id) return;
       steps = {id, all: d.steps, trouble: d.trouble, version: state.version};
-      if (mode !== "edit" && mode !== "new") paintRecord();
+      if (mode !== "edit" && mode !== "forget" && mode !== "new") paintRecord();
     });
   }
   const tell = what => board.get("/api/places/memory?what=" + what).then(r => r.d?.status === "done" ? r.d : (board.feedback("bad", r.d?.text || "This could not be read."), null), () => (board.feedback("bad", "Marshal is not answering."), null));
@@ -322,10 +322,13 @@ export function mountConsoleView(slot, board) {
     "taken over": "It comes from an older Marshal", "from a file": "It comes from a file"})[s.what] || "Changed";
   function paintForm(host) {
     const fresh = mode === "new", e = record;
+    const saved = sectionDraft(folder, "memory", mode, e?.id);
+    draft = saved.read() || draft;
     const title = make("input", "", null, {"aria-label": "Title", placeholder: "Title"}), text = make("textarea", "", null, {"aria-label": "Text", rows: 9, placeholder: "What should be remembered?"}), what = make("div");
     title.value = draft.title;
     text.value = draft.body;
     const save = press(fresh ? "Propose it" : "Save", b => send(b, fresh ? "propose" : "edit", {id: e?.id, title: title.value.trim(), body: text.value.trim(), kind: draft.kind, seen: draft.seen}).then(d => {
+      if (d) saved.keep(null);
       if (!d || gone) return;
       if (fresh) return side.close();
       mode = "";
@@ -334,14 +337,15 @@ export function mountConsoleView(slot, board) {
       load();
       past(e.id);
     }), "pl-main");
-    const check = () => {
+    const check = (changed = true) => {
       Object.assign(draft, {title: title.value, body: text.value});
+      if (changed) saved.keep({...draft});
       save.disabled = !title.value.trim() || !text.value.trim() || !fresh && title.value.trim() === e.title && text.value.trim() === e.body && draft.kind === kindOf(e);
     };
-    const pick = id => { if (id) draft.kind = id; choices(what, "What it is", Object.keys(kinds).map(k => ({id: k, name: kinds[k][1]})), draft.kind, pick); check(); };
+    const pick = id => { if (id) draft.kind = id; choices(what, "What it is", Object.keys(kinds).map(k => ({id: k, name: kinds[k][1]})), draft.kind, pick); check(!!id); };
     title.oninput = text.oninput = check;
     const acts = make("div", "me-do"), form = make("div", "me-edit");
-    acts.append(save, press(fresh ? "Close" : "Leave it as it was", () => { if (fresh) return side.close(); mode = ""; paintRecord(); }, "pl-edge"));
+    acts.append(save, press(fresh ? "Close" : "Leave it as it was", () => { saved.keep(null); if (fresh) return side.close(); mode = ""; paintRecord(); }, "pl-edge"));
     form.append(title, text, what, acts);
     host.append(make("h2", "", fresh ? "A new memory" : "Change this memory"), form);
     pick("");
@@ -353,6 +357,7 @@ export function mountConsoleView(slot, board) {
   };
   return {
     update(frame, view) {
+      folder = frame.folder;
       state = frame.places?.memory;
       engines = Object.keys(frame.settings?.engines || {});
       offline = !!view.offline;
@@ -363,7 +368,7 @@ export function mountConsoleView(slot, board) {
       drawn = key;
       paint();
       // Words that are being typed stay.
-      if (record && mode !== "edit" && mode !== "new") paintRecord();
+      if (record && mode !== "edit" && mode !== "forget" && mode !== "new") paintRecord();
     },
     open(id) { wish = id; paint(); },
     dispose() { gone = true; clearTimeout(timer); root.remove(); }
