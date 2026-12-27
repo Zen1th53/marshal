@@ -3,9 +3,11 @@ package marshal
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
@@ -37,11 +39,39 @@ func (r *root) startTree(version int) error {
 			return err
 		}
 		r.wantNothing()
-		if err := r.sendFirst(first.Message); err != nil {
+		if err := r.sendFirst(first.Message, first.Plan); err != nil {
 			return errors.New("The tree is there, but your request was not sent. " + sentence(err.Error()))
 		}
 		return r.dropTree(treeFirst)
 	})
+}
+
+// begunTree is the message that goes to the engine after the click, and the plan that was started.
+// The message holds the words of the user only.
+type begunTree struct {
+	Message string
+	Plan    architecture.TreePlan
+}
+
+// withStarted tells the engine that gets this message which folders Marshal has just made for it.
+// The planning was no part of the conversation, and another engine or model may answer now. said is
+// the message as the user reads it, and text is what is sent with it.
+func (r *root) withStarted(text, said string) string {
+	var begun begunTree
+	if there, err := r.keptTree(treeBegun, &begun); err != nil || !there || !strings.HasSuffix(strings.TrimSpace(said), begun.Message) {
+		return text
+	}
+	var b strings.Builder
+	b.WriteString(text + "\n\n(Marshal has made this tree and committed it. Its folders are there, each with its card:\n")
+	fmt.Fprintf(&b, "- %s: %s\n", newRoot, begun.Plan.Does)
+	for _, branch := range begun.Plan.Branches {
+		fmt.Fprintf(&b, "- %s: %s\n", path.Join(newRoot, branch.Address), branch.Does)
+	}
+	if begun.Plan.Language != "" {
+		fmt.Fprintf(&b, "Language: %s\n", begun.Plan.Language)
+	}
+	b.WriteString("Look at them first, then build in these folders and in this language. The user has seen this plan and started it, so do not begin other folders for the same parts.)")
+	return b.String()
 }
 
 func (r *root) makeTree(ctx context.Context, first *firstWork, held bool) error {

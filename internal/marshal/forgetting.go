@@ -286,7 +286,7 @@ func (r *root) whyNotSent(meanwhile string) string {
 // sendIfStill gives a message of a conversation to its engine.
 func (r *root) sendIfStill(ctx context.Context, t *talk, m conversation.EngineMessage) (events <-chan conversation.Event) {
 	if !r.ifStill(m.ReplayRevision, func() {
-		m.Text = r.withPlace(r.withMemory(t, m.Text))
+		m.Text = r.withStarted(r.withPlace(r.withMemory(t, m.Text)), m.Text)
 		events = r.withModes(t, r.engines.Send(ctx, t.session, toEngineMessage(m)))
 	}) {
 		out := make(chan conversation.Event, 1)

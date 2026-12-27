@@ -72,6 +72,7 @@ const (
 	treeFirst  = "first"      // firstWork
 	treePassed = "passed"     // the text of a plan that the user has put off for the code that came meanwhile
 	treeWish   = "wish"       // planWish
+	treeBegun  = "begun"      // begunTree
 	treeGrows  = "grows"      // growing
 	treeCommit = "commit"     // uncommitted
 	checkKind  = "tree-check" // keptCheck, by the run or by the commit
@@ -529,12 +530,18 @@ func (r *root) commitTree(ctx context.Context) error {
 }
 
 // sendFirst sends the request of a new project once more, now that its tree is there, in
-// the conversation where it was said. It does nothing when that was done already.
-func (r *root) sendFirst(m conversation.Message) error {
+// the conversation where it was said. It does nothing when that was done already. The engine is
+// told with it what was made, see withStarted.
+func (r *root) sendFirst(m conversation.Message, plan *architecture.TreePlan) error {
 	if strings.TrimSpace(m.Text) == "" && len(m.Files) == 0 {
 		return nil // a plan that nobody asked for here
 	}
 	m.Text = strings.TrimSpace("Start this tree.\n\n" + m.Text)
+	if plan != nil {
+		if err := r.keepTree(treeBegun, begunTree{m.Text, *plan}); err != nil {
+			return err
+		}
+	}
 	c, err := r.conversation.Open(m.Conversation)
 	if err != nil { // it was deleted meanwhile
 		m.Conversation = ""
@@ -612,8 +619,12 @@ func (r *root) growAndBuild(ctx context.Context, address, words string, with wor
 	if usual := r.usualWorker(""); usual.Engine != "" {
 		with = work.EngineChoice{} // Settings say who works
 	}
+	task := work.Task{Head: head.Address, Reference: head.Reference, Title: words}
+	if short := work.TitleOf(work.Task{Do: words}); short != words { // the work is called after its beginning, and the worker gets all of it
+		task.Title, task.Do = short, words
+	}
 	r.beside.Go(func() {
-		for e := range r.build(r.untilClosed(r.life), work.BuildOrder{Origin: "architecture", Task: work.Task{Head: head.Address, Reference: head.Reference, Title: words}, Engine: with}) {
+		for e := range r.build(r.untilClosed(r.life), work.BuildOrder{Origin: "architecture", Task: task, Engine: with}) {
 			if e.Job != "" {
 				r.begun.add(e.Job)
 			}

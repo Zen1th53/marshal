@@ -26,7 +26,7 @@ func TestOrderSaysWhereItBelongs(t *testing.T) {
 	}{
 		{"goods", "Say hello in screens/hello.js", "", "", nil, "screens"},
 		{"more goods", "Say hello in stock/index.js and/or nothing", "Grow the branch stock for “more goods”?", "Grow this branch", []string{"Grow this branch", "Not now"}, "stock"},
-		{"both", "Say hello in screens/hello.js, then read stock/ and lists/goods.js.", "Where does “both” belong?", "stock", []string{"screens", "stock", "lists"}, "stock"},
+		{"both", "Say hello in screens/hello.js, then read stock/ and lists/goods.js.", "Where does “both” belong?", "stock", []string{"screens", "stock", "lists", "Not now"}, "stock"},
 	} {
 		question := ""
 		for e := range window.Build(t.Context(), terminal.Task{Title: c.title, Do: c.do}, terminal.Choice{}) {

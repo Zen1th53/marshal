@@ -306,12 +306,14 @@ func (r *root) placeFor(ctx context.Context, title, do string, ask asker) (s arc
 			return s, "", errNoPlace
 		}
 		all := slices.Concat(named, fresh)
-		choice, ok := ask(ctx, "Where does “"+title+"” belong?", "", convert(all, func(a string) work.Choice { return work.Choice{ID: a, Label: a} }))
+		choice, ok := ask(ctx, "Where does “"+title+"” belong?", "", orNotNow(convert(all, func(a string) work.Choice { return work.Choice{ID: a, Label: a} })))
 		switch {
 		case ok && slices.Contains(named, choice):
 			return s, choice, nil
 		case ok && slices.Contains(fresh, choice):
 			return architecture.TreeSuggestion{Address: choice}, "", nil
+		case ok:
+			return s, "", leftForLater{}
 		}
 		return s, "", errors.New(notNow)
 	}
@@ -320,9 +322,12 @@ func (r *root) placeFor(ctx context.Context, title, do string, ask asker) (s arc
 		if ask == nil {
 			return s, "", errNoPlace
 		}
-		choice, ok := ask(ctx, "Where does “"+title+"” belong?", "", convert(found.Choices, func(c architecture.Choice) work.Choice { return work.Choice{ID: c.ID, Label: c.Label} }))
-		if !ok || at(choice) == "" {
+		choice, ok := ask(ctx, "Where does “"+title+"” belong?", "", orNotNow(convert(found.Choices, func(c architecture.Choice) work.Choice { return work.Choice{ID: c.ID, Label: c.Label} })))
+		if !ok {
 			return s, "", errors.New(notNow)
+		}
+		if at(choice) == "" {
+			return s, "", leftForLater{}
 		}
 		return s, at(choice), nil
 	case len(found.Matches) > 0:
@@ -330,6 +335,11 @@ func (r *root) placeFor(ctx context.Context, title, do string, ask asker) (s arc
 	}
 	s, err = r.mapped.SuggestBranch(ctx, title, "")
 	return s, "", plainly(err)
+}
+
+// orNotNow lets the user close a question about a place without choosing one.
+func orNotNow(places []work.Choice) []work.Choice {
+	return append(places, work.Choice{ID: "not now", Label: "Not now", No: true}) // no address has a space
 }
 
 // placesNamed are the branches in which the files and folders lie that an order names, and those

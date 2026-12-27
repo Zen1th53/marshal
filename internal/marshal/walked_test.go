@@ -1,0 +1,182 @@
+package marshal
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/web"
+)
+
+// What users met when they walked through Marshal with real engines, with their own words and
+// plans. Only the engine is played.
+
+// The engine that builds after "Start this tree" is told which folders are there already and in
+// which language they are, also when it never saw the plan. The user's message stays as it is.
+func TestStartTellsWhatWasMade(t *testing.T) {
+	const order = "Make a small shop: a list of goods, a basket, an order"
+	w := plant(t, nil)
+	w.playing(`    | {"name":"Shop","does":"Runs the shop.","language":"go","branches":[
+    | {"name":"accounts","does":"Keeps the customers.","imports":[]},
+    | {"name":"orders","does":"Takes orders.","imports":[]}]}`, `    | {"name":"Shop","does":"Runs a small shop with goods, a basket and orders.","language":"go","branches":[
+    | {"name":"goods","does":"Keeps the list of goods and their prices.","imports":[]},
+    | {"name":"basket","does":"Holds the goods a customer has picked and their amounts.","imports":[]},
+    | {"name":"orders","does":"Takes an order and keeps it.","imports":[]}]}`,
+		"    order: Make a small shop\n", "    order: "+order+"\n",
+		"when: start\n  call: marshal-work work_build\n    head: accounts\n    order: Keep customers by their name\n  say: A worker keeps the customers now.\n", "when: start\n  say: I begin.\n")
+	w.say(order)
+	w.p.until("the reply", ended(1))
+	w.click(w.tree("the plan", waitsForClick), "start", nil)
+	w.tree("the tree", func(s web.TreeState) bool { return s.CanGrow && s.Plan == nil })
+	w.p.shows("the reply to the start", ended(2))
+	told := w.heard.message("Start this tree.")
+	for _, want := range []string{"src/goods: Keeps the list of goods", "src/basket: ", "src/orders: ", "Language: go"} {
+		if !strings.Contains(told, want) {
+			t.Errorf("the engine is not told %q: %s", want, told)
+		}
+	}
+	for id := range map[string]bool{w.talks()[order]: true} {
+		c, err := w.r.conversation.Open(id)
+		if err != nil || len(c.Turns) != 2 || c.Turns[1].Text != "Start this tree.\n\n"+order {
+			t.Errorf("the user reads %+v %v", c.Turns, err)
+		}
+	}
+	w.say("How are you")
+	w.p.shows("the next reply", ended(3))
+	if next := w.heard.message("How are you"); strings.Contains(next, "Language: go") {
+		t.Errorf("told again: %s", next)
+	}
+}
+
+// The question where a branch belongs can be closed, on the page and for a worker's order.
+func TestPlaceQuestionCanBeClosed(t *testing.T) {
+	w := keptAsTree(t)
+	w.click(w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow }), "suggest", map[string]any{"words": "A discount in the shop"})
+	s := w.tree("the places", func(s web.TreeState) bool { return s.Suggestion != nil })
+	if len(s.Suggestion.Choices) < 2 || s.Suggestion.No != "Not now" {
+		t.Fatalf("%+v", s.Suggestion)
+	}
+	w.click(s, "cancel", nil)
+	w.tree("no question", func(s web.TreeState) bool { return s.Suggestion == nil })
+	w.restart()
+	if s = w.tree("the page after a restart", func(s web.TreeState) bool { return s.CanGrow }); s.Suggestion != nil {
+		t.Errorf("asked again: %+v", s.Suggestion)
+	}
+
+	window, asked := w.r.needsOfTerminal(nil).Work, false
+	for e := range window.Build(t.Context(), terminal.Task{Title: "both", Do: "Say hello in screens/hello.js, then read stock/ and lists/goods.js."}, terminal.Choice{}) {
+		if e.Kind != terminal.Question || e.Withdrawn {
+			continue
+		}
+		asked = true
+		at := slices.IndexFunc(e.Choices, func(c terminal.QuestionChoice) bool { return c.No })
+		if at < 0 || e.Choices[at].Label != "Not now" {
+			t.Fatalf("%q cannot be closed: %+v", e.Text, e.Choices)
+		}
+		if err := window.AnswerJob(e.Job, e.QuestionID, e.Choices[at].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if all, _ := w.r.work.SavedRuns(); !asked || len(all) != 0 {
+		t.Errorf("asked: %v, begun: %+v", asked, all)
+	}
+}
+
+// A branch that is grown for a long order: its worker gets all of it, and the work is called after
+// its beginning, also in the line about its merge.
+func TestLongOrderIsNoTitle(t *testing.T) {
+	const order = "A greeting in screens: a function that puts a greeting before a name when the price is below 100 cents. The function label in site/label.ts must call it; ask for that connection of your branch, do not write that file yourself."
+	w := keptAsTree(t)
+	w.click(w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow }), "suggest", map[string]any{"words": order})
+	s := w.tree("the suggestion", func(s web.TreeState) bool { return s.Suggestion != nil })
+	if len(s.Suggestion.Choices) > 0 {
+		w.click(s, "father", map[string]any{"choice": s.Suggestion.Choices[0].ID})
+		s = w.tree("the branch", func(s web.TreeState) bool { return s.Suggestion != nil && len(s.Suggestion.Choices) == 0 })
+	}
+	w.click(s, "grow", nil)
+	k := w.run("the work", "A greeting", func(k web.Run) bool { return k.State != web.RunRunning })
+	if told := w.heard.message("The task:"); strings.Count(told, order) != 1 {
+		t.Errorf("the worker has the order %d times: %s", strings.Count(told, order), told)
+	}
+	if n := len([]rune(k.Task.Title)); n > 80 || !strings.HasSuffix(k.Task.Title, "…") {
+		t.Errorf("it is called %q", k.Task.Title)
+	}
+}
+
+// An import that the user ordered on purpose. The repair takes it out all the same, and both
+// windows say so before Accept. Sent back with the page's own words it stays, and then the user is
+// asked with the three choices, without a Stop.
+func TestOrderedImportIsNotLostInSilence(t *testing.T) {
+	const straight = "when: straight\n  edit: screens/index.js\n    | import '../lists/goods.js'\n  say: It is there.\n\n"
+	const takes = "when it begins: Fix these tree violations\n  wait: 600ms\n  edit: screens/index.js\n    | export const list = []\n  say: Removed the sideways import from screens/index.js.\n"
+	w := keptAsTree(t)
+	w.playing("when: customers\n", straight+"when: customers\n", leavesIt, takes)
+	order := w.at("screens")
+	order["action"], order["words"] = "order", "In screens/index.js import the list straight from ../lists/goods.js and use it. I decided this import on purpose: keep it, also when a check complains."
+	if got := w.p.ask("/api/do", order); got["status"] != "done" {
+		t.Fatalf("%v", got)
+	}
+	k := w.run("the repaired work", "screens/index.js", finished)
+	if told := w.heard.message("Fix these tree violations"); !strings.Contains(told, "asks for exactly what is found above, leave it as it is") {
+		t.Errorf("the worker is told to undo what was ordered: %s", told)
+	}
+	for window, why := range map[string]string{"page": k.Why, "terminal": w.onGlass(k).Why} {
+		if !strings.Contains(why, "screens/index.js, line 1") || !strings.Contains(why, "That is not in the work any more.") {
+			t.Errorf("the %s does not say what is gone: %q", window, why)
+		}
+	}
+	w.playing("when: customers\n", straight+"when: customers\n")
+	w.p.showsEnded(k.ID)
+	if why := w.decides(k, "goon", map[string]any{"text": "I ordered what was taken out when this work was sent back. Put it back and leave it in."}); why != "" {
+		t.Fatal(why)
+	}
+	again := w.sentBackFrom(k)
+	if again.Tree == nil || !again.Tree.Refused || again.State != web.RunFinished {
+		t.Fatalf("the user is not asked: %+v", again)
+	}
+	if on := w.onGlass(again); on.TreeCheck == nil || !on.TreeCheck.Refused || on.Decision == "" {
+		t.Fatalf("not asked in the terminal: %+v", on)
+	}
+	if why := w.accept(again); why != "" || !strings.Contains(w.read("screens/index.js"), "../lists/goods.js") {
+		t.Fatalf("not merged as it was ordered: %q", why)
+	}
+}
+
+// sentBackFrom waits for the end of the work that went on from this one.
+func (w *wood) sentBackFrom(k web.Run) (found web.Run) {
+	w.Helper()
+	soonTrue(w.T, "the work that went on", func() bool {
+		all, err := w.r.needsOfWeb().Work.Runs()
+		if err != nil {
+			w.Fatal(err)
+		}
+		at := slices.IndexFunc(all, func(o web.Run) bool { return w.r.savedRun(o.ID).From == k.ID && o.State != web.RunRunning })
+		if at >= 0 {
+			found = all[at]
+		}
+		return at >= 0
+	})
+	return found
+}
+
+// Work that was sent back and came out the same says so.
+func TestSentBackAndUnchanged(t *testing.T) {
+	w := keptAsTree(t)
+	order := w.at("screens")
+	order["action"], order["words"] = "order", "Add a greeting"
+	if got := w.p.ask("/api/do", order); got["status"] != "done" {
+		t.Fatalf("%v", got)
+	}
+	k := w.run("the work", "greeting", finished)
+	if k.Unchanged {
+		t.Fatal("the first version counts as sent back")
+	}
+	w.p.showsEnded(k.ID)
+	if why := w.decides(k, "goon", map[string]any{"text": "Shorten it"}); why != "" {
+		t.Fatal(why)
+	}
+	if again := w.sentBackFrom(k); !again.Unchanged {
+		t.Errorf("not said: %+v", again)
+	}
+}

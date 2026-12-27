@@ -53,7 +53,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 				out := toWebRun(r.alsoNeeds(k))
 				out.Accounts, out.Tree = r.accountsFor(k), toWebTreeCheck(r.checkOf(k))
 				out.JoinID, out.Join, out.Joining = connectionOf(k, connects)
-				out.CanUndoJoin = k.CanUndoJoin
+				out.CanUndoJoin, out.Unchanged = k.CanUndoJoin, unchanged(k, all)
 				return out
 			}), err
 		},
@@ -312,6 +312,11 @@ func (r *root) accountsFor(k work.Run) []web.WorkAccount {
 	return convert(r.engines.WithRoom(engine, cmp.Or(k.Account, r.accountOf(engine).ID)), func(a engines.Account) web.WorkAccount {
 		return web.WorkAccount{ID: a.ID, Name: cmp.Or(a.Email, a.Name)}
 	})
+}
+
+// unchanged reports whether a run went on from another one and left that work as it was.
+func unchanged(k work.Run, all []work.Run) bool {
+	return k.Commit != "" && slices.ContainsFunc(all, func(from work.Run) bool { return from.ID == k.From && from.Commit == k.Commit })
 }
 
 func toWebRun(k work.Run) web.Run {
