@@ -238,6 +238,8 @@ function createAttention(root, controller) {
       if (!open) measure();
     };
     function measure() {
+      const room = card.closest(".console-scroll")?.clientHeight;
+      card.toggleAttribute("data-tall", !!room && card.offsetHeight + 40 > room);
       const cut = facts.scrollHeight > facts.clientHeight + 1;
       if (open || cut === !!more.firstChild) return;
       more.replaceChildren(...(cut ? [all] : []));
@@ -272,6 +274,8 @@ function createAttention(root, controller) {
       const sizes = new ResizeObserver(() => { measure(); steady(); });
       sizes.observe(facts);
       sizes.observe(card);
+      const column = slot.closest(".console-scroll");
+      if (column) sizes.observe(column);
     }
     const live = () => current?.card === card && card.isConnected && !card.closest("[hidden], [inert]");
     const message = (text, same) => { status.textContent = text; status.className = same ? "ca-status ca-same" : "ca-status"; };

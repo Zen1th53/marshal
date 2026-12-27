@@ -146,11 +146,12 @@ export function mountWaits(slot, open, choose) {
   const box = make("section", "cw-box", null, {"aria-label": "Waits for you"});
   const title = make("h2"), list = make("ul"), more = press("", () => { all = !all; paint(); }, "cv-act quiet");
   // A conversation needs its room: beside it the list scrolls inside itself (see the
-  // styles). Over the card of a question, which is answered first, it is one line until
-  // it is opened. Tree findings and connection choices always stay in reach.
+  // styles). Over the card of a question, or beside one about the tree, which are answered
+  // first, it is one line until it is opened. Otherwise tree findings and connection choices
+  // stand open.
   const fold = press("", () => { shown = !shown; paint(); }, "cv-act quiet cw-fold"), phone = matchMedia("(max-width:719px)");
   box.append(title, fold, list, more);
-  let waits = [], all = false, shown = false, lead = "", talking = false, card = false, folded = false, now = 0;
+  let waits = [], all = false, shown = false, lead = "", talking = false, card = false, tree = false, folded = false, now = 0;
   phone.addEventListener?.("change", paint);
   function paint() {
     if (!waits.length) return box.remove();
@@ -161,10 +162,11 @@ export function mountWaits(slot, open, choose) {
     // The heading of the page says the same already.
     title.hidden = !(asks && rest) && /(in another place|in other places|for your answer|for your word)\.$/.test(lead);
     const decision = waits.some(w => w.run?.tree || w.run?.join);
-    const compact = !decision && phone.matches && talking && !card && asks > 0 && waits.length > 1;
-    const folds = !decision && talking && (card || phone.matches && !asks);
+    const first = card || tree;
+    const compact = !decision && phone.matches && talking && !first && asks > 0 && waits.length > 1;
+    const folds = talking && (first || !decision && phone.matches && !asks);
     const what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (!asks ? " for your word" : away ? " in another place" : " for you");
-    if (folds !== folded) [folded, shown] = [folds, false];
+    if (folds !== folded) [folded, shown] = [folds, list.contains(document.activeElement)]; // what is being written stays
     if (folds) title.hidden = true; // the button says it
     fold.hidden = !folds;
     fold.textContent = (shown ? "Hide " : "Show ") + what;
@@ -241,7 +243,7 @@ export function mountWaits(slot, open, choose) {
     more.textContent = all ? "Show fewer" : "Show all " + waits.length;
   }
   // page tells what its heading says, whether a conversation stands over the box,
-  // whether the card of a question does, and what time it is.
+  // whether the card of a question does or the tree asks one, and what time it is.
   return {update(next, page) {
     const work = page?.work;
     const repairs = (work?.jobs || []).filter(j => j.fixing);
@@ -273,7 +275,7 @@ export function mountWaits(slot, open, choose) {
       return {...w, run, waiting, alternatives, can: work?.can || {}};
     });
     lead = page?.lead || "";
-    [talking, card, now] = [!!page?.talking, !!page?.card, page?.now || Date.now()];
+    [talking, card, tree, now] = [!!page?.talking, !!page?.card, !!page?.tree, page?.now || Date.now()];
     paint();
   }};
 }

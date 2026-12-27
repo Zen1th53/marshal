@@ -200,8 +200,12 @@
    card stays in sight above the message box, also while its reason grows.
    The conversation starts from the room it needs at least and takes what is left.
    What is answered in the box of waiting things stands so too. */
-#console-shell:not([data-start]) .console-scroll:has(.console-column > #console-attention .ca-card, #console-waits .cw-here) { --ca-read: min(6rem, 24dvh); flex-direction: column-reverse; }
+#console-shell:not([data-start]) .console-scroll:has(.console-column > #console-attention .ca-card, #console-waits .cw-here) { --ca-read: min(11rem, 22dvh); flex-direction: column-reverse; }
 #console-shell:not([data-start]) .console-scroll:has(.console-column > #console-attention .ca-card, #console-waits .cw-here) .console-column { flex: 1 0 auto; }
+/* The reader can be anywhere in the column: the question stands on the message box all the
+   same. One that is higher than the column scrolls with it, or its beginning could not be reached. */
+#console-shell:not([data-start]) #console-attention:has(.ca-card):not(:has([data-tall])) { position: sticky; bottom: 0; z-index: 2; background: var(--bg); }
+@media (min-height: 560px) { #console-shell:not([data-start]) #console-waits:has(li[data-blocks="true"].cw-here) { position: sticky; bottom: 0; z-index: 2; background: var(--bg); } }
 /* It has the message box's own edges and stands close on it. The box brings 18px of its own. */
 #console-shell #console-attention:has(.ca-card) { margin-bottom: -8px; }
 #console-shell:not([data-start]) .console-scroll:has(.console-column > #console-attention .ca-card, #console-waits .cw-here) .ct-viewport:has(.ct-list > li) {
@@ -308,6 +312,6 @@
 .cw-box ul:has(.cw-start) { --cw-room:clamp(220px,56dvh,460px); }
 @media (max-width:719px) { .cw-box ul:has(.cw-start) { --cw-room:clamp(164px,34dvh,320px); } #console-shell .cw-box .cw-options button { min-height:40px; }
   /* Beside so tall a card the conversation keeps its last lines, and the heading its place. */
-  #console-shell:not([data-start]) .console-scroll:has(.console-column > #console-waits .cw-start) { --ca-read:min(4rem,10dvh); } }
+  #console-shell:not([data-start]) .console-scroll:has(.console-column > #console-waits .cw-start) { --ca-read:min(9rem,18dvh); } }
 /* The rows below say the same for the eye. */
 .cw-box .cw-who { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }

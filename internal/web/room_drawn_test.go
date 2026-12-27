@@ -1,0 +1,203 @@
+//go:build external
+
+package web_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/web"
+)
+
+// room is where the parts of the page stand in a drawn window, in pixels.
+type room struct {
+	Reply    int // the height of the conversation that can be seen
+	Question int // the height of the question's card
+	Seen     int // how much of that can be seen
+	Answers  int // how many of its answers can be pressed where they stand
+	Tree     int // the height of the card of the tree
+	TreeSeen int
+	Column   int    // the height of what scrolls over the message box
+	Words    string // of the whole column
+}
+
+// Reads the page as a user sees it: a part counts only where it is on the screen and
+// nothing else lies over it.
+const measureRoom = `(async () => {
+  const wait = ms => fetch("/sleep?ms=" + ms).then(r => r.text());
+  const one = s => document.querySelector(s);
+  const seen = el => {
+    if (!el) return 0;
+    const box = one("#console-chat").getBoundingClientRect();
+    let r = el.getBoundingClientRect(), top = Math.max(r.top, box.top), bottom = Math.min(r.bottom, box.bottom);
+    for (let up = el.parentElement; up && up.id !== "console-chat"; up = up.parentElement) {
+      if (getComputedStyle(up).display === "contents" || getComputedStyle(up).overflowY === "visible") continue;
+      const u = up.getBoundingClientRect(); top = Math.max(top, u.top); bottom = Math.min(bottom, u.bottom);
+    }
+    let free = 0;
+    for (let y = Math.ceil(top); y < bottom; y += 2) { const at = document.elementFromPoint(r.left + r.width / 3, y); if (at && (el.contains(at) || at.contains(el))) free += 2; }
+    return Math.round(Math.min(free, Math.max(0, bottom - top)));
+  };
+  const read = () => {
+    const card = one("#console-attention .ca-card"), answers = [...document.querySelectorAll("#console-attention .ca-answers button")];
+    return {Reply: seen(one("#console-thread .ct-viewport")), Question: Math.round(card?.getBoundingClientRect().height || 0), Seen: seen(card), Tree: Math.round(one("#console-tree .tree-card")?.getBoundingClientRect().height || 0), TreeSeen: seen(one("#console-tree .tree-card")), Column: one("#console-chat").clientHeight,
+      Answers: answers.filter(b => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return at && b.contains(at); }).length,
+      Words: one(".console-column").innerText};
+  };
+  for (let i = 0; i < 60 && !one("#console-thread .ct-list > li"); i++) await wait(100);
+  await wait(800);
+  // The reader is at the beginning: the end of a page that stands on its end is 0.
+  one("#console-chat").scrollTop = -99999;
+  if (STEP) {
+    await fetch("/step");
+      }
+  await wait(1500);
+  await fetch("/measure", {method: "POST", body: JSON.stringify(read())});
+})();`
+
+// drawnIn opens the window in the browser that MARSHAL_PICTURE names, a program that is
+// called with the file of the picture, the address, width, height and milliseconds. The
+// pictures go into MARSHAL_PICTURES.
+func drawnIn(t *testing.T, name string, needs web.Needs, kept string, phone bool, step func()) room {
+	t.Helper()
+	program := os.Getenv("MARSHAL_PICTURE")
+	if program == "" {
+		t.Skip("MARSHAL_PICTURE names no browser")
+	}
+	w, p := openWith(t, needs)
+	if kept != "" {
+		p.tell(fields{"action": "resume", "target": kept})
+	}
+	link, err := w.Link()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, token, _ := strings.Cut(link, "/?")
+	to, _ := url.Parse(base)
+	got := make(chan room, 1)
+	proxy := &httputil.ReverseProxy{FlushInterval: -1, Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(to)
+		r.Out.Host = to.Host
+		r.Out.Header.Del("Accept-Encoding")
+		if r.Out.Header.Get("Origin") != "" || r.Out.Method == http.MethodPost {
+			r.Out.Header.Set("Origin", base)
+		}
+	}, ModifyResponse: func(r *http.Response) error {
+		r.Header.Del("Content-Security-Policy")
+		r.Header.Del("X-Frame-Options")
+		if strings.HasPrefix(r.Header.Get("Content-Type"), "text/html") {
+			page, err := io.ReadAll(r.Body)
+			if err != nil {
+				return err
+			}
+			page = bytes.Replace(page, []byte("</head>"), []byte(`<script src="/measure.js" defer></script></head>`), 1)
+			r.Body = io.NopCloser(bytes.NewReader(page))
+			r.ContentLength = int64(len(page))
+			r.Header.Set("Content-Length", strconv.Itoa(len(page)))
+		}
+		return nil
+	}}
+	var once sync.Once
+	mux := http.NewServeMux()
+	mux.Handle("/", proxy)
+	mux.HandleFunc("/measure.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript")
+		_, _ = io.WriteString(w, strings.Replace(measureRoom, "STEP", strconv.FormatBool(step != nil), 1))
+	})
+	mux.HandleFunc("/sleep", func(_ http.ResponseWriter, q *http.Request) {
+		ms, _ := strconv.Atoi(q.FormValue("ms"))
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+	})
+	mux.HandleFunc("/step", func(http.ResponseWriter, *http.Request) { once.Do(step) })
+	mux.HandleFunc("/measure", func(_ http.ResponseWriter, q *http.Request) {
+		var r room
+		_ = json.NewDecoder(q.Body).Decode(&r)
+		select {
+		case got <- r:
+		default:
+		}
+	})
+	mux.HandleFunc("/phone", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<body style="margin:0;background:#444"><iframe style="border:0;width:390px;height:844px" src="/?`+token+`"></iframe>`)
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(func() { server.CloseClientConnections(); server.Close() })
+	address, width, height := server.URL+"/?"+token, "1440", "900"
+	if phone {
+		address, width, height = server.URL+"/phone", "500", "944"
+	}
+	out := filepath.Join(os.Getenv("MARSHAL_PICTURES"), name+".png")
+	if os.Getenv("MARSHAL_PICTURES") == "" {
+		out = filepath.Join(t.TempDir(), name+".png")
+	}
+	if err := exec.Command(program, out, address, width, height, "9000").Run(); err != nil {
+		t.Logf("the picture: %v", err)
+	}
+	select {
+	case r := <-got:
+		t.Logf("%s: reply %d, question %d of %d, answers %d, column %d", name, r.Reply, r.Seen, r.Question, r.Answers, r.Column)
+		return r
+	case <-time.After(time.Second):
+		t.Fatal("the page was not measured")
+		return room{}
+	}
+}
+
+// TestReplyHasRoom measures the page in a browser: whatever stands around the conversation,
+// at least a third of what is over the message box is the reply's, and a question that waits
+// can be seen whole with every answer, with some of the reply over it.
+func TestReplyHasRoom(t *testing.T) {
+	for _, phone := range []bool{false, true} {
+		size := map[bool]string{false: "wide", true: "phone"}[phone]
+		t.Run("reply/"+size, func(t *testing.T) {
+			if r := drawnIn(t, "reply-"+size, talkedWithBoth(), "kept-1", phone, nil); r.Reply < r.Column/3 {
+				t.Errorf("the reply has %d of %d pixels", r.Reply, r.Column)
+			}
+		})
+		t.Run("tree/"+size, func(t *testing.T) { // the question about the tree, without another one
+			needs, _, _ := workerWanted()
+			if r := drawnIn(t, "tree-"+size, needs, "kept-1", phone, nil); r.Reply < r.Column/4 || r.Tree == 0 || r.TreeSeen < r.Tree-4 {
+				t.Errorf("the reply has %d of %d pixels, and %d of %d of the question about the tree can be seen", r.Reply, r.Column, r.TreeSeen, r.Tree)
+			}
+		})
+		t.Run("work/"+size, func(t *testing.T) { // only the work that waits for a connection
+			needs, _, _ := workerWanted()
+			needs.Tree = web.TreeNeeds{}
+			if r := drawnIn(t, "work-"+size, needs, "kept-1", phone, nil); r.Reply < r.Column/4 {
+				t.Errorf("the reply has %d of %d pixels", r.Reply, r.Column)
+			}
+		})
+		for _, comes := range []string{"stands", "comes"} {
+			t.Run("question "+comes+"/"+size, func(t *testing.T) {
+				needs, events, question := workerWanted()
+				ask := func() { events <- web.Event{Kind: web.Asked, Question: question} }
+				step := ask
+				if comes == "stands" {
+					ask()
+					step = nil
+				}
+				r := drawnIn(t, "question-"+comes+"-"+size, needs, "kept-1", phone, step)
+				if r.Question == 0 || r.Seen < r.Question-4 || r.Answers != 3 {
+					t.Errorf("%d of %d pixels of the question can be seen, and %d answers", r.Seen, r.Question, r.Answers)
+				}
+				if r.Reply < r.Column/5 {
+					t.Errorf("beside the question the reply has %d of %d pixels", r.Reply, r.Column)
+				}
+			})
+		}
+	}
+}
