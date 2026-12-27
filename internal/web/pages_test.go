@@ -2,8 +2,12 @@ package web_test
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/web"
 )
 
 // section mounts one section on a page that is not drawn. What it asks for
@@ -142,12 +146,67 @@ func TestMemoryPage(t *testing.T) {
 	b.run(`press(slot, "Save")`)
 	b.last(`"edit"`, `"id":"m1"`, `"body":"Use spaces."`, `"kind":"preference"`)
 	b.run(`press(slot, "Forget it")`)
-	b.says(`slot.querySelector(".me-why").textContent`, "will not send this to any engine again", "even from earlier conversations", "Your conversation stays", "rest of the project", "cannot take back", "provider", "Yes, forget it", "Keep it")
+	b.says(`slot.querySelector(".me-why").textContent`, "will not send this to any engine again", "Marshal also stops sending engines what was said in this project before now, in every conversation.", "Your conversations stay", "cannot take back", "provider", "Yes, forget it", "Keep it")
 	b.run(`press(slot, "Yes, forget it")`)
 	b.last(`"delete"`, `"m1"`)
-	b.says(`slot.textContent`, "Memory forgotten.")
+	b.says(`slot.textContent`, "Forgotten. Earlier messages in this project will no longer go to engines.")
+	if got := b.says(`slot.textContent`); strings.Contains(got, "rest of the project") {
+		t.Errorf("the page promises too much: %s", got)
+	}
 	b.run(`press(slot, "Add a memory"); slot.querySelector(".me-edit input").value = "T"; const words = slot.querySelector(".me-edit textarea"); words.value = "B"; words.oninput(); slot.querySelector('.me-edit [data-id="warning"]').click(); press(slot, "Propose it")`)
 	b.last(`"propose"`, `"title":"T"`, `"kind":"warning"`)
+	b.calm()
+}
+
+// A kept memory that engines are not told says why, and one press tells it again.
+func TestWithheldMemory(t *testing.T) {
+	needs := newOutside().needs()
+	changed := time.Date(2026, 1, 2, 9, 0, 0, 123456789, time.UTC)
+	var told kept[bool]
+	needs.Memory = web.MemoryNeeds{
+		Waiting: func() ([]web.Candidate, error) { return nil, nil },
+		Search: func(string) ([]web.Memory, error) {
+			return []web.Memory{{ID: "m1", Title: "Port", Body: "It listens on 80.", Kind: web.MemoryFact, Changed: changed, Withheld: !told.get()},
+				{ID: "m2", Title: "Tabs", Body: "Use tabs.", Kind: web.MemoryPreference, Changed: changed}}, nil
+		},
+		TellAgain: func(id string, seen time.Time) error {
+			if id != "m1" || !seen.Equal(changed) {
+				return errors.New("It was changed since you saw it.")
+			}
+			told.set(true)
+			return nil
+		},
+	}
+	_, p := openWith(t, needs)
+	board := p.shows("places.memory.can.tellagain", true)
+	p.says(p.do("memory", "tellagain", fields{"id": "m1", "seen": "2026-01-02T08:00:00Z"}), "refused", "changed since")
+
+	const why = "Engines are not told this, because it may repeat something you forgot."
+	b := newBrowser(t)
+	b.section("memory", "console-memory.js")
+	read := func() {
+		t.Helper()
+		entries, _ := json.Marshal(p.json("GET", "/api/places/memory?find=", nil))
+		place, _ := json.Marshal(at(board, "places.memory"))
+		b.run(`answers["/api/places/memory"] = ` + string(entries) + `; show({memory: ` + string(place) + `})`)
+	}
+	read()
+	b.says(`slot.querySelector(".me-body").textContent.split("`+why+`").length`, "2")
+	b.says(`slot.querySelectorAll(".me-card").find(c => c.textContent.includes("Port")).textContent`, why, "Tell engines again")
+	b.run(`press(slot, "Open Port")`)
+	b.says(`slot.querySelector(".pl-inside").textContent`, why, "Tell engines again")
+	b.run(`press(slot, "Tell engines again: Port")`)
+	b.last(`"memory","tellagain",{"id":"m1","seen":"2026-01-02T09:00:00.123456789Z"}`)
+	version := at(p.json("GET", "/api/board", nil), "places.memory.version")
+	p.says(p.do("memory", "tellagain", fields{"id": "m1", "seen": changed}), "done")
+	board = p.json("GET", "/api/board", nil)
+	if at(board, "places.memory.version") == version {
+		t.Fatal("the page is not told to read the memories again")
+	}
+	read()
+	if got := b.says(`slot.textContent`, "Port"); strings.Contains(got, why) || strings.Contains(got, "Tell engines again") {
+		t.Errorf("it still says %s", got)
+	}
 	b.calm()
 }
 

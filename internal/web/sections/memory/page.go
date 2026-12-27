@@ -48,6 +48,8 @@ type Needs struct {
 	// message. Tell changes one of these, or for every reader when reader is "".
 	NotTold func() ([]Hidden, error)
 	Tell    func(reader, author string, told bool) error
+	// TellAgain lets engines be told a memory that is Withheld. seen is as in EditSeen.
+	TellAgain func(id string, seen time.Time) error
 }
 
 // The kinds of a memory.
@@ -68,6 +70,9 @@ type Memory struct {
 	Conversation string    `json:"conversation"` // where it was proposed; may be empty
 	Made         time.Time `json:"made"`
 	Changed      time.Time `json:"changed"`
+	// Withheld: it is kept, but engines are not told it, because it may repeat one that
+	// the user forgot.
+	Withheld bool `json:"withheld"`
 }
 
 // Candidate is a proposal with its answers.
@@ -240,7 +245,8 @@ func (p *Page) Frame() any {
 		"ready": n.Waiting != nil || n.Search != nil, "waiting": append([]Candidate{}, p.waiting...), "trouble": p.trouble, "version": p.version,
 		"can": map[string]bool{"choose": n.ChooseSeen != nil, "propose": n.Propose != nil, "edit": n.EditSeen != nil,
 			"delete": n.Forget != nil, "history": n.History != nil, "bringback": n.BringBack != nil, "gone": n.Gone != nil,
-			"write": n.WriteFile != nil, "take": n.LookInFile != nil && n.TakeFromFile != nil, "told": n.NotTold != nil && n.Tell != nil},
+			"write": n.WriteFile != nil, "take": n.LookInFile != nil && n.TakeFromFile != nil, "told": n.NotTold != nil && n.Tell != nil,
+			"tellagain": n.TellAgain != nil},
 	}
 }
 
@@ -321,6 +327,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		err = n.BringBack(q.ID, q.At)
 	case action == "tell" && n.Tell != nil:
 		err = n.Tell(q.Reader, q.Author, q.Told)
+	case action == "tellagain" && n.TellAgain != nil:
+		err = n.TellAgain(q.ID, q.Seen)
 	case action == "look" && n.LookInFile != nil:
 		var found []InFile
 		found, err = n.LookInFile([]byte(q.Content))

@@ -12,6 +12,8 @@
 #console-shell .me-open b { color:var(--text); font:500 15px/1.5 var(--sans); }
 #console-shell .me-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; color:var(--muted); font:400 14px/1.5 var(--sans); }
 #console-shell .me-card footer { display:flex; align-items:center; gap:9px; min-height:26px; padding:2px 0 14px; color:var(--muted); font:12px/1.6 var(--mono); }
+#console-shell .me-withheld { margin:4px 0; color:var(--warn); font:400 13px/1.5 var(--sans); }
+#console-shell .me-withheld:empty { display:none; }
 #console-shell .me-from { flex:1; }
 #console-shell .me-acts { position:relative; z-index:1; display:flex; gap:8px; }
 #console-shell .me-acts:empty { display:none; }

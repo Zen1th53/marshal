@@ -132,7 +132,7 @@ export function mountConsoleView(slot, board) {
     top.append(make("b"), make("span", "me-text"));
     const foot = make("footer");
     foot.append(make("span", "me-from"), make("span", "me-acts"));
-    box.append(top, foot);
+    box.append(top, make("p", "me-withheld"), foot);
     return box;
   }
   function paintCard(node, e, waits) {
@@ -144,13 +144,19 @@ export function mountConsoleView(slot, board) {
     set(top.children[0], e.title || "A memory");
     set(top.children[1], e.body || "");
     set(node.querySelector(".me-from"), [waits && e.replaces ? "takes the place of “" + (e.replaces.title || "a memory") + "”" + (e.replaces.body ? " — " + e.replaces.body : "") : "", waits ? kinds[kindOf(e)][1] : "", by(e), ago(e.changed || e.made, now)].filter(Boolean).join(" · "));
-    const acts = node.querySelector(".me-acts"), done = settled.get(e.id), key = done ? "=" + done.text : waits ? JSON.stringify([e.choices, can("choose"), e.changed, e.replaces?.id, e.replaces?.changed]) : "";
+    set(node.querySelector(".me-withheld"), !waits && e.withheld ? withheld : "");
+    const acts = node.querySelector(".me-acts"), done = settled.get(e.id), key = done ? "=" + done.text : waits ? JSON.stringify([e.choices, can("choose"), e.changed, e.replaces?.id, e.replaces?.changed]) : retold(e) ? "+" + e.changed : "";
     if (acts.dataset.key === key) return;
     acts.dataset.key = key;
     acts.replaceChildren();
     if (done) acts.append(make("span", "me-said", done.text));
     else if (waits && can("choose")) acts.append(...answers(e));
+    else if (!waits && retold(e)) acts.append(tellAgain(e));
   }
+  // A kept memory that engines are not told, and the press that ends that.
+  const withheld = "Engines are not told this, because it may repeat something you forgot.";
+  const retold = e => !!e.withheld && can("tellagain");
+  const tellAgain = e => press("Tell engines again", b => send(b, "tellagain", {id: e.id, seen: e.changed}).then(d => { if (d && !gone) load(true); }), "pl-edge", {"aria-label": "Tell engines again: " + e.title});
   const answers = e => (e.choices || []).map((c, i) => press(c.label, b => answer(b, e, c), i ? "pl-edge" : "pl-main", {"aria-label": c.label + ": " + e.title}));
 
   // ---- one memory
@@ -289,7 +295,9 @@ export function mountConsoleView(slot, board) {
     }
     host.append(make("p", "me-state me-is-" + (waits ? "waits" : "confirmed"), waits ? "Waits for your word" : kinds[kindOf(e)][1]), make("h2", "", e.title || "A memory"), make("p", "me-words", e.body || ""));
     if (waits && e.replaces) host.append(make("h3", "", "It takes the place of"), make("p", "me-words", [e.replaces.title, e.replaces.body].filter(Boolean).join("\n")));
+    if (!waits && e.withheld) host.append(make("p", "me-withheld", withheld));
     const acts = make("div", "me-do");
+    if (!waits && retold(e)) acts.append(tellAgain(e));
     if (waits && can("choose")) acts.append(...answers((state.waiting || []).find(w => w.id === e.id)));
     if (!waits && can("edit")) acts.append(press("Edit", () => { mode = "edit"; draft = {title: e.title || "", body: e.body || "", kind: kindOf(e), seen: e.changed}; paintRecord(); host.querySelector("textarea").focus(); }, "pl-edge"));
     if (!waits && can("delete")) acts.append(press("Forget it", () => { mode = mode === "forget" ? "" : "forget"; paintRecord(); }, "pl-edge", {"aria-expanded": String(mode === "forget")}));
@@ -302,12 +310,12 @@ export function mountConsoleView(slot, board) {
         if (!done || gone) return;
         side.close(false);
         load(true);
-        const line = make("p", "", "Memory forgotten. Your conversation stays.");
+        const line = make("p", "", "Forgotten. Earlier messages in this project will no longer go to engines.");
         notice.replaceChildren(line);
         setTimeout(() => line.remove(), 6000);
       }, "pl-main");
       box.append(
-        make("p", "", "Marshal will not send this to any engine again, even from earlier conversations. Your conversation stays. Marshal can still share the rest of the project as before."),
+        make("p", "", "Marshal will not send this to any engine again, even from earlier conversations. Marshal also stops sending engines what was said in this project before now, in every conversation. Your conversations stay, and you still see everything."),
         make("p", "", "Marshal cannot take back what it already sent to a provider. You cannot undo this."),
         why, forget, press("Keep it", () => { mode = ""; paintRecord(); }, "pl-edge"));
       host.append(box);
