@@ -245,21 +245,31 @@ func (s *Session) Answer(question, choice string) error {
 		return nil
 	}
 	reply := a.replies[i]
-	if a.form != nil && !a.no[i] {
-		if a.chosen = append(a.chosen, i); len(a.chosen) < len(a.form.Questions) {
+	refused := a.no[i]
+	if a.form != nil {
+		if refused {
+			i = -1
+		}
+		a.chosen = append(a.chosen, i)
+		if len(a.chosen) < len(a.form.Questions) {
 			s.next(t, a)
 			return nil
 		}
-		reply = formReply{Action: "accept", Content: a.form.Answer(a.chosen)}
+		content := a.form.Answer(a.chosen)
+		refused = len(content) == 0
+		if !refused {
+			reply = formReply{Action: "accept", Content: content}
+		}
 	}
 	t.waits = false
-	if t.refused = a.no[i]; t.refused {
+	t.refused = refused
+	if refused {
 		switch {
 		case a.about != nil:
 			a.about.refused = true
 			t.noes = append(t.noes, "The user said no to this for now: "+s.words(a.about)+
 				". It was not done. The user can change their mind: when they want it later, ask for it again.")
-		case len(a.form.Questions[len(a.chosen)].Choices) == 0:
+		case slices.ContainsFunc(a.form.Questions, func(q form.Question) bool { return len(q.Choices) == 0 }):
 			t.waits = true
 		default:
 			t.noes = append(t.noes, "The user skipped your question.")
