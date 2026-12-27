@@ -200,7 +200,11 @@ func (r *root) engineOfConversation() conversation.Engine {
 			r.engines.Cancel(s.(*talk).session)
 			return nil
 		},
-		Close: func(s conversation.Session) { _ = r.engines.Close(s.(*talk).session) },
+		Close: func(s conversation.Session) {
+			if r.life.Err() == nil { // while Marshal is closed the engines end all at once, see endAll
+				_ = r.engines.Close(s.(*talk).session)
+			}
+		},
 	}
 }
 
