@@ -3,6 +3,7 @@ package work
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -156,7 +157,14 @@ func (h *Head) review(ctx context.Context, j *job, k kept, choice EngineChoice, 
 	}
 	if k.Scope.Folder != "" {
 		task.Do += "\nReview " + where + " in this detached copy. Read the branch card in " + k.Scope.Folder + ". Files explicitly named in the order are in scope."
-		if files := k.orderedFiles(); len(files) > 0 {
+		files := k.orderedFiles()
+		if left { // some of them can be other words of the order
+			changed, _ := deliver.Names(ctx, deliver.Git(h.workers.Git), k.Top, k.Base, tip)
+			files = slices.DeleteFunc(files, func(f string) bool {
+				return !slices.Contains(k.TaskFiles, f) && !slices.Contains(changed, k.Sub+f)
+			})
+		}
+		if len(files) > 0 {
 			task.Do += "\nOrdered files: " + strings.Join(files, ", ")
 		}
 	}

@@ -457,10 +457,16 @@ func (k *kept) finishRequests(last Event) Event {
 	}
 	project, edit, err := k.folder().In(k.Sub), "", error(nil)
 	k.Join = slices.DeleteFunc(k.Join, func(request string) bool { return connect.Missing(project, request) })
-	if len(k.Join) > 0 {
-		edit, err = connect.MissingEdit(project, k.Scope.Folder, k.Join)
+	if len(k.Join) == 0 {
+		card := connect.CardEdit(project, k.Scope.Folder)
+		if card == "" {
+			k.Why = strings.TrimSpace(k.Why + " Marshal does not offer to connect this work, because the worker named a file that is not there.")
+			return last
+		}
+		k.Join = []string{card} // who connects can still find the file that is to use the branch
 	}
-	if err != nil || len(k.Join) == 0 {
+	edit, err = connect.MissingEdit(project, k.Scope.Folder, k.Join)
+	if err != nil {
 		// Connecting cannot help where no file can use the branch.
 		k.Join = nil
 		k.Why = strings.TrimSpace(k.Why + " Nothing uses this work yet, and Marshal found no code file directly above " + k.Scope.Folder + " that could be connected to it.")

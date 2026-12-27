@@ -23,8 +23,8 @@ const (
 	leftOutFinding = "The words of this finding are left out. Look at this place again."
 	leftOut        = "Its words are left out, because the user has since forgotten something."
 	orderLeftOut   = "The words of the earlier order are left out, because the user has since forgotten something. Learn from the changes in this branch and from the code what the work is. Do not guess the missing words, and say at the end what you could not tell."
-	orderTooOld    = "This was ordered before you forgot a memory, so its words are not told to an engine. Order the work again in your own words."
-	planTooOld     = "Some open tasks were written before you forgot a memory, so their words are not told to an engine. Write these tasks again or take them out of the list, and try once more."
+	orderTooOld    = "This was ordered before you forgot a memory, so its words are not told to an engine. Order the work again in your own words, as a new task."
+	planTooOld     = "Some open tasks were written before you forgot a memory, so their words are not told to an engine. Add them again as new tasks in your own words, take the old ones out of the list, and try once more."
 	workerNotTold  = "The worker is not told the earlier order and report, because you have forgotten a memory since. It has the changes made until now."
 	reviewNotTold  = "The reviewer is not told the order, because you have forgotten a memory since. It looks at the changes."
 )
@@ -102,11 +102,10 @@ func (h *Head) toldRuns(look bool) ([]Run, error) {
 	if err != nil || h.needs.MayTell == nil {
 		return runs, err
 	}
-	var names []string
+	names := h.forgottenNames(runs)
 	for i := range runs {
 		r := &runs[i]
 		if !h.mayTellTask(r.Task, r.said) {
-			names = append(names, r.Task.Title)
 			r.Task.Title, r.Task.Do, r.Task.Done, r.leftOut = earlierWork, "", "", true
 		}
 		texts := []string{r.Report, r.Why, r.Unclear, r.ReviewWhy, r.Note, r.Waits}
@@ -134,6 +133,22 @@ func (h *Head) toldRuns(look bool) ([]Run, error) {
 		}
 	}
 	return runs, nil
+}
+
+// forgottenNames are the titles of work and tasks that no engine may be told.
+func (h *Head) forgottenNames(runs []Run) (names []string) {
+	for _, r := range runs {
+		if !h.mayTellTask(r.Task, r.said) {
+			names = append(names, r.Task.Title)
+		}
+	}
+	tasks, _ := h.Tasks()
+	for _, t := range tasks {
+		if !h.mayTellTask(t, t.Said) {
+			names = append(names, t.Title)
+		}
+	}
+	return names
 }
 
 // withoutNames takes the names of other work out of a sentence of Marshal.
@@ -236,19 +251,8 @@ func (h *Head) carefully(all []tools.Tool) []tools.Tool {
 	for i, run := range all {
 		all[i].Run = func(ctx context.Context, c tools.Call) (string, error) {
 			text, err := run.Run(ctx, c)
-			var names []string
 			runs, _ := h.SavedRuns()
-			for _, r := range runs {
-				if !h.mayTellTask(r.Task, r.said) {
-					names = append(names, r.Task.Title)
-				}
-			}
-			tasks, _ := h.Tasks()
-			for _, t := range tasks {
-				if !h.mayTellTask(t, t.Said) {
-					names = append(names, t.Title)
-				}
-			}
+			names := h.forgottenNames(runs)
 			if err != nil {
 				err = errors.New(withoutNames(err.Error(), names))
 			}

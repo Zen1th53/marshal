@@ -68,7 +68,7 @@ func olderWork(t *testing.T) *forgetful {
 	scope, _ := n.Resolve(t.Context(), Task{Head: "orders"})
 	k := kept{Top: n.Folder, Owner: "old", Scope: scope, Choice: EngineChoice{Engine: "test"}, Said: before, Began: before, ReviewSaid: before,
 		Language: language.Of("Zeig " + secret),
-		Run: Run{ID: "old", Task: Task{Head: "orders", Reference: "selection", Title: "Add " + secret, Do: "Write " + secret, Done: secret + " is there"},
+		Run: Run{ID: "old", Task: Task{Head: "orders", Reference: "selection", Title: "Add " + secret, Do: "Write \"" + secret + "\" at 3.50 in pay.go", Done: secret + " is there"},
 			State: RunStopped, Started: before, Ended: before, Branch: f.branch, Into: "main", Commit: "worker", Base: "base", Files: 1,
 			Report: "I wrote " + secret, Why: "It met " + secret, Note: "Mind " + secret, Follow: "The review did not start: " + secret,
 			Review: &Review{At: before, Findings: []Finding{{Place: "pay.go:3", Wrong: secret + " is missing", Serious: "high"}}},
@@ -94,7 +94,7 @@ func TestForgottenWordsStayOutOfTheStatus(t *testing.T) {
 	if err := f.storeTasks([]Task{{ID: "t1", Title: "Task " + secret, Do: secret}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.saveJSON(planKind, goalKey, Goal{Design: secret, Review: &Review{Findings: []Finding{{Wrong: secret}}}}); err != nil {
+	if err := f.saveJSON(planKind, goalKey, Goal{Design: secret, Review: &Review{Findings: []Finding{{Place: secret, Wrong: secret}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.AddTask(Task{Title: "Brand new"}); err != nil {
@@ -117,6 +117,10 @@ func TestForgottenWordsStayOutOfTheStatus(t *testing.T) {
 		}
 		t.Fatal(name)
 		return ""
+	}
+	// A new order waits for a task of before.
+	if err := f.save(kept{Said: now(), Began: now(), Run: Run{ID: "new", Task: Task{Title: "Newer"}, State: RunStopped, Why: "Waits until the work on “Task " + secret + "” is merged."}}); err != nil {
+		t.Fatal(err)
 	}
 	whole, err := f.Digest()
 	if err != nil {
@@ -180,8 +184,14 @@ func TestForgottenWordsReachNoWorkerOrReviewer(t *testing.T) {
 	})
 	t.Run("review", func(t *testing.T) {
 		f := olderWork(t)
+		if err := f.change("old", func(k *kept) { k.TaskFiles = []string{"src/main.go"} }); err != nil {
+			t.Fatal(err)
+		}
 		if _, steps := last(t, f, f.Review(t.Context(), ReviewOrder{Run: "old", Engine: EngineChoice{Engine: "test"}})); !strings.Contains(steps, "not told the order") {
 			t.Error(steps)
+		}
+		if strings.Contains(f.sent[0], "3.50") || !strings.Contains(f.sent[0], "Ordered files: src/main.go") {
+			t.Error(f.sent[0])
 		}
 	})
 	t.Run("connect", func(t *testing.T) {

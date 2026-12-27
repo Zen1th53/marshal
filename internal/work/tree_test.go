@@ -1033,6 +1033,34 @@ func TestMissingFileIsLeftOutOfTheConnection(t *testing.T) {
 	}
 }
 
+// The only file named is not there. The branch can still be connected where its parent does
+// not know it, and nothing untrue is said where the parent does.
+func TestOnlyMissingFileNamed(t *testing.T) {
+	for _, listed := range []bool{false, true} {
+		n := shop(t)
+		h := connected(n)
+		defer h.Close()
+		put(t, n.Folder, "src/main.go", "package main")
+		if listed {
+			put(t, n.Folder, "src/node.json", `{"children":["orders"]}`)
+		}
+		k := kept{Run: Run{ID: "orders", Branch: "work", Commit: "tip"}, Path: n.Folder, Scope: TreeHead{Folder: "src/orders"}}
+		k.keepReport("Join: src/missing.go call orders")
+		h.endRun(k, k.finishRequests(Event{Kind: Finished}))
+		runs, err := h.SavedRuns()
+		if err != nil || len(runs) != 1 || runs[0].State != RunFinished || strings.Contains(runs[0].Why, "found no code file") {
+			t.Fatal(runs, err)
+		}
+		join := strings.Join(runs[0].Join, "\n")
+		if !listed && (runs[0].Connection == nil || !strings.Contains(join, "src/node.json ") || !strings.Contains(join, "src/main.go ")) {
+			t.Error("not offered", join)
+		}
+		if listed && (runs[0].Connection != nil || !strings.Contains(runs[0].Why, "named a file that is not there")) {
+			t.Error(join, runs[0].Why)
+		}
+	}
+}
+
 // Nothing in the parent can call the branch, so there is nothing to connect and the work
 // still waits for the user's word.
 func TestNothingCanCallTheBranch(t *testing.T) {

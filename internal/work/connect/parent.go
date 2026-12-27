@@ -91,6 +91,23 @@ func Missing(project, request string) bool {
 	return err != nil || !f.Mode().IsRegular()
 }
 
+// CardEdit is the request to list the branch in its parent's card, empty when the card
+// lists it already or cannot be read.
+func CardEdit(project, folder string) string {
+	root, err := os.OpenRoot(project)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	name := path.Join(path.Dir(folder), "node.json")
+	data, err := root.ReadFile(name)
+	if err != nil && !os.IsNotExist(err) || listsChild(data, folder) {
+		return ""
+	}
+	edit, _ := request(name, "list "+path.Base(folder)+" as a child")
+	return edit
+}
+
 // choosesCaller reports whether the requests name the parent card and no source file beside it.
 func choosesCaller(folder string, requests []string) bool {
 	parent, card := path.Dir(folder), false

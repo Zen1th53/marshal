@@ -76,6 +76,11 @@ func (h *Head) digest(look bool) (string, error) {
 			say("\nThere is a design:\n%s", oneLine(g.Design, 1500))
 		}
 		if g.Review != nil {
+			for i, f := range g.Review.Findings { // the place is the name of a task here
+				if !h.mayTell(g.ReviewSaid, f.Place) {
+					g.Review.Findings[i].Place = ""
+				}
+			}
 			say("\nFresh eyes on the plan found: %d", len(g.Review.Findings))
 			for _, f := range g.Review.Findings {
 				say("  %s %s: %s", f.Serious, f.Place, oneLine(f.Wrong, 300))
