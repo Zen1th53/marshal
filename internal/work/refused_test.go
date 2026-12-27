@@ -379,3 +379,29 @@ func TestAnotherAddressInTheParentCardIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// The order for the worker said "do not write that file yourself". Whoever connects has to write it.
+func TestTheOrderOfTheWorkerDoesNotBindTheConnection(t *testing.T) {
+	c := stockNote
+	c.turns = []map[string]string{maps.Clone(c.turns[0])}
+	c.turns[0]["site/node.json"] = strings.Replace(c.turns[0]["site/node.json"], "site/stock_note_site", "stock_note_site", 1)
+	c.obeys = func(message string, edits map[string]string) map[string]string { // as the engine did in two presses
+		if strings.Contains(message, "do not write that file yourself") {
+			return map[string]string{"site/node.json": edits["site/node.json"]}
+		}
+		return edits
+	}
+	_, _, sent, last := c.connect(t)
+	if last.Kind != Finished {
+		t.Fatal("not connected: ", last.Text)
+	}
+	for _, need := range append([]string{"site/stock_note_site", "Git branch topic", "Do not commit"}, c.join...) {
+		if !strings.Contains(sent[0], need) {
+			t.Error("missing", need)
+		}
+	}
+	// The card and the first comment of the branch can still have the words of that order.
+	if !strings.Contains(sent[0], "instructions for its worker") {
+		t.Error(sent[0])
+	}
+}
