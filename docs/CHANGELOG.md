@@ -19,7 +19,7 @@ Fixed:
 - After **Forget it**, a part of the map that you picked before goes to the engine with your next message again.
 - Words that you typed in a form of a section are still there when you leave the section and come back.
 - A project whose folder was renamed or moved opens with its conversations and memories. When Marshal cannot be sure, the page asks with a button for each answer.
-- **Connect the branch** writes the card of the folder above and the call that uses the new code, also in an old folder that has no card yet, and says so when the call is missing. It is not asked when nothing has to be connected.
+- **Connect the branch** writes the card of the folder above and the call that uses the new code, also in an old folder that has no card yet, and says so when the call is missing. In JavaScript, TypeScript and Python a call by an imported name counts too. It is not asked when nothing has to be connected.
 - When a second connected worker no longer fits after the first was accepted, Marshal writes its connection again by itself.
 - The question before **Forget it** says all that it does. Afterwards both windows mark the parts of a conversation that engines are not told any more. Orders and reports of older work are not told to them either.
 - Kept memories that only share words with a forgotten one are still told. One that says only what you forgot is marked, with the button **Tell engines again**.
@@ -29,6 +29,7 @@ Fixed:
 - A connection that you ask the map to add stays when you change the map again. One that is left out is named with the reason.
 - Both windows show the line about a merge that no conversation ordered.
 - The permission mode does not change by itself when a message is sent again with a second model.
+- On Linux, **Start this tree** no longer fails when Codex has left an empty `.git` folder in or above the project.
 - A reply that you end with **Stop and send again** is marked as stopped by you, not as cut off by closing Marshal.
 
 ## 1.1.0

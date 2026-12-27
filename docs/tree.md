@@ -72,7 +72,7 @@ New code is often used by nothing yet. When a worker says that files outside its
 
 It is not asked when nothing has to be connected. When you accept work that breaks a rule and also wants to be connected, the question about the connection comes after your first **Accept**.
 
-**Read the changes before you accept.** Marshal looks for the new call in the files that were named. In TypeScript, JavaScript and Python it does not recognise every call yet: when it says that it could not find one although the call is there, click **Keep separate**, accept, and order the call as work of its own.
+**Read the changes before you accept.** Marshal looks for the new call in the files that were named, and says so when it finds none. Outside Go it can miss an unusual one: when the call is there all the same, click **Keep separate**, accept, and order the call as work of its own.
 
 The connection is written on your branch as it is at that moment, so a second worker can be connected after the first was merged. If you connected both before and the second connection does not fit any more, Marshal writes it again by itself and says when it is done; look at it and accept. A review that ends meanwhile does not undo a connection. A button that you saw before the work changed is refused, and you look at the latest version first.
 

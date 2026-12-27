@@ -153,8 +153,8 @@ workers; interrupted work is offered again on restart.
   Files that you name in the order belong to the work. Imports Marshal cannot follow are
   flagged as unclear for your decision. When a new branch has to be used from outside,
   **Connect the branch** lets an engine write the card of the folder above and the call in the
-  worker's copy, or **Keep separate** leaves them out. Not every call in TypeScript, JavaScript
-  or Python [is recognised yet](docs/releases/1.1.1.md#known-issues-in-111).
+  worker's copy, or **Keep separate** leaves them out.
+  Read the diff before **Accept**.
 
 Exact import resolution covers **Go**, **Python**, **JavaScript**, **TypeScript**, **Vue**,
 and **Svelte**. The drawn map lives in the Web window; the terminal lists its parts
