@@ -98,7 +98,8 @@ func TestQueueRefusalDuringVoiceChangeHoldsPreviousRecipient(t *testing.T) {
 	h := connected(Needs{Store: store, Engine: s.Engine})
 	defer h.Close()
 	stream := h.Take(context.Background(), Message{Engine: "a", Text: "first"})
-	id := until(t, stream, Progress)[0].Conversation
+	first := until(t, stream, Progress)[0]
+	id := first.Conversation
 	eventually(t, "sent", func() bool { return len(s.received()) == 1 })
 	_, err := h.Queue(Message{Conversation: id, Engine: "a", Text: "next"})
 	must(t, err)
@@ -110,7 +111,7 @@ func TestQueueRefusalDuringVoiceChangeHoldsPreviousRecipient(t *testing.T) {
 	if got := texts(t, h, id); got != "next*" {
 		t.Errorf("still eligible for old engine: %s", got)
 	}
-	h.Stop(id)
+	h.StopTurn(id, first.Turn)
 	rest(t, stream)
 }
 
@@ -130,7 +131,7 @@ func TestStaleSendNowCannotRepeatTheActiveMessage(t *testing.T) {
 	if h.SendNow(id, q) == nil {
 		t.Fatal("sent twice")
 	}
-	h.Stop(id)
+	h.StopTurn(id, last(t, h, id).ID)
 	free(t, h, id)
 }
 

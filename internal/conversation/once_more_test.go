@@ -269,7 +269,7 @@ func TestAReplyThatMarshalEndedWasNotStoppedByTheUser(t *testing.T) {
 			expect(killed, made.ID, true)
 		}
 		if byUser {
-			h.Stop(id)
+			h.StopTurn(id, first.Turn)
 		} else {
 			go h.Close()
 		}

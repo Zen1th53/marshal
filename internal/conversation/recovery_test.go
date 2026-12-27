@@ -249,12 +249,13 @@ func TestStopSurvivesTransientReadError(t *testing.T) {
 	h := connected(Needs{Store: store, Engine: s.Engine})
 	defer h.Close()
 	stream := h.Take(context.Background(), Message{Text: "one"})
-	id := until(t, stream, Progress)[0].Conversation
+	first := until(t, stream, Progress)[0]
+	id := first.Conversation
 	eventually(t, "sent", func() bool { return len(s.received()) == 1 })
 	_, err := h.Queue(Message{Conversation: id, Text: "two"})
 	must(t, err)
 	fail = true
-	h.Stop(id)
+	h.StopTurn(id, first.Turn)
 	rest(t, stream)
 	h.Close()
 	if got := texts(t, h, id); got != "two*" {
@@ -345,7 +346,8 @@ func TestManyWaitingMessagesSurviveRestart(t *testing.T) {
 	store := memoryStore()
 	h := connected(Needs{Store: store, Engine: s.Engine})
 	stream := h.Take(context.Background(), Message{Text: "first"})
-	id := until(t, stream, Progress)[0].Conversation
+	first := until(t, stream, Progress)[0]
+	id := first.Conversation
 	eventually(t, "sent", func() bool { return len(s.received()) == 1 })
 	const count = 500
 	ids := make([]string, count)
@@ -354,7 +356,7 @@ func TestManyWaitingMessagesSurviveRestart(t *testing.T) {
 		ids[i], err = h.Queue(Message{Conversation: id, Text: "Навбат 👋"})
 		must(t, err)
 	}
-	h.Stop(id)
+	h.StopTurn(id, first.Turn)
 	rest(t, stream)
 	h.Close()
 	restart := connected(Needs{Store: store})

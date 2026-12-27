@@ -204,7 +204,7 @@ func TestStopKeepsWhatArrived(t *testing.T) {
 			if c, err := h.Open(id); err != nil || c.Turns[0].State != TurnRunning {
 				t.Fatalf("while it runs: %+v %v", c, err)
 			}
-			h.Stop(id)
+			h.StopTurn(id, ev.Turn)
 			time.Sleep(1200 * time.Millisecond) // a slow reader still gets the last event
 		}
 	}

@@ -164,7 +164,7 @@ func TestWaitForALimitThatIsCutOffIsOfferedAgain(t *testing.T) {
 		must(t, h.Answer(id, all[len(all)-1].Question.ID, "wait"))
 		until(t, events, Progress)
 		if byUser {
-			h.Stop(id)
+			h.StopTurn(id, all[0].Turn)
 		} else {
 			leave()
 		}

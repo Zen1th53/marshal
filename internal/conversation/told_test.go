@@ -42,7 +42,7 @@ func TestNameOfThePointedPartStays(t *testing.T) {
 	eventually(t, "the engine has it", func() bool { return len(s.received()) == 1 })
 	_, err := h.Queue(Message{Conversation: id, Text: "And here?", About: "the code of cart", AboutName: "Cart"})
 	must(t, err)
-	h.Stop(id) // it is held now
+	h.StopTurn(id, first.Turn) // it is held now
 	rest(t, events)
 	h.Close()
 
@@ -336,5 +336,38 @@ func TestOneModelHasOneName(t *testing.T) {
 			t.Errorf("%q and %q: %q", c[0], c[1], got)
 		}
 		h.Close()
+	}
+}
+
+func TestReplyLanguagePreference(t *testing.T) {
+	const kept = "Kept preference: Answer briefly in Russian and end each answer with a completion mark."
+	s := newStage()
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore(),
+		KnownFor: func(string, string) string { return kept },
+	})
+	defer h.Close()
+	id := ""
+	for i, question := range []string{"Should I record the tea price as 1.20 dollars?", "Explain the price in French this time."} {
+		events := h.Take(t.Context(), Message{Conversation: id, Engine: "claude", Model: "haiku", Text: question})
+		s.ends <- Event{Kind: Finished}
+		id = rest(t, events)[0].Conversation
+		prompt := s.full[i]
+		if i == 0 && !strings.Contains(prompt, kept) {
+			t.Fatal("the kept preference is missing")
+		}
+		rest := prompt
+		for _, part := range []string{
+			"explicit request for this reply first",
+			"Otherwise follow the user's kept language preference or standing request",
+			"Only if neither applies, use the language of the latest user message",
+			"The user's message:\n\n" + question,
+		} {
+			_, after, ok := strings.Cut(rest, part)
+			if !ok {
+				t.Errorf("missing or misplaced %q in:\n%s", part, prompt)
+				break
+			}
+			rest = after
+		}
 	}
 }
