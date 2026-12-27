@@ -152,7 +152,7 @@ workers; interrupted work is offered again on restart.
   Imports Marshal cannot follow are flagged as unclear for your decision. When a new branch
   needs changes in files outside it, **Connect the branch** lets an engine write them in the
   worker's copy, or **Keep separate** leaves them out. Read the diff before **Accept**: it can
-  hold only the card of the folder above and [no call of the new code](docs/releases/1.1.0.md#known-issues-in-110).
+  hold only the card of the folder above, and then [nothing calls the new code](docs/releases/1.1.0.md#known-issues-in-110).
 
 Exact import resolution covers **Go**, **Python**, **JavaScript**, **TypeScript**, **Vue**,
 and **Svelte**. The drawn map lives in the Web window; the terminal lists its parts
@@ -170,7 +170,7 @@ you ask.
    conversation. Messages send at once with no Confirm step; while a reply streams, further
    messages wait in order. When an engine needs permission, a card shows the file change or
    command and you answer with one click.
-2. **Plan or study the tree.** In an empty folder Marshal proposes the root and first branches
+2. **Plan or study the tree.** In a folder without code Marshal proposes the root and first branches
    on a card before writing files. In an existing project, opt-in **Study this project** maps
    folder connections and proposes how to work without altering old code.
 3. **Build in isolated worktrees.** Workers run in separate Git worktrees under
@@ -239,7 +239,8 @@ it cannot resolve are flagged as unclear for your decision.
 
 Run `marshal` for the click-driven terminal window, and click **Open in browser** to open the
 local Web window on `127.0.0.1` behind a one-use link. Both stay live on one Marshal: answering
-a permission card, keeping a memory, or accepting a worker in one settles it in the other. A second `marshal` in the same folder refuses and prints the running Web link.
+a permission card, keeping a memory, or accepting a worker in one settles it in the other. A
+second `marshal` in the same folder refuses and prints the running Web link.
 [The two windows](docs/windows.md)
 
 <table>
@@ -270,7 +271,7 @@ restart, interrupted replies are offered again and interrupted workers appear as
 
 | Requirement | Details |
 | --- | --- |
-| Platform | Linux or macOS on `amd64` or `arm64`. Tried with real engines on Linux (`amd64`) only: Claude Code and Codex on 27 December 2026, Antigravity last with an older build on 25 December. No real engine has run on macOS yet, and nobody has tried Windows (WSL2). |
+| Platform | Linux or macOS on `amd64` or `arm64`. Tried with real engines on Linux (`amd64`) only: Claude Code and Codex on 27 December 2026, Antigravity only with earlier builds of 1.1.0. No real engine has run on macOS yet, and nobody has tried Windows (WSL2). |
 | Tools | Git. Node.js 22 or newer with npm for Claude Code or Codex (Marshal installs and upgrades their ACP adapters itself). Antigravity speaks built-in `agy acp` and does not need Node.js. |
 | Coding engine | At least one installed, signed-in CLI: Claude Code (`claude`), Codex (`codex`), or Antigravity (`agy`). |
 

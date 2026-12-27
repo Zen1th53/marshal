@@ -63,7 +63,7 @@ On the Web, click **Model** (or the name of the model) in the bottom row of the 
 2. Check the permission mode shown beside the model name — for example **Manual** (Claude Code) or **Read-only** (Codex) if you want to be asked before any file change.
 3. Type what you want in the message box and press **Enter** (or click the send button). It is sent at once.
 
-In a **folder without code** Marshal first plans the folders of what you ask for and shows the plan on a card. Nothing is written until you click **Start this tree**. A simple question takes long there too, about half a minute to a minute: [why](troubleshooting.md#the-first-answer-in-a-new-folder-takes-long). In a project **with code** a card offers to study it; **Not now** puts the offer away. Both are explained in [Building a project as a tree](tree.md).
+In a **folder without code** Marshal first plans the folders of what you ask for and shows the plan on a card. Nothing is written until you click **Start this tree**. A simple question takes long there too, with Codex about half a minute to a minute: [why](troubleshooting.md#the-first-answer-in-a-new-folder-takes-long). In a project **with code** a card offers to study it; **Not now** puts the offer away. Both are explained in [Building a project as a tree](tree.md).
 
 As the engine works, Marshal shows when it is waiting, thinking, reading files, or running tools. When the engine needs permission to edit a file or run a command, a card appears with the change or the command, and with the engine's reason if it gave one:
 

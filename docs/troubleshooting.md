@@ -25,7 +25,7 @@ Marshal looks for `claude`, `codex`, and `agy` on your `PATH`.
 
 ## The first answer in a new folder takes long
 
-In a folder without code, Marshal first asks the engine for the plan of a program, also when you ask a simple question. That took 29 to 69 seconds, and meanwhile a message in a second conversation fails with “A map of this project is being drawn already, or a part of it is being read. Send your message again.” Wait for the first answer, then send the second message again.
+In a folder without code, Marshal first asks the engine for the plan of a program, also when you ask a simple question. With Codex that took 29 to 69 seconds, and meanwhile a message in a second conversation fails with “A map of this project is being drawn already, or a part of it is being read. Send your message again.” Wait for the first answer, then send the second message again.
 
 ## An engine is silent
 

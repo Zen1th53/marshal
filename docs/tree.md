@@ -17,7 +17,7 @@ Marshal follows imports in Go, Python, JavaScript, TypeScript, Vue and Svelte. W
 
 After **Start this tree** Marshal makes the folders with their cards and commits them. If the folder is not a Git repository yet, it becomes one. Then your request goes to the model you talk with, which hands the first work to a worker in one of the branches.
 
-**A question takes long here.** As long as the folder has no code, Marshal first asks the engine for a plan, also when your message asks for nothing to be made. In 1.1.0 such an answer took 29 to 69 seconds, and a message in a second conversation failed meanwhile. Send that one again when the first answer is there.
+**A question takes long here.** As long as the folder has no code, Marshal first asks the engine for a plan, also when your message asks for nothing to be made. With Codex such an answer took 29 to 69 seconds in 1.1.0, and a message in a second conversation failed meanwhile. Send that one again when the first answer is there.
 
 ## A project that is there already
 

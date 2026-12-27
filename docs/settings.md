@@ -73,5 +73,5 @@ These variables of the environment count for the Marshal that is started with th
 | `MARSHAL_WEB_ADDR=127.0.0.1:8080` | Serves the page at this port. Other addresses than this computer's own are refused. |
 | `MARSHAL_STATE_DIR=<folder>` | Keeps everything in this folder. |
 | `MARSHAL_NO_UPDATE_CHECK=1` | Asks for no newer version by itself. |
-| `MARSHAL_CLOUD_ENDPOINT=off` | Sends no report. |
+| `MARSHAL_CLOUD_ENDPOINT=off` | Sends no report, and neither looks for a newer version nor downloads one. |
 | `MARSHAL_REDUCED_MOTION=1` | Moves nothing in the terminal window. |
