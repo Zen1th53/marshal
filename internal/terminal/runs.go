@@ -22,6 +22,23 @@ func (r Run) name() string {
 	return oneLine(r.Task.Do)
 }
 
+// runStatus pairs a result with its end time. A waiting job has no work clock.
+func (w *window) runStatus(r Run) (state, clock, reason string) {
+	if r.State != RunRunning {
+		if r.Ended.IsZero() && !r.Started.IsZero() {
+			return r.word(), w.clock(r.Started) + " (start)", ""
+		}
+		return r.word(), w.clock(r.Ended), ""
+	}
+	if r.Asks || r.Paused {
+		return r.word(), "", ""
+	}
+	if k := w.withID(r.ID); k != nil && k.turn != nil && k.job.standing != "" {
+		return "waiting", "", oneLine(k.job.standing)
+	}
+	return r.word(), w.clock(r.Started), ""
+}
+
 // openRuns lists the workers that fit, all when fits is nil.
 func (w *window) openRuns(name string, fits func(Run) bool) {
 	var runs []Run
@@ -41,7 +58,8 @@ func (w *window) openRuns(name string, fits func(Run) bool) {
 					continue
 				}
 			}
-			rows = append(rows, item(r.name(), r.word()+"  "+w.clock(r.Started), func() {
+			state, clock, _ := w.runStatus(r)
+			rows = append(rows, item(r.name(), strings.TrimSpace(state+"  "+clock), func() {
 				w.openRun(r.ID, func() { w.openRuns(name, fits) })
 			}))
 			rows = append(rows, words(w.figures(r), screen.Quiet, 2, width)...)
@@ -130,9 +148,10 @@ func (w *window) openRun(id string, back func()) {
 		r := *run
 		engine, model := w.named(r.Engine, r.Model)
 		rows := words(r.name(), screen.Normal, 0, width)
-		state := r.word()
-		rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{state, engine, model, r.Effort, r.Mode.Name, w.clock(r.Started)},
+		state, clock, reason := w.runStatus(r)
+		rows = append(rows, words(strings.Join(slices.DeleteFunc([]string{state, engine, model, r.Effort, r.Mode.Name, clock},
 			func(s string) bool { return s == "" }), " · "), screen.Quiet, 0, width)...)
+		rows = append(rows, words(reason, screen.Quiet, 0, width)...)
 		rows = append(rows, words(w.figures(r), screen.Quiet, 0, width)...)
 		limited := w.limitRows(r, width)
 		if c := r.TreeCheck; c != nil {

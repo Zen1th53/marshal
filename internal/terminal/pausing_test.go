@@ -163,3 +163,36 @@ func TestRestingLine(t *testing.T) {
 		t.Errorf("%+v %q", m, w.state(k))
 	}
 }
+
+func TestWorkerClockAfterBranchWait(t *testing.T) {
+	c := newCrew()
+	const wait = "Waits until the work on this branch is merged or put aside."
+	c.jobs[0].Waits = wait
+	_, needs := c.needs()
+	s := c.sit(t, needs)
+	s.tap("[ A worker waits ]")
+	s.sees(wait)
+	s.pass(17 * time.Minute)
+	start := s.clock
+	s.pass(3 * time.Second)
+	c.change(func() {
+		c.jobs[0].Waits = ""
+		c.jobs[0].Started = start
+		c.runs[0].Started = start
+	})
+	s.gone(wait)
+	s.sees("  3 s")
+}
+
+func TestWaitingWorkerHasNoWorkClock(t *testing.T) {
+	c := newCrew()
+	c.jobs[0].Waits = "Waits for a free place."
+	c.jobs[0].Started = time.Date(2026, 1, 5, 13, 45, 0, 0, time.Local)
+	_, needs := c.needs()
+	s := c.sit(t, needs)
+	s.tap("[ A worker waits ]")
+	s.sees("Waits for a free place.")
+	if strings.Contains(s.glass.text(), "1021 s") {
+		t.Fatal("a waiting worker shows elapsed work")
+	}
+}
