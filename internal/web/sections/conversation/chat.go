@@ -169,6 +169,7 @@ type turn struct {
 	heard    bool   // something of the engine's own has come
 	real     string // the model behind the engine's entry for its default
 	withheld bool   // engines are no longer told it
+	marked   bool   // that was heard only after the turn had been read
 	untimed  bool   // nobody told how long it took
 	second   *turn  // the reply of the second model
 	advises  bool   // it is such a reply

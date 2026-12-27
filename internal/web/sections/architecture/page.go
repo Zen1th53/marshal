@@ -55,8 +55,11 @@ type drawing struct {
 	no       bool     // the user said No, and nothing has followed yet
 	refused  []string // the steps that were under way then
 	failure  string
-	said     string // the last sentence of a drawing that ended well
-	last     string // the line of progress just before that end, such as what was left out
+	said     string   // the last sentence of a drawing that ended well
+	last     string   // the line of progress just before that end, such as what was left out
+	worked   bool     // something of the engine has come
+	lines    []string // all lines of progress
+	news     bool     // the line of progress that stands was told only after the engine had worked
 	button   Button
 	started  time.Time
 	cancel   context.CancelFunc
@@ -684,6 +687,9 @@ func (p *Page) draw(part string, who Builder, events func(context.Context) <-cha
 		case d.state == "finished" && part == "" && had && p.state == "map" && p.snapshot["revision"] == before:
 			// Nothing new came, and a map that only stays would not say so.
 			d.state, d.progress, d.thinking = "same", "", false
+			if !d.news {
+				d.last = "" // it told how the drawing began
+			}
 		case d.state == "finished" && p.drawing == d && (part != "" || d.said == "" && d.last == ""):
 			p.drawing = nil
 		case d.state == "running" && ctx.Err() == nil:
@@ -709,13 +715,15 @@ func (d *drawing) take(e Event, card string) {
 	}
 	before := d.progress
 	if e.Kind != Progress {
+		d.worked = d.worked || e.Kind != Finished
 		d.progress = ""
 	}
 	switch e.Kind {
 	case Thinking:
 		d.thinking = e.On
 	case Progress:
-		d.progress = e.Text
+		d.progress, d.news = e.Text, d.worked && !slices.Contains(d.lines, e.Text)
+		d.lines = append(d.lines, e.Text)
 	case ActivityStep:
 		if e.Activity.State != "failed" {
 			d.no = false

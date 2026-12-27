@@ -163,7 +163,7 @@ func (t *talk) remarks(kept []Turn) bool {
 			changed = true
 		}
 		if k.Withheld && !r.withheld {
-			r.withheld, changed = true, true
+			r.withheld, r.marked, changed = true, true, true
 		}
 	}
 	return changed
