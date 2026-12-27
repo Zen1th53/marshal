@@ -35,7 +35,7 @@ Fixed:
 - **Grow this branch** starts the worker also when the engine had named the place where it looked. Before, that click was answered with “This place changed. Choose it again.”
 - After **Start this tree** the engine is told which folders were made and in which language.
 - A question where work belongs can be closed with **Not now**, and the place whose code fits the wish is among the choices.
-- Work that is sent back keeps what you ordered on purpose, and you decide about it. If something was taken out, the card says what, and on the Web **Send it back, I ordered it** asks for it again. Work that came back unchanged says so.
+- Work that is sent back keeps what you ordered on purpose, and you decide about it. If something was taken out, the card says what, and on the Web **Send it back, I ordered it** asks for it again. Work that came back unchanged says so. Only the latest version of a work can be accepted, also after you stopped its repair.
 - Beside a conversation one card and the newest notice stand open, so that the reply and a waiting question always have room, also on a phone.
 - The map shows uses between parts of one Go package as lines of their own, and counts accepted breaks of the tree among its problems.
 - A long order is the task of the worker, and no longer the name of the work in every line about it.
