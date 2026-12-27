@@ -39,19 +39,19 @@ func (s *Screen) conversation(v View) []line {
 	seen := make(map[int]known, len(v.Entries))
 	s.starts = make(map[int]int, len(v.Entries))
 	s.hides = false
-	split := 0
+	split := paired.Width(v.Cols, textMost)
 	start := You
 	if v.Together {
 		// A message added mid-turn can follow the lead's head.
 		start = Named
-		split = paired.Width(v.Cols, textMost)
 	}
 	last := len(v.Entries) - 1
 	for last > 0 && v.Entries[last].Kind != start {
 		last--
 	}
 	under := waitingLines(v, width)
-	s.pair = pairRows{}
+	clear(s.pairs)
+	s.pairs = s.pairs[:0]
 	var bar canvas.Style
 	base := 0
 	inColumns := false
@@ -81,7 +81,7 @@ func (s *Screen) conversation(v View) []line {
 	put := func(e Entry, m Moving, now, arrives bool) {
 		switch e.Kind {
 		case You:
-			if !v.Together || !now {
+			if !inColumns && (!v.Together || !now) {
 				bar = canvas.Plain
 			}
 		case Named:
@@ -127,16 +127,29 @@ func (s *Screen) conversation(v View) []line {
 	}
 	var open []Entry
 	var history, left []line
+	finishPair := func() {
+		height := max(len(left), len(lines))
+		s.pairs = append(s.pairs, pairRows{start: base, end: base + height, right: split + 5, leftRows: left, rightRows: lines})
+		lines = append(history, make([]line, height)...)
+		left = nil
+		base, bar, inColumns = 0, canvas.Plain, false
+	}
 	for i, e := range v.Entries {
 		if len(v.Beside) > 0 && i >= last && e.Kind == Question && e.Answer == "" {
 			open = append(open, e) // under both replies, where it is seen
 			continue
 		}
-		if split > 0 && i >= last && e.Kind == Named {
+		if split > 0 && !inColumns && (e.Column == 1 || v.Together && i == last && e.Kind == Named) {
 			history, base, lines = lines, len(lines), nil
 			inColumns = true
 		}
+		if inColumns && e.Column == 2 && left == nil {
+			left, lines = lines, nil
+		}
 		put(e, v.Moving, i >= last, v.Arrives && i == len(v.Entries)-1)
+		if inColumns && e.Column == 2 && (i+1 == len(v.Entries) || v.Entries[i+1].Column != 2) {
+			finishPair()
+		}
 	}
 	if len(v.Beside) > 0 {
 		appendRows(liveLines(v.Moving, v.ToDo, room()))
@@ -149,9 +162,7 @@ func (s *Screen) conversation(v View) []line {
 	}
 	appendRows(liveLines(v.Second, v.SecondToDo, room()))
 	if inColumns {
-		height := max(len(left), len(lines))
-		s.pair = pairRows{start: base, end: base + height, right: split + 5, leftRows: left, rightRows: lines}
-		lines = append(history, make([]line, height)...)
+		finishPair()
 	}
 	base, bar = 0, canvas.Plain
 	for _, e := range open {

@@ -26,7 +26,7 @@ const (
 // Screen paints the window. It remembers only where the conversation is
 // scrolled to and the rows it broke before.
 type Screen struct {
-	pair   pairRows
+	pairs  []pairRows
 	known  map[int]known
 	total  int // rows of the conversation at the last painting
 	scroll int // rows below the window, 0 at the end
@@ -453,8 +453,14 @@ func (s *Screen) paintBody(c *canvas.Canvas, v View, top, bottom int) {
 	s.goal = 0
 	s.scroll = min(s.scroll, max(len(lines)-s.height, 0))
 	first := max(len(lines)-s.height-s.scroll, 0)
+	pairs := s.pairs
 	for i, l := range lines[first:min(first+s.height, len(lines))] {
-		if p, at := s.pair, first+i; at >= p.start && at < p.end {
+		at := first + i
+		for len(pairs) > 0 && pairs[0].end <= at {
+			pairs = pairs[1:]
+		}
+		if len(pairs) > 0 && at >= pairs[0].start {
+			p := pairs[0]
 			height := min(first+s.height, p.end) - max(first, p.start)
 			p.paint(c, top+i, at, first, height, s.scroll == 0)
 		} else {
