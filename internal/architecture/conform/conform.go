@@ -112,19 +112,23 @@ func Compare(in Input) []Finding {
 	}
 
 	drawn := map[[2]string]string{}
+	nested := map[string]bool{}
 	for _, l := range in.Lines {
 		drawn[[2]string{l.From, l.To}] = l.ID
+		nested[l.ID] = slices.Contains(within(l.From), l.To) || slices.Contains(within(l.To), l.From)
 	}
 	// allowed names the lines that let one part use another: drawn between them or
 	// between parts that they lie in.
 	allowed := func(from, to string) ([]string, bool) {
-		if slices.Contains(within(from), to) || slices.Contains(within(to), from) {
+		if from == to {
 			return nil, true
 		}
 		var ids []string
 		for _, a := range within(from) {
 			for _, b := range within(to) {
-				if id := drawn[[2]string{a, b}]; id != "" {
+				// A link inside a part belongs to the two file owners only.
+				// It cannot stand for a link between siblings.
+				if id := drawn[[2]string{a, b}]; id != "" && (!nested[id] || (a == from && b == to)) {
 					ids = append(ids, id)
 				}
 			}

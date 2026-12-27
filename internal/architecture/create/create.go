@@ -357,26 +357,13 @@ func (m *Map) connect(uses []Use, a answered, full map[string]bool) {
 	filterStatements(m)
 }
 
-// Lines draws uses between distinct parts, excluding their ancestors.
+// Lines draws uses between distinct file owners, even when one contains the other.
 func Lines(parts []Part, uses []Use) []Line {
 	owner := map[string]string{}
-	parent := map[string]string{}
 	for _, p := range parts {
 		for _, file := range p.Files {
 			owner[file] = p.ID
 		}
-		parent[p.ID] = p.Parent
-	}
-	inside := func(id, other string) bool {
-		for range len(parent) + 1 { // a circle of parents is refused later
-			if id == other {
-				return true
-			}
-			if id = parent[id]; id == "" {
-				return false
-			}
-		}
-		return true
 	}
 	var out []Line
 	at := map[string]int{}
@@ -394,7 +381,7 @@ func Lines(parts []Part, uses []Use) []Line {
 		seen := map[string]bool{}
 		for _, f := range u.To {
 			to := owner[f]
-			if from == "" || to == "" || seen[to] || inside(from, to) || inside(to, from) {
+			if from == "" || to == "" || seen[to] || from == to {
 				continue
 			}
 			seen[to] = true
