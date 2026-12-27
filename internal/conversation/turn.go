@@ -476,7 +476,14 @@ prepare:
 	if !introducing {
 		missed = h.missed(SeatLead, earlier)
 	}
-	front := inFront(compose.State(s.Told, work), missed, live.repeats(policy, *turn), m.aboutFor(policy))
+	rules := ""
+	if h.needs.TreeProtocol != nil {
+		rules = h.needs.TreeProtocol()
+	}
+	front := inFront(voice.TreeRules(s.TreeRules, rules), compose.State(s.Told, work), missed, live.repeats(policy, *turn), m.aboutFor(policy))
+	if !introducing && !s.Noted {
+		front = inFront(voice.LeadWork, front)
+	}
 	if !s.Noted && h.needs.Engine.Notes != nil {
 		for _, sentence := range h.needs.Engine.Notes(s.Handle) {
 			if sentence != "" {
@@ -523,6 +530,7 @@ prepare:
 				text = voice.Introduce(known, before, front, m.Text)
 				s.Introduced = true
 			}
+			s.TreeRules = rules
 			s.Told = work
 			// Keep the lead's actual mode even when it started in the engine's
 			// default. Another session may report a different default later.

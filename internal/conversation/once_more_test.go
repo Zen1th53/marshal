@@ -155,8 +155,10 @@ func TestResumedSessionIsNotToldAgain(t *testing.T) {
 	h := connected(Needs{Engine: engine, Store: store})
 	id := rest(t, h.Take(context.Background(), Message{Text: "one", Engine: "a"}))[0].Conversation
 	h.Close()
-	h = connected(Needs{Engine: engine, Store: store})
+	const rules = "Keep each branch independent."
+	h = connected(Needs{Engine: engine, Store: store, TreeProtocol: func() string { return rules }})
 	rest(t, h.Take(context.Background(), Message{Conversation: id, Text: "two"}))
+	contains(t, received[1], "change files and run commands yourself", rules)
 	if resume[1] != "k1" || strings.Contains(received[1], "You are the Marshal") || strings.Contains(received[1], "The user said:") {
 		t.Fatalf("resumed %q, told %q", resume, received[1])
 	}
