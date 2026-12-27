@@ -710,6 +710,8 @@ type SettingItem struct {
 // ends like that of Send, its events name their Job, and the end of ctx stops the
 // job, except with Watch, where only the watching ends.
 type Work struct {
+	PrepareWithIdentity func(ctx context.Context, name, email string) error
+
 	Functions func(ctx context.Context) []Function
 	PrepareAs func(ctx context.Context, identity string) error // one of Function.GitNames
 	Prepare   func(ctx context.Context) error                  // the click on Function.Prepare
@@ -724,14 +726,14 @@ type Work struct {
 	Runs      func() ([]Run, error)
 	Watch     func(ctx context.Context, run string) (<-chan Event, bool)
 	Diff      func(ctx context.Context, run string) (Diff, error)
-	Accept    func(ctx context.Context, run, conversation string) (Delivery, error)
-	Decline   func(ctx context.Context, run string) (Delivery, error)
+	Accept    func(ctx context.Context, run, decision, conversation string) (Delivery, error)
+	Decline   func(ctx context.Context, run, decision string) (Delivery, error)
 	// AcceptPast is Accept for a run with InTheWay: these files of the user are first
 	// committed or, with aside, put aside. files are those that the user has seen on the page.
 	// When another one is in the way by now, nothing is done, the error says so, and InTheWay
 	// names them all. said tells the user where they are now, also with an error; "" when
 	// nothing was in the way any more. It may be nil: then there is no button.
-	AcceptPast    func(ctx context.Context, run, conversation string, files []string, aside bool) (d Delivery, said string, err error)
+	AcceptPast    func(ctx context.Context, run, decision, conversation string, files []string, aside bool) (d Delivery, said string, err error)
 	StopJob       func(job string)
 	AnswerJobWith func(job, question, choice string, with Choice) error
 	AnswerJob     func(job, question, choice string) error
@@ -942,6 +944,7 @@ type Function struct {
 	ID, Name, Does string
 	Ready          bool
 	Why            string           // one sentence when it is not ready
+	NeedsIdentity  bool             // preparation requires an identity even without preset names
 	GitNames       []QuestionChoice // available Git identities when preparation needs a name
 	Prepare        *Preparation     // calls Prepare, or PrepareAs with one of GitNames
 }
@@ -967,8 +970,10 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
+	Decision       string // opaque version of the work shown with a choice
 	TreeCheck      *TreeCheck
 	Connections    []TreeJoin
+	CanUndoJoin    bool
 	ID             string
 	Task           Task
 	Engine, Model  string
@@ -1185,6 +1190,8 @@ type Candidate struct {
 // Install is the first use, updates and reports. The text of its errors is shown,
 // so it is one plain sentence.
 type Install struct {
+	Uninstall func() error // after confirmation, including removal of local reports
+
 	Version  func() string
 	FirstUse func(ctx context.Context) []Check
 	// OpenFolder goes on in another project folder, chosen by the user. Afterwards

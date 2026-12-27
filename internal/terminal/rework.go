@@ -287,12 +287,12 @@ func (w *window) askResults() {
 			if project != nil {
 				project.work = nil
 				for id, connection := range project.joining {
-					if !slices.ContainsFunc(all, func(r Run) bool { return r.ID == id && len(r.Connections) > 0 && r.Connections[0].ID == connection }) {
+					if !slices.ContainsFunc(all, func(r Run) bool { return r.ID == id && r.joinChoice() == connection }) {
 						delete(project.joining, id)
 					}
 				}
 				for _, r := range all {
-					if !r.GoneOn && !r.Settled && r.State != RunAccepted && r.State != RunDeclined && (r.TreeCheck != nil || len(r.Connections) > 0 || r.Why == stalePlace || r.Why == uncommittedPlace) {
+					if !r.GoneOn && !r.Settled && r.State != RunAccepted && r.State != RunDeclined && (r.CanUndoJoin || r.TreeCheck != nil || len(r.Connections) > 0 || r.Why == stalePlace || r.Why == uncommittedPlace) {
 						project.work = append(project.work, r)
 					}
 				}

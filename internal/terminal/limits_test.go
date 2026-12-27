@@ -196,13 +196,16 @@ func TestLimitOfReplyIsNoProblem(t *testing.T) {
 // A worker that met a limit waits for the user, until another one goes on from it.
 func TestLimitedWorkerWaits(t *testing.T) {
 	_, needs := joined()
-	limited := Run{ID: "a", Task: Task{Title: "Dig a pond"}, State: RunFailed, Branch: "b", Empty: true, Limit: &UsedUp{Engine: "one"}}
+	limited := Run{ID: "a", Decision: "shown", Task: Task{Title: "Dig a pond"}, State: RunFailed, Branch: "b", Empty: true, Limit: &UsedUp{Engine: "one"}}
 	var runs kept[[]Run]
 	runs.set([]Run{limited})
 	needs.Work.Runs = func() ([]Run, error) { return runs.get(), nil }
 	did := make(chan string, 1)
-	needs.Work.Accept = func(context.Context, string, string) (Delivery, error) { return Delivery{}, nil }
-	needs.Work.Decline = func(_ context.Context, id string) (Delivery, error) {
+	needs.Work.Accept = func(context.Context, string, string, string) (Delivery, error) { return Delivery{}, nil }
+	needs.Work.Decline = func(_ context.Context, id, decision string) (Delivery, error) {
+		if decision != "shown" {
+			t.Error("wrong version")
+		}
 		declined := limited
 		declined.State = RunDeclined
 		runs.set([]Run{declined})

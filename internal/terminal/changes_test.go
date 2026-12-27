@@ -70,7 +70,7 @@ func TestPlaceForRefusedMerge(t *testing.T) {
 	n.Work.Runs = func() ([]Run, error) {
 		return []Run{{ID: "run", State: RunFinished, Branch: "work", Task: Task{Title: "Orders"}}}, nil
 	}
-	n.Work.Accept = func(context.Context, string, string) (Delivery, error) {
+	n.Work.Accept = func(context.Context, string, string, string) (Delivery, error) {
 		if !picked.Load() {
 			return Delivery{}, errors.New(stalePlace)
 		}
@@ -605,5 +605,34 @@ func connectedQueue() Queue {
 		Change: func(context.Context, string, string, string, string) error { return nil },
 		Move:   func(context.Context, string, string, string) error { return nil },
 		Remove: no, SendNow: no,
+	}
+}
+
+func TestPrepareWithGitIdentity(t *testing.T) {
+	_, n := joined()
+	var ready atomic.Bool
+	n.Work.Functions = func(context.Context) []Function {
+		return []Function{{ID: "build", Name: "Build", Ready: ready.Load(), NeedsIdentity: true, Prepare: &Preparation{"Prepare this folder", "Create the first commit."}}}
+	}
+	n.Work.PrepareWithIdentity = func(_ context.Context, name, email string) error {
+		if name != "Garden team" || email != "team@example.org" || ready.Swap(true) {
+			t.Error("wrong Git identity or duplicate preparation")
+		}
+		return nil
+	}
+	s := sit(t, n)
+	s.menu("Functions")
+	s.tap("Set name and email")
+	s.press("Garden team")
+	s.tap("[ Prepare this folder ]")
+	s.sees("A name and email are required.")
+	s.tap("Email address")
+	s.press("team@example.org")
+	s.sees("Garden team")
+	s.tap("[ Prepare this folder ]")
+	s.gone("Prepare this folder")
+	s.sees("Build")
+	if !ready.Load() {
+		t.Error("folder was not prepared")
 	}
 }

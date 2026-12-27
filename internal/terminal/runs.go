@@ -216,7 +216,12 @@ func (w *window) openRun(id string, back func()) {
 		}
 		aside := func() {
 			if n.Decline != nil {
-				rows = append(rows, push("Put it aside", decide(n.Decline, func(Delivery) string { return "The work is put aside. It is not lost: it stays under All workers." })))
+				decline := func(ctx context.Context, id string) (Delivery, error) {
+					return n.Decline(ctx, id, r.Decision)
+				}
+				rows = append(rows, push("Put it aside", decide(decline, func(Delivery) string {
+					return "The work is put aside. It is not lost: it stays under All workers."
+				})))
 			}
 		}
 		if ended && !merged && r.Empty && (r.met() || r.waitsCut()) { // it does not wait any more then
@@ -240,7 +245,9 @@ func (w *window) openRun(id string, back func()) {
 			if r.GoneOn { // the newest one can have come to nothing
 				label = "Merge this earlier version into " + into
 			}
-			accept := func(ctx context.Context, id string) (Delivery, error) { return n.Accept(ctx, id, conversation) }
+			accept := func(ctx context.Context, id string) (Delivery, error) {
+				return n.Accept(ctx, id, r.Decision, conversation)
+			}
 			rows = append(rows, push(label, decide(accept, func(d Delivery) string { return "The work is now in " + d.Into + "." })))
 			if len(r.InTheWay) > 0 && n.AcceptPast != nil {
 				rows = append(rows, words("Changes of yours that are in no commit are in the way:", screen.Normal, 0, width)...)
@@ -250,7 +257,7 @@ func (w *window) openRun(id string, back func()) {
 				past := func(aside bool) func() {
 					said := ""
 					return decide(func(ctx context.Context, id string) (d Delivery, err error) {
-						if d, said, err = n.AcceptPast(ctx, id, conversation, r.InTheWay, aside); err != nil && said != "" {
+						if d, said, err = n.AcceptPast(ctx, id, r.Decision, conversation, r.InTheWay, aside); err != nil && said != "" {
 							err = errors.New(said + " " + err.Error()) // where the files are matters more now
 						}
 						return d, err

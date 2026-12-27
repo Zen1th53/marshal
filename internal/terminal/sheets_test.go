@@ -131,7 +131,7 @@ func TestFunctions(t *testing.T) {
 			return Diff{Files: []Changed{{Path: "beds.txt", Change: "changed", Added: 1, Removed: 1,
 				Lines: []DiffLine{{"removed", 1, 0, "dry"}, {"added", 0, 1, "wet"}}}}}, nil
 		},
-		Accept: func(context.Context, string, string) (Delivery, error) {
+		Accept: func(context.Context, string, string, string) (Delivery, error) {
 			var err error
 			change(func(r *Run) {
 				if r.Why == "" {
