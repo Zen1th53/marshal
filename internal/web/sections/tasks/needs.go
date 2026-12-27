@@ -463,9 +463,6 @@ type Run struct {
 	// Accounts are the other accounts of the same engine that can go on with it now: they are
 	// signed in and have something left. Set for a Limit or AccountGone.
 	Accounts []Account `json:"accounts"`
-	// TakenOut says what the user had ordered and is not in this work any more, because Marshal
-	// sent it back, in one sentence. Empty: nothing was, or that is not known.
-	TakenOut string `json:"-"`
 	// Unchanged says that it went on from another run and left that work as it was.
 	Unchanged bool `json:"-"`
 	// AtLimit says that it met a limit and waits for the user to say how it goes on. It

@@ -207,8 +207,10 @@ func TestReplyHasRoom(t *testing.T) {
 		t.Run("repair/"+size, func(t *testing.T) { // work that Marshal sent back tells what became of it
 			needs := talkedWithBoth()
 			run := orderedImport
+			run.Why = "Marshal sent this work back once: src/basket/index.js, line 1 points sideways to goods. That is not in the work any more. If you ordered it, send the work back and say so."
 			needs.Work.Runs = func() ([]web.Run, error) { return []web.Run{run}, nil }
 			needs.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+			needs.Work.GoOn = func(context.Context, string, string, web.WorkWith) <-chan web.WorkEvent { return nil }
 			if r := drawnIn(t, "repair-"+size, needs, "kept-1", phone, nil); r.Reply < r.Column/4 {
 				t.Errorf("the reply has %d of %d pixels", r.Reply, r.Column)
 			}

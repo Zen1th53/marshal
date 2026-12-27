@@ -65,7 +65,9 @@ function worker(words, w) {
 function result(words, w, repairNote) {
   const {run, can} = w, actions = [];
   if (!run) return actions;
-  if (run.sentBack) shortened(words, "cw-body cw-back", run.sentBack, 10);
+  // What is not in the work, or what it still needs, has to be known before it is accepted.
+  const told = [run.state === "finished" && run.why, run.sentBack].filter(Boolean).join("\n");
+  if (told) shortened(words, "cw-body cw-back", told, 10);
   if (run.dropped) words.append(make("span", "", "Rewrites or removes your lines in " + plural(run.dropped, "file") + "."));
   const add = (label, action, fields) => actions.push({label, action, fields});
   const goes = can.goon && (!run.next || run.cut || run.held);
@@ -107,6 +109,12 @@ function result(words, w, repairNote) {
     const note = repairNote(run.id);
     words.append(note);
     add("Fix again", "fixtree", {get text() { return note.value; }});
+  }
+  // Whoever misses something that they ordered says so here.
+  if (goes && run.repaired && !broken) {
+    const note = repairNote(run.id);
+    words.append(note);
+    add("Send it back", "goon", {get text() { return note.value; }});
   }
   if (goes && (run.conflict?.length || /conflict marks/.test(run.refused))) add("Let a worker repair it", "goon", {repair: true});
   if (run.reviewWhy) words.append(make("span", "", "Review incomplete. " + run.reviewWhy));
@@ -166,7 +174,7 @@ export function mountWaits(slot, open, choose) {
     title.textContent = [asks && plural(asks, "question waits", "questions wait") + (away ? " in another place" : " for your answer"), rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     // The heading of the page says the same already.
     title.hidden = !(asks && rest) && /(in another place|in other places|for your answer|for your word)\.$/.test(lead);
-    const decision = waits.some(w => w.run?.tree || w.run?.join || w.run?.sentBack);
+    const decision = waits.some(w => w.run?.tree || w.run?.join || w.run?.sentBack || w.run?.state === "finished" && w.run.why);
     const first = card || tree;
     const compact = !decision && phone.matches && talking && !first && asks > 0 && waits.length > 1;
     const folds = talking && (first || !decision && phone.matches && !asks);

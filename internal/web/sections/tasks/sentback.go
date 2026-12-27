@@ -10,17 +10,14 @@ const repaired = "After repair:"
 const saidMost = 2000
 
 // sentBack is what the user reads before accepting work that was sent back, one paragraph to a
-// line, or empty. Nobody else tells that something they ordered may be gone from it.
+// line, or empty. Something that they ordered may be gone from it.
 func (r Run) sentBack() string {
 	var out []string
-	if r.TakenOut != "" {
-		out = append(out, r.TakenOut)
-	}
 	if r.Unchanged {
 		out = append(out, "It was sent back, and nothing was changed.")
 	}
-	if says := r.afterRepair(); says != "" {
-		out = append(out, "Marshal sent this back because it broke a rule of the tree. The worker then says:", says)
+	if says := r.afterRepair(); says != "" && r.Why == "" { // else Why tells what is not in it any more
+		out = append(out, "After it was sent back the worker says:", says)
 	}
 	return strings.Join(out, "\n")
 }

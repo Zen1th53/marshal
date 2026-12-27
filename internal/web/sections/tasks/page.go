@@ -411,7 +411,7 @@ func (p *Page) Frame() any {
 			row["queued"] = since
 		}
 		if p.waitsForWord(r) {
-			row["sentBack"] = r.sentBack()
+			row["sentBack"], row["repaired"] = r.sentBack(), r.afterRepair() != ""
 		}
 		if r.Tree != nil {
 			row["tree"] = r.Tree

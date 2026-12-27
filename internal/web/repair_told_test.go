@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/web"
 )
@@ -18,14 +19,22 @@ var orderedImport = web.Run{ID: "r1", Task: web.Task{Do: "Import the goods strai
 // became of it, before they accept the work.
 func TestRepairIsToldInTheConversation(t *testing.T) {
 	t.Parallel()
+	const takenOut = "Marshal sent this work back once: shop.js, line 1 points sideways to store. That is not in the work any more. If you ordered it, send the work back and say so."
+	sent := make(chan string, 1)
 	needs := talkedWithBoth()
 	needs.Work.Runs = func() ([]web.Run, error) {
 		same := web.Run{ID: "r2", Task: web.Task{Do: "Add a reorder"}, State: web.RunFinished, Into: "main", Unchanged: true}
-		out := web.Run{ID: "r3", Task: web.Task{Do: "Use the store"}, State: web.RunFinished, Into: "main", TakenOut: "The import of ../store that you ordered in shop.js is not in this work."}
+		out := web.Run{ID: "r3", Task: web.Task{Do: "Use the store"}, State: web.RunFinished, Into: "main", Why: takenOut, Report: orderedImport.Report}
 		plain := web.Run{ID: "r4", Task: web.Task{Do: "Write the notes"}, State: web.RunFinished, Into: "main", Report: "Wrote the notes."}
 		return []web.Run{orderedImport, same, out, plain}, nil
 	}
 	needs.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+	needs.Work.GoOn = func(ctx context.Context, run, note string, _ web.WorkWith) <-chan web.WorkEvent {
+		sent <- run + " " + note
+		end := make(chan web.WorkEvent)
+		context.AfterFunc(ctx, func() { close(end) })
+		return end
+	}
 	_, p := openWith(t, needs)
 	p.shows("places.work.runs.3.id", "r4")
 	p.tell(fields{"action": "resume", "target": "kept-1"})
@@ -33,16 +42,29 @@ func TestRepairIsToldInTheConversation(t *testing.T) {
 	draw()
 	card := `[...document.querySelectorAll("#console-waits .cw-words")].find(n => n.textContent.includes(%s)).textContent`
 	of := func(name string) string { return strings.Replace(card, "%s", `"`+name+`"`, 1) }
-	got := b.says(of("Import the goods"), "Marshal sent this back because it broke a rule of the tree. The worker then says:", "Removed the sideways import from src/basket/index.js.")
+	got := b.says(of("Import the goods"), "After it was sent back the worker says:", "Removed the sideways import from src/basket/index.js.")
 	for _, other := range []string{"Join:", "I kept the import"} {
 		if strings.Contains(got, other) {
 			t.Errorf("the card also says %q: %s", other, got)
 		}
 	}
 	b.says(of("Add a reorder"), "It was sent back, and nothing was changed.")
-	b.says(of("Use the store"), "The import of ../store that you ordered in shop.js is not in this work.")
+	if got := b.says(of("Use the store"), takenOut); strings.Contains(got, "the worker says") {
+		t.Errorf("it is told twice: %s", got)
+	}
+	b.says(of("Use the store")+` + "|" + [...document.querySelectorAll("#console-waits li")].find(n => n.textContent.includes("Use the store")).textContent`, "Send it back")
 	if got := b.says(of("Write the notes")); strings.Contains(got, "sent") {
 		t.Errorf("work that nobody sent back says %s", got)
+	}
+	b.run(`globalThis.card = [...document.querySelectorAll("#console-waits li")].find(n => n.textContent.includes("Import the goods"));
+	  card.querySelector("input").value = "I ordered that import. Keep it."; press(card, "Send it back")`)
+	select {
+	case got := <-sent:
+		if got != "r1 I ordered that import. Keep it." {
+			t.Errorf("went back as %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("it was not sent back")
 	}
 	b.calm()
 }
