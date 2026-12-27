@@ -77,22 +77,31 @@ func (in installation) remove(home, shell, folder string, program func(string) b
 		return changed
 	}
 	bin := filepath.Dir(in.path)
-	for _, name := range []string{".profile", ".bashrc", ".bash_login", ".bash_profile", ".config/fish/conf.d/marshal.fish", ".zshrc"} {
-		base := home
-		if name == ".zshrc" {
-			base = shell
-		}
-		if err := restore(filepath.Join(base, name), bin); err != nil {
-			return errors.New("Marshal could not safely restore a shell start file. The program is still installed.")
-		}
+	// First only look, so that a refusal leaves everything as it was.
+	probe, err := os.CreateTemp(bin, ".marshal-update-*")
+	if err != nil {
+		return errors.New("Marshal may not change the folder of its program. The program is still installed.")
 	}
-	if err := clean(folder, report.MatchString, nil); err != nil {
-		return errors.New("Marshal could not remove all local reports. Close other sessions and try again.")
-	}
-	if err := clean(bin, func(name string) bool {
-		return staging.MatchString(name) || backup.MatchString(name) && program(filepath.Join(bin, name))
-	}, in.info); err != nil {
-		return errors.New("Marshal could not remove its update files. The program is still installed.")
+	probe.Close()
+	os.Remove(probe.Name())
+	for _, dry := range []bool{true, false} {
+		if err := clean(folder, report.MatchString, nil, dry); err != nil {
+			return errors.New("Marshal could not remove all local reports. Close other sessions and try again.")
+		}
+		if err := clean(bin, func(name string) bool {
+			return staging.MatchString(name) || backup.MatchString(name) && program(filepath.Join(bin, name))
+		}, in.info, dry); err != nil {
+			return errors.New("Marshal could not remove its update files. The program is still installed.")
+		}
+		for _, name := range []string{".profile", ".bashrc", ".bash_login", ".bash_profile", ".config/fish/conf.d/marshal.fish", ".zshrc"} {
+			base := home
+			if name == ".zshrc" {
+				base = shell
+			}
+			if err := restore(filepath.Join(base, name), bin, dry); err != nil {
+				return errors.New("Marshal could not safely restore a shell start file. The program is still installed.")
+			}
+		}
 	}
 	if !same(in.path, in.info) {
 		return changed
@@ -103,7 +112,9 @@ func (in installation) remove(home, shell, folder string, program func(string) b
 	return nil
 }
 
-func clean(folder string, owned func(string) bool, locked os.FileInfo) error {
+// clean removes the owned files of a folder that nobody holds. A dry run
+// removes nothing and gives the same refusals.
+func clean(folder string, owned func(string) bool, locked os.FileInfo, dry bool) error {
 	entries, err := os.ReadDir(folder)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -124,10 +135,11 @@ func clean(folder string, owned func(string) bool, locked os.FileInfo) error {
 		if err == nil && (locked == nil || !os.SameFile(locked, info)) {
 			err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		}
-		if err == nil && same(path, info) {
-			err = os.Remove(path)
-		} else if err == nil {
+		if err == nil && !same(path, info) {
 			err = os.ErrInvalid
+		}
+		if err == nil && !dry {
+			err = os.Remove(path)
 		}
 		f.Close()
 		if err != nil {
@@ -137,11 +149,12 @@ func clean(folder string, owned func(string) bool, locked os.FileInfo) error {
 	return nil
 }
 
-// Remove only the exact block written by install.sh for this directory.
-func restore(path, bin string) error {
+// Remove only the exact block written by install.sh for this directory. A dry
+// run writes the shorter file beside the old one but does not put it in place.
+func restore(path, bin string, dry bool) error {
 	prefix := regexp.QuoteMeta(filepath.Base(path))
 	stage := regexp.MustCompile("^" + prefix + `\.marshal-path-new\.([A-Za-z0-9]{6}|[0-9]{1,10})$`)
-	if err := clean(filepath.Dir(path), stage.MatchString, nil); err != nil {
+	if err := clean(filepath.Dir(path), stage.MatchString, nil, dry); err != nil {
 		return err
 	}
 	info, err := os.Lstat(path)
@@ -175,9 +188,6 @@ func restore(path, bin string) error {
 	if !same(path, info) {
 		return os.ErrInvalid
 	}
-	if len(rest) == 0 {
-		return os.Remove(path)
-	}
 	temp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".marshal-path-new.*")
 	if err != nil {
 		return err
@@ -198,6 +208,12 @@ func restore(path, bin string) error {
 	}
 	if !same(path, info) {
 		return os.ErrInvalid
+	}
+	if dry {
+		return nil
+	}
+	if len(rest) == 0 {
+		return os.Remove(path)
 	}
 	return os.Rename(temp.Name(), path)
 }
