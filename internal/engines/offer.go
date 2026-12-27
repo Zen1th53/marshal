@@ -265,6 +265,11 @@ const (
 // Activity is the use of a tool. Its ID is the same at the start and at the end;
 // several can run at once.
 type Activity struct {
+	// Command is the full command as supplied, including any shell. It may
+	// contain secrets. Use Title for display.
+	Command string
+	// Code is the reported exit code. Nil means the engine gave none.
+	Code  *int
 	ID    string
 	Title string
 	State State
@@ -294,6 +299,8 @@ type Activity struct {
 // Question waits for one click. Its text can have several lines, such as the
 // change of a file that the user is asked to allow.
 type Question struct {
+	// About is the activity ID for a permission, empty for other questions.
+	About string
 	// Withdrawn retires the earlier question with this ID. Only ID is set with it.
 	Withdrawn bool
 	ID        string

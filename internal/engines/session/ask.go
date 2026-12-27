@@ -208,7 +208,11 @@ func (s *Session) put(t *turn, a *ask, question string) {
 	id := "question-" + rand.Text()
 	s.asks[id] = a
 	t.apart = true
-	t.tell(Event{Kind: Question, ID: id, Text: question, Reason: a.reason, Plan: a.plan, Form: a.form != nil, Choices: slices.Clone(a.choices)})
+	var about string
+	if a.about != nil {
+		about = a.about.id
+	}
+	t.tell(Event{Kind: Question, ID: id, About: about, Text: question, Reason: a.reason, Plan: a.plan, Form: a.form != nil, Choices: slices.Clone(a.choices)})
 }
 
 // withdraw answers the open requests that match, because nobody will choose.
