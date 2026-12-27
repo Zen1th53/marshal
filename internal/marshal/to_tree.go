@@ -210,7 +210,7 @@ func toWebTreeCheck(c *keptCheck) *web.TreeCheck {
 	if c == nil {
 		return nil
 	}
-	return &web.TreeCheck{Refused: c.Refused, Unclear: c.Unclear, First: c.First, Limits: c.Limits,
+	return &web.TreeCheck{Fixing: c.Fixing, Refused: c.Refused, Unclear: c.Unclear, First: c.First, Limits: c.Limits,
 		Findings: convert(c.Findings, func(f checkFinding) web.TreeFinding { return web.TreeFinding(f) })}
 }
 

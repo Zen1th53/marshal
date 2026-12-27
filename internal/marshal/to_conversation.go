@@ -31,6 +31,7 @@ func (r *root) needsOfConversation() conversation.Needs {
 		KnownFor:       r.known,
 		KnownForSecond: r.knownForSecond,
 		Work:           r.workNow,
+		TreeProtocol:   r.protocolOfLead,
 		ReplayFor:      r.replayFor,
 		TakeOver:       r.takeOver,
 		Tell: func(sentence string) {

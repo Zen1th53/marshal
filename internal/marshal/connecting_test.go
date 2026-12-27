@@ -137,12 +137,13 @@ func TestBranchIsConnected(t *testing.T) {
 	}
 	w.p.until("the news of it", rawHas("is connected. Look at the changes, then accept the work."))
 	k = w.run("the last choice", "counter", chosenOnce)
-	if why := w.accept(k); why != "" || !w.has("screens/counter.js") || w.read("main.js") != plain+"import './screens/counter.js'\n" {
+	if why := w.accept(k); why != "" || !w.has("screens/counter.js") || w.read("main.js") != plain+"import * as screens from './screens/counter.js'\nopen(screens)\n" {
 		t.Fatalf("%q %q", why, w.read("main.js"))
 	}
 	if k = w.run("the merged work", "counter", func(k web.Run) bool { return k.State == web.RunAccepted }); k.Join != "" {
 		t.Fatalf("it still asks: %+v", k)
 	}
+	w.p.until("nobody is told to accept it any more", func(f frame) bool { return !strings.Contains(f.raw, "then accept the work.") })
 }
 
 // Kept separate, the work is merged without the call.

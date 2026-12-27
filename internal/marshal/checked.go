@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -32,19 +34,19 @@ func (r *root) treeOfWork() (held bool, rule string, err error) {
 	return state.Held, state.Rule, nil
 }
 
-// leadsTree is what the engine of a conversation is told in such a project.
-func (r *root) leadsTree() string {
-	held, rule, _ := r.treeOfWork()
-	if !held {
+// protocolOfLead is what the engine of a conversation is told in such a project, where it can
+// change files itself. A project that is not held to a tree has nothing of it.
+func (r *root) protocolOfLead() string {
+	if r.mapped == nil {
 		return ""
 	}
-	return rule + " In this conversation change no file of the project yourself. Give every change to a worker with work_build, one task for each branch, " +
-		"and name the address of its branch as head. Find it with tree_find, or a free address for something new with tree_grow; the user is asked before a new branch grows."
+	state, _ := r.mapped.Tree() // an order that needs the tree says itself why it cannot be read
+	return state.LeadProtocol()
 }
 
 // openInBranch opens a worker that has a branch of the tree. It works in a copy of its own,
 // its lookup tools answer from the map on which the place was chosen, and what it leaves
-// outside its branch is refused by checkTree.
+// outside its branch is found by checkTree.
 func (r *root) openInBranch(ctx context.Context, o work.Opening, head work.TreeHead) (work.Session, error) {
 	program, err := os.Executable()
 	if err != nil {
@@ -58,12 +60,15 @@ func (r *root) openInBranch(ctx context.Context, o work.Opening, head work.TreeH
 	return r.openWorker(ctx, o, append(tools, engines.ToolServer(start)))
 }
 
-// keptCheck is what the check of a result found, as the windows show it.
+// keptCheck is what the check of a result found, as the windows show it. Breaks are those for
+// which the work goes back, and which the map keeps when the user accepts it all the same.
 type keptCheck struct {
 	Refused, Unclear bool
 	First            string
 	Findings         []checkFinding
 	Limits           []string
+	Breaks           []architecture.TreeFinding
+	Fixing           bool `json:"-"`
 }
 
 type checkFinding struct {
@@ -90,14 +95,16 @@ func (r *root) checkTree(ctx context.Context, c work.TreeChange) (unclear string
 			return "", plainly(err)
 		}
 	}
-	found, err := r.mapped.CheckWork(ctx, architecture.TreeChange{Folder: c.Scope.Folder, Base: c.Base, Result: c.Result, BeforeJoin: c.BeforeJoin})
+	found, err := r.mapped.CheckWork(ctx, architecture.TreeChange{Folder: c.Scope.Folder, Named: c.OrderedFiles, Base: c.Base, Result: c.Result, BeforeJoin: c.BeforeJoin})
 	if err != nil {
 		return "", errors.New("The changes could not be held against the project's tree. " + sentence(err.Error()))
 	}
-	kept := keptCheck{Refused: found.Refused, Unclear: found.Unclear, First: found.First, Limits: found.Limits,
+	found = r.notOfWork(found, c.Scope.Folder)
+	kept := keptCheck{Refused: found.NeedsRepair(), Unclear: found.Unclear, First: found.First, Limits: found.Limits,
 		Findings: convert(found.Findings, func(f architecture.TreeFinding) checkFinding {
 			return checkFinding{Text: f.String(), Existing: f.Existing, Unknown: f.Unknown}
-		})}
+		}),
+		Breaks: slices.DeleteFunc(slices.Clone(found.Findings), func(f architecture.TreeFinding) bool { return f.Existing || f.Unknown })}
 	data, err := json.Marshal(kept)
 	if err == nil {
 		err = r.opened.Put(project.Record{Kind: checkKind, Key: cmp.Or(run, c.Result), Bytes: data, Time: time.Now()})
@@ -106,31 +113,129 @@ func (r *root) checkTree(ctx context.Context, c work.TreeChange) (unclear string
 		return "", errors.New("The check of this work could not be saved.")
 	}
 	switch {
-	case found.Refused:
-		return "", errors.New(sentence(found.First))
+	case kept.Refused:
+		return "", breaksOf(kept.Breaks)
 	case found.Unclear:
 		return sentence(found.First), nil
 	}
 	return "", nil
 }
 
-// checkOf is what the last check of a run found, nil when there is nothing to show.
-func (r *root) checkOf(k work.Run) *keptCheck {
-	for _, key := range []string{k.ID, k.Commit} {
-		if key == "" || k.Task.Head == "" {
+// notOfWork takes out of what is new in a check what the work of this branch did not do. An old
+// folder needs no card, but the card of its father names it as soon as it is connected, and the
+// worker may not be asked to write a card for code that it did not make. And where the father gets
+// its first card, the other branches in it are named by their own connections.
+func (r *root) notOfWork(found architecture.TreeCheck, folder string) architecture.TreeCheck {
+	has := func(file string) bool {
+		_, err := os.Stat(filepath.Join(r.opened.Folder, filepath.FromSlash(file)))
+		return !errors.Is(err, os.ErrNotExist)
+	}
+	father := path.Join(path.Dir(folder), "node.json")
+	firstCard := folder != "." && !has(father)
+	other := func(f architecture.TreeFinding) bool {
+		_, child, ok := strings.Cut(f.Text, " does not name its child ")
+		return strings.HasSuffix(f.Text, " has no card.") && has(path.Dir(f.File)) && !has(f.File) ||
+			firstCard && f.File == father && ok && child != path.Base(folder)+"."
+	}
+	var fresh, before []architecture.TreeFinding
+	for _, f := range found.Findings {
+		f.Existing = f.Existing || other(f)
+		if f.Existing {
+			before = append(before, f)
+		} else {
+			fresh = append(fresh, f)
+		}
+	}
+	found.Findings, found.First, found.Unclear = append(fresh, before...), "", false
+	if len(fresh) > 0 {
+		found.First, found.Unclear = fresh[0].String(), !found.NeedsRepair()
+	}
+	return found
+}
+
+// breaksOf are findings as the work branch sends them back: behind the file and the line stands
+// first what is wrong, and then what to do.
+func breaksOf(all []architecture.TreeFinding) work.TreeFindings {
+	return convert(all, func(f architecture.TreeFinding) work.TreeBreak {
+		wrong, more, _ := strings.Cut(f.Text, ". ")
+		if name, rest, ok := strings.Cut(wrong, " points "); ok && f.From != "" && !strings.Contains(name, " ") {
+			wrong = "points " + rest
+		} else {
+			wrong = "— " + wrong
+		}
+		return work.TreeBreak{File: f.File, Line: max(f.Line, 1), // what is wrong with a whole file is told at its beginning
+			Rule: strings.TrimSuffix(wrong, ".") + ".", Fix: strings.TrimSpace(strings.TrimSpace(more+" "+f.Rule) + " " + f.Instead)}
+	})
+}
+
+// checkFor is the kept check that found just these breaks. Another one is of an earlier version
+// of the work.
+func (r *root) checkFor(breaks work.TreeFindings, keys ...string) *keptCheck {
+	for _, key := range keys {
+		if key == "" {
 			continue
 		}
 		one, found, err := r.opened.Get(checkKind, key)
 		var c keptCheck
-		if err != nil || !found || json.Unmarshal(one.Bytes, &c) != nil {
-			continue
+		if err == nil && found && json.Unmarshal(one.Bytes, &c) == nil && slices.Equal(breaksOf(c.Breaks), breaks) {
+			c.Refused = len(c.Breaks) > 0 // one from before results were sent back has a reason of its own
+			return &c
 		}
-		if !c.Refused && !c.Unclear && len(c.Findings) == 0 {
-			return nil
-		}
-		return &c
 	}
 	return nil
+}
+
+// checkOf is what the last check of a run found, nil when there is nothing to show.
+func (r *root) checkOf(k work.Run) *keptCheck {
+	if k.Task.Head == "" {
+		return nil
+	}
+	if k.State == work.Running {
+		if broken := r.repairs(k.ID); broken != "" {
+			return &keptCheck{Refused: true, Fixing: true, First: broken, Findings: []checkFinding{{Text: broken}}}
+		}
+		return nil
+	}
+	c := r.checkFor(k.Breaks, k.ID, k.Commit)
+	if c == nil && len(k.Breaks) > 0 {
+		c = &keptCheck{Refused: true, First: k.Breaks[0].String(), Findings: convert(k.Breaks, func(b work.TreeBreak) checkFinding { return checkFinding{Text: b.String()} })}
+	}
+	if c == nil || !c.Refused && !c.Unclear && len(c.Findings) == 0 {
+		return nil
+	}
+	return c
+}
+
+// repairs is what a worker is repairing now because the check of its result sent it back, "" for
+// every other. The step is the one that the work branch puts among the worker's own.
+func (r *root) repairs(run string) string {
+	steps, _ := r.work.Steps(run) // none, when there is none yet
+	for _, e := range steps {
+		if e.Kind == work.ActivityStep && e.Activity.ID == "repair" {
+			_, broken, _ := strings.Cut(e.Activity.Title, ": ")
+			return broken
+		}
+	}
+	return ""
+}
+
+// keepBreaks writes on the map which breaks of the tree the user has accepted with a result. The
+// work is merged by now.
+func (r *root) keepBreaks(ctx context.Context, c work.TreeChange, broken work.TreeFindings) error {
+	run, _ := ctx.Value(runKey{}).(string)
+	kept := r.checkFor(broken, run, c.Result)
+	if kept == nil {
+		return errors.New("the check of this work is not there any more")
+	}
+	for try := 1; ; try++ {
+		m, err := r.mapped.FollowTree(ctx)
+		if err != nil {
+			return err
+		}
+		if err = r.mapped.RecordAccepted(m.Revision, m.Digest, kept.Breaks); !errors.Is(err, architecture.ErrMapChanged) || try == 3 {
+			return err
+		}
+	}
 }
 
 // followTree brings the map up to date after a merge.

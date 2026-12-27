@@ -243,16 +243,11 @@ func (r *root) sendAgain(id, turn string) error {
 // workNow tells the engine of a conversation how the work is, and nothing while there
 // is none.
 func (r *root) workNow() string {
-	tree := r.leadsTree()
 	tasks, err := r.work.Tasks()
 	runs, bad := r.work.SavedRuns()
 	if err != nil || bad != nil || len(tasks) == 0 && len(runs) == 0 {
-		return r.makes(tree)
+		return ""
 	}
 	text, _ := r.work.Digest()
-	text = r.withoutForgotten(text)
-	if tree != "" && text != "" {
-		tree += "\n\n"
-	}
-	return r.makes(tree + text)
+	return r.makes(r.withoutForgotten(text))
 }

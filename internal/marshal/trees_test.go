@@ -465,7 +465,7 @@ func TestBuildsAsBefore(t *testing.T) {
 		if saved.Task.Head != "" || saved.Task.Reference != "" {
 			t.Errorf("it has a place: %+v", saved.Task)
 		}
-		out := told{files: w.says("diff", "--name-only", "main", k.Branch), text: w.heard.message("Add a greeting")}
+		out := told{files: w.says("diff", "--name-only", "main", k.Branch), text: strings.ReplaceAll(w.heard.message("Add a greeting"), k.Branch, "-")}
 		order := w.heard.worker(w.folder)
 		out.mode = order.Mode
 		for _, s := range order.Tools {

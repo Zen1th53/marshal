@@ -1,5 +1,6 @@
 # The engine of the tests about projects that are built as a tree. Each reply is the least
-# that Marshal can go on with. The format is described in engines/played/script.
+# that Marshal can go on with. The format is described in engines/played/script. Two edits in one
+# folder have a moment between them: a folder that is still held counts as busy.
 
 speed: 1ms
 model: large | Played Large | Plays every part
@@ -28,11 +29,15 @@ when it begins: Divide this software project into the parts
     | {"id":"lists","name":"Lists","does":"Keeps the goods.","files":["lists/"]}],
     | "lines":[{"from":"start","to":"screens","label":"opens the shop"}]}
 
-when it begins: Connect the branch at
+when it begins: Order for context only:
   wait: 600ms
   edit: main.js
     | import './screens/shop.js'
-    | import './screens/counter.js'
+    | import * as screens from './screens/counter.js'
+    | open(screens)
+  wait: 200ms
+  edit: node.json
+    | {"does":"Runs the shop.","children":["screens"]}
   say: The start calls the counter now.
 
 when it begins: You review the work of somebody else.

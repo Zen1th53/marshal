@@ -103,7 +103,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 		},
 	}
 	if r.mapped != nil {
-		needs.Resolve, needs.OpenWorker, needs.CheckTree, needs.FollowTree = r.resolve, r.openInBranch, r.checkTree, r.followTree
+		needs.Resolve, needs.OpenWorker, needs.CheckTree, needs.FollowTree, needs.AcceptedBreaks = r.resolve, r.openInBranch, r.checkTree, r.followTree, r.keepBreaks
 	}
 	if state != "" {
 		needs.WorkersFolder = filepath.Join(state, "worktrees")
