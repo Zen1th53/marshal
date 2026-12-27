@@ -1,0 +1,343 @@
+//go:build unix
+
+package work
+
+import (
+	"context"
+	"encoding/json"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// history is a repository in memory: whole snapshots, as far as a connection and its merge need them.
+type history struct {
+	folder string
+	refs   map[string]string
+	files  map[string]map[string]string // by commit or tree
+	parent map[string]string
+	index  map[string]map[string]string // by work folder
+}
+
+func newHistory(folder string, project, worker map[string]string) *history {
+	all := maps.Clone(project)
+	maps.Copy(all, worker)
+	return &history{folder: folder, refs: map[string]string{"main": "base", "topic": "worker"},
+		files:  map[string]map[string]string{"base": project, "worker": all},
+		parent: map[string]string{"worker": "base"}, index: map[string]map[string]string{}}
+}
+
+func (r *history) git(t *testing.T) func(context.Context, string, ...string) (string, string, int) {
+	keep := func(files map[string]string) string {
+		id := newID()
+		r.files[id] = files
+		return id
+	}
+	return func(_ context.Context, dir string, a ...string) (string, string, int) {
+		switch last := a[len(a)-1]; a[0] {
+		case "var":
+			return "Worker", "", 0
+		case "log":
+			return "", "", 0
+		case "symbolic-ref":
+			return "main", "", 0
+		case "merge-base":
+			return "", "", 1
+		case "rev-parse":
+			switch last {
+			case "--show-toplevel":
+				return r.folder, "", 0
+			case "--show-prefix":
+				return "", "", 0
+			case "HEAD^{commit}":
+				return r.refs["main"], "", 0
+			}
+			id, ok := r.refs[strings.TrimSuffix(strings.TrimPrefix(last, "refs/heads/"), "^{commit}")]
+			if !ok {
+				return "", "", 1
+			}
+			return id, "", 0
+		case "worktree":
+			if a[1] == "add" {
+				for name, text := range r.files[last] {
+					write(t, a[len(a)-2], name, text)
+				}
+			}
+			return "", "", 0
+		case "add":
+			files := map[string]string{}
+			_ = filepath.WalkDir(dir, func(at string, d fs.DirEntry, err error) error {
+				if err == nil && !d.IsDir() {
+					data, _ := os.ReadFile(at)
+					name, _ := filepath.Rel(dir, at)
+					files[filepath.ToSlash(name)] = string(data)
+				}
+				return err
+			})
+			r.index[dir] = files
+			return "", "", 0
+		case "write-tree":
+			return keep(r.index[dir]), "", 0
+		case "commit-tree":
+			id := keep(r.files[a[1]])
+			r.parent[id] = a[3]
+			return id, "", 0
+		case "merge-tree":
+			left, right := r.files[a[len(a)-2]], r.files[last]
+			from := r.files[r.parent[last]]
+			both := maps.Clone(left)
+			for name, text := range right {
+				if from[name] != text {
+					if left[name] != from[name] && left[name] != text {
+						return "", "", 1
+					}
+					both[name] = text
+				}
+			}
+			return keep(both), "", 0
+		case "diff", "diff-tree":
+			if last == "--" {
+				a = a[:len(a)-1]
+				last = a[len(a)-1]
+			}
+			before, after := r.files[a[len(a)-2]], r.files[last]
+			var out string
+			for _, name := range slices.Sorted(maps.Keys(after)) {
+				was, there := before[name]
+				switch {
+				case there && was == after[name]:
+				case a[0] == "diff":
+					out += "1\t0\t" + name + "\n"
+				case there:
+					out += "M\x00" + name + "\x00"
+				default:
+					out += "A\x00" + name + "\x00"
+				}
+			}
+			return out, "", 0
+		case "show":
+			commit, name, _ := strings.Cut(a[1], ":")
+			text, ok := r.files[commit][name]
+			if !ok {
+				return "", "", 128
+			}
+			return text, "", 0
+		case "update-ref":
+			name := strings.TrimPrefix(a[3], "refs/heads/")
+			if r.refs[name] != a[5] {
+				return "", "", 1
+			}
+			r.refs[name] = a[4]
+			return "", "", 0
+		}
+		t.Error(a)
+		return "", "", 1
+	}
+}
+
+func write(t *testing.T, folder, name, text string) {
+	t.Helper()
+	at := filepath.Join(folder, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
+		t.Error(err)
+	}
+	put(t, folder, name, text)
+}
+
+// cardBreaks holds the cards of a snapshot against two rules that the tree check has: a card names
+// folders, not addresses, and names every folder in it that has a card.
+func cardBreaks(files map[string]string) TreeFindings {
+	const fix = "Each tree folder needs a card that matches its contents. Correct the card's address, one-line description and child list. Keep package lists on branch heads or the root."
+	var all TreeFindings
+	children := map[string][]string{}
+	for name, text := range files {
+		if path.Base(name) == "node.json" {
+			var card struct{ Children []string }
+			if err := json.Unmarshal([]byte(text), &card); err != nil {
+				all = append(all, TreeBreak{File: name, Line: 1, Rule: "— The card cannot be read.", Fix: fix})
+			}
+			children[path.Dir(name)] = card.Children
+		}
+	}
+	for _, dir := range slices.Sorted(maps.Keys(children)) {
+		called := strings.Replace(dir, ".", "the root", 1)
+		for _, child := range children[dir] {
+			if strings.Contains(child, "/") {
+				all = append(all, TreeBreak{File: path.Join(dir, "node.json"), Line: 1, Rule: "— The card of " + called + " names " + child + ", which is no folder in it.", Fix: fix})
+			}
+		}
+		if up, ok := children[path.Dir(dir)]; ok && dir != "." && !slices.Contains(up, path.Base(dir)) {
+			all = append(all, TreeBreak{File: path.Join(path.Dir(dir), "node.json"), Line: 1, Rule: "— The card of " + strings.Replace(path.Dir(dir), ".", "the root", 1) + " does not name its child " + path.Base(dir) + ".", Fix: fix})
+		}
+	}
+	return all
+}
+
+// attempt is one press of Connect: what was there, and what the engine wrote in each of its turns.
+type attempt struct {
+	folder          string
+	order           string
+	project, worker map[string]string
+	join            []string
+	turns           []map[string]string
+	obeys           func(message string, edits map[string]string) map[string]string // nil: writes in any case
+}
+
+func (c attempt) connect(t *testing.T) (h *Head, r *history, sent []string, last Event) {
+	t.Helper()
+	n := shop(t)
+	r = newHistory(n.Folder, c.project, c.worker)
+	n.CheckTree = func(_ context.Context, change TreeChange) (string, error) {
+		if found := cardBreaks(r.files[change.Result]); len(found) > 0 {
+			return "", found
+		}
+		return "", nil
+	}
+	n.Engine = Engine{
+		OpenFor: func(_ context.Context, o Opening) (Session, error) { return o.Folder, nil },
+		Close:   func(Session) {},
+		Send: func(_ context.Context, s Session, m Message) <-chan Event {
+			if len(sent) < len(c.turns) {
+				edits := c.turns[len(sent)]
+				if c.obeys != nil {
+					edits = c.obeys(m.Text, edits)
+				}
+				for name, text := range edits {
+					write(t, s.(string), name, text)
+				}
+			}
+			sent = append(sent, m.Text)
+			ch := make(chan Event, 1)
+			ch <- Event{Kind: Finished}
+			close(ch)
+			return ch
+		}}
+	h = connected(n)
+	t.Cleanup(h.Close)
+	h.workers.Git = r.git(t)
+	k := kept{Run: Run{ID: "run", Task: Task{Title: c.order}, Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Join: c.join}, Top: n.Folder, Owner: "run", Scope: TreeHead{Head: c.folder, Folder: c.folder}, Choice: EngineChoice{Engine: "played"}}
+	if err := h.save(k); err != nil {
+		t.Fatal(err)
+	}
+	for last = range h.JoinTreeAt(t.Context(), k.ID, k.decision()) {
+	}
+	return h, r, sent, last
+}
+
+const oldRoot = `{"address":"","does":"Starts the shop web application.","children":["price"]}` + "\n"
+
+var receiptGo = attempt{
+	folder: "web/receipt",
+	order:  "Implement a Go receipt line in the web/receipt scaffold.",
+	project: map[string]string{"node.json": oldRoot, "price/node.json": `{"address":"price","does":"Prices.","children":[]}`,
+		"web/web.go": "// Package web answers the shop's requests.\npackage web\n\nimport (\n\t\"fmt\"\n\t\"net/http\"\n\n\t\"example.invalid/shop/price\"\n\t\"example.invalid/shop/store\"\n)\n\n// Handler shows the price of the product named in the address.\nfunc Handler(s *store.Store) http.Handler {\n\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\tp, err := s.Get(r.URL.Query().Get(\"name\"))\n\t\tif err != nil {\n\t\t\thttp.Error(w, err.Error(), http.StatusNotFound)\n\t\t\treturn\n\t\t}\n\t\tfmt.Fprintf(w, \"%s costs %d cents\\n\", p.Name, price.Total(p, 1))\n\t})\n}\n"},
+	worker: map[string]string{"web/receipt/node.json": `{"address":"web/receipt","does":"Formats a receipt line.","children":[],"imports":[]}`,
+		"web/receipt/doc.go": "// Package receipt formats shop receipt lines.\npackage receipt\n\nfunc Line(name string, count int) string { return name }\n"},
+	join: []string{"web/node.json Create the web card listing receipt as a child.", "web/web.go Call receipt.Line with the product name and count when displaying the receipt."},
+	turns: []map[string]string{
+		{"web/node.json": "{\n  \"address\": \"web\",\n  \"does\": \"Displays a receipt with the product, count and total price.\",\n  \"children\": [\"receipt\"]\n}\n",
+			"web/web.go": "// Package web answers the shop's requests.\npackage web\n\nimport (\n\t\"fmt\"\n\t\"net/http\"\n\n\t\"example.invalid/shop/price\"\n\t\"example.invalid/shop/store\"\n\t\"example.invalid/shop/web/receipt\"\n)\n\n// Handler shows the price of the product named in the address.\nfunc Handler(s *store.Store) http.Handler {\n\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\tp, err := s.Get(r.URL.Query().Get(\"name\"))\n\t\tif err != nil {\n\t\t\thttp.Error(w, err.Error(), http.StatusNotFound)\n\t\t\treturn\n\t\t}\n\t\tconst count = 1\n\t\tfmt.Fprintf(w, \"%s costs %d cents\\n\", receipt.Line(p.Name, count), price.Total(p, count))\n\t})\n}\n"},
+		{"node.json": `{"address":"","does":"Starts the shop web application.","children":["price","web"]}` + "\n"},
+	},
+}
+
+var badgeScript = attempt{
+	folder: "site/badge",
+	order:  "Implement the new TypeScript badge in the scaffold site/badge.",
+	project: map[string]string{"node.json": oldRoot, "price/node.json": `{"address":"price","does":"Prices.","children":[]}`,
+		"site/money.ts": "export function cents(n: number): string {\n  return (n / 100).toFixed(2);\n}\n",
+		"site/label.ts": "import { cents } from \"./money\";\n\nexport function label(name: string, n: number): string {\n  return name + \": \" + cents(n);\n}\n"},
+	worker: map[string]string{"site/badge/index.ts": "export function badge(): string {\n  return \"New\";\n}\n",
+		"site/badge/node.json": "{\n  \"address\": \"site/badge\",\n  \"does\": \"Returns the New badge text for display beside a product name.\",\n  \"children\": [],\n  \"imports\": []\n}\n"},
+	join: []string{"site/node.json Create the site card listing badge as a child.", "site/label.ts Import badge from ./badge and display it beside the product name."},
+	turns: []map[string]string{
+		{"site/node.json": "{\n  \"address\": \"site\",\n  \"does\": \"Formats product labels with a badge and price.\",\n  \"children\": [\"badge\"]\n}\n",
+			"site/label.ts": "import { badge } from \"./badge\";\nimport { cents } from \"./money\";\n\nexport function label(name: string, n: number): string {\n  return name + \" \" + badge() + \": \" + cents(n);\n}\n"},
+		{"node.json": `{"address":"","does":"Starts the shop web application.","children":["price","site"]}` + "\n"},
+	},
+}
+
+// The first connection in an old folder gives it its first card. The card above it has to name that
+// folder then, which the check asks for and nobody could request before.
+func TestFirstCardInAnOldFolderIsConnected(t *testing.T) {
+	for name, c := range map[string]attempt{"go": receiptGo, "typescript": badgeScript} {
+		t.Run(name, func(t *testing.T) { c.acceptedAfterConnect(t) })
+	}
+}
+
+func (c attempt) acceptedAfterConnect(t *testing.T) *history {
+	t.Helper()
+	h, r, sent, last := c.connect(t)
+	if last.Kind != Finished {
+		t.Fatalf("not connected after %d turns: %s", len(sent), last.Text)
+	}
+	runs, err := h.SavedRuns()
+	if err != nil || len(runs[0].Breaks) != 0 {
+		t.Fatal("breaks left", runs, err)
+	}
+	if _, _, err := h.Decide(t.Context(), "run", runs[0].Decision, true, "", nil); err != nil {
+		t.Fatal("not accepted: ", err)
+	}
+	main := r.files[r.refs["main"]]
+	if found := cardBreaks(main); len(found) != 0 {
+		t.Error("merged with", found)
+	}
+	for _, edits := range c.turns {
+		for file := range edits {
+			if _, ok := main[file]; !ok {
+				t.Error("not merged:", file)
+			}
+		}
+	}
+	return r
+}
+
+func TestTheCardAboveGetsOnlyThisName(t *testing.T) {
+	for name, edit := range map[string]map[string]string{
+		"another name":     {"node.json": `{"address":"","does":"Starts the shop web application.","children":["price","web","site"]}`},
+		"another sentence": {"node.json": `{"address":"","does":"Sells things.","children":["price","web"]}`},
+		"a name lost":      {"node.json": `{"address":"","does":"Starts the shop web application.","children":["web"]}`},
+		"another card":     {"price/node.json": `{"address":"price","does":"Prices.","children":["web"]}`},
+		"other code":       {"main.go": "package main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := receiptGo
+			c.turns = []map[string]string{maps.Clone(c.turns[0])}
+			maps.Copy(c.turns[0], edit)
+			if _, _, _, last := c.connect(t); last.Kind != Failed {
+				t.Error("connected with", edit)
+			}
+		})
+	}
+}
+
+// The user's shop: src has its card, and main.js is the only file in it.
+var goodsList = attempt{
+	folder: "src/goods",
+	order:  "Small JavaScript shop. Export goods array of six bakery goods.",
+	project: map[string]string{"src/node.json": `{"address":"","does":"Connects the goods list, basket and order.","children":["goods","basket","order"]}`,
+		"src/basket/node.json": `{"address":"basket","does":"Keeps the goods.","children":[]}`, "src/basket/index.js": "export {}\n",
+		"src/order/node.json": `{"address":"order","does":"Takes the order.","children":[]}`,
+		"src/goods/node.json": `{"address":"goods","does":"Lists the goods for sale.","children":[]}`, "src/goods/index.js": "// Lists the goods for sale.\nexport {}\n",
+		"src/main.js": "// Connects the goods list, basket and order.\nexport {}\n"},
+	worker: map[string]string{"src/goods/index.js": "// Prices are in USD cents.\nexport const goods = [\n  { id: 'baguette', name: 'Baguette', price: 350, emoji: '🥖' },\n]\n"},
+	join:   []string{"src/main.js import goods from ./goods/index.js and connect it to the shop."},
+	turns:  []map[string]string{{"src/main.js": "// Connects the goods list, basket and order.\nimport { goods } from './goods/index.js'\n\nexport { goods }\n"}},
+}
+
+// A list has nothing to call. Its parent uses it by handing it on.
+func TestAListIsConnectedWithoutACall(t *testing.T) {
+	t.Run("handed on", func(t *testing.T) { goodsList.acceptedAfterConnect(t) })
+	t.Run("in an object", func(t *testing.T) {
+		c := goodsList
+		c.project = maps.Clone(c.project)
+		c.project["src/main.js"] = "// Connects the goods list, basket and order.\nimport { createBasket } from './basket/index.js'\n\nconst basket = createBasket()\n"
+		c.turns = []map[string]string{{"src/main.js": "// Connects the goods list, basket and order.\nimport { goods } from './goods/index.js'\nimport { createBasket } from './basket/index.js'\n\nconst basket = createBasket()\n\nexport const shop = { goods, basket }\n"}}
+		c.acceptedAfterConnect(t)
+	})
+}

@@ -1,16 +1,66 @@
 package connect
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 func listsChild(data []byte, folder string) bool {
 	var listing struct{ Children []string }
 	return json.Unmarshal(data, &listing) == nil && slices.Contains(listing.Children, path.Base(folder))
+}
+
+// cardAbove is the card that names this folder, empty for the project's own.
+func cardAbove(folder string) string {
+	if folder == "." {
+		return ""
+	}
+	return path.Join(path.Dir(folder), "node.json")
+}
+
+// onlyAdds reports whether a card differs only in the name of one more child.
+func onlyAdds(ctx context.Context, git Git, top, file, child, before, after string) bool {
+	var cards [2]map[string]any
+	var children [2][]string
+	for i, commit := range []string{before, after} {
+		text, _, code := git(ctx, top, "show", commit+":"+file)
+		var listing struct{ Children []string }
+		if code != 0 || json.Unmarshal([]byte(text), &cards[i]) != nil || json.Unmarshal([]byte(text), &listing) != nil {
+			return false
+		}
+		delete(cards[i], "children")
+		children[i] = listing.Children
+	}
+	want := append(slices.Clone(children[0]), child)
+	slices.Sort(want)
+	slices.Sort(children[1])
+	return !slices.Contains(children[0], child) && slices.Equal(want, children[1]) && reflect.DeepEqual(cards[0], cards[1])
+}
+
+// Above tells the one who connects that a first card for the parent has to be named in the card
+// above it. It is empty when there is no such card, or nothing to add to it.
+func Above(project, folder string) string {
+	root, err := os.OpenRoot(project)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	parent := path.Dir(folder)
+	if _, err := root.Lstat(path.Join(parent, "node.json")); parent == "." || !os.IsNotExist(err) {
+		return ""
+	}
+	data, err := root.ReadFile(cardAbove(parent))
+	if err != nil || listsChild(data, parent) {
+		return ""
+	}
+	return "The card " + path.Join(parent, "node.json") + " will be the first one in that folder. Add " + strconv.Quote(path.Base(parent)) + " to children in " + cardAbove(parent) +
+		" too and change nothing else there. That edit counts as requested."
 }
 
 // MissingEdit pairs the parent card with the source file. Among several files it

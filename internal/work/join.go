@@ -265,6 +265,9 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	if choose := connect.Choose(k.Scope.Folder, k.Join); choose != "" {
 		message += "\n" + choose
 	}
+	if above := connect.Above(f.Work, k.Scope.Folder); above != "" {
+		message += "\n" + above
+	}
 	var joined string
 	check := func() error {
 		var err error
