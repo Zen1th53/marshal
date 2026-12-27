@@ -8,7 +8,7 @@ Each worker gets:
 
 Your branch changes when you accept the result or when a merge you ordered in the conversation succeeds. If you include a merge in the order, Marshal can merge without asking again. The lead model can also edit your working files directly.
 
-![The Tasks page: the form for new work, a worker that builds, and a finished one that waits for your word](img/tasks.png)
+![The Tasks page: a worker that builds, and a finished one that waits for your word](img/tasks.png)
 
 ## Before the first worker
 
