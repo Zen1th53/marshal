@@ -21,7 +21,8 @@ export function mountConsoleView(slot, board) {
   const add = press("Add a memory", () => { record = null; open = ""; mode = "new"; draft = {title: "", body: "", kind: "fact"}; side.open(add); paintRecord(); side.inside.querySelector("input")?.focus(); }, "pl-edge");
   head.side.append(add);
   const bands = make("div"), body = make("div", "me-body"), beside = make("div", "me-do me-beside");
-  root.append(bands, body, beside);
+  const notice = make("div", "", "", {role: "status"});
+  root.append(notice, bands, body, beside);
   const side = drawer(root, "One memory", () => { open = ""; record = pending = null; mode = ""; paint(); });
 
   let state = null, offline = false, now = Date.now(), entries = [], phase = "loading", trouble = "", wanted = "", asked = 0, timer = null, gone = false;
@@ -296,7 +297,19 @@ export function mountConsoleView(slot, board) {
     host.append(acts);
     if (mode === "forget") {
       const box = make("div", "me-why"), why = make("input", "cv-find", null, {type: "text", "aria-label": "Why, if you want to say", placeholder: "Why, if you want to say"});
-      box.append(make("p", "", "It cannot be brought back."), why, press("Yes, forget it", b => send(b, "delete", {id: e.id, why: why.value.trim(), seen: e.changed}).then(d => { if (d) { side.close(false); load(); } }), "pl-main"), press("Keep it", () => { mode = ""; paintRecord(); }, "pl-edge"));
+      const forget = press("Yes, forget it", async b => {
+        const done = await send(b, "delete", {id: e.id, why: why.value.trim(), seen: e.changed});
+        if (!done || gone) return;
+        side.close(false);
+        load(true);
+        const line = make("p", "", "Memory forgotten. Your conversation stays.");
+        notice.replaceChildren(line);
+        setTimeout(() => line.remove(), 6000);
+      }, "pl-main");
+      box.append(
+        make("p", "", "Marshal will not send this to any engine again, even from earlier conversations. Your conversation stays. Marshal can still share the rest of the project as before."),
+        make("p", "", "Marshal cannot take back what it already sent to a provider. You cannot undo this."),
+        why, forget, press("Keep it", () => { mode = ""; paintRecord(); }, "pl-edge"));
       host.append(box);
     }
     host.append(make("h3", "", "Where it comes from"));

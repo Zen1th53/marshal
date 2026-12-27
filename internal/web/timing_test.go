@@ -256,3 +256,51 @@ func TestStopAndSendAgain(t *testing.T) {
 	p.says(p.press(fields{"action": "resend", "turn": at(first, "conversation.facts.turn.id")}), "refused")
 	b.calm()
 }
+
+func TestSilentFirstTree(t *testing.T) {
+	needs, play, o := scripted()
+	_, p := openWith(t, needs)
+	p.shows("conversation.facts.provider", "claude")
+	b, draw := drawn(t, p)
+	p.tell(fields{"action": "send", "text": "Please be silent for a while"})
+	play <- web.Event{Kind: web.Progress, Text: "Played / Played Large plans the first branches."}
+	p.shows("thread.turns.0.does", "Getting ready")
+	b.run(`const now = Date.now(); Date.now = () => now + 48000`)
+	draw()
+	b.says(theThread, "plans the first branches", "has not answered for")
+	// Advance the server's wait too, so the click is due on both clocks.
+	alive := true
+	play <- web.Event{Kind: web.Progress, SilentFor: 48 * time.Second, ProcessAlive: &alive}
+	p.shows("thread.turns.0.processAlive", true)
+	draw()
+	b.run(`press(document.querySelector(".cc-send"), "Stop and send again")`)
+	p.waitFor("the first message twice", func() bool { return o.texts() == "Please be silent for a while | Please be silent for a while" })
+	b.calm()
+}
+
+func TestLongWaitDuringStartup(t *testing.T) {
+	needs, play, _ := scripted()
+	_, p := openWith(t, needs)
+	p.shows("conversation.facts.provider", "claude")
+	b, draw := drawn(t, p)
+	p.tell(fields{"action": "send", "text": "Look"})
+	for _, step := range []struct {
+		kind         web.EventKind
+		text, status string
+	}{
+		{web.Progress, "Sending your message…", "Sending your message"},
+		{web.Progress, "Starting Claude Code…", "Starting Claude Code"},
+		{web.TriesAgain, "Retrying", "Trying again"},
+		{web.Progress, "Waiting for the limit until 17:56.", "Getting ready"},
+	} {
+		play <- web.Event{Kind: step.kind, Text: step.text, SilentFor: 48 * time.Second}
+		p.shows("thread.turns.0.does", step.status)
+		draw()
+		b.says(`document.querySelector(".ct-working .ct-sweep").textContent`, "has not answered for")
+		if !b.run(`[...document.querySelector(".cc-send").querySelectorAll("button")].some(x=>!x.hidden && !x.disabled && x.textContent==="Stop and send again")`).ToBoolean() {
+			t.Errorf("no retry during %s", step.text)
+		}
+	}
+	b.says(theThread, "Waiting for the limit until 17:56.")
+	b.calm()
+}

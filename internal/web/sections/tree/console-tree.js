@@ -87,6 +87,7 @@ export function mountTree(slot, map, send, open, focus) {
     if (!map && !state.Running && !offer.Show && (state.Progress || state.Failure) && (offer.Study || study)) {
       action(row(), "Study again", "study");
     }
+    let restore;
     if (study && (map || !study.Saved && !state.Running && !branch)) {
       const p = study.Proposal;
       line(p.Summary);
@@ -100,6 +101,18 @@ export function mountTree(slot, map, send, open, focus) {
       disclose(buttons, p.Ask, [p.Why]);
       disclose(buttons, "Show tree breaks", [...study.Findings || [], ...study.Limits || []]);
       if (map && !state.Running) {
+        if (!q && !branch && !state.Failure) {
+          const hide = press("Hide study", () => {
+            slot.replaceChildren(show);
+            show.focus();
+          }, "quiet");
+          const show = press("Show study", () => {
+            slot.replaceChildren(card);
+            hide.focus();
+          });
+          restore = () => { if (show.isConnected) show.click(); };
+          buttons.append(hide);
+        }
         action(buttons, "Study again", "study");
         if (!state.Stale) buttons.append(press("Open the map", open, "quiet"));
       }
@@ -133,6 +146,7 @@ export function mountTree(slot, map, send, open, focus) {
         return {words: words.value.trim(), part, revision};
       });
       grow = (id, name, at) => {
+        restore?.();
         revision = at;
         part = id;
         target.textContent = name;

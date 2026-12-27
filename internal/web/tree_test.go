@@ -116,6 +116,13 @@ func TestTreeCards(t *testing.T) {
 	b.run(`press(chatTree,"Open the map")`)
 	feed()
 	b.says("arch.textContent", "Study again", "Grow a branch")
+	b.run(`press(arch, "Hide study")`)
+	feed()
+	if b.run(`!!arch.querySelector(".tree-card")`).ToBoolean() {
+		t.Fatal("the study still covers the map")
+	}
+	b.run(`press(arch, "Show study")`)
+	b.says("arch.textContent", proposal.Summary)
 	click("arch", proposal.Leave, "choose")
 	click("arch", "Study again", "study")
 	b.run(`arch.querySelector(".ca-node").dispatchEvent(new Event("click", {bubbles:true}));press(arch.querySelector(".ca-inside"),"Grow a branch")`)
