@@ -45,11 +45,8 @@ func importsFor(p Replay, before []Said) []Said {
 func sourceDates(turns []Turn) map[string]time.Time {
 	dates := make(map[string]time.Time, len(turns))
 	for _, t := range turns {
-		oldest := t.Facts.Sent
-		if !t.QueuedAt.IsZero() {
-			oldest = t.QueuedAt
-		}
-		oldest = oldestSource(dates, t.Sources, oldest)
+		// A waiting message enters the conversation when its turn starts.
+		oldest := oldestSource(dates, t.Sources, t.Facts.Sent)
 		dates[t.ID] = oldest
 		// Additions are stored inside this turn, not as earlier turns.
 		for _, part := range t.Reply {
@@ -121,7 +118,7 @@ func introduction(p Replay, known string) string {
 	return known
 }
 
-const withheld = "This earlier message could not be shared with the engine, so Marshal did not send it."
+const withheld = "Marshal could not reuse this message, possibly because you forgot a memory — you can send your request as a new message."
 
 func maySend(p Replay, live *running, m Message, earlier []Turn, continuing bool) bool {
 	if !continuing && len(m.Sources) == 0 {
@@ -132,7 +129,7 @@ func maySend(p Replay, live *running, m Message, earlier []Turn, continuing bool
 	if live.queued || continuing {
 		ids = append(ids, live.turn)
 	}
-	oldest := live.writtenAt()
+	oldest := live.sent
 	if len(m.Sources) > 0 {
 		oldest = oldestSource(sourceDates(earlier), m.Sources, oldest)
 	}

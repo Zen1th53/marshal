@@ -432,3 +432,17 @@ func TestLeadInstructionsFollowProjectTree(t *testing.T) {
 	rules = ""
 	contains(t, say(), "no longer apply")
 }
+
+func TestLeadGetsTreeRulesOnRetryAfterLimit(t *testing.T) {
+	s := newStage()
+	const rules = "Import only direct children."
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore(), TreeProtocol: func() string { return rules }})
+	defer h.Close()
+	events := h.Take(context.Background(), Message{Text: "Build a shop", Engine: "a"})
+	s.ends <- Event{Kind: Failed, Text: "The limit is reached.", Limit: &Limit{}}
+	all := until(t, events, Asked)
+	must(t, h.Answer(all[0].Conversation, all[len(all)-1].Question.ID, "now"))
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	contains(t, s.full[1], rules)
+}

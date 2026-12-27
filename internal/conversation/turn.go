@@ -612,6 +612,7 @@ func (h *Head) used(of *session.Keeper, conversation string, s *session.Session,
 			s.Failures++
 		}
 		s.Told = ""
+		s.TreeRules = ""
 		if introducing { // the engine may never have read it
 			s.Introduced = false
 		}
