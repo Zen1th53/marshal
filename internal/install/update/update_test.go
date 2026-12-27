@@ -288,3 +288,87 @@ func TestTwoInstallersAndAnOldClick(t *testing.T) {
 		t.Fatal("repeated install changed files")
 	}
 }
+
+// Only the version that ran until the update is kept, and the user is told.
+func TestOnlyTheLastVersionIsKept(t *testing.T) {
+	u, program := release(t, "")
+	original := isMarshal
+	t.Cleanup(func() { isMarshal = original })
+	isMarshal = func(path string) bool {
+		data, _ := os.ReadFile(path)
+		return strings.HasSuffix(string(data), "program")
+	}
+	for name, content := range map[string]string{
+		"marshal.20200101-000000":           "the first program",
+		"marshal.20200102-000000.123456789": "the second program",
+		"marshal.20200103-000000":           "a file of the user",
+		"marshal.program":                   "another program",
+	} {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(program), name), []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var lines []string
+	for e := range u.Install(t.Context(), "v2.0.0") {
+		if e.Failed {
+			t.Fatal(e.Line)
+		}
+		lines = append(lines, e.Line)
+	}
+	files := inFolder(t, program)
+	kept := ""
+	for name, content := range files {
+		if content == oldProgram {
+			kept = name
+		}
+	}
+	if len(files) != 4 || files["marshal"] != newProgram || kept == "" ||
+		files["marshal.20200103-000000"] != "a file of the user" || files["marshal.program"] != "another program" {
+		t.Errorf("the folder holds %v", files)
+	}
+	folder, err := filepath.EvalSymlinks(filepath.Dir(program))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "The version you had is kept as " + filepath.Join(folder, kept) + ". Versions kept by earlier updates were removed."
+	if !strings.Contains(strings.Join(lines, "\n"), want) {
+		t.Errorf("the user was told %q, want %q", lines, want)
+	}
+}
+
+func TestFailedUpdateKeepsEarlierVersions(t *testing.T) {
+	u, program := release(t, strings.Repeat("0", 64))
+	original := isMarshal
+	t.Cleanup(func() { isMarshal = original })
+	isMarshal = func(string) bool { return true }
+	for _, name := range []string{"marshal.20200101-000000", "marshal.20200102-000000"} {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(program), name), []byte("an earlier program"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e := last(t, u.Install(t.Context(), "v2.0.0")); !e.Failed || len(inFolder(t, program)) != 3 {
+		t.Fatalf("ended with %+v and %v", e, inFolder(t, program))
+	}
+}
+
+// After an update without a restart, the version that still runs is an earlier
+// kept one. A second update must not remove it.
+func TestSecondUpdateKeepsTheRunningVersion(t *testing.T) {
+	u, program := release(t, "")
+	u.placed = "v1.9.5"
+	original := isMarshal
+	t.Cleanup(func() { isMarshal = original })
+	isMarshal = func(string) bool { return true }
+	running := "marshal.20200101-000000"
+	if err := os.WriteFile(filepath.Join(filepath.Dir(program), running), []byte("the running program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for e := range u.Install(t.Context(), "v2.0.0") {
+		if e.Failed || strings.Contains(e.Line, "were removed") {
+			t.Error(e.Line)
+		}
+	}
+	if files := inFolder(t, program); len(files) != 3 || files[running] != "the running program" {
+		t.Errorf("the folder holds %v", files)
+	}
+}

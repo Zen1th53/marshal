@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -173,6 +174,24 @@ func (p *Place) Put(ctx context.Context, content []byte, now time.Time) (kept st
 	}
 	p.info = installed
 	return kept, nil
+}
+
+// DropOlder removes the programs that earlier updates kept, after Put has kept
+// this one, and says whether there were any. Files that are not such a program
+// stay, and so does one that cannot be removed: the update itself is done.
+func (p *Place) DropOlder(kept string, program func(path string) bool) bool {
+	folder, name := filepath.Split(p.program)
+	old := regexp.MustCompile("^" + regexp.QuoteMeta(name) + `\.[0-9]{8}-[0-9]{6}(\.[0-9]{9})?$`)
+	entries, _ := os.ReadDir(folder)
+	dropped := false
+	for _, entry := range entries {
+		path := filepath.Join(folder, entry.Name())
+		// A later name belongs to an update that ran after this one.
+		if entry.Type().IsRegular() && old.MatchString(entry.Name()) && path < kept && program(path) && os.Remove(path) == nil {
+			dropped = true
+		}
+	}
+	return dropped
 }
 
 // On file systems without hard links, finish the copy under a temporary

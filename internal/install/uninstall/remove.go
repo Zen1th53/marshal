@@ -85,7 +85,7 @@ func (in installation) remove(home, shell, folder string, program func(string) b
 	// First only look, so that a refusal leaves everything as it was.
 	probe, err := os.CreateTemp(bin, ".marshal-update-*")
 	if err != nil {
-		return errors.New("Marshal may not change the folder of its program. The program is still installed.")
+		return errors.New("Marshal cannot write to the folder of its program, so nothing was removed.")
 	}
 	probe.Close()
 	os.Remove(probe.Name())
