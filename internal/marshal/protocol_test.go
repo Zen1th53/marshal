@@ -417,7 +417,7 @@ func TestEveryAgentIsToldTheProtocol(t *testing.T) {
 	}
 	for who, own := range map[string][]string{
 		"The task:":                             {`Your folder is "screens"`, `Your card is "screens/node.json"`, "Extra files named in the order"},
-		"Order for context only:":               {"Connect the branch at screens"},
+		"Connect the branch at":                 {"Connect the branch at screens"},
 		"You review the work of somebody else.": {"Read the branch card in screens"},
 		"You plan work.":                        {`Your folder is "."`, `Your card is "node.json"`},
 	} {

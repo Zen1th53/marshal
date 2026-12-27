@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/web"
+	"github.com/Zen1th53/marshal/internal/work"
 )
 
 // playing is trees.play with some of its lines changed, for the project that is open.
@@ -194,6 +195,20 @@ func TestNeighbourChangeIsNamed(t *testing.T) {
 	}
 }
 
+// The card above a father without a card is no other branch's change: connecting the branch gives the
+// father its first card and names it there. Once the father has a card, nobody makes that change.
+func TestFirstCardOfTheFatherIsNotAskedOfTheUser(t *testing.T) {
+	w := keptAsTree(t)
+	k := work.Run{State: work.RunFinished, Task: work.Task{Head: "lists/own"}, Report: "Done.\n\nJoin: node.json lists the folder lists"}
+	if why := w.r.alsoNeeds(k).Why; why != "" {
+		t.Error(why)
+	}
+	w.write("lists/node.json", `{"address":"lists","does":"Keeps lists.","children":["own"]}`)
+	if why := w.r.alsoNeeds(k).Why; !strings.Contains(why, "a change in node.json") {
+		t.Errorf("not named: %q", why)
+	}
+}
+
 // connected is true when no engine writes the connection any more.
 func connected(k web.Run) bool { return chosenOnce(k) && !k.Joining && k.JoinID != "" }
 
@@ -219,8 +234,8 @@ func TestConnectedAfterTheProjectMoved(t *testing.T) {
 	w := keptAsTree(t)
 	const shop, counter, refunds = "import './screens/shop.js'\n", "import * as screens from './screens/counter.js'\nopen(screens)\n", "import * as refunds from './refunds/index.js'\nopen(refunds)\n"
 	w.playing("  say: Refunds are there.\n", asksForRefunds,
-		"when it begins: Order for context only:", "when it begins: Order for context only: Give refunds\n  edit: main.js\n    | "+
-			strings.ReplaceAll(strings.TrimSpace(shop+counter+refunds), "\n", "\n    | ")+"\n  wait: 200ms\n  edit: node.json\n    | "+bothChildren+"\n  say: The start calls the refunds now.\n\nwhen it begins: Order for context only:")
+		"when it begins: Connect the branch at", "when it begins: Connect the branch at refunds\n  edit: main.js\n    | "+
+			strings.ReplaceAll(strings.TrimSpace(shop+counter+refunds), "\n", "\n    | ")+"\n  wait: 200ms\n  edit: node.json\n    | "+bothChildren+"\n  say: The start calls the refunds now.\n\nwhen it begins: Connect the branch at")
 	order := w.at("screens")
 	order["action"], order["words"] = "order", "Add a counter"
 	if got := w.p.ask("/api/do", order); got["status"] != "done" {
@@ -253,8 +268,8 @@ func TestTwoConnectedBeforeTheFirstAccept(t *testing.T) {
 	w := keptAsTree(t)
 	const shop, counter, refunds = "import './screens/shop.js'\n", "import * as screens from './screens/counter.js'\nopen(screens)\n", "import * as refunds from './refunds/index.js'\nopen(refunds)\n"
 	w.playing("  say: Refunds are there.\n", asksForRefunds,
-		"when it begins: Order for context only:", "when it begins: Order for context only: Give refunds\n  edit: main.js\n    | "+
-			strings.ReplaceAll(strings.TrimSpace(shop+counter+refunds), "\n", "\n    | ")+"\n  wait: 200ms\n  edit: node.json\n    | "+bothChildren+"\n  say: The start calls the refunds now.\n\nwhen it begins: Order for context only:")
+		"when it begins: Connect the branch at", "when it begins: Connect the branch at refunds\n  edit: main.js\n    | "+
+			strings.ReplaceAll(strings.TrimSpace(shop+counter+refunds), "\n", "\n    | ")+"\n  wait: 200ms\n  edit: node.json\n    | "+bothChildren+"\n  say: The start calls the refunds now.\n\nwhen it begins: Connect the branch at")
 	order := w.at("screens")
 	order["action"], order["words"] = "order", "Add a counter"
 	if got := w.p.ask("/api/do", order); got["status"] != "done" {
@@ -295,7 +310,7 @@ func TestTwoConnectedBeforeTheFirstAccept(t *testing.T) {
 // work with its connection.
 func TestReviewEndsWhileABranchConnects(t *testing.T) {
 	w, k := withCounter(t)
-	w.playing("when it begins: Order for context only:\n  wait: 600ms\n", "when it begins: Order for context only:\n  wait: 4s\n",
+	w.playing("when it begins: Connect the branch at\n  wait: 600ms\n", "when it begins: Connect the branch at\n  wait: 4s\n",
 		"when it begins: You review the work of somebody else.\n  wait: 200ms\n", "when it begins: You review the work of somebody else.\n  wait: 1500ms\n")
 	k = w.run("the work after a restart", "counter", asksAgain)
 	if got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "review", "id": k.ID}); got["status"] != "done" {

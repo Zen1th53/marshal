@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"os"
 	"os/user"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -48,7 +50,7 @@ func (r *root) alsoNeeds(k work.Run) work.Run {
 		file, change, _ := strings.Cut(strings.TrimSpace(request), " ")
 		file = strings.Trim(file, "`:")
 		if ok && strings.TrimSpace(change) != "" && path.Ext(file) != "" && fs.ValidPath(file) && !slices.Contains(files, file) &&
-			path.Dir(file) != path.Dir(own) && !strings.HasPrefix(file, own+"/") {
+			path.Dir(file) != path.Dir(own) && !strings.HasPrefix(file, own+"/") && !r.namesFirstCard(own, file) {
 			files = append(files, file)
 		}
 	}
@@ -56,6 +58,17 @@ func (r *root) alsoNeeds(k work.Run) work.Run {
 		k.Why = strings.TrimSpace(k.Why + " The worker also asks for a change in " + strings.Join(files, " and ") + ", which belongs to another branch. Marshal does not make it by itself: order it too, or a part of this work may do nothing. What is to change stands at the end of the report.")
 	}
 	return k
+}
+
+// namesFirstCard says whether file is the card above a father without a card. Connecting the branch
+// gives the father its first one, and names it there.
+func (r *root) namesFirstCard(own, file string) bool {
+	father := path.Dir(own)
+	if father == "." || file != path.Join(path.Dir(father), "node.json") {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(r.opened.Folder, filepath.FromSlash(father), "node.json"))
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // connects are the runs whose connection is being written.

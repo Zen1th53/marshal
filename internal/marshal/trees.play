@@ -33,7 +33,7 @@ when it begins: Fix these tree violations
   wait: 600ms
   say: I leave it as it is.
 
-when it begins: Order for context only:
+when it begins: Connect the branch at
   wait: 600ms
   edit: main.js
     | import './screens/shop.js'
