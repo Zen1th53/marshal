@@ -81,8 +81,15 @@ var taskWords = map[TaskState]string{TaskOpen: "open", TaskRunning: "a worker is
 func taskText(t Planned, runs []Run) string {
 	var b strings.Builder
 	how := taskWords[t.State]
-	if t.State == TaskRunning && slices.ContainsFunc(runs, func(r Run) bool { return r.ID == t.Run && r.Asks }) {
-		how = "a worker for it waits for the user's Yes"
+	if t.State == TaskRunning {
+		if i := slices.IndexFunc(runs, func(r Run) bool { return r.ID == t.Run }); i >= 0 {
+			switch r := runs[i]; {
+			case r.Asks:
+				how = "a worker for it waits for the user's Yes on the Start button"
+			case r.Waits != "":
+				how = r.Waits
+			}
+		}
 	}
 	fmt.Fprintf(&b, "- task %s: %s (%s)\n", t.Task.ID, t.Task.Title, how)
 	if t.Task.Head != "" {

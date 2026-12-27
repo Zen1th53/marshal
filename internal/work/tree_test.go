@@ -513,6 +513,10 @@ func TestConnectBeforeDelivery(t *testing.T) {
 	playConnection(t, "src/orders", "main.go", "calls orders", "M")
 }
 
+func TestReviewEndsDuringConnection(t *testing.T) {
+	playConnection(t, "src/catalog", "src/main.go", "display catalog.List", "M")
+}
+
 func TestConnectCards(t *testing.T) {
 	t.Run("root", func(t *testing.T) {
 		playConnection(t, "src", "src/node.json", `add "imports": ["catalog"] to the root card`, "M")
@@ -524,7 +528,12 @@ func TestConnectCards(t *testing.T) {
 
 func playConnection(t *testing.T, folder, path, change, status string) {
 	request := path + " " + change
+	base, before := "target", "worker"
 	content := "connected"
+	if path == "main.go" {
+		base, before = "old", "preview"
+		content = "basket and orders"
+	}
 	switch path {
 	case "src/node.json":
 		content = `{"imports":["catalog"]}`
@@ -533,14 +542,34 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 	}
 	n := shop(t)
 	h := New()
+	review := func() Event {
+		var last Event
+		for last = range h.Review(t.Context(), ReviewOrder{Run: "pay", Engine: EngineChoice{Engine: "played"}}) {
+		}
+		return last
+	}
+	during := path == "src/main.go"
 	n.Engine = Engine{
 		OpenFor: func(_ context.Context, o Opening) (Session, error) {
+			if o.Role == Reviewer {
+				return Reviewer, nil
+			}
 			if o.Role != Worker || o.Engine.Engine != "played" || o.Folder == n.Folder {
 				t.Error(o)
 			}
 			return o.Folder, nil
 		},
 		Send: func(_ context.Context, s Session, m Message) <-chan Event {
+			if s == Reviewer {
+				if strings.Contains(m.Text, "+catalog.List()") && (!strings.Contains(m.Text, "authorized connection") || !strings.Contains(m.Text, "src/main.go")) {
+					t.Error("review attributes the root edit to the catalog worker")
+				}
+				ch := make(chan Event, 2)
+				ch <- Event{Kind: TextPiece, Text: "No findings."}
+				ch <- Event{Kind: Finished}
+				close(ch)
+				return ch
+			}
 			if !h.folders.TryLock() {
 				t.Error("folder lock held")
 			} else {
@@ -558,7 +587,18 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 			if err := os.MkdirAll(filepath.Dir(filepath.Join(s.(string), path)), 0700); err != nil {
 				t.Error(err)
 			}
+			if path == "main.go" {
+				if data, err := os.ReadFile(filepath.Join(s.(string), path)); err != nil || string(data) != "basket" {
+					t.Error("missing accepted basket connection", string(data), err)
+				}
+			}
 			put(t, s.(string), path, content)
+			if during {
+				during = false
+				if last := review(); last.Kind != Finished {
+					t.Error(last)
+				}
+			}
 			ch := make(chan Event, 1)
 			ch <- Event{Kind: Finished}
 			close(ch)
@@ -572,7 +612,7 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 		if c.BeforeJoin == "" && c.Result == "combined" {
 			return "", nil
 		}
-		if c.BeforeJoin == "worker" && c.Result == "prepared" || c.BeforeJoin == "combined" && c.Result == "final" {
+		if c.Base == "target" && c.BeforeJoin == before && c.Result == "prepared" || c.BeforeJoin == "combined" && c.Result == "final" {
 			return "", nil
 		}
 		t.Error(c)
@@ -583,7 +623,24 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 	file := path
 	h.workers.Git = func(_ context.Context, dir string, args ...string) (string, string, int) {
 		switch args[0] {
+		case "diff":
+			if strings.Contains(strings.Join(args, " "), "--name-only") {
+				if args[len(args)-2] == "prepared" {
+					if args[len(args)-3] == "prepared^" {
+						return "src/main.go\x00", "", 0
+					}
+					return "src/catalog/catalog.go\x00src/main.go\x00", "", 0
+				}
+				return "src/catalog/catalog.go\x00", "", 0
+			}
+			if args[len(args)-2] == "prepared" {
+				return "+func List() {}\n+catalog.List()", "", 0
+			}
+			return "+func List() {}", "", 0
 		case "rev-parse":
+			if args[3] == "refs/heads/main^{commit}" {
+				return "target", "", 0
+			}
 			return "worker", "", 0
 		case "worktree":
 			if args[1] == "add" && status == "M" {
@@ -591,7 +648,11 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 				if err := os.MkdirAll(filepath.Dir(filepath.Join(copyDir, path)), 0700); err != nil {
 					t.Error(err)
 				}
-				put(t, copyDir, path, "{}")
+				data := "{}"
+				if args[len(args)-1] == "preview" {
+					data = "basket"
+				}
+				put(t, copyDir, path, data)
 			}
 			return "", "", 0
 		case "add":
@@ -602,7 +663,10 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 		case "write-tree":
 			return "edits", "", 0
 		case "commit-tree":
-			if args[1] == "edits" && args[3] == "worker" {
+			if args[1] == "both" && args[3] == "target" && args[5] == "worker" {
+				return "preview", "", 0
+			}
+			if args[1] == "edits" && args[3] == before {
 				return "prepared", "", 0
 			}
 			if args[1] == "applied" && args[3] == "combined" {
@@ -611,6 +675,9 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 		case "diff-tree":
 			return status + "\x00" + file + "\x00", "", 0
 		case "merge-tree":
+			if args[len(args)-2] == "target" && args[len(args)-1] == "worker" {
+				return "both", "", 0
+			}
 			if args[2] == "combined" && args[3] == "prepared" {
 				return "applied", "", 0
 			}
@@ -618,7 +685,7 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 		t.Error(args)
 		return "", "", 1
 	}
-	k := kept{Run: Run{ID: "pay", Branch: "work", State: RunFinished, Commit: "worker"}, Scope: TreeHead{Folder: folder}, Choice: EngineChoice{Engine: "played"}, Top: n.Folder, Owner: "pay"}
+	k := kept{Run: Run{ID: "pay", Base: base, Into: "main", Branch: "work", State: RunFinished, Commit: "worker"}, Scope: TreeHead{Folder: folder}, Choice: EngineChoice{Engine: "played"}, Top: n.Folder, Owner: "pay"}
 	k.keepReport("Done.\nJoin: " + request)
 	if err := h.save(k); err != nil {
 		t.Fatal(err)
@@ -645,6 +712,14 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 	}
 	if got, err := h.checkedTree(t.Context(), &saved, "target", "combined", true); err != nil || got != "final" || checked != 2 {
 		t.Fatal(got, err, checked)
+	}
+	if path == "src/main.go" {
+		if saved.Review != nil || saved.ReviewWhy == "" {
+			t.Fatal("the review of the worker alone still covers the connection")
+		}
+		if last := review(); last.Kind != Finished {
+			t.Fatal(last)
+		}
 	}
 	saved.Review = &Review{}
 	saved.ReviewTip = "worker"
@@ -768,14 +843,24 @@ func TestReviewDuringPlaceLookup(t *testing.T) {
 	}
 }
 
+func TestBasketRootRequestAfterSidewaysImport(t *testing.T) {
+	const why = "src/basket/basket.go, line 6: basket points sideways to catalog. Only the root may use catalog. Write what basket needs in basket."
+	checkSideways(t, why, "Join: src/main.go Initialize the basket with the agreed whole-soʻm conversion rate using basket.New.")
+	checkSideways(t, "The connection must change only the existing files named in the request.", "Join: src/main.go Initialize the basket with basket.New.")
+}
+
 func TestSidewaysWorkNeedsRepair(t *testing.T) {
+	const why = "src/basket/basket.go, line 8: basket points sideways to catalog. Only the root may use catalog."
+	checkSideways(t, why, "Join: src/node.json add catalog to the imports of the root card\nJoin: src/basket/basket.go accept the catalog import")
+}
+
+func checkSideways(t *testing.T, why, report string) {
 	n := shop(t)
 	h := New()
 	h.Connect(n)
 	defer h.Close()
-	const why = "src/basket/basket.go, line 8: basket points sideways to catalog. Only the root may use catalog."
 	k := kept{Run: Run{ID: "basket", Branch: "work", State: RunFailed, Commit: "worker", Why: why}, Scope: TreeHead{Folder: "src/basket"}}
-	k.keepReport("Join: src/node.json add catalog to the imports of the root card\nJoin: src/basket/basket.go accept the catalog import")
+	k.keepReport(report)
 	if err := h.save(k); err != nil {
 		t.Fatal(err)
 	}

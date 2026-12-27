@@ -96,21 +96,10 @@ func Merge(ctx context.Context, git Git, top, branch, into, title, source string
 	} else if code != 1 {
 		return "", errors.New("Git could not check whether this work is already merged.")
 	}
-	out, says, code := git(ctx, top, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
-	parts := strings.Split(strings.TrimRight(out, "\x00\n"), "\x00")
-	switch {
-	case code == 1:
-		return "", &Conflict{Into: into, Files: parts[1:]}
-	case code == 129:
-		return "", errors.New("Nothing was merged, because the Git on this computer is too old; version 2.38 or newer is needed.")
-	case code != 0:
-		return "", refused(says)
+	made, err := Combine(ctx, git, top, into, branch, title, ours, theirs)
+	if err != nil {
+		return "", err
 	}
-	made, says, code := git(ctx, top, "commit-tree", parts[0], "-p", ours, "-p", theirs, "-m", Title(branch, title))
-	if code != 0 {
-		return "", refused(says)
-	}
-	made = strings.TrimSpace(made)
 	// Check the exact commit before either delivery path can advance the target.
 	if made, err = checked(ours, made); err != nil {
 		return "", err
@@ -171,6 +160,25 @@ func Merge(ctx context.Context, git Git, top, branch, into, title, source string
 		return "", Unverified
 	}
 	return into, nil
+}
+
+// Combine makes the proposed merge commit without moving either branch.
+func Combine(ctx context.Context, git Git, top, into, branch, title, ours, theirs string) (string, error) {
+	out, says, code := git(ctx, top, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
+	parts := strings.Split(strings.TrimRight(out, "\x00\n"), "\x00")
+	switch {
+	case code == 1:
+		return "", &Conflict{Into: into, Files: parts[1:]}
+	case code == 129:
+		return "", errors.New("Nothing was merged, because the Git on this computer is too old; version 2.38 or newer is needed.")
+	case code != 0:
+		return "", refused(says)
+	}
+	made, says, code := git(ctx, top, "commit-tree", parts[0], "-p", ours, "-p", theirs, "-m", Title(branch, title))
+	if code != 0 {
+		return "", refused(says)
+	}
+	return strings.TrimSpace(made), nil
 }
 
 func onBranch(ctx context.Context, git Git, folder, branch, tip string) bool {

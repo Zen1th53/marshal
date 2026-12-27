@@ -66,6 +66,9 @@ func (h *Head) waitTurn(ctx context.Context, j *job, o BuildOrder, engine string
 		j.mu.Lock()
 		fresh := j.waits != why
 		j.waits = why
+		if why == "" {
+			j.admitted = k.Started
+		}
 		j.mu.Unlock()
 		if fresh {
 			h.changed()
@@ -110,9 +113,10 @@ func (h *Head) reserve(k *kept, engine string, rules Rules) (string, error) {
 		h.taken[k.ID] = engine
 	}
 	h.mu.Unlock()
-	if why != "" || owner == "" {
+	if why != "" {
 		return why, nil
 	}
+	k.Started = time.Now()
 	k.Owner = owner
 	if err := h.save(*k); err != nil {
 		k.Owner = ""
@@ -343,6 +347,9 @@ func (h *Head) Jobs() []Job {
 		j.mu.Lock()
 		mode = cmp.Or(mode, j.terms.Mode)
 		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Mode: mode, With: j.with, Paused: j.paused, Asks: j.start != nil, Waits: j.waits}
+		if !j.admitted.IsZero() {
+			one.Started = j.admitted
+		}
 		if j.paused {
 			one.Waits = pausedWords
 		}

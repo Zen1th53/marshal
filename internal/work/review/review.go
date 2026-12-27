@@ -39,7 +39,10 @@ The task: ` + title + "\nWhat was to be done: " + do + "\nIt is done when: " + d
 
 var (
 	finding = regexp.MustCompile(`(?i)^[\s\-*]*Finding\W*:\W*(high|medium|low)\W*?\|([^|]*)\|(.*)$`)
-	nothing = regexp.MustCompile(`(?i)^\s*no findings\.?\s*$`)
+	// Accept one introductory progress sentence before the final verdict.
+	// A correction or another sentence still needs a human look.
+	progress = regexp.MustCompile(`(?i)^\s*i(?:['’]ll| will| am going to) (?:check|review|inspect|look at|verify|run) [^.!?\r\n]+\.\s*no findings\.?\s*$`)
+	nothing  = regexp.MustCompile(`(?i)^\s*no findings\.?\s*$`)
 )
 
 // Read finds the findings in the reviewer's answer. An answer in another shape
@@ -51,7 +54,7 @@ func Read(answer string) []Finding {
 			found = append(found, f)
 		}
 	}
-	if len(found) == 0 && !nothing.MatchString(answer) {
+	if len(found) == 0 && !nothing.MatchString(answer) && !progress.MatchString(answer) {
 		found = append(found, Finding{Wrong: strings.TrimSpace(answer)})
 	}
 	return found
