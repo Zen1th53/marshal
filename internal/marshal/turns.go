@@ -182,6 +182,7 @@ func (r *root) queue(m conversation.Message) error {
 		return err
 	}
 	defer r.gate.leave()
+	r.makes(m.About)
 	r.heard.mu.Lock()
 	defer r.heard.mu.Unlock()
 	id, err := r.conversation.Queue(m)
@@ -236,11 +237,12 @@ func (r *root) workNow() string {
 	tasks, err := r.work.Tasks()
 	runs, bad := r.work.SavedRuns()
 	if err != nil || bad != nil || len(tasks) == 0 && len(runs) == 0 {
-		return tree
+		return r.makes(tree)
 	}
 	text, _ := r.work.Digest()
+	text = r.withoutForgotten(text)
 	if tree != "" && text != "" {
 		tree += "\n\n"
 	}
-	return tree + text
+	return r.makes(tree + text)
 }

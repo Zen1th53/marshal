@@ -44,6 +44,7 @@ type root struct {
 	crashes  crashWatch
 	merges   deliveries
 	places   newPlaces
+	forgot   forgetting
 	asked    asking // the question to all engines that is under way
 	begun    begunInTerminal
 	held     heldUp
@@ -75,6 +76,7 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 		}
 	}
 	r.before.records = r.opened
+	r.readForgetting()
 	r.remove = h.install.Uninstall
 	h.engines.Connect(engines.Needs{
 		AdapterFolder: filepath.Join(r.place, "adapters"),
@@ -148,6 +150,7 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 		return out
 	}
 	r.leadChosen(m.Conversation, leadOf(m))
+	r.makes(m.About)
 	if m.Conversation == "" { // it takes the engine that waits
 		r.next.forget()
 		r.firsts.Add(1)

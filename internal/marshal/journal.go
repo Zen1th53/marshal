@@ -417,10 +417,6 @@ func (r *root) decideMemory(id, choice string, do func() error) error {
 	return err
 }
 
-func (r *root) forgetMemory(id, why string, seen time.Time) error {
-	return r.noteMemory(id, "forgotten", func() error { return r.memory.Forget(id, why, seen) })
-}
-
 // noteMemory does something with a memory. Its title is looked up before, because it can
 // be gone afterwards.
 func (r *root) noteMemory(id, how string, do func() error) error {

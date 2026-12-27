@@ -78,13 +78,11 @@ func (r *root) needsOfWork(state string) work.Needs {
 				}
 				return work.Mode{ID: now.Now, Name: now.Now}
 			},
-			Key: func(s work.Session) string { return r.engines.EngineID(s.(worker).session) },
+			Key: func(s work.Session) string {
+				return keyOfWorker(r.engines.EngineID(s.(worker).session), s.(worker).revision)
+			},
 			Send: func(ctx context.Context, s work.Session, m work.Message) <-chan work.Event {
-				w := s.(worker)
-				return relay(r.engines.Send(ctx, w.session, engines.Message{
-					Text: m.Text, Steps: true,
-					Files: convert(m.Files, func(f work.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} }),
-				}), r.measured(w, toWorkEvent))
+				return r.sendWorker(ctx, s.(worker), m)
 			},
 			Answer: func(s work.Session, question, choice string) error {
 				return r.answer(s.(worker).session, question, choice)
@@ -107,6 +105,11 @@ func (r *root) needsOfWork(state string) work.Needs {
 
 // openWorker opens a session of the work branch with these tools.
 func (r *root) openWorker(ctx context.Context, o work.Opening, tools []engines.ToolServer) (work.Session, error) {
+	resume, may := r.sessionOfWorker(o.Resume)
+	if !may {
+		return nil, &work.Failure{Text: "The worker's session is from before you forgot a memory, so it does not go on.", Gone: true}
+	}
+	revision := r.replayRevision()
 	var s engines.Session
 	mode, failure := o.Mode.ID, (*engines.Failure)(nil)
 	if mode == "" {
@@ -116,13 +119,13 @@ func (r *root) openWorker(ctx context.Context, o work.Opening, tools []engines.T
 	if failure == nil {
 		s, failure = r.openSession(ctx, engines.Order{
 			Engine: o.Engine.Engine, Account: account, Folder: o.Folder, Model: o.Engine.Model, Effort: o.Engine.Effort,
-			Tools: tools, Env: o.Env, Mode: mode, Resume: o.Resume,
+			Tools: tools, Env: o.Env, Mode: mode, Resume: resume,
 		}, false, o.Say)
 	}
 	if failure != nil {
 		return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button), Limit: toWorkLimit(failure.Limit), Gone: failure.Gone, AccountGone: failure.AccountGone}
 	}
-	return worker{s, o.Engine.Engine, account}, nil
+	return worker{s, o.Engine.Engine, account, revision}, nil
 }
 
 // placed gives a task back its place in the project's tree. The windows do not carry it: it
@@ -150,6 +153,8 @@ type worker struct {
 	session engines.Session
 	engine  string
 	account string // the one it was opened with, or empty for the usual one
+	// revision is what engines could be told when it was opened, see replayRevision.
+	revision string
 }
 
 // conversationForWork is how a conversation goes on now, from its open session. It asks

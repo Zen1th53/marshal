@@ -79,7 +79,7 @@ func (t teed) Output() io.ReadCloser {
 
 // A note that the user dropped, and one that they forgot, reach no engine again: not with the
 // kept list and the conversations before, not the second model, a worker, the planner, the
-// reviewer or the study, and not through the tools. An ordinary conversation is told as before.
+// reviewer or the study, and not through the tools. A conversation held since then is told as before.
 func TestForgottenNotesReachNoEngine(t *testing.T) {
 	plain, err := os.ReadFile("trees.play")
 	if err != nil {
@@ -134,10 +134,13 @@ func TestForgottenNotesReachNoEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w.p.do("memory", "propose", map[string]any{"title": "Refund rule", "body": "Refunds of the depot and the harbour go out on Fridays.", "kind": "decision"})
+	w.p.do("memory", "propose", map[string]any{"title": "Refund rule", "body": "Refunds go out on Fridays.", "kind": "decision"})
 	one := w.p.until("the third note", func(f frame) bool { return len(f.Places.Memory.Waiting) == 1 }).Places.Memory.Waiting[0]
 	w.p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})
 
+	fresh()
+	w.say("What colour is the sky?") // what was said before the note was forgotten is not told on
+	w.p.until("the reply", ended(1))
 	restart()
 	tools.mu.Lock()
 	tools.all.Reset()
@@ -194,17 +197,20 @@ func (p *page) forgets(r *root, title, body string) {
 }
 
 // Neither of two models hears of a forgotten note in a new conversation, not even by the
-// conversation in which the user spoke of it. Both hear of another conversation.
+// conversation in which the user spoke of it. Both hear of a conversation held since then.
 func TestForgottenNoteReachesNeitherModel(t *testing.T) {
 	r, d := beginDuo(t, t.TempDir(), t.TempDir())
 	defer r.close()
 	p, f := startPage(t, r)
-	for _, text := range []string{"PELICAN9 opens the gate", "Violet plums"} {
+	talk := func(text string) {
 		p.say(f, text)
 		p.conversation(p.until("the reply", ended(1)), "new", "")
 		f = p.until("a new conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 })
 	}
+	talk("PELICAN9 opens the gate")
 	p.forgets(r, "Gate", "PELICAN9 opens the gate")
+	f = p.last
+	talk("Violet plums")
 	f = p.addSecond(p.last)
 	p.say(f, "Look at it")
 	p.both("both replies", 1)
