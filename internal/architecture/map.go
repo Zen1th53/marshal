@@ -207,13 +207,17 @@ func (p *Project) CreateWith(ctx context.Context, wish string, who Worker) <-cha
 // after a second press. work returns the facts and what the user has to know at the
 // end, mostly "".
 func (p *Project) stream(ctx context.Context, work func(tell func(Event)) (Finished, string, error)) <-chan Event {
+	return p.streamOr(ctx, Event{Kind: KindFailed, Text: "a map of this project is being drawn already, or a part of it is being read"}, work)
+}
+
+func (p *Project) streamOr(ctx context.Context, busy Event, work func(tell func(Event)) (Finished, string, error)) <-chan Event {
 	out := make(chan Event, 16)
 	go func() {
 		defer close(out)
 		p.mu.Lock()
 		if p.busy {
 			p.mu.Unlock()
-			end(out, Event{Kind: KindFailed, Text: "a map of this project is being drawn already, or a part of it is being read"})
+			end(out, busy)
 			return
 		}
 		p.busy = true
@@ -301,7 +305,7 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 		why = "Drawn from the code"
 	}
 	draft := inward(drawn)
-	draft.Limit = mapLimit(list, problems)
+	draft.Limit = strings.TrimSpace(strings.Join(drawn.Omissions, " ") + " " + mapLimit(list, problems))
 	if draft.Limit != "" {
 		why += ". " + draft.Limit
 	}

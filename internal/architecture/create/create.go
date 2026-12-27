@@ -13,11 +13,12 @@ import (
 
 // Map is a whole map.
 type Map struct {
-	Imports map[string]string
-	Title   string
-	Parts   []Part
-	Lines   []Line
-	Areas   []Area
+	Omissions []string
+	Imports   map[string]string
+	Title     string
+	Parts     []Part
+	Lines     []Line
+	Areas     []Area
 }
 
 // Part names its own files one by one.
@@ -64,7 +65,7 @@ type Needs struct {
 const rounds = 3
 
 // Draft asks an engine to divide the project into parts, and makes the exact map
-// from its answer: every file and every line comes from the code.
+// from its answer, keeping stated connections distinct from imports.
 func Draft(ctx context.Context, o Order, n Needs) (Map, error) {
 	question := write(o)
 	text := question
@@ -109,6 +110,11 @@ func Draft(ctx context.Context, o Order, n Needs) (Map, error) {
 	}
 }
 
+type connection struct {
+	From, To, Label string
+	inferred        bool
+}
+
 type answered struct {
 	Title string `json:"title"`
 	Parts []struct {
@@ -118,11 +124,8 @@ type answered struct {
 		Parent string   `json:"parent"`
 		Files  []string `json:"files"`
 	} `json:"parts"`
-	Lines []struct {
-		From  string `json:"from"`
-		To    string `json:"to"`
-		Label string `json:"label"`
-	} `json:"lines"`
+	Lines []connection `json:"lines"`
+	Links []connection `json:"links"`
 	Areas []struct {
 		ID    string   `json:"id"`
 		Name  string   `json:"name"`
@@ -144,6 +147,13 @@ func build(o Order, text string, check func(Map) []string) (Map, []string) {
 	if err := json.Unmarshal([]byte(text[begin:end+1]), &a); err != nil && !errors.As(err, &mismatch) {
 		return Map{}, []string{"the drawing could not be read"}
 	}
+	// Unrequested lines in older drawings include guesses about imports.
+	if o.Wish == "" {
+		for i := range a.Lines {
+			a.Lines[i].inferred = true
+		}
+	}
+	a.Lines = append(a.Lines, a.Links...)
 	m := Map{Title: a.Title}
 	at := map[string]int{}
 	claims := map[string]string{} // a file, or a folder with a closing slash, to a part
@@ -372,26 +382,63 @@ func (m *Map) connect(uses []Use, a answered, full map[string]bool) {
 	for i, l := range m.Lines {
 		atLine[l.ID] = i
 	}
+	names := map[string]string{}
+	for _, part := range m.Parts {
+		names[part.ID] = part.Name
+	}
+	families := runtimes(m.Parts)
 	for _, said := range a.Lines {
-		from := full[said.From]
-		to := full[said.To]
-		if !from || !to || said.From == said.To {
+		id := said.From + ">" + said.To
+		_, exists := atLine[id]
+		label := strings.TrimSpace(said.Label)
+		if strings.ContainsAny(label, "{}\r\n") || strings.HasPrefix(label, "[") && json.Valid([]byte(label)) {
+			label = ""
+		}
+		reason := ""
+		switch {
+		case !full[said.From] || !full[said.To]:
+			reason = "a part is missing from the map"
+		case said.From == said.To:
+			reason = "both ends are in the same part"
+		case !exists && strings.EqualFold(label, "imports"):
+			reason = "I found no import"
+		case !exists && said.inferred && !crossRuntime(families[said.From], families[said.To]):
+			// Older drawings use lines for inferred imports as well as runtime calls.
+			reason = "I could not verify the suggested import"
+		}
+		if reason != "" {
+			name := func(id string) string {
+				if names[id] != "" {
+					return names[id]
+				}
+				return "an unknown part"
+			}
+			description := name(said.From) + " to " + name(said.To)
+			if label != "" {
+				description += " (" + label + ")"
+			}
+			m.Omissions = append(m.Omissions, "I left out "+description+" because "+reason+".")
 			continue
 		}
-		id := said.From + ">" + said.To
 		if i, ok := atLine[id]; ok {
-			if strings.TrimSpace(said.Label) != "" {
-				if !m.Lines[i].Stated && m.Imports[id] == "" {
-					m.Imports[id] = m.Lines[i].Label
-				}
-				m.Lines[i].Label = said.Label
+			line := &m.Lines[i]
+			if label == "" || label == line.Label {
+				continue
+			}
+			if !line.Stated && m.Imports[id] == "" {
+				m.Imports[id] = line.Label
+				line.Label = label
+			} else if !slices.Contains(strings.Split(line.Label, ", "), label) {
+				line.Label += ", " + label
 			}
 		} else {
+			if label == "" {
+				label = "Stated connection"
+			}
 			atLine[id] = len(m.Lines)
-			m.Lines = append(m.Lines, Line{ID: id, From: said.From, To: said.To, Label: said.Label, Stated: true})
+			m.Lines = append(m.Lines, Line{ID: id, From: said.From, To: said.To, Label: label, Stated: true})
 		}
 	}
-	filterStatements(m)
 }
 
 // Lines draws uses between distinct file owners, even when one contains the other.
@@ -432,11 +479,9 @@ func Lines(parts []Part, uses []Use) []Line {
 	return out
 }
 
-// A stated connection can describe communication between runtimes, such as
-// a browser calling a server. Within a runtime, require evidence in the code.
-func filterStatements(m *Map) {
+func runtimes(parts []Part) map[string]map[string]bool {
 	families := map[string]map[string]bool{}
-	for _, part := range m.Parts {
+	for _, part := range parts {
 		set := map[string]bool{}
 		for _, file := range part.Files {
 			switch path.Ext(file) {
@@ -450,15 +495,14 @@ func filterStatements(m *Map) {
 		}
 		families[part.ID] = set
 	}
-	m.Lines = slices.DeleteFunc(m.Lines, func(l Line) bool {
-		if !l.Stated {
+	return families
+}
+
+func crossRuntime(from, to map[string]bool) bool {
+	for family := range from {
+		if to[family] {
 			return false
 		}
-		for family := range families[l.From] {
-			if families[l.To][family] {
-				return true
-			}
-		}
-		return strings.TrimSpace(l.Label) == "" || len(families[l.From]) == 0 || len(families[l.To]) == 0
-	})
+	}
+	return len(from) > 0 && len(to) > 0
 }

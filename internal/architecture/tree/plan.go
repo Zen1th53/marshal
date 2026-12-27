@@ -31,15 +31,15 @@ Rules:
 - "name" of a branch is a folder name: small letters, digits and _, beginning with a letter.
 - "does" is one plain line in the language of the request.
 - "language" is go, python, javascript, typescript, vue, svelte, or the name of another one that the request asks for.
-- "imports" lists the packages of others that a branch needs.
+- "imports" lists only external packages. Never list another branch.
 `
 
 // rounds is how often the engine may give its answer.
 const rounds = 2
 
 // Draft asks an engine for the first tree. before is the plan that the user wants
-// changed, or nil.
-func Draft(ctx context.Context, request string, before *Plan, answer func(context.Context, string) (string, error)) (Plan, error) {
+// changed, or nil. An explicit "no project" returns an empty plan.
+func Draft(ctx context.Context, request string, before *Plan, check func(map[string]string) string, answer func(context.Context, string) (string, error)) (Plan, error) {
 	question := ask
 	if before != nil {
 		data, err := json.Marshal(before)
@@ -55,7 +55,13 @@ func Draft(ctx context.Context, request string, before *Plan, answer func(contex
 		if err != nil {
 			return Plan{}, err
 		}
+		if strings.EqualFold(strings.TrimSpace(said), "no project") {
+			return Plan{}, nil
+		}
 		p, wrong := read(said)
+		if wrong == "" {
+			wrong = check(initial(p))
+		}
 		if wrong == "" {
 			return p, nil
 		}
