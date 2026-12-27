@@ -39,3 +39,17 @@ func TestCorrectionAfterCleanLine(t *testing.T) {
 		t.Fatal("Only the complete verdict can clear the review")
 	}
 }
+
+func TestVerdictAfterProgress(t *testing.T) {
+	const progress = "I’ll check the catalog against the project conventions and run the tests without editing any files."
+	for _, separator := range []string{"\n", " "} {
+		if got := Read(progress + separator + "No findings."); len(got) != 0 {
+			t.Error(got)
+		}
+	}
+	for _, text := range []string{"Finding: low | main.go:1 | missing import\nNo findings.", "Tests failed.\nNo findings."} {
+		if len(Read(text)) == 0 {
+			t.Error("lost warning", text)
+		}
+	}
+}

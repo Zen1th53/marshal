@@ -512,3 +512,34 @@ func TestConnectionReachesOnlyAcceptedBranch(t *testing.T) {
 		t.Fatal("incorrect connection")
 	}
 }
+
+func TestSuccessiveRootConnections(t *testing.T) {
+	b := newBench(t)
+	var runs []Run
+	for _, name := range []string{"basket", "orders"} {
+		b.says(func(folder string, _ EngineChoice) []Event {
+			put(t, folder, name+".txt", name)
+			return []Event{{Kind: TextPiece, Text: "Join: a.txt register " + name}, {Kind: Finished}}
+		})
+		runs = append(runs, b.build(name))
+	}
+	for _, r := range runs {
+		b.says(func(folder string, _ EngineChoice) []Event {
+			data, err := os.ReadFile(filepath.Join(folder, "a.txt"))
+			if err != nil {
+				t.Error(err)
+			}
+			put(t, folder, "a.txt", strings.TrimSpace(string(data))+" "+r.Task.Title+"\n")
+			return []Event{{Kind: Finished}}
+		})
+		if last := b.read(b.JoinTreeAt(t.Context(), r.ID, r.Decision)); last.Kind != Finished {
+			t.Fatal(last)
+		}
+		if _, _, err := b.Decide(t.Context(), r.ID, b.run(r.ID).Decision, true, "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := b.git("show", "HEAD:a.txt"); got != "one basket orders" {
+		t.Fatal(got)
+	}
+}

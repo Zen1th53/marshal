@@ -224,10 +224,10 @@ func inOwnSession(own, ordered EngineChoice) EngineChoice {
 }
 
 const (
-	asksWords  = "waits for your Yes or No."
-	noWords    = "was not started, because you said No."
-	saidNo     = "You said No, so this worker was not started."
-	waitsForIt = "It starts when you say Yes."
+	asksWords  = "waits for Start or Not now."
+	noWords    = "was not started, because you chose Not now."
+	saidNo     = "You chose Not now, so this worker was not started."
+	waitsForIt = "Choose Start to approve this worker."
 	sayYes     = "yes"
 )
 
@@ -239,7 +239,7 @@ func (h *Head) askFirst(ctx context.Context, j *job, o BuildOrder, again bool, n
 		card.Reviewer = o.Then.Terms.who
 	}
 	q := Question{ID: "start-" + j.id, Text: terms.Card(card), At: time.Now(),
-		Choices: []Choice{{ID: sayYes, Label: "Yes, start it"}, {ID: "no", Label: "No", No: true}}}
+		Choices: []Choice{{ID: sayYes, Label: "Start"}, {ID: "no", Label: "Not now", No: true}}}
 	click := make(chan startAnswer, 1)
 	j.mu.Lock()
 	j.start, j.waits, j.asked = click, waitsForIt, []Question{q}
@@ -253,7 +253,7 @@ func (h *Head) askFirst(ctx context.Context, j *job, o BuildOrder, again bool, n
 	}
 	j.mu.Lock()
 	said := answer.choice
-	j.start, j.waits, j.agreed = nil, "", said == sayYes
+	j.start, j.waits, j.agreed = nil, "Waiting to start.", said == sayYes
 	if j.agreed && answer.engine.Engine != "" {
 		if answer.engine.Engine != j.with.Engine {
 			j.account = ""
@@ -268,8 +268,6 @@ func (h *Head) askFirst(ctx context.Context, j *job, o BuildOrder, again bool, n
 	if said != sayYes {
 		return false, said != ""
 	}
-	h.note(j.id, j.about, "started")
-	h.tell(j.about, "started")
 	return true, false
 }
 
@@ -305,12 +303,4 @@ func (j *job) clicked(question string, answer startAnswer) (mine bool) {
 	j.start <- answer // it has room for the one
 	j.start, j.asked = nil, nil
 	return true
-}
-
-// notAgreed reports whether it needs a Yes that the user has not given yet, also before
-// the question is there.
-func (j *job) notAgreed() bool {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.terms.ask && !j.agreed
 }

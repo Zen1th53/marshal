@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/deliver"
-	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/language"
 	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/review"
@@ -94,7 +93,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
-		tip, err := deliver.Tip(context.WithoutCancel(ctx), git.Run, k.Top, k.Branch)
+		tip, err := deliver.Tip(context.WithoutCancel(ctx), deliver.Git(h.workers.Git), k.Top, k.Branch)
 		var r *Review
 		var last Event
 		if err != nil {
@@ -102,6 +101,9 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 		} else {
 			reviewTip := tip
 			if k.Joined != "" && tip == k.Commit {
+				if k.JoinBase != "" {
+					k.Base = k.JoinBase
+				}
 				reviewTip = k.Joined
 			}
 			r, last = h.review(ctx, j, k, o.Engine, reviewTip)
@@ -115,6 +117,7 @@ func (h *Head) reviewRun(ctx context.Context, o ReviewOrder, chat bool, tries in
 			switch {
 			case r != nil:
 				k.Review, k.ReviewTip, k.ReviewJoin = r, tip, reviewJoin
+				k.checkReview()
 			case last.Stopped:
 				k.ReviewWhy = cmp.Or(j.why(), "The review was stopped.")
 				k.ReviewAgain = j.why() != "" && tries == 0 // only the end of Marshal gives a review a why
@@ -139,6 +142,14 @@ func (h *Head) review(ctx context.Context, j *job, k kept, choice EngineChoice, 
 		spoken = h.languageOf(k.Task)
 	}
 	task := k.Task
+	if tip == k.Joined && tip != "" {
+		files, err := deliver.Names(ctx, deliver.Git(h.workers.Git), k.Top, tip+"^", tip)
+		if err != nil {
+			return nil, Event{Kind: Failed, Text: err.Error()}
+		}
+		task.Do += "\nMarshal made an authorized connection in the final commit. It changed " + strings.Join(files, ", ") +
+			". Marshal made these edits to integrate the branch. Do not flag their location as a worker boundary violation. Check their behavior and imports, and enforce the worker boundary on earlier edits."
+	}
 	if len(k.Dropped) > 0 {
 		task.Do += "\n(Beside the task: this work also takes out or rewrites these lines, which are in the user's branch. Say whether something of the user's is lost by that.\n- " + strings.Join(droppedLines(k.Dropped), "\n- ") + ")"
 	}
@@ -154,7 +165,7 @@ func (h *Head) look(ctx context.Context, j *job, top, sub, from, to string, t Ta
 	if err != nil {
 		return fail(err)
 	}
-	paths, err := deliver.Names(whole, git.Run, top, from, to)
+	paths, err := deliver.Names(whole, deliver.Git(h.workers.Git), top, from, to)
 	if err != nil {
 		return fail(err)
 	}
@@ -162,7 +173,7 @@ func (h *Head) look(ctx context.Context, j *job, top, sub, from, to string, t Ta
 		return nil, Event{Kind: Failed, Text: "Nothing was changed here, so there is nothing to review."}
 	}
 	// A patch that is too long to read is left to the reviewer, who can ask git.
-	patch, err := deliver.Patch(whole, git.Run, top, from, to)
+	patch, err := deliver.Patch(whole, deliver.Git(h.workers.Git), top, from, to)
 	if err != nil {
 		patch = strings.Repeat(" ", review.TooLong+1)
 	}

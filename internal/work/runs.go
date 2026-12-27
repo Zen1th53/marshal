@@ -28,6 +28,7 @@ const runKind = "work-run"
 
 // kept is what the store has of a run.
 type kept struct {
+	JoinBase        string // destination used for the detached connection
 	JoinJob, Joined string // choice generation and detached commit
 	ConnectBranch   *bool  // nil while a connection is undecided
 	Scope           TreeHead

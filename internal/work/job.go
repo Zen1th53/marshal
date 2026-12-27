@@ -40,14 +40,15 @@ type job struct {
 	grown   chan struct{} // closed and replaced when events or ended change
 	session Session       // nil when none is open
 
-	waits   string             // why it has not started yet
-	asked   []Question         // what the engine waits for
-	agreed  bool               // the user has said Yes to its start
-	start   chan<- startAnswer // takes the answer whether it may start; nil when nobody is asked that
-	heard   time.Time          // the last sign of life
-	silent  bool
-	helpers []Activity // those that the engine gave work to
-	printed int        // how much Output and Change its events have, in bytes
+	admitted time.Time          // when a worker took a place
+	waits    string             // why it has not started yet
+	asked    []Question         // what the engine waits for
+	agreed   bool               // the user has said Yes to its start
+	start    chan<- startAnswer // takes the answer whether it may start; nil when nobody is asked that
+	heard    time.Time          // the last sign of life
+	silent   bool
+	helpers  []Activity // those that the engine gave work to
+	printed  int        // how much Output and Change its events have, in bytes
 
 	mode   Mode           // the permission mode that its session was in last
 	over   string         // why Marshal itself ended it
@@ -95,6 +96,7 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 	j.poke, j.hurry = make(chan struct{}, 1), make(chan struct{}, 1)
 	if a.what == "build" {
 		j.run = j.id
+		j.waits = "Waiting to start."
 	}
 	h.jobs[j.id] = j
 	h.wait.Add(1)
@@ -105,8 +107,10 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 		if a.terms.ask {
 			first = asksWords
 		}
-		h.note(j.id, j.about, first)
-		h.tell(j.about, first)
+		if a.what != "build" || a.terms.ask {
+			h.note(j.id, j.about, first)
+			h.tell(j.about, first)
+		}
 		last := do(inner, j)
 		if last.Stopped {
 			last.Text = cmp.Or(last.Text, j.why())

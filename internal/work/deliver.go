@@ -22,6 +22,9 @@ func (h *Head) Diff(ctx context.Context, run string) (Diff, error) {
 		return Diff{}, err
 	}
 	if k.Joined != "" && tip == k.Commit {
+		if k.JoinBase != "" {
+			k.Base = k.JoinBase
+		}
 		tip = k.Joined
 	}
 	files, err := deliver.Diff(ctx, git.Run, k.Top, k.Base, tip)

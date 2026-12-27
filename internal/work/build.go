@@ -166,6 +166,8 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return h.neverBegan(k, j)
 	}
 	defer h.leave(j.id)
+	h.note(j.id, j.about, "started")
+	h.tell(j.about, "started")
 
 	// The user's branch can have moved on during the wait.
 	mine, err := h.tipOf(whole, k.Top, k.Into)
@@ -385,6 +387,9 @@ func shortened(report string) string {
 // endRun saves how a run ended and returns the last event of its stream.
 func (h *Head) endRun(k kept, last Event) Event {
 	k.Ended = time.Now()
+	if k.Branch == "" && k.Owner == "" {
+		k.Started = k.Ended
+	}
 	switch {
 	case last.Kind == Failed:
 		k.AccountGone = last.AccountGone
