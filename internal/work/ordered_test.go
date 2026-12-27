@@ -246,7 +246,14 @@ func TestOrdersFollowTheConversation(t *testing.T) {
 	}
 	runs, _ := w.Runs()
 	first := w.ends(runs[0].ID)
+	if first.Conversation != "two" {
+		t.Fatal("missing ordering conversation")
+	}
 	w.bench.last(w.Rework(context.Background(), ReworkOrder{Run: first.ID, Note: "More", Engine: first.Ordered}))
+	again, err := w.SavedRuns()
+	if err != nil || len(again) != 2 || again[0].Conversation != "two" || again[1].Conversation != "two" {
+		t.Fatal("rework lost the ordering conversation", err)
+	}
 	if o := w.opens()[1]; o.Engine != usual || o.Mode != byItself {
 		t.Errorf("%+v", o)
 	}

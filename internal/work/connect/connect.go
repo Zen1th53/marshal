@@ -4,12 +4,27 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"path"
 	"strings"
 )
 
 type Git func(context.Context, string, ...string) (string, string, int)
 
-var refused = errors.New("The connection must change only the existing files named in the request.")
+// Rule applies to both the worker's requests and the edits made for them.
+const Rule = "A connection may change only files named in the request. It may add or update node.json in the worker's folder or an ancestor folder within the project. Otherwise it may only edit existing files outside the worker's folder."
+
+var refused = errors.New("Marshal could not verify the connection. " + Rule)
+
+func permits(folder, file, status string) bool {
+	if !fs.ValidPath(file) || file == "." || file == folder {
+		return false
+	}
+	dir := path.Dir(file)
+	if path.Base(file) == "node.json" && (dir == "." || dir == folder || strings.HasPrefix(folder, dir+"/")) {
+		return status == "M" || status == "A"
+	}
+	return status == "M" && folder != "." && !strings.HasPrefix(file, folder+"/")
+}
 
 // Check both the detached result and its application to the current destination.
 // A rename during the merge must not extend the approved set of paths.
@@ -28,20 +43,19 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 	}
 	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	for len(fields) > 0 {
-		if len(fields) < 2 || fields[0] != "M" {
+		if len(fields) < 2 {
 			return refused
 		}
 		file, ok := strings.CutPrefix(fields[1], sub)
-		if !ok || !fs.ValidPath(file) || folder == "." || file == folder || strings.HasPrefix(file, folder+"/") {
-			return refused
-		}
-		if !allowed[file] {
+		if !ok || !allowed[file] || !permits(folder, file, fields[0]) {
 			return refused
 		}
 		fields = fields[2:]
 	}
 	return nil
 }
+
+const CommitTitle = "Connect the branch"
 
 // Save makes an immutable child of the worker commit without moving a branch.
 func Save(ctx context.Context, git Git, path, worker string) (string, error) {
@@ -66,7 +80,7 @@ func Apply(ctx context.Context, git Git, top, combined, prepared string) (string
 }
 
 func commit(ctx context.Context, git Git, dir, tree, parent string) (string, error) {
-	out, _, code := git(ctx, dir, "commit-tree", strings.TrimSpace(tree), "-p", parent, "-m", "Connect the branch")
+	out, _, code := git(ctx, dir, "commit-tree", strings.TrimSpace(tree), "-p", parent, "-m", CommitTitle)
 	if code != 0 || strings.TrimSpace(out) == "" {
 		return "", errors.New("Git could not commit the connection.")
 	}

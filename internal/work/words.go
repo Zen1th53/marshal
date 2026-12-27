@@ -17,9 +17,6 @@ type Needs struct {
 	// and confines all writes, including shell commands, to TreeHead.Folder.
 	// Refuse the session if these conditions cannot be met.
 	OpenWorker func(context.Context, Opening, TreeHead) (Session, error)
-	// JoinTree is the legacy callback for a combined snapshot. Leave it nil.
-	// Delivery requires the detached result prepared by Head.JoinTreeAt.
-	JoinTree func(context.Context, TreeChange, []string) (string, error)
 	// CheckTree checks the entire diff against the folder and tree rules.
 	// At delivery also verify the reference against the current target.
 	// Return a sentence for an unclear result and an error for a refusal.
@@ -497,6 +494,8 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
+	Conversation string // ordering conversation for merge notices, empty for work started outside chat
+
 	Decision    string      `json:"-"` // opaque version returned by Runs and SavedRuns for Decide
 	Unclear     string      // what the tree check could not establish
 	CanUndoJoin bool        `json:"-"` // the window can offer to choose again

@@ -32,8 +32,9 @@ type Terms struct {
 	Exact bool // the engine, model and effort are settled: what is empty stays so
 	Mode  Mode // the permission mode to begin in; empty: that of the settings
 
-	who string // who does it, for the screen
-	ask bool   // the user is asked before it starts
+	conversation string
+	who          string // who does it, for the screen
+	ask          bool   // the user is asked before it starts
 }
 
 // in is these terms with the mode that an order names, when it names one.
@@ -50,7 +51,7 @@ type conversationKey struct{}
 // comes from. With exact the order itself is complete.
 func (h *Head) termsOf(ctx context.Context, role Role, ordered EngineChoice, exact bool) (EngineChoice, Terms, error) {
 	id, _ := ctx.Value(conversationKey{}).(string)
-	var t Terms
+	t := Terms{conversation: id}
 	now, known := h.needs.Conversation(id)
 	known = known && now.Engine.Engine != ""
 	var err error

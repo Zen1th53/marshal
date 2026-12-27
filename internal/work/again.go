@@ -56,6 +56,7 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 		o.Terms.Exact, o.Terms.Mode = k.Terms.Exact, cmp.Or(k.Mode, k.Terms.Mode) // it stays as it was
 	}
 	o.Terms = o.Terms.in(o.Mode)
+	o.Terms.conversation = cmp.Or(k.Conversation, o.Terms.conversation)
 	if k.Branch == "" && k.From != "" {
 		// It was to go on with earlier work and never began, so that is still to do.
 		o.Mode = o.Terms.Mode // not that of the run before
@@ -73,6 +74,9 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 	note := strings.TrimSpace(o.Note)
 	merged := k.State == RunAccepted
 	told := rework.Told{Merged: merged, CutOff: !merged && (k.State == RunStopped || k.State == RunFailed), Report: k.Report, Note: note}
+	if k.State == RunFailed && len(k.Join) > 0 {
+		told.Refusal = k.Why
+	}
 	if o.Findings {
 		told.Findings = found(k.Run)
 		if len(told.Findings) == 0 && note == "" {

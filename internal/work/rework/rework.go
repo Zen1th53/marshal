@@ -14,6 +14,7 @@ type Git func(ctx context.Context, dir string, args ...string) (out, says string
 
 // Told is what the next worker learns of the work it goes on with.
 type Told struct {
+	Refusal  string
 	Merged   bool     // the work is in the project already
 	CutOff   bool     // the worker before it did not come to its end
 	Report   string   // what that worker wrote at its end
@@ -35,7 +36,7 @@ func Brief(t Told) string {
 	switch {
 	case t.Merged:
 		say("Somebody worked on this task before you. That work is already part of the project. Look at what is there first, then do what is still wanted.")
-	case t.CutOff:
+	case t.CutOff && t.Refusal == "":
 		say("Somebody worked on this task before you and was cut off. What was done until then is in this folder and in the last commits of this branch. Look at it first, keep what is good, and bring the task to its end.")
 	default:
 		say("Somebody worked on this task before you. That work is in this folder and in the last commits of this branch. Look at it first and go on from it; do not start again from nothing.")
@@ -56,7 +57,7 @@ func Again(t Told) string {
 	var b strings.Builder
 	say := func(format string, args ...any) { fmt.Fprintf(&b, "\n\n"+format, args...) }
 	b.WriteString("Your session is open again, in the same folder. It is on a new Git branch now, which has everything you made until now; stay on it. What you left in no commit was committed for you.")
-	if t.CutOff {
+	if t.CutOff && t.Refusal == "" {
 		say("You were cut off before. Look at how the folder stands.")
 	}
 	still(t, say)
@@ -68,6 +69,9 @@ func Again(t Told) string {
 
 // still says what is wanted now.
 func still(t Told, say func(format string, args ...any)) {
+	if t.Refusal != "" {
+		say("The previous work failed. Fix the problem in your branch. Replace any earlier connection requests with new Join: lines only for edits still needed. The reason was:\n%s", t.Refusal)
+	}
 	if t.Note != "" {
 		say("What the user wants now; this counts more than everything above:\n%s", t.Note)
 	}
