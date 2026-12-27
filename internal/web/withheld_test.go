@@ -135,3 +135,55 @@ func TestForgottenEarlierMessagesAreMarked(t *testing.T) {
 	b.says(marked, "40,40")
 	b.calm()
 }
+
+// A message whose reply ran while something was forgotten gets the mark with the end of the
+// reply: until then nobody says that it is withheld.
+func TestForgottenDuringAReplyIsMarkedAtItsEnd(t *testing.T) {
+	g := &forgetful{changes: make(chan struct{})}
+	needs := g.needs()
+	open := needs.Conversation.Open
+	var ended kept[bool]
+	needs.Conversation.Open = func(id string) ([]web.Turn, error) {
+		turns, err := open(id)
+		last := web.Turn{ID: "3", Text: "wait", Engine: "claude", State: web.TurnRunning}
+		if ended.get() {
+			last.State, last.Withheld = web.TurnStopped, g.forgot.get()
+		}
+		return append(turns, last), err
+	}
+	send := needs.Conversation.Send
+	needs.Conversation.Send = func(ctx context.Context, m web.Message) <-chan web.Event {
+		out := make(chan web.Event)
+		go func() {
+			defer close(out)
+			for e := range send(ctx, m) {
+				if e.Kind == web.Finished {
+					ended.set(true)
+				}
+				out <- e
+			}
+		}()
+		return out
+	}
+	first := true
+	inner := needs.Conversation.Open
+	needs.Conversation.Open = func(id string) ([]web.Turn, error) {
+		turns, err := inner(id)
+		if first { // before the message was sent
+			first, turns = false, turns[:2]
+		}
+		return turns, err
+	}
+	_, p := openWith(t, needs)
+	p.shows("places.memory.ready", true)
+	p.tell(fields{"action": "resume", "target": "kept-1"})
+	p.tell(fields{"action": "send", "text": "wait"})
+	p.shows("console.run", "working")
+	p.says(p.do("memory", "delete", fields{"id": "m1"}), "done")
+	p.shows("thread.turns.0.withheld", true)
+	if board := p.json("GET", "/api/board", nil); at(board, "thread.turns.2.withheld") != nil {
+		t.Error("the running message is marked already")
+	}
+	p.tell(fields{"action": "stop"})
+	p.shows("thread.turns.2.withheld", true)
+}
