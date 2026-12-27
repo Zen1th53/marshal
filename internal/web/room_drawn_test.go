@@ -37,6 +37,8 @@ type room struct {
 	Title string // the heading of the place that was opened
 	Clear bool   // nothing lies over it
 	Cut   int    // choices of the place that end outside the screen
+	Areas int    // the frames of areas on the map
+	Over  int    // of these, with a name that is wider
 }
 
 // Reads the page as a user sees it: a part counts only where it is on the screen and
@@ -74,7 +76,8 @@ const measureRoom = `(async () => {
     const r = all.getBoundingClientRect(), points = [];
     for (let x = r.left + 2; x < r.right - 2; x += 4) for (let y = r.top + 6; y < r.bottom - 6; y += 6) points.push(document.elementFromPoint(x, y));
     const choices = [...document.querySelectorAll(".pl-choices button")].map(b => b.getBoundingClientRect()).filter(b => b.width);
-    await fetch("/measure", {method: "POST", body: JSON.stringify({Title: title.textContent, Clear: points.length > 0 && points.every(n => n && (title.contains(n) || n.contains(title))), Cut: choices.filter(b => b.right > innerWidth).length})});
+    const areas = [...document.querySelectorAll(".ca-group")], right = n => n.getBoundingClientRect().right;
+    await fetch("/measure", {method: "POST", body: JSON.stringify({Areas: areas.length, Over: areas.filter(g => right(g.querySelector("text")) > right(g.querySelector("rect"))).length, Title: title.textContent, Clear: points.length > 0 && points.every(n => n && (title.contains(n) || n.contains(title))), Cut: choices.filter(b => b.right > innerWidth).length})});
     return;
   }
   if (STEP) await fetch("/step");
@@ -257,5 +260,19 @@ func TestPlacesOnAPhone(t *testing.T) {
 				t.Errorf("something lies over the title %q, or %d choices end outside the screen", r.Title, r.Cut)
 			}
 		})
+	}
+}
+
+// TestAreaNamesDrawn measures the names of the areas in a browser, whose letters the page only guesses.
+func TestAreaNamesDrawn(t *testing.T) {
+	needs := talkedWithBoth()
+	names := []string{"Support and delivery (build-release, packaging, platform, telemetry, tests)", "What the user sees and uses (cli, docs, output)"}
+	needs.Map = web.MapNeeds{Show: func(web.MapLook) (web.Drawing, error) {
+		return web.Drawing{Revision: 1, Digest: "d", Accepted: true, Parts: []web.MapBox{{ID: "a", Name: "Package registries"}, {ID: "b", Name: "Command-line entry"}, {ID: "c", Name: "Metrics export"}, {ID: "d", Name: "Logs"}},
+			Lines: []web.MapLine{{ID: "l1", From: "a", To: "b"}, {ID: "l2", From: "b", To: "c"}, {ID: "l3", From: "c", To: "d"}},
+			Areas: []web.MapArea{{ID: "x", Name: names[0], Parts: []string{"a", "c"}}, {ID: "y", Name: names[1], Parts: []string{"b", "d"}}}}, nil
+	}}
+	if r := drawnAt(t, "areas-wide", needs, "kept-1", "architecture", false, nil); r.Areas != 4 || r.Over > 0 {
+		t.Errorf("%d of %d names leave their frame", r.Over, r.Areas)
 	}
 }
