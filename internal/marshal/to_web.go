@@ -144,7 +144,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			return relayUntil(ctx, r.withFunctions(r.eachEnd(ctx, events, false)), one), true
 		},
 		Start: func() (engine, model, effort string) {
-			start := r.start()
+			start := r.lead()
 			return toWebEngineID(start.Engine), start.Model, start.Effort
 		},
 		StartModes: func() map[string]string {

@@ -127,7 +127,7 @@ func (r *root) modelsRead() bool {
 }
 
 // The waiting engine follows a model that is not the usual one, without a new start, and keeps
-// it when a setting is changed before the message. The next new conversation has the usual one.
+// it when a setting is changed before the message. The next new conversation begins with it too.
 func TestFirstWordOfAnotherModel(t *testing.T) {
 	r, e := slowly(t, t.TempDir(), t.TempDir())
 	defer r.close()
@@ -137,7 +137,7 @@ func TestFirstWordOfAnotherModel(t *testing.T) {
 	f = p.pickModel(f, "small")
 	time.Sleep(playedChange + soon)
 	f = p.firstWord(f, "one", 1)
-	if all := e.chats(r.opened.Folder); all[0].Model != "" || len(all) > 2 || len(all) == 2 && all[1].Model != "" {
+	if all := e.chats(r.opened.Folder); all[0].Model != "" || len(all) > 2 || len(all) == 2 && all[1].Model != "small" { // the second one waits for the next new conversation
 		t.Errorf("the engine was started again for the model: %+v", all)
 	}
 	now, known := r.conversationForWork(f.Conversation.ID)
@@ -151,7 +151,7 @@ func TestFirstWordOfAnotherModel(t *testing.T) {
 
 	e.opens(t, r.opened.Folder, 2) // the one for the next new conversation
 	p.conversation(f, "new", "")
-	f = p.until("a new conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 && usesModel("large")(f) })
+	f = p.until("a new conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 && usesModel("small")(f) })
 	f = p.pickModel(f, "third")
 	time.Sleep(playedChange + soon)
 	if err := r.settings.Set(t.Context(), "appearance", "dark"); err != nil {
@@ -214,7 +214,7 @@ func TestFirstWordOfAReopenedConversation(t *testing.T) {
 	r, e = slowly(t, folder, state)
 	defer r.close()
 	p = visit(t, r)
-	f = p.until("the models", usesModel("large"))
+	f = p.until("the models", usesModel("small"))
 	e.opens(t, r.opened.Folder, 1)
 	p.conversation(f, "resume", p.conversation(f, "sessions", "").Sessions[0].ID)
 	f = p.until("the conversation", func(f frame) bool { return len(f.Thread.Turns) == 1 && usesModel("small")(f) })

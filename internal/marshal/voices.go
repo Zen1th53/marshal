@@ -15,6 +15,7 @@ func (r *root) keepVoices(id string, lead conversation.Voice, second *conversati
 	if isEarlier(id) { // the first message makes a new conversation of it and brings them
 		return nil
 	}
+	r.leadChosen(id, lead)
 	return r.conversation.SetVoices(id, lead, second)
 }
 

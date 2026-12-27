@@ -147,6 +147,7 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 		close(out)
 		return out
 	}
+	r.leadChosen(m.Conversation, leadOf(m))
 	if m.Conversation == "" { // it takes the engine that waits
 		r.next.forget()
 		r.firsts.Add(1)

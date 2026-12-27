@@ -203,7 +203,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		Engines: func(ctx context.Context) ([]terminal.Engine, terminal.Choice, error) {
 			all, coming, err := r.offersSoon(ctx)
 			var choice terminal.Choice
-			if start := r.start(); err == nil && len(all) > 0 && all[0].engine.Name == start.Engine {
+			if start := r.lead(); err == nil && slices.ContainsFunc(all, func(o offer) bool { return o.engine.Name == start.Engine }) {
 				choice = terminal.Choice{EngineID: start.Engine, ModelID: start.Model, Effort: start.Effort}
 			}
 			return convert(all, func(o offer) terminal.Engine {

@@ -45,7 +45,7 @@ func startPage(t *testing.T, r *root) (*page, frame) {
 	t.Helper()
 	p := visit(t, r)
 	return p, p.until("the engines and the settings", func(f frame) bool {
-		return f.Conversation.Facts.Model.Current == "opus" && len(f.Places.Settings.Groups) > 0
+		return f.Conversation.Facts.Model.Current != "" && rawHas(`Opus`)(f) && len(f.Places.Settings.Groups) > 0
 	})
 }
 

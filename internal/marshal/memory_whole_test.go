@@ -180,9 +180,9 @@ func (m *remembering) told(engine string) string {
 		m.p.conversation(m.f, "new", "")
 		m.f = m.p.until("a new conversation", func(f frame) bool { return f.Conversation.ID != m.f.Conversation.ID && len(f.Thread.Turns) == 0 })
 	}
-	if engine == "codex" {
-		m.p.press(m.f, map[string]any{"action": "model", "provider": "codex", "value": "gpt"})
-		m.f = m.p.until("the other engine", func(f frame) bool { return f.Conversation.Facts.Model.Current == "gpt" })
+	if model := map[string]string{"claude": "opus", "codex": "gpt"}[engine]; m.f.Conversation.Facts.Model.Current != model { // a new one starts with the last one chosen
+		m.p.press(m.f, map[string]any{"action": "model", "provider": engine, "value": model})
+		m.f = m.p.until("the other engine", usesModel(model))
 	}
 	m.p.say(m.f, "Look at the "+engine+" part")
 	m.f = m.p.until("the reply", ended(1))
