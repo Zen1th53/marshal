@@ -1519,9 +1519,12 @@ export function architecture(root, actions = {}) {
   // goes with the revision of the map that is on screen.
   function askButton(host, label, place, text = "Ask the Marshal about this", cls = "ca-ask", words = "") {
     if (!live.canAsk || !actions.ask || !place) return;
-    const item = button(null, event => actions.ask({ parts: [], lines: [], ...place, name: label, words }, event.currentTarget,
-      place.kind === "part" && !words ? besideWords(place.id).read() : ""),
-      { "aria-label": text + ": " + label, title: "It goes with your next message", class: cls });
+    const item = button(null, async event => {
+      const saved = place.kind === "part" && !words ? besideWords(place.id) : null;
+      const draft = saved?.read() || "";
+      const moved = await actions.ask({ parts: [], lines: [], ...place, name: label, words }, event.currentTarget, draft);
+      if (moved && draft && saved.read() === draft) saved.keep(null);
+    }, { "aria-label": text + ": " + label, title: "It goes with your next message", class: cls });
     const icon = shape("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", class: "ca-icon" });
     icon.append(shape("path", { d: "M2.500 3.500h11v7.500H7L4 13.500V11H2.500z" }));
     item.append(icon, element("span", text));

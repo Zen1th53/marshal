@@ -59,6 +59,7 @@ export function mountConsoleArchitecture(slot, component, controller) {
       if (d.gone?.length) controller.feedback("bad", d.gone.length === 1 ? "One file of this place is not there any more." : d.gone.length + " files of this place are not there any more.");
       map.leave?.();
       controller.chat(draft);
+      return true;
     });
     const hand = action => (place, button) => press(button, action, selection({parts: [], lines: [], ...place}));
     if (can.talk) out.talk = hand("talk");
