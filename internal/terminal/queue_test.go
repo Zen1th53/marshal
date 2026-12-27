@@ -73,7 +73,7 @@ func TestMessagesWait(t *testing.T) {
 }
 
 // Somebody else keeps what waits: the window only shows it and passes clicks on.
-func TestQueueElsewhere(t *testing.T) {
+func queuedElsewhere() (*world, Needs, chan string) {
 	w, needs := joined()
 	did := make(chan string, 8)
 	kept := make(chan []Queued, 1)
@@ -90,14 +90,19 @@ func TestQueueElsewhere(t *testing.T) {
 		},
 		SendNow: func(_ context.Context, c, id string) error { <-kept; kept <- nil; did <- c + "!" + id; return nil },
 	}
-	needs.StopReply = func(_ context.Context, id string) error { did <- "stop " + id; return nil }
+	return w, needs, did
+}
+
+func TestQueueElsewhere(t *testing.T) {
+	w, needs, did := queuedElsewhere()
+	needs.StopReply = func(_ context.Context, id, turn string) error { did <- "stop " + id + " " + turn; return nil }
 	s := sit(t, needs)
 	s.say(w, "first")
 	s.press("early")
 	s.sees(" early")
 	s.press("\r")
 	s.sees("Waits for the end")
-	w.stream <- Event{Kind: TextPiece, Conversation: "c5", Text: "Hm."}
+	w.stream <- Event{Kind: TextPiece, Conversation: "c5", Turn: "first-turn", Text: "Hm."}
 	s.did(did, "c5+early") // as soon as the conversation has a name
 	s.tap("[ Send now ]")
 	s.did(did, "c5!early")
@@ -107,7 +112,7 @@ func TestQueueElsewhere(t *testing.T) {
 	s.sees("▌ early")
 	s.sees("Seen.")
 	s.tap("[ Stop ]") // it is said, and not only the context ended
-	s.did(did, "stop c5")
+	s.did(did, "stop c5 first-turn")
 	close(w.stream)
 }
 

@@ -26,7 +26,7 @@ func (b *both) set(events chan Event, past ...Past) {
 func together(t *testing.T) (*both, *world, *seat) {
 	w, needs := joined()
 	b := &both{news: make(chan News), past: []Past{{FromUser: true, Text: "Before"}, {Pieces: []PastPiece{{Text: "First words."}}}}}
-	needs.StopReply = func(context.Context, string) error { return nil }
+	needs.StopReply = func(context.Context, string, string) error { return nil }
 	needs.News = func(context.Context) <-chan News { return b.news }
 	needs.OpenConversation = func(_ context.Context, id string) ([]Past, error) {
 		b.mu.Lock()
@@ -85,7 +85,7 @@ func TestOtherWindowSpeaksHere(t *testing.T) {
 	b.set(events, b.past...)
 	b.news <- News{Conversation: "c2", Kind: ReplyBegan}
 	time.Sleep(20 * time.Millisecond)
-	b.set(events, append(b.past, Past{FromUser: true, Text: "From the page", Running: true})...)
+	b.set(events, append(b.past, Past{FromUser: true, Text: "From the page", Turn: "from-page", Running: true})...)
 	s.sees("▌ From the page")
 	s.sees("[ Stop ]")
 	s.sees("my own words")
