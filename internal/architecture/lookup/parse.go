@@ -183,7 +183,6 @@ func receiver(t ast.Expr) string {
 // lines below it that are indented deeper, and every word that is a name.
 var (
 	otherDefinition = regexp.MustCompile(`^(\s*)(?:(?:export|default|declare|public|private|protected|internal|static|final|abstract|async|readonly|pub(?:\([a-z]+\))?|open|override|suspend|data|sealed)\s+)*(function\*?|func|fun|fn|def|class|interface|trait|enum|struct|type|const|let|var)\s+([A-Za-z_$][\w$]*)`)
-	otherImport     = regexp.MustCompile(`(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"']+)["']`)
 	word            = regexp.MustCompile(`[A-Za-z_$][\w$]*`)
 )
 
@@ -214,9 +213,6 @@ func parseOther(text string, out *parsed) {
 				defined = m[3]
 				out.entries = append(out.entries, entry{name: defined, kind: kind, line: n + 1, end: blockEnd(lines, n)})
 			}
-		}
-		for _, m := range otherImport.FindAllStringSubmatch(line, -1) {
-			out.entries = append(out.entries, entry{name: path.Base(m[1]), kind: "import", target: m[1], line: n + 1, end: n + 1})
 		}
 		for _, w := range word.FindAllString(line, -1) {
 			if w == defined {

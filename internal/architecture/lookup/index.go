@@ -39,10 +39,11 @@ type File struct {
 
 // Needs is what the index gets from its father.
 type Needs struct {
-	Files func(context.Context) ([]File, error)
-	Read  func(path string) ([]byte, error)
-	Guard func(Tool) Tool
-	Tools func() []Tool // the father's own, offered after those of the index
+	Files   func(context.Context) ([]File, error)
+	Read    func(path string) ([]byte, error)
+	Imports func(ctx context.Context, file string, paths []string, emit func(from, to string, line int)) error
+	Guard   func(Tool) Tool
+	Tools   func() []Tool // the father's own, offered after those of the index
 }
 
 // Index is the SQLite index of one project.
