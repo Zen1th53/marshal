@@ -171,6 +171,29 @@ func (r *root) knownFor(task string) string {
 	return "What this project remembers and what fits the task:\n" + found.Text
 }
 
+// wishes are the kept wishes of the user, for a worker, a plan or a review to find in them in
+// which language to write; empty when there is none.
+func (r *root) wishes() string {
+	if now, _ := r.settings.Values(); !now.Memory {
+		return ""
+	}
+	_, told, err := r.memory.Introduction(knownMost) // what engines may be told
+	all, bad := r.memory.Search("")
+	if err != nil || bad != nil {
+		return ""
+	}
+	var wishes []string
+	for _, m := range all {
+		if m.Kind == memory.Preference && slices.Contains(told, m.Title) {
+			wishes = append(wishes, "“"+m.Title+": "+m.Body+"”")
+		}
+	}
+	if len(wishes) == 0 {
+		return ""
+	}
+	return "All kept wishes of the user: " + strings.Join(wishes, " ") + " When none of them is about the language, write in the language of the user's order."
+}
+
 // remembered are the titles of the memories that a new conversation is told.
 func (r *root) remembered() ([]string, error) {
 	_, titles, err := r.memory.Introduction(knownMost)

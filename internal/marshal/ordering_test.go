@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/terminal"
@@ -95,5 +96,28 @@ func TestMergeIsToldWhereItWasOrdered(t *testing.T) {
 				return slices.ContainsFunc(remarks(f), func(below []string) bool { return slices.Equal(below, []string{line}) })
 			})
 		})
+	}
+}
+
+// Work that an engine merges with its tool, because the user ordered that, is told once in the
+// conversation that ordered it, without any click of a window, and also after a restart.
+func TestMergeWithoutAClickIsTold(t *testing.T) {
+	w := keptAsTree(t)
+	w.say("Please refund")
+	w.p.decide(w.p.until("the question", asks), "Grow this branch", "")
+	k := w.run("the work", "Give refunds", finished)
+	w.p.until("the reply", ended(1))
+	if got := w.askTools("marshal-work", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"work_merge","arguments":{"run":"`+k.ID+`"}}}`); !strings.Contains(got, "merged") {
+		t.Fatal(got)
+	}
+	w.run("the merged work", "Give refunds", func(k web.Run) bool { return k.State == web.RunAccepted })
+	line := "The work of “" + k.Task.Title + "” was merged into main."
+	below := func(f frame) bool {
+		return slices.ContainsFunc(remarks(f), func(below []string) bool { return slices.Equal(below, []string{line}) })
+	}
+	w.p.shows("the line on the page", below)
+	w.restart()
+	if got := w.afterwards(w.talks()["Please refund"]); !slices.Equal(got, []string{line}) {
+		t.Fatalf("after a restart: %q", got)
 	}
 }

@@ -576,7 +576,7 @@ func (r *root) growAndBuild(ctx context.Context, address, words string, with wor
 		with = work.EngineChoice{} // Settings say who works
 	}
 	r.beside.Go(func() {
-		for e := range r.build(r.untilClosed(r.life), work.BuildOrder{Task: work.Task{Head: head.Address, Reference: head.Reference, Title: words}, Engine: with}) {
+		for e := range r.build(r.untilClosed(r.life), work.BuildOrder{Origin: "architecture", Task: work.Task{Head: head.Address, Reference: head.Reference, Title: words}, Engine: with}) {
 			if e.Job != "" {
 				r.begun.add(e.Job)
 			}

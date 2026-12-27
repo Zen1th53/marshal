@@ -380,3 +380,23 @@ func TestNothingStartsBesideTheFirstReply(t *testing.T) {
 	}
 	st.ready(t, r, 2)
 }
+
+// While an engine says nothing the page is told whether its process still runs, and in another
+// page that follows too; not while the user is asked.
+func TestLongSilenceIsTold(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "silent.play")
+	play := strings.Replace(slowPlay, "otherwise\n  wait: 300ms\n", "otherwise\n  wait: 4s\n", 1)
+	if play == slowPlay || os.WriteFile(script, []byte(play), 0o600) != nil {
+		t.Fatal("no script")
+	}
+	r, p := playedHere(t, script)
+	defer r.close()
+	r.quiet = 300 * time.Millisecond
+	f := p.until("the played engine", func(f frame) bool { return f.Conversation.Facts.Model.Current == "large" })
+	p.say(f, "Hello")
+	p.until("that the engine still runs", rawHas(`"processAlive":true`))
+	visit(t, r).until("the same on another page", rawHas(`"processAlive":true`))
+	if f = p.until("the reply", ended(1)); strings.Contains(f.raw, `"processAlive"`) {
+		t.Fatal("still told after the reply")
+	}
+}

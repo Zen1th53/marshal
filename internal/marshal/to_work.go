@@ -34,8 +34,9 @@ func (r *root) needsOfWork(state string) work.Needs {
 			known := r.modesOf(engine)
 			return modeForWork(known.List, cmp.Or(mode, known.Usual))
 		},
-		Titles: r.titlesOf,
-		Known:  r.knownFor,
+		Titles:        r.titlesOf,
+		Known:         r.knownFor,
+		ReplyLanguage: r.wishes,
 		Engines: func() []work.Named {
 			var all []work.Named
 			for _, e := range r.usable() {
@@ -48,6 +49,10 @@ func (r *root) needsOfWork(state string) work.Needs {
 		Happened: func(h work.Happening) {
 			if h.What == "check" && h.Text == "finished" {
 				r.measureCheck()
+			}
+			if h.What == "merge" && h.Text == "finished" && h.Run != "" {
+				r.mergedAlone(h.Run, h.Conversation)
+				return
 			}
 			r.noteOrdered(h)
 		},

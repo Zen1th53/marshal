@@ -187,6 +187,22 @@ type deliveries struct {
 	run    sync.WaitGroup
 	unsaid map[string]bool // merged runs, by their IDs: no window has been told yet
 	said   map[string]bool
+	click  map[string]int // runs that a click delivers now; it tells how that ended
+}
+
+func (d *deliveries) clicked(run string, by int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.click == nil {
+		d.click = map[string]int{}
+	}
+	d.click[run] += by
+}
+
+func (d *deliveries) isClicked(run string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.click[run] > 0
 }
 
 // tells says once for each run that its merge is to be told. merged is how it was before the
@@ -220,6 +236,8 @@ func (r *root) decide(ctx context.Context, run, shown string, accept bool, own w
 		shown = r.places.of(shown)
 	}
 	merged = r.savedRun(run).State == work.RunAccepted
+	r.merges.clicked(run, 1)
+	defer r.merges.clicked(run, -1)
 	d, said, err = r.work.Decide(ofRun(ctx, run), run, shown, accept, own, files)
 	if err == nil || d.Into != "" {
 		r.placeSettled(run)
@@ -325,11 +343,11 @@ func (r *root) noteOwn(said string) {
 
 // noteMerge notes how a merge ended, once for each run. merged says that it was so already
 // before the click. The conversation that ordered the work is told; the one of the click only when
-// that one is gone or the work has none.
-func (r *root) noteMerge(run, conversation string, merged bool, d work.Delivery, err error) {
+// that one is gone or the work has none. untold is the line when no conversation has it.
+func (r *root) noteMerge(run, conversation string, merged bool, d work.Delivery, err error) (untold string) {
 	if d.Into != "" { // also with an error: then only the list of runs is behind
 		if !r.merges.tells(run, merged) {
-			return
+			return ""
 		}
 		here := "The work" + named(r.titleOf(run)) + " was merged into " + d.Into + "."
 		r.noteHere("merge", "The work of a build was merged.", here)
@@ -338,14 +356,30 @@ func (r *root) noteMerge(run, conversation string, merged bool, d work.Delivery,
 				conversation = at
 			}
 		}
-		if conversation != "" && !isEarlier(conversation) {
-			if err := r.conversation.Remark(conversation, here); err != nil { // the merge is there all the same
-				r.note("conversation", "The line about a merge could not be saved in its conversation.")
-			}
+		if conversation == "" || isEarlier(conversation) {
+			untold = here
+		} else if err := r.conversation.Remark(conversation, here); err != nil { // the merge is there all the same
+			r.note("conversation", "The line about a merge could not be saved in its conversation.")
 		}
 	} else if err != nil {
 		r.noteHere("merge", "Merge failed.", "Merge"+named(r.titleOf(run))+" failed: "+err.Error()) // it names files
 	}
+	return untold
+}
+
+// mergedAlone tells of a merge that no click made: one that a tool of an engine ordered, or that
+// followed a review. conversation is that of the tool, or empty. The work branch still holds the
+// project, so nothing waits here.
+func (r *root) mergedAlone(run, conversation string) {
+	if r.merges.isClicked(run) {
+		return
+	}
+	r.beside.Go(func() {
+		k := r.savedRun(run)
+		if line := r.noteMerge(run, conversation, false, work.Delivery{Branch: k.Branch, Into: k.Into}, nil); line != "" {
+			r.before.tell(line)
+		}
+	})
 }
 
 func (r *root) decline(ctx context.Context, run, shown string) (work.Delivery, error) {

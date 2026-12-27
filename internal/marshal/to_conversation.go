@@ -169,6 +169,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 			t := s.(*talk)
 			return t.held == r.treeNow().Held && r.engines.Alive(t.session)
 		},
+		ProcessAlive: func(s conversation.Session) bool { return r.engines.Alive(s.(*talk).session) },
 		Send: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) <-chan conversation.Event {
 			t := s.(*talk)
 			ordinary := func() <-chan conversation.Event { return r.sendIfStill(ctx, t, m) }

@@ -50,7 +50,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			return convert(all, toTerminalTask), err
 		},
 		Build: func(ctx context.Context, t terminal.Task, c terminal.Choice) <-chan terminal.Event {
-			return r.ofTerminal(r.build(r.untilClosed(ctx), work.BuildOrder{Task: r.placed(work.Task{ID: t.ID, Title: t.Title, Do: t.Do, Done: t.Done}), Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
+			return r.ofTerminal(r.build(r.untilClosed(ctx), work.BuildOrder{Origin: "terminal", Task: r.placed(work.Task{ID: t.ID, Title: t.Title, Do: t.Do, Done: t.Done}), Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Review: func(ctx context.Context, run string, c terminal.Choice) <-chan terminal.Event {
 			return r.ofTerminal(r.review(r.untilClosed(ctx), work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))

@@ -34,3 +34,36 @@ func TestKeptLanguageOutranksTheRule(t *testing.T) {
 		}
 	}
 }
+
+// A worker, its reviewer and the one who plans are told the same wish, although their orders are in
+// another language and speak of something else.
+func TestKeptLanguageReachesTheWork(t *testing.T) {
+	w := keptAsTree(t)
+	const wish = "Отвечай по-русски и заканчивай словом «готово»."
+	propose := func(kind, title, body string) {
+		w.p.do("memory", "propose", map[string]any{"title": title, "body": body, "kind": kind})
+		one := w.p.shows("the proposal", func(f frame) bool { return len(f.Places.Memory.Waiting) == 1 }).Places.Memory.Waiting[0]
+		w.p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})
+		w.p.shows("the decision", func(f frame) bool { return len(f.Places.Memory.Waiting) == 0 })
+	}
+	propose("preference", "Ответы: коротко", wish)
+	propose("fact", "The till", "Harbour opens at noon.")
+	order := w.at("screens")
+	order["action"], order["words"] = "order", "Add a counter"
+	if got := w.p.ask("/api/do", order); got["status"] != "done" {
+		t.Fatalf("%v", got)
+	}
+	k := w.run("the work", "counter", finished)
+	w.reviewed(k)
+	w.p.do("work", "plan", map[string]any{"text": "Add a card payment"})
+	for _, words := range []string{"The task:", "You review the work of somebody else.", "You plan work."} {
+		text := ""
+		soonTrue(t, "the message with "+words, func() bool { text = w.heard.message(words); return text != "" })
+		if !strings.Contains(text, wish) || strings.Contains(text, "Write to the user in English") {
+			t.Errorf("%s does not tell the wish: %q", words, text)
+		}
+		if strings.Contains(text, "wishes of the user: “The till") {
+			t.Errorf("%s calls a fact a wish: %q", words, text)
+		}
+	}
+}
