@@ -192,6 +192,9 @@ func (h *Head) everyRun() ([]kept, error) {
 		if k.Reviewing && h.lostReview(k) {
 			k = h.settleReview(k)
 		}
+		if k.State == RunStopped && k.Commit != "" && k.Files == 0 {
+			k.Empty = true // one of an earlier version does not say so
+		}
 		all = append(all, k)
 	}
 	later := newer(all)
@@ -255,9 +258,6 @@ func (h *Head) runs(look bool) ([]Run, error) {
 			if k.State != RunFailed { // that has a reason of its own, mostly the same one
 				k.Why = strings.TrimSpace(k.Why + " " + triedWords(all, k.ID))
 			}
-		}
-		if k.State == RunStopped && k.Commit != "" && k.Files == 0 {
-			k.Empty = true // one of an earlier version does not say so
 		}
 		k.Wants = wanted(all, k)
 		if len(k.Breaks) > 0 && k.Wants == WantsWord {
