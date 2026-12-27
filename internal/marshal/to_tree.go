@@ -63,7 +63,7 @@ func (r *root) treeOfWeb() web.TreeNeeds {
 
 func toWebTree(s standing) web.TreeState {
 	out := web.TreeState{Version: s.Version, Offer: web.TreeOffer{Show: s.Offer.Show, Text: s.Offer.Text, Study: s.Offer.Study, Later: s.Offer.Later},
-		Progress: s.Progress, Failure: s.Failure, Running: s.Running, Stale: s.Stale, CanGrow: s.Held, Chosen: s.Choice}
+		Progress: s.Progress, Failure: s.Failure, Running: s.Running, Stale: s.StaleRun != "", StaleRun: s.StaleRun, CanGrow: s.Held, Chosen: s.Choice}
 	if q := s.Question; q != nil {
 		out.Question = &web.TreeQuestion{ID: q.ID, Text: q.Text, Reason: q.Reason, Plan: q.Plan,
 			Choices: convert(q.Choices, func(c architecture.Choice) web.TreeChoice { return web.TreeChoice{ID: c.ID, Label: c.Label} })}
@@ -133,7 +133,7 @@ func (r *root) treeOfTerminal() terminal.Tree {
 			return r.joinBranch(run, decision, join, connect)
 		},
 		UndoJoin:    func(_ context.Context, run, decision string) error { return r.work.UndoJoin(run, decision) },
-		ChoosePlace: func(ctx context.Context, run, part string) error { return r.choosePart(ctx, run, part) },
+		ChoosePlace: r.choosePart,
 	}
 }
 

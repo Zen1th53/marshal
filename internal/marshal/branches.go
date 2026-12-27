@@ -36,7 +36,6 @@ type branches struct {
 	fresh    bool               // the study is shown in the conversation, not only in Architecture
 	changing bool               // the next message changes the plan of the first tree
 	planned  string             // the conversation whose last message went to the plan
-	stale    refusedPlace       // the run whose chosen place changed
 	orderer  string             // the conversation whose engine ordered work last
 	asks     map[string]chan string
 	opened   bool // the conversations are connected
@@ -49,8 +48,8 @@ type standing struct {
 	Offer            architecture.StudyOffer
 	Progress         string
 	Failure          string
-	Running          bool // a study
-	Stale            bool
+	Running          bool   // a study
+	StaleRun         string // the run whose chosen place changed, until the user chooses it again
 	Held             bool
 	Choice           string
 	Question         *architecture.Question
@@ -260,7 +259,7 @@ func (r *root) clicked(version int, do func(ctx context.Context, now standing) e
 	_, err := delivers(r, func() (struct{}, error) { return struct{}{}, plainly(do(context.WithoutCancel(r.life), now)) })
 	r.lookAtTree(func(s *standing) {
 		if err == nil {
-			s.Failure, s.Stale = "", false
+			s.Failure, s.StaleRun = "", ""
 			if b.stop == nil {
 				s.Progress = ""
 			}
@@ -287,7 +286,7 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 	b.stop = cancel
 	b.mu.Unlock()
 	context.AfterFunc(r.life, cancel)
-	r.lookAtTree(func(s *standing) { s.Running, s.Progress, s.Failure, s.Stale = true, "", "", false })
+	r.lookAtTree(func(s *standing) { s.Running, s.Progress, s.Failure, s.StaleRun = true, "", "", "" })
 	out := make(chan architecture.Event, 64)
 	var line atomic.Value
 	line.Store("")

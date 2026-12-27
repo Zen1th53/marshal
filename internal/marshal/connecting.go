@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os/user"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -64,7 +65,7 @@ func (r *root) connect(run, decision string, first chan<- work.Event) {
 	title := r.titleOf(run)
 	what := "The branch" + named(title)
 	for e := range r.job("build", "Connection", "Connection"+named(title), func() <-chan work.Event {
-		return r.work.JoinTreeAt(ofRun(r.untilClosed(r.life), run, ""), run, decision)
+		return r.work.JoinTreeAt(ofRun(r.untilClosed(r.life), run), run, decision)
 	}) {
 		if e.Job != "" {
 			r.begun.add(e.Job)
@@ -83,8 +84,9 @@ func (r *root) connect(run, decision string, first chan<- work.Event) {
 	}
 }
 
-// choosePart is the click on a part of the map for a run whose place has changed.
-func (r *root) choosePart(ctx context.Context, run, part string) error {
+// choosePart is the click on a part of the map for a run whose place has changed, in the version
+// that the window showed.
+func (r *root) choosePart(ctx context.Context, run, shown, part string) error {
 	m, err := r.mapped.Map()
 	if err != nil {
 		return plainly(err)
@@ -93,41 +95,40 @@ func (r *root) choosePart(ctx context.Context, run, part string) error {
 	if err != nil {
 		return plainly(err)
 	}
-	return r.placeAgain(ctx, run, at.Reference)
+	if !r.isPlaceOf(run, at) {
+		return errors.New("The work was made in another place. Choose that one.")
+	}
+	return r.placeAgain(ctx, shownRun{run, shown}, at.Reference)
 }
 
-// placeAgain gives a run the place that was chosen for it. No window sends a version with that
-// click, so it counts for the version whose merge was refused for its place.
-func (r *root) placeAgain(ctx context.Context, run, reference string) error {
-	b := &r.branches
-	b.mu.Lock()
-	shown := ""
-	if b.stale.run == run {
-		shown = b.stale.shown
-		b.stale.shown = "" // the user is told when it is too old, and chooses for the one of now then
-	}
-	b.mu.Unlock()
-	if shown == "" { // refused before a restart, or by the connecting of the branch
-		shown = r.savedRun(run).Decision
-	}
-	now, err := r.work.ChoosePlace(asksNobody(ctx), run, shown, reference)
+// isPlaceOf says whether the work of a run was made in this place.
+func (r *root) isPlaceOf(run string, at architecture.Pointed) bool {
+	return slices.Contains(at.Branches, r.savedRun(run).Task.Head)
+}
+
+// shownRun is a run in the version that a window showed beside a click.
+type shownRun struct{ run, decision string }
+
+// placeAgain gives a run the place that was chosen for it.
+func (r *root) placeAgain(ctx context.Context, of shownRun, reference string) error {
+	now, err := r.work.ChoosePlace(asksNobody(ctx), of.run, of.decision, reference)
 	if err != nil {
 		return err
 	}
-	r.places.moved(shown, now)
-	b.mu.Lock()
-	if b.stale.run == run {
-		b.stale = refusedPlace{}
-	}
-	b.mu.Unlock()
-	r.lookAtTree(func(s *standing) { s.Failure, s.Stale = "", false })
-	r.before.tell("The place of" + named(r.titleOf(run)) + " is chosen again. Accept the work now.")
+	r.places.moved(of.decision, now)
+	r.placeSettled(of.run)
+	r.before.tell("The place of" + named(r.titleOf(of.run)) + " is chosen again. Accept the work now.")
 	return nil
 }
 
-// refusedPlace is a run that waits for its place, in the version that was refused; "" when that
-// is not known.
-type refusedPlace struct{ run, shown string }
+// placeSettled takes the warning about the place of a run away.
+func (r *root) placeSettled(run string) {
+	r.lookAtTree(func(s *standing) {
+		if s.StaleRun == run {
+			s.Failure, s.StaleRun = "", ""
+		}
+	})
+}
 
 // newPlaces are the versions of works that became other ones only because the user chose their
 // place again. An Accept that was on the screen then still counts.

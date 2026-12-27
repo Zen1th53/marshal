@@ -588,6 +588,22 @@ func (w *wood) at(part string) map[string]any {
 	return map[string]any{"section": "map", "kind": "part", "id": part, "name": part, "revision": m.Revision, "digest": m.Digest}
 }
 
+// point chooses a part on the map while the page shows this run as the one that waits for its place.
+func (w *wood) point(part string, shown web.Run) (refused string) {
+	w.Helper()
+	body := w.at(part)
+	body["action"], body["words"] = "point", ""
+	if shown.ID != "" {
+		body["run"], body["decision"] = shown.ID, shown.Decision
+	}
+	got := w.p.ask("/api/do", body)
+	if got["status"] == "done" {
+		return ""
+	}
+	refused, _ = got["text"].(string)
+	return refused
+}
+
 // The user changes the chosen files while a worker is at them: the work waits, also over a
 // restart, until the place is chosen again, and then it is merged.
 func TestChosenPlaceChanged(t *testing.T) {
@@ -609,11 +625,18 @@ func TestChosenPlaceChanged(t *testing.T) {
 	if why := w.accept(k); why != changed || w.has("screens/greeting.js") {
 		t.Fatalf("%q", why)
 	}
-	w.tree("why", func(s web.TreeState) bool { return s.Stale && s.Failure == changed })
-	point := w.at("screens")
-	point["action"], point["words"] = "point", ""
-	if got := w.p.ask("/api/do", point); got["status"] != "done" {
-		t.Fatalf("%v", got)
+	w.tree("why", func(s web.TreeState) bool { return s.Stale && s.StaleRun == k.ID && s.Failure == changed })
+	if why := w.point("screens", web.Run{}); why == "" {
+		t.Fatal("chosen by a page that does not show the work")
+	}
+	if why := w.point("lists", k); why != "" { // the next message is about it, and the work still waits
+		t.Fatal(why)
+	}
+	if w.r.runNamed(k.ID).Decision != k.Decision || w.r.treeNow().StaleRun != k.ID {
+		t.Fatalf("another place was taken for the work: %q, %q instead of %q", w.r.treeNow().StaleRun, w.r.runNamed(k.ID).Decision, k.Decision)
+	}
+	if why := w.point("screens", k); why != "" {
+		t.Fatal(why)
 	}
 	w.tree("the warning is away", func(s web.TreeState) bool { return !s.Stale && s.Failure == "" })
 	if why := w.accept(k); why != "" || !w.has("screens/greeting.js") {
@@ -621,8 +644,8 @@ func TestChosenPlaceChanged(t *testing.T) {
 	}
 }
 
-// A review ends between the refusal and the choice of the place: the choice is not taken for a
-// version that the user has not seen, and the next one is. Both windows have that way.
+// A review ends between the refusal and the choice of the place: a click on what the window showed
+// before is refused, and one on the reviewed work counts. Both windows have that way.
 func TestPlaceIsChosenUnderAReview(t *testing.T) {
 	for _, from := range []string{"page", "terminal"} {
 		t.Run(from, func(t *testing.T) {
@@ -637,26 +660,20 @@ func TestPlaceIsChosenUnderAReview(t *testing.T) {
 				t.Fatalf("%q", why)
 			}
 			k := w.reviewed(old)
-			choose := func() (refused string) {
+			choose := func(shown web.Run) (refused string) {
 				if from == "terminal" {
-					if err := w.r.needsOfTerminal(nil).Tree.ChoosePlace(t.Context(), k.ID, "screens"); err != nil {
+					if err := w.r.needsOfTerminal(nil).Tree.ChoosePlace(t.Context(), shown.ID, shown.Decision, "screens"); err != nil {
 						return err.Error()
 					}
 					return ""
 				}
-				point := w.at("screens")
-				point["action"], point["words"] = "point", ""
-				w.p.post("/api/do", point)
-				if w.r.runNamed(k.ID).Decision == k.Decision {
-					return w.r.before.said()
-				}
-				return ""
+				return w.point("screens", shown)
 			}
-			if why := choose(); !strings.Contains(why, errStaleChoice) {
-				t.Fatalf("the first choice: %q", why)
+			if why := choose(old); why != errStaleChoice {
+				t.Fatalf("a choice from before the review: %q", why)
 			}
-			if why := choose(); why != "" {
-				t.Fatalf("the second choice: %q", why)
+			if why := choose(k); why != "" {
+				t.Fatalf("a choice for the reviewed work: %q", why)
 			}
 			if why := w.accept(old); why != errStaleChoice || w.has("screens/greeting.js") {
 				t.Fatalf("an Accept from before the review: %q", why)

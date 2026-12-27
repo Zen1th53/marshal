@@ -61,7 +61,8 @@ func (r *root) workOfTerminal() terminal.Work {
 				out := toTerminalRun(k)
 				out.TreeCheck = toTerminalTreeCheck(r.checkOf(k))
 				out.CanUndoJoin = k.CanUndoJoin
-				if id, text, _ := r.connectionOf(k); id != "" {
+				id, text, writes := r.connectionOf(k)
+				if out.Joining = writes; id != "" {
 					out.Connections = []terminal.TreeJoin{{ID: id, Text: text}}
 				}
 				return out
@@ -293,7 +294,7 @@ func toTerminalDiff(d work.Diff) terminal.Diff {
 
 func toTerminalRun(k work.Run) terminal.Run {
 	out := terminal.Run{
-		ID: k.ID, Decision: k.Decision, Task: toTerminalTask(k.Task), Engine: k.Engine, Model: k.Model, State: toTerminalRunState[k.State], Why: k.Why,
+		ID: k.ID, Conversation: k.Conversation, Decision: k.Decision, Task: toTerminalTask(k.Task), Engine: k.Engine, Model: k.Model, State: toTerminalRunState[k.State], Why: k.Why,
 		Button: toTerminalWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Files: k.Files, Added: k.Added, Removed: k.Removed,
 		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Newer != "", Next: k.Newer, From: k.From, Settled: (k.Limit != nil || k.AccountGone) && k.Wants == "", CutOff: k.Wants == work.WantsCut, Warning: k.Waits,

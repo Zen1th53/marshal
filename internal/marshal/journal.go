@@ -92,6 +92,7 @@ func (r *root) review(ctx context.Context, o work.ReviewOrder) <-chan work.Event
 
 // rework lets a worker go on from what a run has.
 func (r *root) rework(ctx context.Context, o work.ReworkOrder) <-chan work.Event {
+	r.placeSettled(o.Run) // the next worker gets a place of now
 	return r.job("build", "Build", "Build"+named(r.titleOf(o.Run)), func() <-chan work.Event {
 		return r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Rework(ctx, o) })
 	})
@@ -219,7 +220,10 @@ func (r *root) decide(ctx context.Context, run, shown string, accept bool, own w
 		shown = r.places.of(shown)
 	}
 	merged = r.savedRun(run).State == work.RunAccepted
-	d, said, err = r.work.Decide(ofRun(ctx, run, shown), run, shown, accept, own, files)
+	d, said, err = r.work.Decide(ofRun(ctx, run), run, shown, accept, own, files)
+	if err == nil || d.Into != "" {
+		r.placeSettled(run)
+	}
 	return d, said, merged, err
 }
 

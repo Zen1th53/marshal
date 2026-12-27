@@ -73,21 +73,19 @@ type checkFinding struct {
 
 type runKey struct{}
 
-// ofRun marks a delivery, so that what its check finds is kept with the run. shown is the version
-// that is to be merged, or empty.
-func ofRun(ctx context.Context, run, shown string) context.Context {
-	return context.WithValue(asksNobody(ctx), runKey{}, refusedPlace{run, shown})
+// ofRun marks a delivery, so that what its check finds is kept with the run.
+func ofRun(ctx context.Context, run string) context.Context {
+	return context.WithValue(asksNobody(ctx), runKey{}, run)
 }
 
 // checkTree holds finished work against the tree, and before it is joined also the place
 // that the user chose.
 func (r *root) checkTree(ctx context.Context, c work.TreeChange) (unclear string, err error) {
-	of, _ := ctx.Value(runKey{}).(refusedPlace)
-	run := of.run
+	run, _ := ctx.Value(runKey{}).(string)
 	if c.Joining {
 		if err := r.mapped.CheckPlace(ctx, c.Scope.Reference); err != nil {
 			if errors.Is(err, architecture.ErrPlaceChanged) && run != "" {
-				r.placeIsStale(of)
+				r.lookAtTree(func(s *standing) { s.Failure, s.StaleRun = architecture.ErrPlaceChanged.Error(), run })
 			}
 			return "", plainly(err)
 		}
@@ -144,8 +142,8 @@ func (r *root) followTree(ctx context.Context) error {
 
 // point is the place that the user chose on the map. In a project that is kept as a tree it
 // is remembered by its words, so that it goes with them to the worker. When a run waits for
-// its place to be chosen again, it gets this one.
-func (r *root) point(ctx context.Context, s architecture.Selection, words string) (architecture.Pointed, error) {
+// its place to be chosen again, it gets this one; of is that run as the page showed it.
+func (r *root) point(ctx context.Context, s architecture.Selection, words string, of shownRun) (architecture.Pointed, error) {
 	if held, _, _ := r.treeOfWork(); !held {
 		return r.mapped.Point(ctx, s, words)
 	}
@@ -153,25 +151,18 @@ func (r *root) point(ctx context.Context, s architecture.Selection, words string
 	if err != nil {
 		return at, err
 	}
+	if run := r.treeNow().StaleRun; run != "" && r.isPlaceOf(run, at) { // else it is another place, and only the next message is about it
+		if of.run != run {
+			return architecture.Pointed{}, errors.New("This changed meanwhile. Look at it again.")
+		}
+		if err := r.placeAgain(ctx, of, at.Reference); err != nil {
+			return architecture.Pointed{}, err
+		}
+	}
 	if err := r.opened.Put(project.Record{Kind: placeKind, Key: at.Reference, Bytes: []byte(strings.TrimSpace(at.Text)), Time: time.Now()}); err != nil {
 		return at, errors.New("Marshal could not remember this place. Choose it again.")
 	}
-	r.branches.mu.Lock()
-	run := r.branches.stale.run
-	r.branches.mu.Unlock()
-	if run != "" {
-		if bad := r.placeAgain(ctx, run, at.Reference); bad != nil && slices.Contains(at.Branches, r.savedRun(run).Task.Head) { // else it is another branch, and only the next message is about it
-			r.before.tell("The place of" + named(r.titleOf(run)) + " was not chosen again. " + sentence(bad.Error()))
-		}
-	}
 	return at, nil
-}
-
-func (r *root) placeIsStale(of refusedPlace) {
-	r.branches.mu.Lock()
-	r.branches.stale = of
-	r.branches.mu.Unlock()
-	r.lookAtTree(func(s *standing) { s.Failure, s.Stale = architecture.ErrPlaceChanged.Error(), true })
 }
 
 // placeIn is the reference of the place whose words stand in a text, the last chosen one, or
