@@ -300,7 +300,7 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	if err != nil {
 		return Finished{}, "", err
 	}
-	if same, err := inputs.Matches(ctx, tree); err != nil {
+	if same, err := inputs.Matches(ctx, tree, readable); err != nil {
 		return Finished{}, "", err
 	} else if !same {
 		return Finished{}, "", errors.New("the project's files changed while the map was drawn; draw it again")

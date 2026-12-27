@@ -13,6 +13,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/architecture/files"
 	"github.com/Zen1th53/marshal/internal/architecture/guard"
+	"github.com/Zen1th53/marshal/internal/architecture/links"
 	"github.com/Zen1th53/marshal/internal/architecture/tree"
 )
 
@@ -128,7 +129,7 @@ func (p *Project) StudyWith(ctx context.Context, who Worker) <-chan Event {
 		if err != nil {
 			return Finished{}, "", err
 		}
-		if same, err := state.Matches(ctx, now); err != nil {
+		if same, err := state.Matches(ctx, now, readable); err != nil {
 			return Finished{}, "", err
 		} else if !same {
 			if drawErr == nil {
@@ -173,9 +174,14 @@ func (p *Project) read(ctx context.Context) (Study, *files.Tree, error) {
 		return Study{}, nil, err
 	}
 	var code, unsupported []string
+	importFiles := 0
 	for _, f := range list.Files {
 		if f.Source && !foreign(f.Path) {
 			code = append(code, f.Path)
+			if links.UsesNothing(f.Path) && !all[f.Path].unread {
+				continue
+			}
+			importFiles++
 			if !followed(f.Path) || all[f.Path].unread {
 				unsupported = append(unsupported, path.Ext(f.Path))
 			}
@@ -203,10 +209,10 @@ func (p *Project) read(ctx context.Context) (Study, *files.Tree, error) {
 		}
 	}
 	x := tree.Propose(root, code, breaks, links, unknown, kept.Held)
-	if len(unsupported)*2 > len(code) {
+	if len(unsupported)*2 > importFiles {
 		slices.Sort(unsupported)
 		x.Shape, x.Choice, x.Ask, x.Why = "unknown", "", "", ""
-		x.Summary = fmt.Sprintf("I could not check imports in %d of %d code files (%s), so I cannot tell whether this project is a tree.", len(unsupported), len(code), strings.Join(slices.Compact(unsupported), ", "))
+		x.Summary = fmt.Sprintf("I could not check imports in %d of %d files that may use project code (%s), so I cannot tell whether this project is a tree.", len(unsupported), importFiles, strings.Join(slices.Compact(unsupported), ", "))
 	}
 	s := Study{Findings: treeFindings(found), Limits: limits(all, func(string) bool { return true })}
 	s.Proposal = TreeProposal{Shape: x.Shape, Root: x.Root, Folders: x.Folders, Alone: x.Alone, Sources: x.Sources, Breaks: x.Breaks, Unknown: x.Unknown,

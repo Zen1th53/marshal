@@ -142,12 +142,19 @@ func (p *Project) StartTree(ctx context.Context) (TreeStart, error) {
 	if err := p.checkFirstTree(ctx); err != nil {
 		return TreeStart{}, err
 	}
+	// Reserve the state before creating any project files. Until publication,
+	// a reopened project can still discover a tree from its root card.
+	state := treeKept{Folder: tree.Root, Choice: "Start this tree", Language: plan.Language, Starting: true}
+	if err := store(p.treeFile("tree.json"), state); err != nil {
+		return TreeStart{}, err
+	}
 	made, err := tree.Start(ctx, p.folder, plan, checkStarter)
 	if err != nil {
 		return TreeStart{}, err
 	}
 	out := TreeStart{Made: made}
-	if err := store(p.treeFile("tree.json"), treeKept{Folder: tree.Root, Choice: "Start this tree", Language: plan.Language, Held: true}); err != nil {
+	state.Starting, state.Held = false, true
+	if err := store(p.treeFile("tree.json"), state); err != nil {
 		return out, err
 	}
 	if err := os.Remove(p.treeFile("plan.json")); err != nil {
