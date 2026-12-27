@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/architecture/guard"
 )
 
 // disk reads a folder as the check sees a commit.
@@ -214,13 +216,28 @@ func TestConnectOldFolder(t *testing.T) {
 					t.Errorf("missing %s in %s", word, state.Rule)
 				}
 			}
-			clean(t, checkTree(state, tc.address, base, worker, joined))
-			clean(t, checkTree(state, tc.address, joined, joined, joined))
-			if !checkTree(state, tc.address, base, worker, with(joined, tc.file, "{}")).Refused {
+			firstNew := func(before, worked, after map[string]treeFile) string {
+				for _, f := range guard.Check(state.Folder, tc.address, snapshot(before), snapshot(worked), snapshot(after), true) {
+					if !f.Existing {
+						return f.File + " " + f.Text
+					}
+				}
+				return ""
+			}
+			if problem := firstNew(base, worker, joined); problem != "" {
+				t.Error(problem)
+			}
+			if problem := firstNew(joined, joined, joined); problem != "" {
+				t.Error(problem)
+			}
+			if firstNew(base, worker, with(joined, tc.file, "{}")) == "" {
 				t.Error("accepted an empty card")
 			}
-			if tc.file == "node.json" && !checkTree(state, tc.address, base, worker, with(joined, "extra/code.js", "export {}")).Refused {
+			if tc.file == "node.json" && firstNew(base, worker, with(joined, "extra/code.js", "export {}")) == "" {
 				t.Error("accepted a new folder without a card")
+			}
+			if tc.file == "screens/node.json" && !check(".", ".", base, joined).Refused {
+				t.Error("accepted a nested imports field outside a growing project")
 			}
 		})
 	}

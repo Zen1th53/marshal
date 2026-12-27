@@ -13,7 +13,7 @@ const cardName = "node.json"
 type card struct {
 	address, does     string
 	children, imports []string
-	bad               bool
+	lists, bad        bool
 }
 
 func (c card) allows(name string) bool {
@@ -73,7 +73,7 @@ func decode(data string, implicitRoot bool) (c card, wrong string) {
 			if name == "children" {
 				c.children = list
 			} else {
-				c.imports = list
+				c.imports, c.lists = list, true
 			}
 		default:
 			return c, "has the unknown field " + name
@@ -144,7 +144,8 @@ func (s Snapshot) cards(root string, legacy map[string]bool, report func(Finding
 	}
 	for dir, c := range cards {
 		file := path.Join(dir, cardName)
-		if at, _ := head(cards, root, dir); len(c.imports) > 0 && at != dir {
+		// A child grown before its parent had a card can still have an empty list.
+		if at, _ := head(cards, root, dir); c.lists && at != dir && (legacy == nil || len(c.imports) > 0) {
 			say(file, "Only the card at the top of a branch lists packages: that of "+Name(root, at)+".")
 		}
 		for _, name := range c.children {
