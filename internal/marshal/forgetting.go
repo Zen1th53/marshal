@@ -78,6 +78,9 @@ func (r *root) forgetMemory(id, why string, seen time.Time) error {
 	})
 	if err == nil {
 		r.before.say(notice{forgets: true, text: memory.ForgetNotice + " It may have been said in other words too, so engines are not told anything that was said before now. You still see all your conversations."})
+		if r.before.isAway(withheldNotes) { // this Forget can withhold others than those that the user has read of
+			r.before.say(notice{id: withheldNotes})
+		}
 		r.tellWithheld()
 	}
 	return err

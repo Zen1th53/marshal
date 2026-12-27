@@ -9,6 +9,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/work"
 )
 
 // The place on the map that goes with a task is what the user saw at the click. When work that
@@ -47,8 +48,16 @@ func (r *root) placeNow(reference string) string {
 }
 
 // seenAnew gives a place that has changed the reference of what it is now, for work that has not
-// begun. It is false when the place is gone or lies in another branch now.
+// begun. It is false when the place is gone or lies in another branch now, and while finished work
+// of that place waits for the user: its Accept asks about the change.
 func (r *root) seenAnew(ctx context.Context, reference string) (now string, ok bool) {
+	runs, err := r.work.SavedRuns()
+	if err != nil || slices.ContainsFunc(runs, func(k work.Run) bool {
+		return k.Task.Reference == reference && k.Branch != "" && k.Next == "" && !k.Empty &&
+			k.State != work.Running && k.State != work.RunAccepted && k.State != work.RunDeclined
+	}) {
+		return "", false
+	}
 	one, found, err := r.opened.Get(chosenKind, r.placeNow(reference))
 	var was chosenPlace
 	if err != nil || !found || json.Unmarshal(one.Bytes, &was) != nil {

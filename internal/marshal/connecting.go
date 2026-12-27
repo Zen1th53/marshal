@@ -67,11 +67,15 @@ func (r *root) joinBranch(run, decision, shown string, connect bool) error {
 func (r *root) connect(run, decision string, first chan<- work.Event) {
 	title := r.titleOf(run)
 	what := "The branch" + named(title)
-	r.sayOfRun(run, "")
+	began := false
 	for e := range r.job("build", "Connection", "Connection"+named(title), func() <-chan work.Event {
 		return r.work.JoinTreeAt(ofRun(r.untilClosed(r.life), run), run, decision)
 	}) {
 		if e.Job != "" {
+			if !began { // a click on an earlier version begins nothing, and what was said stays true
+				began = true
+				r.sayOfRun(run, "")
+			}
 			r.begun.add(e.Job)
 		}
 		select {
@@ -129,7 +133,10 @@ func (r *root) placeAgain(ctx context.Context, of shownRun, reference string) er
 // said of it before, and an empty text takes that back.
 func (r *root) sayOfRun(run, text string) {
 	id := "run/" + run
-	if text != "" || r.before.textOf(id) != "" {
+	if r.before.isAway(id) || text == "" && r.before.textOf(id) != "" { // each is news, also after the user has closed the one before
+		r.before.say(notice{id: id})
+	}
+	if text != "" {
 		r.before.say(notice{id: id, text: text})
 	}
 }

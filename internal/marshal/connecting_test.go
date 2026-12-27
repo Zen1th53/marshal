@@ -91,6 +91,19 @@ func TestBranchIsConnected(t *testing.T) {
 		t.Fatalf("an old click: %q", why)
 	}
 
+	// The user closes that news. What comes after "Choose again" is news once more.
+	const news = "is connected. Look at the changes"
+	w.r.needsOfTerminal(nil).PutAway(t.Context(), "run/"+k.ID)
+	w.p.until("the closed news", func(f frame) bool { text, _ := f.notice(news); return text == "" })
+	if why := w.again(k); why != "" {
+		t.Fatal(why)
+	}
+	if why := w.connects(w.later("the question again", "counter", asksAgain), true); why != "" {
+		t.Fatal(why)
+	}
+	w.p.until("the news of the second connection", func(f frame) bool { text, _ := f.notice(news); return text != "" })
+	k = w.run("the choice once more", "counter", chosenOnce)
+
 	// The other way, in the terminal and after a restart.
 	w.restart()
 	tree, on := w.r.needsOfTerminal(nil).Tree, w.onGlass(k)

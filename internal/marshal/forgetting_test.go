@@ -278,6 +278,19 @@ func TestWithheldMemoryIsNamed(t *testing.T) {
 	if text := r.known("", "claude"); !strings.Contains(text, "KESTREL42") {
 		t.Fatalf("engines are still not told: %q", text)
 	}
+
+	// The next one is named although the user closes the notice in between.
+	for _, title := range []string{"Quay", "Pier"} {
+		p.do("memory", "propose", map[string]any{"title": title, "body": "HERONLAKE lies there.", "kind": "fact"})
+		one := p.until("the proposal", func(f frame) bool { return len(f.Places.Memory.Waiting) == 1 }).Places.Memory.Waiting[0]
+		p.do("memory", "choose", map[string]any{"id": one.ID, "choice": one.Choices[0].ID})
+		p.until("the decision", func(f frame) bool { return len(f.Places.Memory.Waiting) == 0 })
+	}
+	r.before.say(notice{id: withheldNotes, text: part})
+	r.needsOfTerminal(nil).PutAway(t.Context(), withheldNotes)
+	quay := named("Quay")
+	p.do("memory", "delete", map[string]any{"id": quay.ID, "seen": quay.Changed})
+	p.shows("the next one that is withheld", func(f frame) bool { text, _ := f.notice(part); return strings.HasSuffix(text, "\nPier") })
 }
 
 // A message that was put together before the click does not go out after it.

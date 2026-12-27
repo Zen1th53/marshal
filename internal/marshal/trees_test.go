@@ -643,6 +643,11 @@ func TestChosenPlaceChanged(t *testing.T) {
 	w.restart()
 	k = w.run("the work after a restart", "greeting", finished)
 	const changed = "This place changed. Choose it again."
+	// Going on with the work is refused too, and does not take the question away.
+	if got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "goon", "id": k.ID}); got["status"] != "done" {
+		t.Fatalf("%v", got)
+	}
+	w.p.until("why it does not go on", rawHas(changed))
 	if why := w.accept(k); why != changed || w.has("screens/greeting.js") {
 		t.Fatalf("%q", why)
 	}
