@@ -138,21 +138,27 @@ type Page struct {
 	needs   Needs
 	ctx     context.Context
 	changed func()
+	forgot  func()
 	running sync.WaitGroup
 
 	asking  sync.Mutex // one question to the store at a time, so the last answer counts
 	mu      sync.Mutex
 	waiting []Candidate
 	trouble string
-	version int    // grows when the kept memories may have changed
-	read    string // what was read last, only to compare it
+	version int      // grows when the kept memories may have changed
+	read    string   // what was read last, only to compare it
+	kept    []string // the IDs of the kept memories, as they were read last
 }
 
 // every is how often the page looks for what another window has changed.
 const every = 2 * time.Second
 
 // New makes the page.
-func New(needs Needs) *Page { return &Page{needs: needs, changed: func() {}} }
+func New(needs Needs) *Page { return &Page{needs: needs, changed: func() {}, forgot: func() {}} }
+
+// AfterForget names what is called when a kept memory has gone, whichever window forgot it.
+// Call it before Begin.
+func (p *Page) AfterForget(f func()) { p.forgot = f }
 
 // Begin asks what waits.
 func (p *Page) Begin(ctx context.Context, changed func()) {
@@ -213,12 +219,22 @@ func (p *Page) ask(always bool) bool {
 	if p.needs.Waiting == nil {
 		return false
 	}
+	fresh, gone := p.readAll(always)
+	if gone {
+		p.forgot()
+	}
+	return fresh
+}
+
+// readAll does that, and reports as well whether a kept memory has gone.
+func (p *Page) readAll(always bool) (fresh, gone bool) {
 	p.asking.Lock()
 	defer p.asking.Unlock()
 	waiting, err := p.needs.Waiting()
 	var kept []Memory
+	var unread error
 	if p.needs.Search != nil {
-		kept, _ = p.needs.Search("")
+		kept, unread = p.needs.Search("")
 	}
 	trouble := ""
 	if err != nil {
@@ -227,13 +243,21 @@ func (p *Page) ask(always bool) bool {
 	seen, _ := json.Marshal([]any{waiting, kept, trouble})
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if unread == nil {
+		ids := make([]string, len(kept))
+		for i, m := range kept {
+			ids[i] = m.ID
+		}
+		gone = slices.ContainsFunc(p.kept, func(id string) bool { return !slices.Contains(ids, id) })
+		p.kept = ids
+	}
 	if !always && string(seen) == p.read {
-		return false
+		return false, gone
 	}
 	p.read, p.trouble = string(seen), trouble
 	p.waiting = waiting
 	p.version++
-	return true
+	return true, gone
 }
 
 // Frame is what the page draws.

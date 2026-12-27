@@ -81,21 +81,59 @@ func (c *Chat) wentOn(t *talk) bool {
 	return false
 }
 
-// RefreshRemarks reads lines saved at Accept without replacing a streaming reply.
+// RefreshRemarks reads what was saved beside the turns of a conversation since it was read,
+// such as a line at Accept, without replacing a streaming reply.
 func (c *Chat) RefreshRemarks(id string) {
-	if c.Kept() != id {
+	if !slices.Contains(c.held(), id) {
 		return
 	}
 	kept, err := c.needs.Open(id)
+	if err != nil {
+		return
+	}
+	changed := false
 	c.mu.Lock()
-	changed := err == nil && c.open.kept == id && c.open.remarks(kept)
+	for t := range c.here() {
+		changed = t.kept == id && t.remarks(kept) || changed
+	}
 	c.mu.Unlock()
 	if changed {
 		c.changed()
 	}
 }
 
-// Lines are appended. An older concurrent read cannot shorten the list.
+// Forgotten reads anew which turns engines are no longer told, after the user forgot
+// something in whatever window.
+func (c *Chat) Forgotten() {
+	for _, id := range c.held() {
+		c.RefreshRemarks(id)
+	}
+}
+
+// here are the conversations that this window has: the open one, and those whose reply is on
+// its way. It needs mu.
+func (c *Chat) here() map[*talk]bool {
+	all := map[*talk]bool{c.open: true}
+	for t := range c.replying {
+		all[t] = true
+	}
+	return all
+}
+
+// held are the kept IDs of those.
+func (c *Chat) held() (ids []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for t := range c.here() {
+		if t.kept != "" {
+			ids = append(ids, t.kept)
+		}
+	}
+	return ids
+}
+
+// Lines are only appended, and a Forget cannot be undone. So an older concurrent read takes
+// nothing away.
 func (t *talk) remarks(kept []Turn) bool {
 	byID := make(map[string]*turn)
 	for _, r := range t.turns {
@@ -105,7 +143,7 @@ func (t *talk) remarks(kept []Turn) bool {
 	}
 	changed := false
 	for i, k := range kept {
-		if len(k.After) == 0 {
+		if len(k.After) == 0 && !k.Withheld {
 			continue
 		}
 		r := byID[k.ID]
@@ -117,9 +155,15 @@ func (t *talk) remarks(kept []Turn) bool {
 				r = candidate
 			}
 		}
-		if r != nil && len(k.After) > len(r.after) {
+		if r == nil {
+			continue
+		}
+		if len(k.After) > len(r.after) {
 			r.after = slices.Clone(k.After)
 			changed = true
+		}
+		if k.Withheld && !r.withheld {
+			r.withheld, changed = true, true
 		}
 	}
 	return changed

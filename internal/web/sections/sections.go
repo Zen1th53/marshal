@@ -269,6 +269,7 @@ func (p *Pages) Begin(changed func()) {
 		p.logs.Look()
 		p.limits.Again()
 	})
+	p.memory.AfterForget(p.chat.Forgotten)
 	// At a limit the figures from before it are wrong: they are read again at once.
 	p.chat.AtLimit(p.limits.Reached)
 	p.work.AtLimit(p.limits.Reached)
