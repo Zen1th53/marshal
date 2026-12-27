@@ -42,7 +42,7 @@ Your old code stays where it is, whichever you choose.
 
 ## Growing a branch
 
-On **Architecture**, write what the new branch should do under **What should the branch do?** and click **Grow a branch**. In the terminal, click **Grow a branch** under **Actions → Architecture**. Marshal proposes its name and its place. Files and folders that you name in the order decide where it belongs. If more than one place fits, it asks which one is meant, with a button for each; the one it recommends comes first. **Grow this branch** makes it, commits it and starts a worker in it. **Not now** makes nothing.
+On **Architecture**, write what the new branch should do under **What should the branch do?** and click **Grow a branch**. In the terminal, click **Grow a branch** under **Actions → Architecture**. Marshal proposes its name and its place. Files and folders that you name in the order decide where it belongs. If more than one place fits, it asks which one is meant, with a button for each and **Not now**; the one it recommends comes first. **Grow this branch** makes it, commits it and starts a worker in it. **Not now** makes nothing.
 
 When the model you talk with, or a plan, wants to put work into a branch that is not there, Marshal asks you first with the same two buttons.
 

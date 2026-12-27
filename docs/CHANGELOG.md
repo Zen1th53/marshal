@@ -31,6 +31,15 @@ Fixed:
 - One cause for which the permission mode could change by itself, when a message is sent again with a second model, is repaired.
 - On Linux, **Start this tree** no longer fails when Codex has left an empty `.git` folder in or above the project.
 - A reply that you end with **Stop and send again** is marked as stopped by you, not as cut off by closing Marshal.
+- **Connect the branch** no longer refuses right work when the folder above gets its first card and the card above that has to name it, when a branch only hands on data, or when a card names the new branch by its whole address. The engine that connects does not get the order of the worker any more, which could forbid just what it had to do.
+- **Grow this branch** starts the worker also when the engine had named the place where it looked. Before, that click was answered with “This place changed. Choose it again.”
+- After **Start this tree** the engine is told which folders were made and in which language.
+- A question where work belongs can be closed with **Not now**, and the place whose code fits the wish is among the choices.
+- Work that is sent back keeps what you ordered on purpose, and you decide about it. If something was taken out, the card in the conversation says what, and **Send it back, I ordered it** asks for it again. Work that came back unchanged says so.
+- Beside a conversation one card and the newest notice stand open, so that the reply and a waiting question always have room, also on a phone.
+- The map shows uses between parts of one Go package as lines of their own, and counts accepted breaks of the tree among its problems.
+- A long order is the task of the worker, and no longer the name of the work in every line about it.
+- Words typed under **Report a problem** stay until you send them. In a narrow window titles and long rows are whole again.
 
 ## 1.1.0
 
