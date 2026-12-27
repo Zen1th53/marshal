@@ -394,3 +394,41 @@ func TestReplayNewQueueAfterCutoff(t *testing.T) {
 		t.Fatal("fresh queue was withheld")
 	}
 }
+
+func TestReplayWholePlan(t *testing.T) {
+	d := newDuo()
+	d.TakeOver = func(string, string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "Other"}} }
+	d.ReplayFor = func(engine string) Replay {
+		return Replay{Revision: "current", Allow: func(_ []string, _ time.Time, texts ...string) bool {
+			return engine == "a" || !strings.Contains(texts[1], "warehouse code")
+		}}
+	}
+	h := connected(d.Needs)
+	defer h.Close()
+	events := h.Take(t.Context(), Message{Engine: "a", Text: "Plan the move"})
+	_, s := d.got(t, "lead a", 1)
+	padding := strings.Repeat("Check stock. ", 600)
+	s.says <- planOf(padding + "warehouse code" + padding + "Private destination")
+	ask := until(t, events, Asked)
+	id := ask[0].Conversation
+	must(t, h.Answer(id, ask[len(ask)-1].Question.ID, "y"))
+	s.says <- Event{Kind: Failed, Limit: &Limit{}, Text: "Limit reached."}
+	ask = until(t, events, Asked)
+	must(t, h.Answer(id, ask[len(ask)-1].Question.ID, "engine:b"))
+	text, s := d.got(t, "lead b", 1)
+	s.reply("Moved.")
+	rest(t, events)
+	if strings.Contains(text, "Private destination") {
+		t.Error("the takeover included a denied plan")
+	}
+
+	events = h.Take(t.Context(), Message{Conversation: id, Text: "What next?", Second: &Voice{Engine: "c"}})
+	_, lead := d.got(t, "lead b", 2)
+	text, second := d.got(t, "second c", 1)
+	lead.reply("Done.")
+	second.reply("Done.")
+	rest(t, events)
+	if strings.Contains(text, "Plan the move") || strings.Contains(text, "Private destination") || !strings.Contains(text, "What next?") {
+		t.Error("the new adviser did not receive just the allowed message")
+	}
+}
