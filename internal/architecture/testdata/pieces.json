@@ -1,0 +1,126 @@
+{
+ "files": {
+  "store/store.go": "// Package store keeps the products in memory.\npackage store\n\nimport \"errors\"\n\n// Product is one thing the shop sells. Cents is its price before tax.\ntype Product struct {\n\tName  string\n\tCents int\n}\n\n// ErrMissing is returned when no product has the name.\nvar ErrMissing = errors.New(\"no such product\")\n\n// Store holds the products by name.\ntype Store struct{ products map[string]Product }\n\n// New makes an empty store.\nfunc New() *Store { return &Store{products: map[string]Product{}} }\n\n// Add keeps a product.\nfunc (s *Store) Add(p Product) { s.products[p.Name] = p }\n\n// Get finds a product.\nfunc (s *Store) Get(name string) (Product, error) {\n\tp, ok := s.products[name]\n\tif !ok {\n\t\treturn Product{}, ErrMissing\n\t}\n\treturn p, nil\n}\n",
+  "price/price.go": "// Package price works out what a customer pays.\npackage price\n\nimport \"example.invalid/shop/store\"\n\n// Tax is in percent.\nconst Tax = 12\n\n// Total is the price of n pieces with tax, in cents.\nfunc Total(p store.Product, n int) int { return p.Cents * n * (100 + Tax) / 100 }\n",
+  "price/price_test.go": "package price\n\nimport (\n\t\"testing\"\n\n\t\"example.invalid/shop/store\"\n)\n\nfunc TestTotal(t *testing.T) {\n\tif got := Total(store.Product{Name: \"tea\", Cents: 100}, 2); got != 224 {\n\t\tt.Fatalf(\"got %d\", got)\n\t}\n}\n",
+  "web/web.go": "// Package web answers the shop's requests.\npackage web\n\nimport (\n\t\"fmt\"\n\t\"net/http\"\n\n\t\"example.invalid/shop/price\"\n\t\"example.invalid/shop/store\"\n)\n\n// Handler shows the price of the product named in the address.\nfunc Handler(s *store.Store) http.Handler {\n\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\tp, err := s.Get(r.URL.Query().Get(\"name\"))\n\t\tif err != nil {\n\t\t\thttp.Error(w, err.Error(), http.StatusNotFound)\n\t\t\treturn\n\t\t}\n\t\tfmt.Fprintf(w, \"%s costs %d cents\\n\", p.Name, price.Total(p, 1))\n\t})\n}\n",
+  "main.go": "// Command shop serves the shop on port 8080.\npackage main\n\nimport (\n\t\"log\"\n\t\"net/http\"\n\n\t\"example.invalid/shop/store\"\n\t\"example.invalid/shop/web\"\n)\n\nfunc main() {\n\ts := store.New()\n\ts.Add(store.Product{Name: \"tea\", Cents: 350})\n\tlog.Fatal(http.ListenAndServe(\"127.0.0.1:8080\", web.Handler(s)))\n}\n",
+  "docs/features.yaml": "features:\n  - {id: add-product, name: Add a product, status: working, component: Store, sources: [store/store.go]}\n  - {id: total-price, name: Price with tax, status: partial, component: Pricing, sources: [price/price.go]}\n  - {id: show-price, name: Show a price, status: working, component: Web, sources: [web/web.go]}\n",
+  "README.md": "# Shop\n\nA small shop: products, prices and a web page.\n",
+  "go.mod": "module example.invalid/shop\n\ngo 1.22\n",
+  "tools/report.py": "\"\"\"Prints one price list.\"\"\"\nfrom tools import names\n\n\ndef lines(prices):\n    return [names.nice(n) + \" \" + str(c) for n, c in prices.items()]\n",
+  "tools/names.py": "\"\"\"Names as people read them.\"\"\"\n\n\ndef nice(name):\n    return name.strip().title()\n",
+  "site/money.ts": "export function cents(n: number): string {\n  return (n / 100).toFixed(2);\n}\n",
+  "site/label.ts": "import { cents } from \"./money\";\n\nexport function label(name: string, n: number): string {\n  return name + \": \" + cents(n);\n}\n",
+  "tools/__init__.py": ""
+ },
+ "map": {
+  "title": "Shop",
+  "parts": [
+   {
+    "id": "catalog",
+    "name": "Product catalog",
+    "does": "Keeps products and their prices in memory and finds them by name.",
+    "files": [
+     "store/store.go"
+    ]
+   },
+   {
+    "id": "documentation",
+    "name": "Shop documentation",
+    "does": "Describes the shop and records which features work and where they are implemented.",
+    "files": [
+     "README.md",
+     "docs/features.yaml"
+    ]
+   },
+   {
+    "id": "labels",
+    "name": "Product labels",
+    "does": "Combines a product name and a formatted price into a readable label.",
+    "files": [
+     "site/label.ts"
+    ]
+   },
+   {
+    "id": "money",
+    "name": "Money formatting",
+    "does": "Converts a price in cents into a number with two decimal places.",
+    "files": [
+     "site/money.ts"
+    ]
+   },
+   {
+    "id": "names",
+    "name": "Name formatting",
+    "does": "Removes surrounding spaces and capitalizes the words in a product name.",
+    "files": [
+     "tools/names.py"
+    ]
+   },
+   {
+    "id": "pricing",
+    "name": "Price calculation",
+    "does": "Calculates the total price for a quantity of a product including tax.",
+    "files": [
+     "price/price.go",
+     "price/price_test.go"
+    ]
+   },
+   {
+    "id": "report",
+    "name": "Price list",
+    "does": "Turns a collection of product names and prices into lines for a price list.",
+    "files": [
+     "tools/__init__.py",
+     "tools/report.py"
+    ]
+   },
+   {
+    "id": "startup",
+    "name": "Shop startup",
+    "does": "Creates the product catalog, adds a sample product and starts the web server.",
+    "files": [
+     "go.mod",
+     "main.go"
+    ]
+   },
+   {
+    "id": "web",
+    "name": "Price lookup",
+    "does": "Looks up the product named in a web request and returns its price with tax.",
+    "files": [
+     "web/web.go"
+    ]
+   }
+  ],
+  "areas": [
+   {
+    "id": "price-display",
+    "name": "Price display",
+    "parts": [
+     "labels",
+     "money"
+    ]
+   },
+   {
+    "id": "reporting",
+    "name": "Reporting tools",
+    "parts": [
+     "names",
+     "report"
+    ]
+   },
+   {
+    "id": "shop-service",
+    "name": "Shop service",
+    "parts": [
+     "catalog",
+     "pricing",
+     "startup",
+     "web"
+    ]
+   }
+  ]
+ }
+}

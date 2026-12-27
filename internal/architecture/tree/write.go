@@ -12,6 +12,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Card is the node.json of a folder.
@@ -211,6 +213,35 @@ func Grow(ctx context.Context, folder string, fathers []Place, b Branch, languag
 		changed = append(changed, file)
 	}
 	return made, changed, nil
+}
+
+// Sentence is the first sentence of an order. A card says what its branch does; what
+// the worker is told besides that is for the worker alone.
+func Sentence(order string) string {
+	order = strings.TrimSpace(order)
+	for at, r := range order {
+		if !strings.ContainsRune(".!?", r) {
+			continue
+		}
+		end := at + 1
+		for _, closing := range []string{`"`, "'", ")", "”", "’", "»"} {
+			if strings.HasPrefix(order[end:], closing) {
+				end += len(closing)
+				break
+			}
+		}
+		next := strings.TrimLeftFunc(order[end:], unicode.IsSpace)
+		first, _ := utf8.DecodeRuneInString(next)
+		if len(next) == len(order[end:]) || !unicode.IsLetter(first) || unicode.IsLower(first) {
+			continue // inside a name such as label.ts, or before a word that goes on
+		}
+		word := order[strings.LastIndexFunc(order[:at], unicode.IsSpace)+1 : at]
+		if r == '.' && len(word) < 6 && strings.Contains(word, ".") {
+			continue // short for something, such as e.g.
+		}
+		return order[:end]
+	}
+	return order
 }
 
 // ReadCard reads a card whole. A field that is not known is an error, because

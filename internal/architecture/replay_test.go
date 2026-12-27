@@ -2,13 +2,16 @@ package architecture
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/architecture/revisions"
+	"github.com/Zen1th53/marshal/internal/architecture/tree"
 )
 
 const hooks = `{"title":"Hooks","parts":[
@@ -319,5 +322,63 @@ func TestReviseKeepsConnectionsUnlessReplaced(t *testing.T) {
 	finished(t, p.CreateWith(t.Context(), "Remove the reports connection.", Worker{}))
 	if lines := must(p.Show(Look{})).Lines; len(lines) != 0 {
 		t.Fatal(lines)
+	}
+}
+
+// piecesShop is a small shop with its map, in which few descriptions use the user's words.
+func piecesShop(t *testing.T) *Project {
+	t.Helper()
+	var shop struct {
+		Files map[string]string
+		Map   json.RawMessage
+	}
+	if err := json.Unmarshal(must(os.ReadFile("testdata/pieces.json")), &shop); err != nil {
+		t.Fatal(err)
+	}
+	p := holding(t, shop.Files)
+	p.converseWith = says(string(shop.Map))
+	finished(t, p.StudyWith(t.Context(), Worker{}))
+	if _, _, err := p.ChooseTree(t.Context(), must(p.LastStudy()).Proposal.Choice); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestDiscountOffersPrice(t *testing.T) {
+	p := piecesShop(t)
+	s := must(p.SuggestBranch(t.Context(), "Give a 10 percent discount for ten or more pieces of one product", ""))
+	if !slices.ContainsFunc(s.Choices, func(c Choice) bool { return c.ID == "pricing" }) {
+		t.Fatalf("price is not among the places: %+v", s)
+	}
+	if s.No != "Not now" {
+		t.Fatalf("the question cannot be left: %+v", s)
+	}
+	t.Log(s.Choices)
+}
+
+func TestCardHoldsOneSentence(t *testing.T) {
+	p := piecesShop(t)
+	order := `A stock note in site: a TypeScript function that adds "few left" after a name when fewer than 3 pieces are left. The function label in site/label.ts must call it; ask for that connection of your branch, do not write that file yourself.`
+	must(p.GrowBranch(t.Context(), TreeBranch{Address: "site/stock_note_site", Does: order}))
+	for _, f := range []string{"node.json", "index.ts"} {
+		text := string(must(os.ReadFile(filepath.Join(p.folder, "site/stock_note_site", f))))
+		if strings.Contains(text, "do not write") || !strings.Contains(text, "pieces are left") {
+			t.Errorf("%s: %s", f, text)
+		}
+	}
+}
+
+func TestFirstSentence(t *testing.T) {
+	for order, want := range map[string]string{
+		"Takes orders":                           "Takes orders",
+		"Takes orders. Do not touch the site.":   "Takes orders.",
+		"Reads site/label.ts and e.g. Markdown":  "Reads site/label.ts and e.g. Markdown",
+		"Speaks HTTP 1.1 only! Nothing else.":    "Speaks HTTP 1.1 only!",
+		"Says \"few left.\" The label calls it.": "Says \"few left.\"",
+		"Rounds to 0.5 cents. then stops":        "Rounds to 0.5 cents. then stops",
+	} {
+		if got := tree.Sentence(order); got != want {
+			t.Errorf("%q: %q", order, got)
+		}
 	}
 }
