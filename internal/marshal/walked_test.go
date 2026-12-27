@@ -1,6 +1,8 @@
 package marshal
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -185,6 +187,10 @@ func TestSentBackAndUnchanged(t *testing.T) {
 // The engine orders work in a branch that is not there yet, with the reference of the place where it
 // looked. The user presses "Grow this branch", which changes the map, and the worker begins.
 func TestWorkBeginsInTheBranchJustGrown(t *testing.T) {
+	changes := map[string][2]string{ // a branch is its folder and the job on its card, a part also its files
+		"from the tool tree_find": {"screens/node.json", `{"address":"screens","does":"Prints receipts.","children":["refunds"]}`},
+		"of a part on the map":    {"screens/shop.js", "import '../lists/goods.js'\nexport const mine = 1\n"},
+	}
 	for name, reference := range map[string]func(*wood) (string, error){
 		"from the tool tree_find": func(w *wood) (string, error) {
 			head, err := w.r.mapped.TreeHead(w.Context(), "screens", "")
@@ -216,9 +222,39 @@ func TestWorkBeginsInTheBranchJustGrown(t *testing.T) {
 			if head := w.r.savedRun(k.ID).Task.Head; head != "screens/refunds" {
 				t.Errorf("it began in %q", head)
 			}
-			if why := w.accept(k); why != "" || !w.has("screens/refunds/index.js") {
+			// The place still counts: when it changes now, Accept asks for it again.
+			w.write(changes[name][0], changes[name][1])
+			w.commit()
+			before := w.read("screens/refunds/index.js")
+			if why := w.accept(k); why != "This place changed. Choose it again." || w.read("screens/refunds/index.js") != before {
+				t.Fatalf("merged although the place changed: %q", why)
+			}
+			if why := w.point("screens", k); why != "" {
+				t.Fatal(why)
+			}
+			if why := w.accept(k); why != "" || !strings.Contains(w.read("screens/refunds/index.js"), "refunds = []") {
 				t.Errorf("not merged: %q", why)
 			}
 		})
+	}
+}
+
+// Nothing begins when the place that the engine named is gone before the user clicks.
+func TestNothingBeginsWhereThePlaceIsGone(t *testing.T) {
+	w := keptAsTree(t)
+	head, err := w.r.mapped.TreeHead(w.Context(), "lists", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.playing("    head: refunds\n", "    head: screens/refunds\n    reference: "+head.Reference+"\n")
+	w.say("Please refund")
+	f := w.p.until("the question", asks)
+	if err := os.RemoveAll(filepath.Join(w.folder, "lists")); err != nil {
+		t.Fatal(err)
+	}
+	w.commit()
+	w.p.decide(f, "Grow this branch", "")
+	if f := w.p.shows("the end of the reply", ended(1)); !strings.Contains(said(f), "This place changed") {
+		t.Fatalf("it began for a place that is gone: %s", said(f))
 	}
 }

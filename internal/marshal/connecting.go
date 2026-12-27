@@ -170,9 +170,15 @@ func (r *root) choosePart(ctx context.Context, run, shown, part string) error {
 	return r.placeAgain(ctx, shownRun{run, shown}, at.Reference)
 }
 
-// isPlaceOf says whether the work of a run was made in this place.
+// isPlaceOf says whether the work of a run was made in this place, or was ordered with it: a
+// branch that was grown for the work is not on the map before the work is accepted.
 func (r *root) isPlaceOf(run string, at architecture.Pointed) bool {
-	return slices.Contains(at.Branches, r.savedRun(run).Task.Head)
+	t := r.savedRun(run).Task
+	was, known := r.chosenAs(t.Reference)
+	return slices.ContainsFunc(at.Branches, func(b string) bool {
+		return b == t.Head || known && slices.Contains(was.Branches, b) ||
+			!known && (b == "." || strings.HasPrefix(t.Head, b+"/")) // an engine named it, so it is a branch above
+	})
 }
 
 // shownRun is a run in the version that a window showed beside a click.

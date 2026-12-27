@@ -36,6 +36,13 @@ func (r *root) resolvePlace(ctx context.Context, s architecture.Selection, words
 	return at, err
 }
 
+// chosenAs is what was chosen on the map under this reference. An engine can name others.
+func (r *root) chosenAs(reference string) (was chosenPlace, known bool) {
+	one, found, err := r.opened.Get(chosenKind, reference)
+	known = err == nil && found && json.Unmarshal(one.Bytes, &was) == nil
+	return was, known
+}
+
 // placeNow is the reference that counts for this one.
 func (r *root) placeNow(reference string) string {
 	if reference == "" {
@@ -58,9 +65,8 @@ func (r *root) seenAnew(ctx context.Context, reference string) (now string, ok b
 	}) {
 		return "", false
 	}
-	one, found, err := r.opened.Get(chosenKind, r.placeNow(reference))
-	var was chosenPlace
-	if err != nil || !found || json.Unmarshal(one.Bytes, &was) != nil {
+	was, known := r.chosenAs(r.placeNow(reference))
+	if !known {
 		return "", false
 	}
 	m, err := r.mapped.Map()
