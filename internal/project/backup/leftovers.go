@@ -64,8 +64,9 @@ func FinishUnplanned(home string, tell func()) error {
 	return nil
 }
 
-// putBack looks at name and, among the places, below it; the records are one whole. Only what still waits in "new" was cut off
-// between its two moves; without that, the copy had nothing for this place.
+// putBack looks at name and, among the places, below it; the records are one whole.
+// Only what still waits in "new" was cut off between its two moves; without that, the
+// copy had nothing for this place.
 func putBack(home, work, name string) (moved bool, err error) {
 	live, old, fresh := filepath.Join(home, name), filepath.Join(work, "old", name), filepath.Join(work, "new", name)
 	for _, file := range []string{old, fresh} {
