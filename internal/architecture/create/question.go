@@ -22,7 +22,7 @@ Rules:
 - "files" names folders (everything in them, with a closing slash) and files of the list below, exactly as written there. The nearest claim wins: a file named alone is taken out of its folder.
 - Every code file belongs to exactly one part. Every part has files, itself or in the parts inside it.
 - Between 4 and 12 parts on one level; use "parent" when there would be more.
-- Group and name the parts only. Marshal draws a link when a file in one part imports code from another, even when one part is inside the other. A script launching a program does not count as an import.
+- Group and name the parts. Marshal draws a link when a file in one part imports code from another, even when one part is inside the other. A script launching a program does not count as an import.
 - "areas" group parts that belong together, such as everything the user sees; leave them empty when there are none.
 - Write "name" and "does" for a person who does not know the code.
 `
@@ -48,6 +48,7 @@ func write(o Order) string {
 		}
 	}
 	if o.Wish != "" {
+		b.WriteString(`If the user requests connections other than imports, include "links": [{"from":"part id","to":"part id","label":"how they relate"}]. Marshal marks these as stated connections.`)
 		b.WriteString("\nThe user wants: " + o.Wish + "\n")
 	} else if o.Before != nil {
 		b.WriteString("\nBring the map up to date with the code.\n")

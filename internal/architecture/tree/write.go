@@ -103,7 +103,15 @@ const Root = "src"
 
 // Start writes the first tree of a plan into a folder without code, and returns the
 // new files.
-func Start(ctx context.Context, folder string, p Plan) ([]string, error) {
+func Start(ctx context.Context, folder string, p Plan, check func(map[string]string) string) ([]string, error) {
+	s := initial(p)
+	if wrong := check(s); wrong != "" {
+		return nil, errors.New(wrong)
+	}
+	return s.write(ctx, folder, Root)
+}
+
+func initial(p Plan) starter {
 	s := starter{"TREE.md": ruleText(Root)}
 	root := Card{Does: p.Does, Children: []string{}}
 	s.add(Root, p.Language, "", p.Does)
@@ -118,7 +126,7 @@ func Start(ctx context.Context, folder string, p Plan) ([]string, error) {
 	if strings.EqualFold(p.Language, "go") {
 		s["go.mod"] = "module project\n\ngo 1.22\n"
 	}
-	return s.write(ctx, folder, Root)
+	return s
 }
 
 // Crown gives the folders that are there already one root: a card that names them,

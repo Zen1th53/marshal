@@ -125,13 +125,6 @@ func readGo(ctx context.Context, paths []string, read Reader, parse func(string,
 				uses = append(uses, Use{From: f.path, Line: line, Name: name, To: to})
 			}
 		}
-		own := path.Dir(f.path)
-		if f.external {
-			own += " tests"
-		}
-		for _, n := range f.names {
-			add(n.line, n.name, packages[own].defines[n.name])
-		}
 		for _, i := range f.imports {
 			for _, folder := range resolve(f.path, i.spec) {
 				k := packages[folder]

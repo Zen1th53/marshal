@@ -180,7 +180,21 @@ func order(all []Finding) {
 }
 
 func (s Snapshot) inspect(root string, legacy map[string]bool, report func(Finding, string)) {
-	s.uses(root, s.cards(root, legacy, report), report)
+	cards := s.cards(root, legacy, report)
+	// Branch names in a package list are subject to the same directions as code.
+	s.Uses = slices.Clip(s.Uses)
+	for dir, c := range cards {
+		for _, dep := range c.imports {
+			name := strings.TrimPrefix(dep, "project/"+root+"/")
+			name = strings.TrimPrefix(name, root+"/")
+			branch, _, _ := strings.Cut(name, "/")
+			to := path.Join(root, branch)
+			if _, ok := cards[to]; ok && to != root {
+				s.Uses = append(s.Uses, Use{File: path.Join(dir, cardName), Folder: to, Name: dep})
+			}
+		}
+	}
+	s.uses(root, cards, report)
 }
 
 func (s Snapshot) uses(root string, cards map[string]card, report func(Finding, string)) (links int) {

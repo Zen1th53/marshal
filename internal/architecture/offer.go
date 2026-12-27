@@ -267,6 +267,7 @@ type Choice struct {
 
 // Finished has the facts of a reply.
 type Finished struct {
+	ContinueChat        bool // PlanTreeWith declined or skipped planning. Answer the message normally.
 	Engine, Model       string
 	TokensIn, TokensOut int // 0 when not known
 	Took                time.Duration

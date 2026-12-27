@@ -44,7 +44,7 @@ type TreeStart struct {
 // with the same events as CreateWith; the plan is TreePlan. After "Change the plan"
 // the user's next sentence comes here as the request, and the engine changes the plan.
 func (p *Project) PlanTreeWith(ctx context.Context, request string, who Worker) <-chan Event {
-	return p.stream(ctx, func(tell func(Event)) (Finished, string, error) {
+	return p.streamOr(ctx, Event{Kind: KindFinished, Finished: Finished{ContinueChat: true}}, func(tell func(Event)) (Finished, string, error) {
 		s, err := p.Tree()
 		if err != nil {
 			return Finished{}, "", err
@@ -64,14 +64,27 @@ func (p *Project) PlanTreeWith(ctx context.Context, request string, who Worker) 
 			before = &old
 		}
 		var facts Finished
-		plan, err := tree.Draft(ctx, request, before, func(ctx context.Context, text string) (string, error) {
+		plan, err := tree.Draft(ctx, request, before, checkStarter, func(ctx context.Context, text string) (string, error) {
 			return p.reply(ctx, ask, text, &facts, pass)
 		})
 		if err != nil {
 			return Finished{}, "", err
 		}
+		if plan.Name == "" {
+			facts.ContinueChat = true
+			return facts, "", nil
+		}
 		return facts, "The first tree is planned.", store(p.treeFile("plan.json"), plan)
 	})
+}
+
+func checkStarter(files map[string]string) string {
+	all := map[string]treeFile{}
+	for file, data := range files {
+		all[file] = treeFile{data: data}
+	}
+	result := checkTree(TreeState{Folder: tree.Root}, ".", nil, all, all)
+	return result.First
 }
 
 // ErrNoPlan says that no first tree was planned.
@@ -112,7 +125,7 @@ func (p *Project) StartTree(ctx context.Context) (TreeStart, error) {
 	if !s.Empty {
 		return TreeStart{}, errors.New("this project has code or a tree already")
 	}
-	made, err := tree.Start(ctx, p.folder, plan)
+	made, err := tree.Start(ctx, p.folder, plan, checkStarter)
 	if err != nil {
 		return TreeStart{}, err
 	}
