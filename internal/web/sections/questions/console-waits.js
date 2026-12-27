@@ -7,6 +7,21 @@ import {engineName, modelName, levelName} from "./console-engines.js";
 const buttons = {chat: "Open the conversation", tasks: "Open in Tasks", architecture: "Open Architecture", memory: "Open Memory"};
 const few = 3;
 
+// shortened(words, kind, text, lines) puts a text there, a long one with its first lines until
+// it is opened. The styles of its kind cut it at as many lines.
+function shortened(words, kind, text, lines = 3) {
+  const all = make("span", kind, text);
+  words.append(all);
+  if (text.length <= 44 * lines && text.split("\n").length <= lines) return;
+  all.classList.add("cw-long");
+  words.append(press("Show all", b => {
+    const expanded = b.getAttribute("aria-expanded") !== "true";
+    b.setAttribute("aria-expanded", String(expanded));
+    b.textContent = expanded ? "Show less" : "Show all";
+    all.classList.toggle("cw-long", !expanded);
+  }, "cv-act quiet", {"aria-expanded": "false"}));
+}
+
 // The proposed worker stays unchanged until an option is pressed. The selection
 // belongs to this question alone, even when two orders have the same words.
 function worker(words, w) {
@@ -14,18 +29,7 @@ function worker(words, w) {
   const order = at < 0 ? w.text : w.text.slice(0, at).trimEnd();
   const who = at < 0 ? "" : w.text.slice(at + "Who does it: ".length);
   const [proposed, note] = who.split(/\s+(?=It works on a branch of its own)/, 2);
-  const description = make("span", "cw-order", order);
-  words.append(description);
-  if (order.length > 130 || order.split("\n").length > 3) {
-    const toggle = press("Show all", b => {
-      const expanded = b.getAttribute("aria-expanded") !== "true";
-      b.setAttribute("aria-expanded", String(expanded));
-      b.textContent = expanded ? "Show less" : "Show all";
-      description.classList.toggle("cw-long", !expanded);
-    }, "cv-act quiet", {"aria-expanded": "false"});
-    description.classList.add("cw-long");
-    words.append(toggle);
-  }
+  shortened(words, "cw-order", order);
   const summary = make("span", w.change ? "cw-who" : ""), options = make("div", "cv cw-options");
   words.append(summary, options);
   if (w.reason) words.append(make("span", "", w.reason));
@@ -61,6 +65,7 @@ function worker(words, w) {
 function result(words, w, repairNote) {
   const {run, can} = w, actions = [];
   if (!run) return actions;
+  if (run.sentBack) shortened(words, "cw-body cw-back", run.sentBack, 10);
   if (run.dropped) words.append(make("span", "", "Rewrites or removes your lines in " + plural(run.dropped, "file") + "."));
   const add = (label, action, fields) => actions.push({label, action, fields});
   const goes = can.goon && (!run.next || run.cut || run.held);
@@ -161,7 +166,7 @@ export function mountWaits(slot, open, choose) {
     title.textContent = [asks && plural(asks, "question waits", "questions wait") + (away ? " in another place" : " for your answer"), rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     // The heading of the page says the same already.
     title.hidden = !(asks && rest) && /(in another place|in other places|for your answer|for your word)\.$/.test(lead);
-    const decision = waits.some(w => w.run?.tree || w.run?.join);
+    const decision = waits.some(w => w.run?.tree || w.run?.join || w.run?.sentBack);
     const first = card || tree;
     const compact = !decision && phone.matches && talking && !first && asks > 0 && waits.length > 1;
     const folds = talking && (first || !decision && phone.matches && !asks);

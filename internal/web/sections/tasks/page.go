@@ -410,6 +410,9 @@ func (p *Page) Frame() any {
 		if since, ok := p.queued[r.ID]; ok {
 			row["queued"] = since
 		}
+		if p.waitsForWord(r) {
+			row["sentBack"] = r.sentBack()
+		}
 		if r.Tree != nil {
 			row["tree"] = r.Tree
 		}

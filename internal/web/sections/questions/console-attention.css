@@ -286,7 +286,8 @@
 @media (max-width:719px) { .console-column:has(.ct-list > li) .cw-box { --cw-room:14dvh; } }
 .cw-box ul:has(.cw-here) { --cw-room:clamp(150px,34dvh,320px); }
 .cw-box ul { max-height:var(--cw-room); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
-.cw-box .cw-order.cw-long { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+.cw-box .cw-long { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+.cw-box .cw-back.cw-long { -webkit-line-clamp:10; }
 .cw-box .cw-words > button { justify-self:start; }
 #console-shell .cw-options .pl-choices { flex-wrap:wrap; align-items:center; gap:2px 4px; margin:0; overflow:visible; }
 #console-shell .cw-options .pl-choices:empty { display:none; }

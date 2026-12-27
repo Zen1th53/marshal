@@ -4,6 +4,7 @@ package web_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -178,6 +179,15 @@ func TestReplyHasRoom(t *testing.T) {
 			needs, _, _ := workerWanted()
 			needs.Tree = web.TreeNeeds{}
 			if r := drawnIn(t, "work-"+size, needs, "kept-1", phone, nil); r.Reply < r.Column/4 {
+				t.Errorf("the reply has %d of %d pixels", r.Reply, r.Column)
+			}
+		})
+		t.Run("repair/"+size, func(t *testing.T) { // work that Marshal sent back tells what became of it
+			needs := talkedWithBoth()
+			run := orderedImport
+			needs.Work.Runs = func() ([]web.Run, error) { return []web.Run{run}, nil }
+			needs.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil }
+			if r := drawnIn(t, "repair-"+size, needs, "kept-1", phone, nil); r.Reply < r.Column/4 {
 				t.Errorf("the reply has %d of %d pixels", r.Reply, r.Column)
 			}
 		})
