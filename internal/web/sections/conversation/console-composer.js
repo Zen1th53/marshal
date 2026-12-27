@@ -68,7 +68,10 @@ function createConsoleComposer() {
   unfold.hidden = true;
   tools.append(unfold, later);
   const sendBox = make("div", "cc-send"), base = make("div", "cc-base");
-  sendBox.append(submit);
+  let retryTimer;
+  const retry = button("Stop and send again", () => halt(state.retry));
+  retry.hidden = true;
+  sendBox.append(submit, retry);
   base.append(tools, context, functions);
   row.append(input, sendBox, base);
   element.append(row, feedback, reason);
@@ -218,6 +221,11 @@ function createConsoleComposer() {
     functions.hidden = !state.functions;
     submit.hidden = !stop && !state.send;
     submit.disabled = stop ? halting : busy || !ready;
+    clearTimeout(retryTimer);
+    const delay = state.retryAt - Date.now();
+    retry.hidden = !stop || !state.retry || !(delay <= 0);
+    retry.disabled = halting || retry.hidden;
+    if (stop && state.retry && delay > 0 && !gone) retryTimer = setTimeout(controls, delay);
     later.hidden = !stop || !state.send || !state.later || !ready;
     later.disabled = busy;
     if (later.textContent !== (state.later || "")) later.textContent = state.later || "";
@@ -334,5 +342,5 @@ function createConsoleComposer() {
   // time. With a text, a confirmed action clears the box. halt stops the reply,
   // whatever else is on its way.
   return {element, tools, controls, update, focus: () => input.focus(), fit, clear, act: invoke, halt, text, fill, add, aside, say: words => { feedback.textContent = words; },
-    dispose() { gone = true; drafts?.dispose(); }};
+    dispose() { gone = true; clearTimeout(retryTimer); drafts?.dispose(); }};
 }

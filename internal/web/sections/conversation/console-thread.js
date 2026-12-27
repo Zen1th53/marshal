@@ -686,7 +686,16 @@ function createConsoleThread() {
   }
 
   function tick() {
-    for (const {view, at, suffix, does} of running) {
+    for (const {view, at, suffix, does, turn} of running) {
+      const waited = (createConsoleThread.now?.() ?? Date.now()) - Date.parse(turn.silentSince);
+      if (!turn.waits && waited >= 20000) {
+        const name = turn.engine === "claude" ? "Claude Code" : globalThis.consoleNames?.engineName(turn.engine) || "The engine";
+        const status = turn.processAlive === false ? "The engine has stopped." :
+          (turn.processAlive ? "The engine is still running. " : "") + "The engine or the network may be slow.";
+        const line = name + " has not answered for " + duration(waited) + ". " + status;
+        view.render(line, "Running", false, {does: line});
+        continue;
+      }
       const time = duration(Date.now() - at) + (suffix || "");
       view.render(does + " " + time, "Running", false, {does, time});
     }
@@ -855,7 +864,7 @@ function createConsoleThread() {
         const key = JSON.stringify([turn.id, null, "time"]);
         const view = rows.get(key) || clock();
         put(key, {view, kind: "time", text: time.text || "", state: time.state});
-        if (time.state) running.push({key, view, at: time.at, suffix: role ? "" : time.suffix, does: turn.waits || turn.does || "Working"});
+        if (time.state) running.push({key, view, turn, at: time.at, suffix: role ? "" : time.suffix, does: turn.waits || turn.does || "Working"});
       }
       const presses = two?.below(turn) || [];
       if (presses.length) {

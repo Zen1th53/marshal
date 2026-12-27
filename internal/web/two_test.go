@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -411,6 +412,26 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	b.says(`left.textContent`, "leads", "One.")
 	b.says(`right.textContent`, "advises", "Two.")
 	b.says(`[left.querySelector("#console-attention") != null, split.querySelectorAll(".ct-working .ct-voice-stop").length, split.querySelectorAll(".ct-streaming.ct-lead").length].join()`, "true,2,2")
+	// The script moves Stop from the heading to the clock as each reply starts.
+	style, err := fs.ReadFile(web.New().Describe().Nodes, "sections/conversation/pair/console-pair.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, width := range []int{1440, 1100, 960, 390} {
+		b.run(`innerWidth = ` + strconv.Itoa(width) + `; dispatchEvent(new Event("resize"))`)
+		feed()
+		b.says(`left.querySelector(".ct-working .ct-voice-stop").textContent`, "Stop")
+		for selector, want := range map[string]string{
+			".ct-voice-stop":         "white-space:nowrap",
+			".ct-column .ct-working": "flex-wrap:wrap",
+		} {
+			_, rest, _ := strings.Cut(string(style), ".console-thread "+selector+" {")
+			rule, _, _ := strings.Cut(rest, "}")
+			if !strings.Contains(strings.ReplaceAll(rule, " ", ""), want) {
+				t.Errorf("%dpx: Stop can break or leave its column: %s %s", width, selector, rule)
+			}
+		}
+	}
 	o.say(web.Event{Kind: web.Asked, Question: web.Question{ID: "q", Text: "Change it?", Choices: []web.Choice{{ID: "y", Label: "Yes"}}}})
 	p.shows("decision.lines.0.text", "Change it?")
 	feed()
@@ -634,4 +655,24 @@ func TestMessageBoxFilesAndLimits(t *testing.T) {
 	b.says(`sent.find(body => body.action === "send").files.join()`, "attached")
 	b.says(`String(arrow.disabled)`, "true")
 	b.calm()
+}
+
+func TestResendOnlyToTheSecond(t *testing.T) {
+	t.Parallel()
+	needs, play, sent := scripted()
+	pair := new(pairs).needs()
+	needs.Conversation.Two = pair.Conversation.Two
+	_, p := openWith(t, needs)
+	p.shows("conversation.facts.can.two", true)
+	p.says(p.press(fields{"action": "second", "value": "add"}), "done")
+	p.says(p.press(fields{"action": "who", "value": "second"}), "done")
+	p.tell(fields{"action": "send", "text": "Any advice?"})
+	play <- web.Event{Kind: web.Progress, Second: true, SilentFor: 45 * time.Second, Text: "Waiting for the first word of Codex…"}
+	frame := p.shows("thread.turns.0.second.does", "Waiting for the first word of Codex")
+	p.says(p.press(fields{"action": "resend", "turn": at(frame, "conversation.facts.turn.id")}), "done")
+	p.shows("thread.turns.1.second.state", "running")
+	p.waitFor("the second model", func() bool { return sent.texts() == "Any advice? | Any advice?" })
+	if sent.last().Who != web.OnlySecond {
+		t.Fatal("also sent to the lead")
+	}
 }

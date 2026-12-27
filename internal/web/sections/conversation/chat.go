@@ -135,6 +135,11 @@ type question struct {
 }
 
 type turn struct {
+	original     *Message // only while following a message sent by this window
+	resend       bool
+	silentSince  time.Time
+	processAlive *bool
+
 	after    []string
 	id       string
 	kept     string // its kept ID, once it is known
@@ -674,10 +679,15 @@ func (c *Chat) leave(t *talk, text string, with goods) {
 	message.Text, message.About, message.AboutName, message.Files = text, with.about, with.name, with.files
 	t.setMode(t.engine, mode{id: message.Mode})
 	c.addTwo(t, &message, with)
+	c.startMessage(t, message, with)
+}
+
+func (c *Chat) startMessage(t *talk, message Message, with goods) {
+	text := message.Text
 	ctx, cancel := context.WithCancel(c.ctx)
 	now := time.Now()
 	r := &turn{id: c.number("turn"), prompt: text, engine: t.engine, model: t.model, real: realModel(c.engineOf(t), t.model),
-		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with}
+		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with, original: &message}
 	c.askSecond(t, r, message)
 	t.turns = append(t.turns, r)
 	if t == c.open {
@@ -759,6 +769,14 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 	}
 	delete(c.replying, t)
 	c.keepEnd(t, r)
+	// Wait for the old sender to close before starting another turn.
+	if r.resend && r.original != nil && (r.absent || !r.heard && r.state != "complete") &&
+		(r.second == nil || !r.second.heard && r.second.state != "complete") && c.ctx.Err() == nil {
+		message := *r.original
+		message.Conversation = t.kept
+		c.startMessage(t, message, r.with)
+	}
+	r.original = nil
 	c.nudge()
 	c.mu.Unlock()
 	c.askProject()
@@ -849,6 +867,10 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			r.dropProgress()
 		}
 	case Progress:
+		if event.SilentFor > 0 {
+			r.silentSince = time.Now().Add(-event.SilentFor)
+			r.processAlive = event.ProcessAlive
+		}
 		if event.Text == "" {
 			return
 		}
@@ -923,6 +945,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		}
 	case Added:
 		if event.Added != nil {
+			r.original = nil
 			r.addWords(*event.Added, c.number("part"))
 		}
 	case Finished:

@@ -89,7 +89,11 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		marshal["contextUsed"], marshal["contextWindow"] = t.used, t.size
 	}
 	if r != nil {
-		facts["turn"] = fields{"id": r.id, "state": "running", "startedAt": stamp(r.started)}
+		current := fields{"id": r.id, "state": "running", "startedAt": stamp(r.started)}
+		if at := r.retryAt(); !at.IsZero() && t.asked == nil {
+			current["retryAt"] = stamp(at)
+		}
+		facts["turn"] = current
 	}
 	if list := c.commandsOf(t, e); list != nil {
 		facts["commands"] = list
@@ -444,6 +448,12 @@ func drawTurn(r *turn) map[string]any {
 	}
 	if r.goes() {
 		t["does"] = r.does()
+		if since := r.silent(); !since.IsZero() {
+			t["silentSince"] = stamp(since)
+			if r.processAlive != nil {
+				t["processAlive"] = *r.processAlive
+			}
+		}
 	}
 	// The page writes text out that comes in blocks, but not that of another window, nor
 	// what still comes after Stop.

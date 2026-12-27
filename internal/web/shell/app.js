@@ -226,6 +226,7 @@
     }).then(function (r) { return r.json(); });
   }
   var providerFunctions = {
+    now: boardNow,
     post: function (body) { return providerFetch("/api/conversation/provider", "application/json", JSON.stringify(body)); },
     attach: function (id, request, file) {
       return providerFetch("/api/conversation/file?" + new URLSearchParams({ conversation: id, request: request, name: file.name || "" }), file.type || "application/octet-stream", file);
