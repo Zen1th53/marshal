@@ -33,20 +33,22 @@ const most = 20
 
 // Add adds a step. When there are too many the oldest go, but the first one stays:
 // it says where the memory comes from.
-func Add(steps []Step, s Step) []Step {
+func Add(steps []Step, s Step) (kept, discarded []Step) {
 	steps = append(slices.Clone(steps), s)
 	if len(steps) > most {
-		steps = slices.Delete(steps, 1, 1+len(steps)-most)
+		discarded = slices.Clone(steps[1 : 1+len(steps)-most])
+		steps = slices.Delete(steps, 1, 1+len(discarded))
 	}
-	return steps
+	return steps, discarded
 }
 
 // Gone is what stays of a memory that was dropped or forgotten. Its text does not.
 type Gone struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Kind  string `json:"kind"`
-	By    string `json:"by"`
+	Excluded map[string]bool `json:"excluded,omitempty"`
+	ID       string          `json:"id"`
+	Title    string          `json:"title"`
+	Kind     string          `json:"kind"`
+	By       string          `json:"by"`
 	// Conversation is where it was proposed; empty also when it went before this was noted.
 	Conversation string `json:"conversation,omitempty"`
 

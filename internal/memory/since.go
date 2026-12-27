@@ -55,9 +55,9 @@ func (h *Head) Since(told Told, conversation string, limit int) (text string, no
 		switch {
 		case told.gone[g.ID]:
 		case g.Kept && (knew || here):
-			news.Gone = append(news.Gone, g.Title)
+			news.Gone = true
 		case !g.Kept && here:
-			news.Refused = append(news.Refused, g.Title)
+			news.Refused = true
 		}
 	}
 	if badGone != nil { // what could not be read this time is not new the next time
@@ -73,7 +73,7 @@ func (h *Head) Since(told Told, conversation string, limit int) (text string, no
 		}
 	}
 	text, left := news.Tell(limit)
-	if text == "" && (len(news.Kept) > 0 || len(news.Gone) > 0 || len(news.Refused) > 0 || news.Emptied) {
+	if text == "" && (len(news.Kept) > 0 || news.Gone || news.Refused || news.Emptied) {
 		return "", told, err
 	}
 	for _, m := range left {

@@ -70,7 +70,11 @@ func TestAnOpenSessionIsToldWhatTheUserDecided(t *testing.T) {
 
 	// Proposed and answered between two messages.
 	do(h.ChooseSeen(propose("Colour", "It is blue.", "").ID, "drop", time.Time{}))
-	says(next(&told, "c1"), "decided not to keep the proposal “Colour”")
+	textAfterDrop := next(&told, "c1")
+	says(textAfterDrop, "The user decided not to keep a proposal.")
+	if strings.Contains(textAfterDrop, "Colour") || must[[]Gone](t)(h.Gone())[0].Title != "Colour" {
+		t.Error("only the user should see the dropped title", textAfterDrop)
+	}
 	if text := next(&other, "c2"); text != "" {
 		t.Error("a proposal of another conversation:", text)
 	}
@@ -90,7 +94,11 @@ func TestAnOpenSessionIsToldWhatTheUserDecided(t *testing.T) {
 	}
 
 	do(h.Forget(cents.ID, "", time.Time{}))
-	says(next(&told, "c1"), "No longer kept: “Money”")
+	afterForget := next(&told, "c1")
+	says(afterForget, "No longer kept: a note was forgotten.")
+	if strings.Contains(afterForget, "Money") || must[[]Gone](t)(h.Gone())[0].Title != "Money" {
+		t.Error("only the user should see the forgotten title", afterForget)
+	}
 	says(next(&other, "c2"), "No longer kept")
 }
 
@@ -102,7 +110,7 @@ func TestASessionOfWhichNothingIsKnownIsToldAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, _, err := h.Since(Told{}, "c1", 3000)
-	if err != nil || !strings.Contains(text, "“Colour”") || !strings.Contains(text, "Nothing is kept now.") {
+	if err != nil || strings.Contains(text, "Colour") || !strings.Contains(text, "The user decided not to keep a proposal.") || !strings.Contains(text, "Nothing is kept now.") {
 		t.Error(text, err)
 	}
 	kept(t, h, "Port", "It is 8080.")
@@ -152,7 +160,7 @@ func TestNewsKeepToTheLimitAndAreNotLost(t *testing.T) {
 			if text == "" && len(now.kept) != len(from.kept) {
 				t.Fatal("not told, but taken as told, at", limit)
 			}
-			if limit > 3000 && (!strings.Contains(text, "- [fact] Rule") || !strings.Contains(text, "Refused")) {
+			if limit > 3000 && (!strings.Contains(text, "- [fact] Rule") || strings.Contains(text, "Refused") || !strings.Contains(text, "The user decided not to keep a proposal.")) {
 				t.Fatal(limit, text)
 			}
 		}
@@ -206,7 +214,7 @@ func TestANoteForgottenBetweenTheTwoLooksIsToldLater(t *testing.T) {
 	reader.Connect(needs)
 	first, told, _ := reader.Since(told, "c1", 3000)
 	second, _, _ := reader.Since(told, "c1", 3000)
-	if first != "" || !strings.Contains(second, "No longer kept: “Port”") {
+	if first != "" || strings.Contains(second, "Port") || !strings.Contains(second, "No longer kept: a note was forgotten.") {
 		t.Errorf("%q, then %q", first, second)
 	}
 }

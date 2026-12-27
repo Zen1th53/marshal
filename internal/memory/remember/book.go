@@ -31,6 +31,7 @@ type Memory struct {
 	Replaces      string      `json:"replaces,omitempty"`     // the kept memory whose place a candidate takes
 	TargetChanged time.Time   `json:"targetChanged,omitzero"` // target version when proposed
 	Consumed      string      `json:"consumed,omitempty"`     // proposal accepted in the last replacement
+	Earlier       Exclusions  `json:"earlier,omitempty"`      // wordings beyond the history limit
 	Past          []past.Step `json:"past,omitempty"`         // what happened to it, the oldest first
 }
 
@@ -169,7 +170,7 @@ func (b *Book) Keep(id string, seen time.Time, displayed *Target) error {
 	}
 	m.Replaces, m.TargetChanged = "", time.Time{}
 	m.Kept, m.Changed = true, after(m.Changed)
-	m.Past = past.Add(m.Past, past.Step{What: past.Kept, At: m.Changed})
+	m.record(past.Step{What: past.Kept, At: m.Changed})
 	return b.save(m)
 }
 
@@ -232,7 +233,10 @@ func (b *Book) rewrite(m, to Memory, what string) error {
 		return nil
 	}
 	now := after(m.Changed)
-	m.Past = past.Add(m.Past, past.Step{
+	if what == past.Replaced {
+		m.include(to.Earlier, to.Past)
+	}
+	m.record(past.Step{
 		What: what, At: now, By: to.By, Conversation: to.Conversation,
 		Title: m.Title, Body: m.Body, Kind: m.Kind,
 	})
