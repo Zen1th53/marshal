@@ -29,7 +29,7 @@ function worker(words, w) {
   const order = at < 0 ? w.text : w.text.slice(0, at).trimEnd();
   const who = at < 0 ? "" : w.text.slice(at + "Who does it: ".length);
   const [proposed, note] = who.split(/\s+(?=It works on a branch of its own)/, 2);
-  shortened(words, "cw-order", order);
+  shortened(words, "", order);
   const summary = make("span", w.change ? "cw-who" : ""), options = make("div", "cv cw-options");
   words.append(summary, options);
   if (w.reason) words.append(make("span", "", w.reason));
