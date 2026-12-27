@@ -55,13 +55,13 @@ func (h *Head) resolve(ctx context.Context, t Task) (TreeHead, error) {
 }
 
 func (b TreeHead) instruction() string {
-	return fmt.Sprintf("Your branch starts at %s. Read its card, if it has one. Revision %d (%s). Change only its folder and what lies below it. Fix existing behavior where it lives. Grow a new feature under the closest fitting father. Give each new folder a card and register it with its father. Import only your direct children within the project. If another branch has code you need, copy and adapt it here. Never point back to that branch or create a shared helper. Run the tree check and report what you could not verify.\nYour folder is %s. %s Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces in backticks.", b.Head, b.Revision, b.Digest, b.Folder, connect.Rule)
+	return fmt.Sprintf("Your branch starts at %s. Read its card, if it has one. Revision %d (%s). Change only its folder and what lies below it. Fix existing behavior where it lives. Grow a new feature under the closest fitting father. Give each new folder a card and register it with its father. Import only your direct children within the project. If another branch has code you need, copy and adapt it here. Never point back to that branch or create a shared helper. Run the tree check and report what you could not verify.\nYour folder is %s. %s Even if the order names a file outside your folder, leave it alone and request the edit instead. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, omit these lines.", b.Head, b.Revision, b.Digest, b.Folder, connect.Rule)
 }
 
 func joins(report string) []string {
 	var requests []string
 	for line := range strings.SplitSeq(report, "\n") {
-		if request, ok := strings.CutPrefix(strings.TrimSpace(line), "Join:"); ok && strings.TrimSpace(request) != "" {
+		if request, ok := strings.CutPrefix(strings.TrimSpace(line), "Join:"); ok && connect.File(strings.TrimSpace(request)) != "" {
 			requests = append(requests, strings.TrimSpace(request))
 		}
 	}

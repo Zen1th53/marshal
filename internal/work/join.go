@@ -12,8 +12,12 @@ import (
 
 const repairFirst = "In Tasks, choose Go on to send the work back for repair, or choose Decline."
 
+func (k kept) needsRepair() bool {
+	return k.State == RunFailed && (len(k.Join) > 0 || k.Scope.Folder != "" && strings.Contains(k.Why, "lies outside "+k.Scope.Folder+","))
+}
+
 func (k kept) failedJoin() error {
-	if k.State == RunFailed && len(k.Join) > 0 {
+	if k.needsRepair() {
 		return errors.New(strings.TrimSpace(k.Why + " " + repairFirst))
 	}
 	return nil
@@ -218,7 +222,7 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept) (string, Event)
 	if err != nil {
 		return fail(err)
 	}
-	message := "Connect the branch at " + k.Scope.Folder + " to existing code in this copy. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(k.Join, "\n")
+	message := "Order for context only: " + k.Task.Title + "\n" + k.Task.Do + "\nConnect the branch at " + k.Scope.Folder + " to existing code in this copy. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(k.Join, "\n")
 	_, last := h.converse(ctx, j, Worker, f.Work, choice, h.replyLanguage(k.Language), Message{Text: message})
 	if last.Kind != Finished || last.Stopped || ctx.Err() != nil {
 		return "", last

@@ -4,6 +4,7 @@ package work
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -559,5 +560,51 @@ func TestSuccessiveRootConnections(t *testing.T) {
 	}
 	if got := b.git("show", "HEAD:a.txt"); got != "one basket orders" {
 		t.Fatal(got)
+	}
+}
+
+func TestMemberPriceWaitsForConnection(t *testing.T) {
+	b := newBench(t)
+	if err := os.Mkdir(filepath.Join(b.repo, "price"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, b.repo, "price/price.go", "package price\n")
+	b.git("add", "price")
+	b.git("commit", "-m", "Add prices")
+	b.needs.CheckTree = func(ctx context.Context, c TreeChange) (string, error) {
+		tip := c.Result
+		if c.BeforeJoin != "" {
+			tip = c.BeforeJoin
+		}
+		if _, _, code := git.Run(ctx, c.Repository, "diff", "--quiet", c.Base, tip, "--", "price/price.go"); code != 0 {
+			return "", errors.New("price/price.go: This file was changed, but it lies outside price/work_out_price, the branch of this work.")
+		}
+		return "", nil
+	}
+	const member = "package price\nimport member \"shop/price/work_out_price\"\nfunc MemberTotal(n int) int { return member.Total(n) }"
+	b.says(func(folder string, _ EngineChoice) []Event {
+		if err := os.Mkdir(filepath.Join(folder, "price/work_out_price"), 0700); err != nil {
+			t.Error(err)
+		}
+		put(t, folder, "price/work_out_price/member.go", "package member\nfunc Total(n int) int { return n*95/100 }")
+		put(t, folder, "price/price.go", member)
+		return []Event{{Kind: Finished}}
+	})
+	task := Task{Head: "price/work_out_price", Title: "Work out the price for a member: five percent off a total in cents, and let price.go offer it as MemberTotal"}
+	last := b.read(b.Build(t.Context(), BuildOrder{Task: task, Engine: EngineChoice{Engine: "played"}}))
+	r := b.run(last.Job)
+	if last.Kind != Finished || r.Connection == nil || len(r.Join) != 2 || b.git("show", r.Branch+":price/price.go") != "package price" {
+		t.Fatal(last, r)
+	}
+	b.says(func(folder string, _ EngineChoice) []Event {
+		put(t, folder, "price/price.go", member)
+		put(t, folder, "price/node.json", `{"address":"price","children":["work_out_price"]}`)
+		return []Event{{Kind: Finished}}
+	})
+	if last := b.read(b.JoinTreeAt(t.Context(), r.ID, r.Decision)); last.Kind != Finished {
+		t.Fatal(last)
+	}
+	if _, _, err := b.Decide(t.Context(), r.ID, b.run(r.ID).Decision, true, "", nil); err != nil || b.git("show", "HEAD:price/price.go") != member {
+		t.Fatal(err)
 	}
 }

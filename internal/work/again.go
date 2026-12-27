@@ -74,7 +74,7 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 	note := strings.TrimSpace(o.Note)
 	merged := k.State == RunAccepted
 	told := rework.Told{Merged: merged, CutOff: !merged && (k.State == RunStopped || k.State == RunFailed), Report: k.Report, Note: note}
-	if k.State == RunFailed && len(k.Join) > 0 {
+	if k.needsRepair() {
 		told.Refusal = k.Why
 	}
 	if o.Findings {

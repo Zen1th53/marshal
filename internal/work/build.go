@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/caches"
+	"github.com/Zen1th53/marshal/internal/work/connect"
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/language"
@@ -288,12 +290,18 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	if err == nil {
 		if _, check := h.checkedTree(whole, &k, k.Base, k.Commit, false); check != nil {
-			last = Event{Kind: Failed, Text: check.Error(), Facts: last.Facts}
+			if last.Kind == Finished && !last.Stopped && k.Met == "" {
+				check = h.deferParentEdit(whole, &k, folder, check)
+			}
+			if check != nil {
+				last = Event{Kind: Failed, Text: check.Error(), Facts: last.Facts}
+			}
 		}
 	}
 	if k.Unclear != "" {
 		j.step("tree", k.Unclear, ActivityDone)
 	}
+	last = k.finishRequests(last)
 	well := last.Kind == Finished && !last.Stopped
 	if well && last.Text == "" {
 		last.Text = droppedWords(k.Dropped, k.Into)
@@ -309,6 +317,34 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		}
 	}
 	return h.endRun(k, last)
+}
+
+// A worker may have followed the order literally, editing the parent.
+// Keep that edit out of the deliverable branch even for Keep separate.
+func (h *Head) deferParentEdit(ctx context.Context, k *kept, folder workers.Folder, refusal error) error {
+	if !h.workers.Owns(ctx, folder) {
+		return refusal
+	}
+	order := k.Task.Title + "\n" + k.Task.Do + "\n" + k.Task.Done
+	file := connect.Separate(ctx, connect.Git(h.workers.Git), folder.Path, k.Sub, k.Scope.Folder, k.Base, k.Commit, order)
+	if file == "" {
+		return refusal
+	}
+	if err := h.workers.Settle(ctx, folder, "Leave the parent edit for the connection"); err != nil {
+		return err
+	}
+	k.Commit = ""
+	h.measure(ctx, k)
+	if _, err := h.checkedTree(ctx, k, k.Base, k.Commit, false); err != nil {
+		return err
+	}
+	for _, request := range k.Join {
+		if connect.File(request) == file {
+			return nil
+		}
+	}
+	k.Join = append(k.Join, file+" connect "+path.Base(k.Scope.Folder)+" as requested in the order")
+	return nil
 }
 
 // stoppedBefore is the Why of a run that the user stopped while it waited for its start.
@@ -376,6 +412,20 @@ func (k *kept) keepReport(report string) {
 			k.Join = append(k.Join, request)
 		}
 	}
+}
+
+func (k *kept) finishRequests(last Event) Event {
+	if last.Kind != Finished || last.Stopped || len(k.Join) == 0 {
+		return last
+	}
+	edit, err := connect.MissingEdit(k.folder().In(k.Sub), k.Scope.Folder, k.Join)
+	if err != nil {
+		return Event{Kind: Failed, Text: "Marshal could not identify both the parent card and the file that should call the branch.", Facts: last.Facts}
+	}
+	if edit != "" {
+		k.Join = append(k.Join, edit)
+	}
+	return last
 }
 
 // mostReport is how much of a worker's report is kept, in bytes.
