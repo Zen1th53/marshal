@@ -48,8 +48,10 @@ func (w *window) takeSaid(s Said) {
 		return
 	default:
 		at = len(w.notices)
-		if s.Opens == SaidBranch {
-			if other := slices.IndexFunc(w.notices, func(o Said) bool { return o.Opens != SaidBranch }); other >= 0 {
+		if s.Forgotten {
+			at = 0
+		} else if s.Opens == SaidBranch {
+			if other := slices.IndexFunc(w.notices, func(o Said) bool { return !o.Forgotten && o.Opens != SaidBranch }); other >= 0 {
 				at = other
 			}
 		}

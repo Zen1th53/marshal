@@ -231,3 +231,39 @@ func TestMemoryKeptElsewhere(t *testing.T) {
 	s.loses("We ship on Mondays")
 	close(changed)
 }
+
+func TestForgetWithOlderNotices(t *testing.T) {
+	_, needs := joined()
+	notices := make(chan Said, 5)
+	defer close(notices)
+	for _, branch := range []string{"Catalog", "Shop", "Basket", "Discount"} {
+		notices <- Said{ID: branch, Text: branch + " is connected. Look at the changes, then accept the work."}
+	}
+	needs.Says = func(context.Context) <-chan Said { return notices }
+	kept := []Remembered{{ID: "m", Title: "Water at dusk", Kind: "decision"}}
+	needs.Memory.Search = func(string) ([]Remembered, error) { return kept, nil }
+	needs.Memory.Forget = func(string, string, time.Time) error {
+		kept = nil
+		notices <- Said{Forgotten: true, Text: "Marshal will not send this fact again."}
+		return nil
+	}
+	s := sit(t, needs)
+	s.sees("Good to know · 1 of 4")
+	s.menu("Memory")
+	s.tap("  Water at dusk", "[ Forget it ]")
+	s.sees("Marshal will stop sending")
+	s.sees("earlier messages")
+	s.sees("already sent")
+	s.sees("still see")
+	s.sees("cannot undo")
+	s.tap("[ Yes, forget it ]")
+	s.sees("Nothing is remembered yet.")
+	s.sees("Earlier messages in this project")
+	s.tap("[ Close ]")
+	s.sees("Marshal will not send this fact again.")
+	s.tap("[ All right ]")
+	s.sees("Catalog is connected.")
+	notices <- Said{ID: "Catalog", Gone: true}
+	s.sees("Shop is connected.")
+	s.loses("Catalog is connected.")
+}

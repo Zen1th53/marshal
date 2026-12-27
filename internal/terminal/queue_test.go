@@ -202,3 +202,28 @@ func checkLongWait(t *testing.T, pair bool) {
 	s.gone("Stop and send again")
 	s.ends(w, Event{Kind: Finished})
 }
+
+func TestLongWaitForFirstBranches(t *testing.T) {
+	w, needs := joined()
+	s := sit(t, needs)
+	original := s.say(w, "How many minutes are in a day?")
+	w.stream <- Event{Kind: Progress, Text: "Engine One / Large plans the first branches.", TreePlan: &TreePlan{}}
+	s.sees("plans the first branches")
+	s.pass(48 * time.Second)
+	s.tap("[ Stop and send again ]")
+	s.sees("Stopping")
+	old := w.stream
+	w.stream = make(chan Event)
+	old <- Event{Kind: Finished, Stopped: true}
+	close(old)
+	select {
+	case m := <-w.sent:
+		if !reflect.DeepEqual(m, original) {
+			t.Fatalf("resent %+v", m)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no retry")
+	}
+	<-w.turn
+	s.ends(w, Event{Kind: Finished})
+}

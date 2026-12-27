@@ -837,6 +837,8 @@ type Work struct {
 // Said is something that Marshal has to say and that belongs to no reply. It stands on a card
 // until the user puts it away.
 type Said struct {
+	// Forgotten marks the explanation after Forget. Show it before older notices.
+	Forgotten bool
 	// ID names it, so that it can change: the next one with this ID takes its place, and one
 	// with Gone takes it away, because it is not true any more. What the user has put away
 	// does not come back by a change, but it can after a Gone. "" for one that never changes.
