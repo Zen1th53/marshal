@@ -57,7 +57,7 @@ On the Web, open the finished worker’s task on **Tasks**.
 - **Send it back:** tell a new worker what to change; it continues from the files the previous worker produced.
 - **Say something to this worker** lets you continue in the worker’s own session when it can be reopened.
 - **Decline:** puts the result aside. Your branch is not touched, and the worker's branch is kept.
-- **Accept into \<branch\>:** merges the worker's branch, with a merge commit, into the branch that was open when the worker started. The button names that branch. The worker's folder is removed; its branch is kept. A line about the merge stays in the conversation that was open.
+- **Accept into \<branch\>:** merges the worker's branch, with a merge commit, into the branch that was open when the worker started. The button names that branch. The worker's folder is removed; its branch is kept. A line about the merge stays in the conversation that was open in the window where you clicked.
 
 If you have uncommitted changes in files that the worker changed too, Marshal says so and merges nothing. You then choose **Commit my changes, then accept**, or **Put my changes aside, then accept**, which moves your changes to a branch of their own.
 

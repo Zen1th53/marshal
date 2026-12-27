@@ -233,10 +233,12 @@ func TestNewProjectBeginsAsATree(t *testing.T) {
 
 	// The plan is changed by the next message, and waits over a restart.
 	w.click(s, "change", nil)
-	w.tree("the plan is away", func(s web.TreeState) bool { return s.Plan == nil })
+	if w.r.lookAtTree(nil); w.r.treeNow().Plan == nil {
+		t.Fatal("the user cannot read what is to be changed")
+	}
 	w.say("Make it small")
-	s = w.tree("the plan again", func(s web.TreeState) bool { return s.Plan != nil })
 	w.p.shows("the end of the second reply", ended(2))
+	s = w.tree("the plan again", func(s web.TreeState) bool { return s.Plan != nil })
 	old := s.Version
 	w.restart()
 	s = w.tree("the plan after a restart", func(s web.TreeState) bool { return s.Plan != nil })

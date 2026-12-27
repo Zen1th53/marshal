@@ -12,7 +12,7 @@ Marshal follows imports in Go, Python, JavaScript, TypeScript, Vue and Svelte. W
 
 1. Start Marshal in an empty folder and write what you want made.
 2. Marshal first plans the folders. The card shows the root, the first branches and what each is for. Nothing is written to your folder yet.
-3. Click **Start this tree**, or **Change the plan** and write what should be different.
+3. Click **Start this tree**, or **Change the plan** and write below what should be different. The plan stays there until the new one comes.
 
 After **Start this tree** Marshal makes the folders with their cards and commits them. If the folder is not a Git repository yet, it becomes one. Then your request goes to the model you talk with, which hands the first work to a worker in one of the branches.
 

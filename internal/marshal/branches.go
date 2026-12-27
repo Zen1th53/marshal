@@ -182,7 +182,7 @@ func (r *root) lookAtTree(change func(*standing)) {
 	var first firstWork
 	if there, _ := r.keptTree(treeFirst, &first); there && first.Plan != nil {
 		now.Plan = first.Plan
-	} else if state.Empty && !b.changing {
+	} else if state.Empty { // also while the next message is to change it: the user reads it until then
 		if plan, err := r.mapped.TreePlan(); err == nil {
 			now.Plan = &plan
 		}
