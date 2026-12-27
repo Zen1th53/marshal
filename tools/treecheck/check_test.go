@@ -11,6 +11,7 @@ func TestCheck(t *testing.T) {
 	tests := map[string][]string{
 		"clean":               nil,
 		"testdata-is-no-node": nil,
+		"another-module":      nil,
 
 		"a-branch-imports-branch": {bud + "branch oak references branch elm (elm)"},
 
