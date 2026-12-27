@@ -463,6 +463,8 @@ type Run struct {
 	// Accounts are the other accounts of the same engine that can go on with it now: they are
 	// signed in and have something left. Set for a Limit or AccountGone.
 	Accounts []Account `json:"accounts"`
+	// Unchanged says that it went on from another run and left that work as it was.
+	Unchanged bool `json:"-"`
 	// AtLimit says that it met a limit and waits for the user to say how it goes on. It
 	// can stay unset: then the page works it out from the runs.
 	AtLimit bool `json:"-"`

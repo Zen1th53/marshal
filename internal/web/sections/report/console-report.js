@@ -1,7 +1,7 @@
 // This computer and reports: which Marshal this is and whether there is a newer
 // one, what is missing on the computer, and a report of a problem. Nothing is
 // sent before the button that says so is pressed.
-import {make, press, heading, moment} from "./console-places.js";
+import {sectionDraft, make, press, heading, moment} from "./console-places.js";
 
 const web = address => /^https?:\/\//.test(address || "");
 
@@ -188,7 +188,11 @@ export function mountConsoleView(slot, board) {
     outcome = null;
     paintReport();
   }), "cv-act first");
-  words.oninput = contact.oninput = () => { if (ready) { ready = null; paintReport(); } };
+  // It is about Marshal, so it is the same one in every project.
+  const unsent = sectionDraft("", "report");
+  [words.value, contact.value] = unsent.read() || ["", ""];
+  const keep = () => unsent.keep(words.value || contact.value ? [words.value, contact.value] : null);
+  words.oninput = contact.oninput = () => { keep(); if (ready) { ready = null; paintReport(); } };
   const below = make("div");
   let programs = null, opened = "", shown = null; // what is installed; the kept report that is open
 
@@ -199,7 +203,7 @@ export function mountConsoleView(slot, board) {
     below.append(make("p", "cv-says", "This is all that is sent:"), fields(ready.fields), press(ready.button || "Send", b => act(b, "send", {id: ready.id}).then(d => {
       if (!d?.outcome) return;
       outcome = d.outcome;
-      if (outcome.sent) words.value = "";
+      if (outcome.sent) { words.value = ""; keep(); }
       ready = null;
       paintReport();
     }), "cv-act first"));

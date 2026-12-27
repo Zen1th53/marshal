@@ -3,10 +3,14 @@
 import {sectionDraft, make, press} from "./console-places.js";
 
 export function mountTree(slot, map, send, open, focus) {
-  let key, grow, progress, changing;
+  let key, grow, progress, changing, folded = false, shown = false;
   const hint = make("p", "tree-note", "Your next message below changes the plan.", {role: "status"});
-  function update(state, folder, message) {
-    const next = JSON.stringify([folder, message, state?.Running ? {...state, Version: undefined, Progress: undefined} : state?.Version]);
+  // page tells whether a conversation stands over the card, and whether a question that is
+  // answered first does.
+  function update(state, folder, message, page) {
+    const asks = state && (state.Question || state.Plan || state.Suggestion || state.Offer.Show || state.Failure || state.Running || state.Progress || message);
+    const folds = !!page?.talking && (page.under || !asks);
+    const next = JSON.stringify([folder, folds, message, state?.Running ? {...state, Version: undefined, Progress: undefined} : state?.Version]);
     if (next === key) {
       if (progress && progress.textContent !== state.Progress) progress.textContent = state.Progress;
       return;
@@ -18,6 +22,7 @@ export function mountTree(slot, map, send, open, focus) {
     key = next;
     slot.replaceChildren();
     grow = null;
+    if (folds !== folded) [folded, shown] = [folds, !!focused];
     if (!state) return;
     const {Offer: offer, Study: study, Plan: plan, Question: q, Suggestion: branch, Chosen: chosen} = state;
     if (plan?.Text !== changing) changing = undefined;
@@ -129,10 +134,8 @@ export function mountTree(slot, map, send, open, focus) {
       const buttons = row();
       if (branch.Choices?.length) {
         for (const c of branch.Choices) action(buttons, c.Label, "father", {choice: c.ID});
-      } else {
-        action(buttons, branch.Yes, "grow", {}, true);
-        action(buttons, branch.No, "cancel");
-      }
+      } else action(buttons, branch.Yes, "grow", {}, true);
+      action(buttons, branch.No || "Not now", "cancel"); // none of the places may be the right one
       if (branch.Why) disclose(buttons, "Why this way?", [branch.Why]);
     } else if ((map || chosen && study && !study.Saved) && state.CanGrow && !state.Running) {
       const buttons = row(), words = make("input", "", null, {placeholder: "What should the branch do?", "aria-label": "What should the branch do?"});
@@ -164,6 +167,17 @@ export function mountTree(slot, map, send, open, focus) {
     if (state.Failure && !card.querySelector("button")) row().append(press("Ask Marshal", focus, "quiet"));
     if (!card.children.length) return;
     card.append(error);
+    if (folds) {
+      const what = asks ? "Show the question about the tree" : "Show the project tree";
+      const fold = press("", () => { shown = !shown; draw(); }, "cv-act quiet tree-fold");
+      const draw = () => {
+        card.hidden = !shown;
+        fold.textContent = shown ? what.replace("Show", "Hide") : what;
+        fold.setAttribute("aria-expanded", String(shown));
+      };
+      draw();
+      slot.append(fold);
+    }
     slot.append(card);
     if (focused) {
       const input = card.querySelector("input");

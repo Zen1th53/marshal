@@ -79,7 +79,7 @@
 
 /* Keep the whole heading below the menu button on narrow screens. */
 @media (max-width:959px) {
-  #console-shell[data-sections="sheet"] :is(#console-section,#console-map) { margin-top:44px; }
+  #console-shell[data-sections="sheet"] :is(#console-section,#console-map,#console-health,#console-logs) { margin-top:44px; }
 }
 @media (max-width:820px) {
   #console-shell[data-sections="sheet"]:not([data-start]) .console-column { padding-top:48px; }

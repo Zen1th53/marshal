@@ -229,6 +229,18 @@ func TestReportPage(t *testing.T) {
 	b.last(`"send",{"id":"p1"}`)
 	b.says(`slot.textContent`, "It was sent.")
 
+	// What is typed stays when another place is opened, until it is sent.
+	b.run(`globalThis.type = (what, text) => { const n = slot.querySelector(what); n.value = text; n.oninput?.(); };
+	  globalThis.again = () => { page.dispose(); page = made.mountConsoleView(slot, board); show({install}); };
+	  type("textarea", "It lost my words"); type('input[autocomplete="email"]', "reach me"); again()`)
+	b.says(`slot.querySelector("textarea").value + "|" + slot.querySelector('input[autocomplete="email"]').value`, "It lost my words|reach me")
+	b.run(`press(slot, "Show the report")`)
+	b.run(`press(slot, "Send it")`)
+	b.run(`again()`)
+	if left := b.run(`slot.querySelector("textarea").value`).String(); left != "" {
+		t.Errorf("what was sent is still there: %s", left)
+	}
+
 	// Where a report was written is said once.
 	b.run(`replies.send = {status: "done", outcome: {sentence: "It was written to /tmp/r.json.", sent: false, file: "/tmp/r.json"}}; slot.querySelector("textarea").value = "It stopped"; slot.querySelector('input[autocomplete="email"]').value="reach me"; press(slot, "Show the report")`)
 	b.run(`press(slot, "Send it")`)

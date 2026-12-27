@@ -13,8 +13,8 @@ const waited = run => {
   const seconds = (Date.parse(run?.started) - Date.parse(run?.queued)) / 1000;
   return seconds >= 1 ? "Waited " + span(seconds) : "";
 };
-const kinds = {plan: "Plan", build: "Build", review: "Review", design: "Design", check: "Tests"};
-const now = {plan: "Making the plan", build: "Building", review: "Reviewing", design: "Writing the design", check: "Running the tests"};
+const kinds = {plan: "Plan", build: "Build", join: "Connection", review: "Review", design: "Design", check: "Tests"};
+const now = {plan: "Making the plan", build: "Building", join: "Connecting the branch", review: "Reviewing", design: "Writing the design", check: "Running the tests"};
 const tests = {passed: "Tests passed", failed: "Tests failed", "not run": "Tests did not run"};
 const ends = {running: ["Building", "run"], finished: ["Ready for you", "you"], accepted: ["Accepted", "ok"], declined: ["Declined", "stop"], stopped: ["Stopped", "stop"], failed: ["Not finished", "back"], done: ["Done", "ok"]};
 const linesShown = 2000, silent = 180;
@@ -196,7 +196,9 @@ export function mountConsoleView(slot, board) {
   function lane(id, title, items) { return {id, title, items: items.filter(Boolean)}; }
   function lanes() {
     const jobs = state.jobs || [], runs = state.runs || [], live = jobs.filter(j => j.state === "running");
-    const ended = jobs.filter(j => j.state !== "running" && !(j.kind === "build" && runs.some(r => r.id === j.run)) && !((j.kind === "review" && !j.own || j.kind === "check" || j.kind === "design" && (state.goal?.design || !j.design)) && j.state === "done"));
+    // How a connection went stands with its work. Only the last try counts, while the branch still waits for one.
+    const past = j => j.kind === "join" && (jobs.find(k => k.kind === "join" && k.run === j.run) !== j || runs.some(r => r.id === j.run && !r.joinID));
+    const ended = jobs.filter(j => j.state !== "running" && !past(j) && !(j.kind === "build" && runs.some(r => r.id === j.run)) && !((j.kind === "review" && !j.own || j.kind === "check" || j.kind === "design" && (state.goal?.design || !j.design)) && j.state === "done"));
     const job = j => ({kind: "job", id: j.id, job: j}), run = r => ({kind: "run", id: "run:" + r.id, run: r});
     const seen = new Set(live.map(j => j.kind === "build" && j.run));
     // A try that came to nothing stands with the one that took its place.
@@ -389,7 +391,7 @@ export function mountConsoleView(slot, board) {
       const duration = (Date.parse(run.ended) - Date.parse(run.started)) / 1000;
       const wait = waited(run);
       const took = duration > 0 && Date.parse(run.started) > 0 ? wait ? words(wait, "Worked " + span(duration)) : span(duration) : "";
-      return {mark: run.waits ? "wait" : mark, name: run.title || "Work", result: run.waits ? "Waits" : broken ? "Ready for you" : run.empty && run.state === "finished" && !past ? "Nothing was changed" : result, why: words(connection && run.join, run.tree?.Unclear && !run.tree.Refused && ["Not checked", run.tree.First, ...(run.tree.Findings || []).filter(f => !f.Existing && f.Text !== run.tree.First).map(f => f.Text), ...(run.tree.Limits || [])].filter(Boolean).join("\n"), why), acts, link: web, engine: run.engine,
+      return {mark: run.waits ? "wait" : mark, name: run.title || "Work", result: run.waits ? "Waits" : broken ? "Ready for you" : run.empty && run.state === "finished" && !past ? "Nothing was changed" : result, why: words(run.sentBack?.length > 500 ? run.sentBack.slice(0, 500).trimEnd() + "…" : run.sentBack, connection && run.join, run.tree?.Unclear && !run.tree.Refused && ["Not checked", run.tree.First, ...(run.tree.Findings || []).filter(f => !f.Existing && f.Text !== run.tree.First).map(f => f.Text), ...(run.tree.Limits || [])].filter(Boolean).join("\n"), why), acts, link: web, engine: run.engine,
         who: words(run.brought ? "A branch that you took in" : engineName(run.engine), modelName(run.model), levelName(run.effort), run.mode, run.tokensIn + run.tokensOut > 0 && tokens(run.tokensIn + run.tokensOut) + " tokens", run.files && plural(run.files, "file"), run.added + run.removed > 0 && "+" + run.added + " −" + run.removed, ago(run.ended || run.started, at), took, run.reviewed ? run.findings ? plural(run.findings, "finding") : "Reviewed, nothing found" : "", tests[run.check], triesBefore(run.id).length > 0 && plural(triesBefore(run.id).length, "earlier try", "earlier tries"), run.dropped && "takes out or rewrites lines of yours in " + plural(run.dropped, "file")),
         run: run.id};
     }

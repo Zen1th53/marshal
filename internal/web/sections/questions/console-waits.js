@@ -7,6 +7,21 @@ import {engineName, modelName, levelName} from "./console-engines.js";
 const buttons = {chat: "Open the conversation", tasks: "Open in Tasks", architecture: "Open Architecture", memory: "Open Memory"};
 const few = 3;
 
+// shortened(words, kind, text, lines) puts a text there, a long one with its first lines until
+// it is opened. The styles of its kind cut it at as many lines.
+function shortened(words, kind, text, lines = 3) {
+  const all = make("span", kind, text);
+  words.append(all);
+  if (text.length <= 44 * lines && text.split("\n").length <= lines) return;
+  all.classList.add("cw-long");
+  words.append(press("Show all", b => {
+    const expanded = b.getAttribute("aria-expanded") !== "true";
+    b.setAttribute("aria-expanded", String(expanded));
+    b.textContent = expanded ? "Show less" : "Show all";
+    all.classList.toggle("cw-long", !expanded);
+  }, "cv-act quiet", {"aria-expanded": "false"}));
+}
+
 // The proposed worker stays unchanged until an option is pressed. The selection
 // belongs to this question alone, even when two orders have the same words.
 function worker(words, w) {
@@ -14,18 +29,7 @@ function worker(words, w) {
   const order = at < 0 ? w.text : w.text.slice(0, at).trimEnd();
   const who = at < 0 ? "" : w.text.slice(at + "Who does it: ".length);
   const [proposed, note] = who.split(/\s+(?=It works on a branch of its own)/, 2);
-  const description = make("span", "cw-order", order);
-  words.append(description);
-  if (order.length > 130 || order.split("\n").length > 3) {
-    const toggle = press("Show all", b => {
-      const expanded = b.getAttribute("aria-expanded") !== "true";
-      b.setAttribute("aria-expanded", String(expanded));
-      b.textContent = expanded ? "Show less" : "Show all";
-      description.classList.toggle("cw-long", !expanded);
-    }, "cv-act quiet", {"aria-expanded": "false"});
-    description.classList.add("cw-long");
-    words.append(toggle);
-  }
+  shortened(words, "", order);
   const summary = make("span", w.change ? "cw-who" : ""), options = make("div", "cv cw-options");
   words.append(summary, options);
   if (w.reason) words.append(make("span", "", w.reason));
@@ -88,6 +92,9 @@ function result(words, w, repairNote) {
     }, "cv-act quiet", {"aria-expanded": "false"}));
     for (const limit of tree.Limits || []) words.append(make("small", "tree-note", limit));
   }
+  // What is not in the work, or what it still needs, has to be known before it is accepted.
+  const told = [run.state === "finished" && run.why, run.sentBack].filter(Boolean).join("\n");
+  if (told) shortened(words, "cw-body cw-back", told, 10);
   if (run.joining) words.append(make("span", "cw-body", "Connecting the branch…"));
   if (run.join) words.append(make("span", "cw-body", run.join));
   if (run.canUndoJoin) add("Choose again", "undojoin");
@@ -102,6 +109,12 @@ function result(words, w, repairNote) {
     const note = repairNote(run.id);
     words.append(note);
     add("Fix again", "fixtree", {get text() { return note.value; }});
+  }
+  // Whoever misses something that they ordered says so here.
+  if (goes && run.repaired && !broken) {
+    const note = repairNote(run.id);
+    words.append(note);
+    add("Send it back, I ordered it", "goon", {get text() { return ("I ordered what was taken out when this work was sent back. Put it back and leave it in. " + note.value).trim(); }});
   }
   if (goes && (run.conflict?.length || /conflict marks/.test(run.refused))) add("Let a worker repair it", "goon", {repair: true});
   if (run.reviewWhy) words.append(make("span", "", "Review incomplete. " + run.reviewWhy));
@@ -146,11 +159,12 @@ export function mountWaits(slot, open, choose) {
   const box = make("section", "cw-box", null, {"aria-label": "Waits for you"});
   const title = make("h2"), list = make("ul"), more = press("", () => { all = !all; paint(); }, "cv-act quiet");
   // A conversation needs its room: beside it the list scrolls inside itself (see the
-  // styles). Over the card of a question, which is answered first, it is one line until
-  // it is opened. Tree findings and connection choices always stay in reach.
+  // styles). Over the card of a question, or beside one about the tree, which are answered
+  // first, it is one line until it is opened. Otherwise tree findings and connection choices
+  // stand open.
   const fold = press("", () => { shown = !shown; paint(); }, "cv-act quiet cw-fold"), phone = matchMedia("(max-width:719px)");
   box.append(title, fold, list, more);
-  let waits = [], all = false, shown = false, lead = "", talking = false, card = false, folded = false, now = 0;
+  let waits = [], all = false, shown = false, lead = "", talking = false, card = false, tree = false, folded = false, now = 0;
   phone.addEventListener?.("change", paint);
   function paint() {
     if (!waits.length) return box.remove();
@@ -160,11 +174,12 @@ export function mountWaits(slot, open, choose) {
     title.textContent = [asks && plural(asks, "question waits", "questions wait") + (away ? " in another place" : " for your answer"), rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     // The heading of the page says the same already.
     title.hidden = !(asks && rest) && /(in another place|in other places|for your answer|for your word)\.$/.test(lead);
-    const decision = waits.some(w => w.run?.tree || w.run?.join);
-    const compact = !decision && phone.matches && talking && !card && asks > 0 && waits.length > 1;
-    const folds = !decision && talking && (card || phone.matches && !asks);
+    const decision = waits.some(w => w.run?.tree || w.run?.join || w.run?.sentBack || w.run?.state === "finished" && w.run.why);
+    const first = card || tree;
+    const compact = !decision && phone.matches && talking && !first && asks > 0 && waits.length > 1;
+    const folds = talking && (first || !decision && phone.matches && !asks);
     const what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (!asks ? " for your word" : away ? " in another place" : " for you");
-    if (folds !== folded) [folded, shown] = [folds, false];
+    if (folds !== folded) [folded, shown] = [folds, list.contains(document.activeElement)]; // what is being written stays
     if (folds) title.hidden = true; // the button says it
     fold.hidden = !folds;
     fold.textContent = (shown ? "Hide " : "Show ") + what;
@@ -241,7 +256,7 @@ export function mountWaits(slot, open, choose) {
     more.textContent = all ? "Show fewer" : "Show all " + waits.length;
   }
   // page tells what its heading says, whether a conversation stands over the box,
-  // whether the card of a question does, and what time it is.
+  // whether the card of a question does or the tree asks one, and what time it is.
   return {update(next, page) {
     const work = page?.work;
     const repairs = (work?.jobs || []).filter(j => j.fixing);
@@ -273,7 +288,7 @@ export function mountWaits(slot, open, choose) {
       return {...w, run, waiting, alternatives, can: work?.can || {}};
     });
     lead = page?.lead || "";
-    [talking, card, now] = [!!page?.talking, !!page?.card, page?.now || Date.now()];
+    [talking, card, tree, now] = [!!page?.talking, !!page?.card, !!page?.tree, page?.now || Date.now()];
     paint();
   }};
 }

@@ -173,7 +173,7 @@ export function mountConsoleArchitecture(slot, component, controller) {
     };
     // How far a drawing or a reading is stands over the map. The map itself is
     // not drawn anew for it, so that a frame can be drawn on it meanwhile.
-    const still = {...live, grow: !!live.grow, talks: null, job: [job?.state, job?.part], index: null, compare: compared && [compared.ref, compared.phase]}, key = JSON.stringify([count, snapshot ? still : live, offline, past && [past.ref, past.phase]]), news = JSON.stringify([job, live.index, live.talks]);
+    const still = {...live, grow: !!live.grow, talks: null, job: [job?.state, job?.part], index: null, compare: compared && [compared.ref, compared.phase]}, key = JSON.stringify([count, snapshot ? still : live, report, offline, past && [past.ref, past.phase]]), news = JSON.stringify([job, live.index, live.talks]);
     if (key === renderKey) {
       if (news !== told) { told = news; map.tell(live); }
       return;
@@ -184,6 +184,11 @@ export function mountConsoleArchitecture(slot, component, controller) {
     if (snapshot?.conform) {
       const c = snapshot.conform, some = (n, one, many) => n + " " + (n === 1 ? one : many);
       shown = {...snapshot, notice: "Compared with the code" + (c.made ? " on " + new Date(c.made).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}) : "") + ": " + [c.differences ? some(c.differences, "difference", "differences") : c.matches ? "it is as drawn" : "no difference was found", c.unknown && some(c.unknown, "place", "places") + " could not be checked"].filter(Boolean).join(", ") + "." + (c.old ? " The code or the map has changed since then." : "")};
+    }
+    // What was accepted against the rules of the tree is a problem of the project, whose part nobody tells.
+    if (snapshot && accepted.length) {
+      const taken = accepted.flatMap(r => r.breaks.map(text => ({title: text, severity: "warning", status: "open", evidence: "Accepted with “" + r.title + "”"})));
+      shown = {...shown, findings: {...shown.findings, "": [...shown.findings?.[""] || [], ...taken]}};
     }
     // Looking back: nothing on an earlier map can be asked about or changed.
     if (snapshot && past?.snapshot) {

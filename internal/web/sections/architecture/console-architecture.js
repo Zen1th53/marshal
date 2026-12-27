@@ -1300,8 +1300,11 @@ export function architecture(root, actions = {}) {
       const frames = framesOf(mine, layout.nodes);
       for (const [i, { x, y, width, height }] of frames.entries()) {
         const g = shape("g", { class: "ca-group", role: "button", tabindex: i ? -1 : 0, "aria-label": "Area " + area.name });
-        g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("text", { x: x + 12, y: y + 20 }, area.name + (frames.length > 1 ? " " + (i + 1) + "/" + frames.length : "")));
+        // The name ends with its frame: the next one begins there. A letter takes 7 pixels or so.
+        const place = frames.length > 1 ? " " + (i + 1) + "/" + frames.length : "", name = cutTo(area.name, Math.floor((width - 24) / 7.2) - place.length);
+        g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("text", { x: x + 12, y: y + 20 }, name + place));
         if (frames.length > 1) g.append(shape("title", {}, area.name + " is one area. It is drawn in " + frames.length + " places, because other parts stand between its own."));
+        else if (name !== area.name) g.append(shape("title", {}, area.name));
         g.onclick = pick;
         g.onkeydown = event => { if (event.key !== "Enter" && event.key !== " ") return; event.preventDefault(); event.stopPropagation(); pick(); };
         svg.append(g);
@@ -1764,9 +1767,10 @@ export function architecture(root, actions = {}) {
 
   // A problem whose place is not on the map.
   function drawArea(host, areaId) {
-    topic(host, areaId || "Whole contract", () => controls.querySelector?.('[aria-label="Revision details"]') || canvas);
+    topic(host, areaId || "The whole project", () => controls.querySelector?.('[aria-label="Revision details"]') || canvas);
     if (areaId) askButton(host, areaId, { kind: "part", id: areaId });
     if (areaId) copyLink(host, areaId);
+    for (const f of problemsOf(areaId)) problem(host, f, areaId);
   }
 
   function drawReturn(host) {

@@ -168,6 +168,7 @@ func TestTreeCards(t *testing.T) {
 	if a := click("chatTree", "Orders", "father"); a.Choice != "part" {
 		t.Fatal(a)
 	}
+	click("chatTree", "Not now", "cancel") // none of the places may be the one
 	show(web.TreeState{Suggestion: &web.TreeSuggestion{Question: "Grow orders/cart under orders?", Yes: "Grow this branch", No: "Not now", Why: "chosen by the user"}}, "Grow orders/cart")
 	if strings.Contains(b.run("chatTree.textContent").String(), "chosen by the user") {
 		t.Fatal("reason opened by itself")
@@ -449,6 +450,11 @@ func TestAcceptedTreeBreak(t *testing.T) {
 			t.Fatal("already accepted")
 		}
 	}
+	b.says(`document.querySelector("#console-map .ca-layer-problems").textContent`, "Problems1")
+	b.says(`document.querySelector("#console-map .ca-inside").textContent`, "Problems", finding, "Accepted with “Shop”")
+	b.run(`document.querySelector("#console-map .ca-inside .ca-row-warn").click()`)
+	b.says(`document.querySelector("#console-map .ca-inside .ca-problem").textContent`, finding, "Accepted with “Shop”")
+	b.calm()
 }
 
 func TestRetryUnfinishedWork(t *testing.T) {

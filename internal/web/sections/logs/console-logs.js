@@ -3,19 +3,17 @@
 // project may supply additional structured, redacted facts for each snapshot.
 import "./console-ask.js";
 
-const sources = ["run", "worker", "tool", "event"];
+const sources = ["run", "tool", "event"];
 const limit = 240;
 
-// What the journal says about a worker when it begins, ends or hands in.
-const ofWorker = /^\S+ (?:started on|handed in for review)\b|\b(?:worker for task|worker exited)\b|^Task \S+ (?:attempt \d+ |was )handed in\b/;
-// The whole of a build, from its order to its end.
+// The whole of a build, from its order to the end of its worker.
 const ofBuild = e => e.kind === "build" || /^Build (?:started|finished|failed|stopped)\b/.test(e.text || "");
 
 // Activity and steps arrive newest first.
 function logRows(frame) {
   const rows = [];
   for (const e of (frame.activity || []).slice(0, limit).reverse()) {
-    rows.push({ source: ofBuild(e) ? "run" : ofWorker.test(e.text || "") ? "worker" : "event", id: e.id, at: e.at, kind: e.kind,
+    rows.push({ source: ofBuild(e) ? "run" : "event", id: e.id, at: e.at, kind: e.kind,
       text: e.text, level: e.tone === "bad" ? "error" : e.tone === "warn" ? "warn" : "info" });
   }
   for (const step of (frame.steps?.items || []).slice(0, limit).reverse()) {
@@ -90,7 +88,7 @@ function snapshot(input) {
   return rows.sort((a, b) => a.time - b.time).slice(-limit);
 }
 
-const sourceNames = {run: "Builds", worker: "Workers", tool: "Marshal", event: "Events"};
+const sourceNames = {run: "Builds", tool: "Marshal", event: "Events"};
 // A line counts once: what went wrong is an error and no warning as well.
 const thresholds = [["Every line", ""], ["Warnings", "warn"], ["Errors", "error"]];
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");

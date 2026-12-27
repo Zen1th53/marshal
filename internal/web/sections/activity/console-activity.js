@@ -48,7 +48,7 @@ function dayName(at, now) {
 }
 
 export function mountConsoleView(slot, board) {
-  const root = make("div", "cv pl-root av-root");
+  const root = make("div", "cv pl-root");
   slot.append(root);
   const head = heading(root, "Activity");
   const pulse = make("div", "av-pulse", null, {"aria-hidden": "true"}), ends = make("div", "av-ends", null, {"aria-hidden": "true"});

@@ -410,6 +410,9 @@ func (p *Page) Frame() any {
 		if since, ok := p.queued[r.ID]; ok {
 			row["queued"] = since
 		}
+		if p.waitsForWord(r) {
+			row["sentBack"], row["repaired"] = r.sentBack(), r.afterRepair() != ""
+		}
 		if r.Tree != nil {
 			row["tree"] = r.Tree
 		}
@@ -911,6 +914,7 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 type refusal struct {
 	text            string
 	files, conflict []string // what stood in the way then: files of the user, and places with other changes
+	decision        string   // the version of the work that was refused
 	read            bool     // the run has been read since
 }
 
@@ -922,15 +926,16 @@ func (w *refusal) words() string {
 }
 
 // settled reports whether what stood in the way is no longer there as it was. r was read
-// after the refusal. A refusal for another reason stays: nobody tells when that is over.
+// after the refusal. Another version of the work has not been refused yet. Any other
+// refusal stays: nobody tells when that is over.
 func (w *refusal) settled(r Run) bool {
 	if !w.read {
-		w.read, w.conflict = true, r.Conflict
+		w.read, w.conflict, w.decision = true, r.Conflict, r.Decision
 		if len(w.files) == 0 {
 			w.files = r.InTheWay
 		}
 	}
-	return !slices.Equal(w.files, r.InTheWay) || !slices.Equal(w.conflict, r.Conflict)
+	return w.decision != r.Decision || !slices.Equal(w.files, r.InTheWay) || !slices.Equal(w.conflict, r.Conflict)
 }
 
 // settle takes what the user has in no commit out of the way of a run, then accepts it.

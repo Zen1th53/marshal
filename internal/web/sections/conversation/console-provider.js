@@ -385,7 +385,7 @@ function createConsoleProvider(composer, board, sent) {
     const c = of?.[kind], now = c?.options?.find(o => o.id === c.current);
     // A mode has the engine's name for it, or none.
     if (kind === "mode") return now?.name || "";
-    return now?.name || c?.name || (kind === "model" && globalThis.consoleNames?.modelName(c?.current)) || c?.current || "";
+    return c?.name || now?.name || (kind === "model" && globalThis.consoleNames?.modelName(c?.current)) || c?.current || "";
   }
 
   function switchSeat(which) {

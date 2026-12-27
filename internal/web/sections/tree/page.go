@@ -185,8 +185,10 @@ func (s State) offers(a Action) bool {
 		return s.CanGrow && s.Suggestion == nil && strings.TrimSpace(a.Words) != ""
 	case "father":
 		return s.Suggestion != nil && has(s.Suggestion.Choices)
-	case "grow", "cancel":
+	case "grow":
 		return s.Suggestion != nil && len(s.Suggestion.Choices) == 0
+	case "cancel":
+		return s.Suggestion != nil
 	}
 	return false
 }

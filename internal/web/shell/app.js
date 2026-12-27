@@ -556,7 +556,7 @@
     if (!chatTree) chatTree = treeModule.mountTree($("console-tree"), false, send,
       () => goSection("architecture"), () => $("console-composer").querySelector(".cc-input")?.focus());
     const conversation = f?.conversation?.kept, turn = f?.thread?.turns?.at(-1)?.kept;
-    chatTree.update(state, f?.folder, state?.CanPlan && conversation && turn ? {conversation, turn} : null);
+    chatTree.update(state, f?.folder, state?.CanPlan && conversation && turn ? {conversation, turn} : null, {talking: waitsPage.talking, under: waitsPage.card || workAsks(f)});
     const slot = $("console-map").querySelector(".tree-slot");
     if (slot !== mapSlot) {
       mapSlot = slot;
@@ -567,6 +567,10 @@
     }
     mapTree?.update(architectureOpen && state, f?.folder);
   }
+  // Beside a conversation one thing at a time stands open, and the others are a line each:
+  // first the card of a question, then the question of a worker, then what the tree asks.
+  const workAsks = f => (f?.waits || []).some(w => w.blocks && w.choices?.length);
+  const treeAsks = tree => !!(tree && (tree.Question || tree.Plan || tree.Suggestion));
   function updateWaits(f) {
     var waits = f && !downAt && f.waits || [];
     if (!waits.length && !waitsHost && !f?.places?.work?.jobs?.some(j => j.fixing)) return;
@@ -577,7 +581,7 @@
     if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => wait.place === "tasks" ?
       pressPlace(b, "work", choice.action || "answer", choice.action ? {id: wait.id, decision: wait.run?.decision, ...choice.fields} : {id: wait.job, question: wait.question, choice: choice.id, ...choice.fields}) :
       pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen, target: wait.target, targetSeen: wait.targetSeen}));
-    waitsHost.update(waits, {...waitsPage, work: !downAt && f?.places?.work, engines: f?.settings?.engines});
+    waitsHost.update(waits, {...waitsPage, tree: treeAsks(!downAt && f?.places?.tree) && !workAsks(f), work: !downAt && f?.places?.work, engines: f?.settings?.engines});
   }
   function openWait(wait, button) {
     if (wait.place !== "chat") return goSection(wait.place, wait.id);
@@ -1425,16 +1429,34 @@
 
   // Sentences of Marshal that belong to no reply. They stand here until they are
   // closed, then in no window any more.
+  // One line of them is enough beside a conversation, the newest: a press shows them all, whole.
+  var allNotices = false;
   function drawNotices(f) {
-    var told = f && f.notices || [], box = $("console-notice");
-    if (!f || !changed("console-notice", [f.dismissed, told])) return;
-    box.querySelector("span").textContent = told.join(" ");
-    box.querySelector("button").onclick = function () {
+    var told = f && f.notices || [], box = $("console-notice"), words = box.querySelector(".told-words"), shut = box.querySelector("[aria-label]"), several = told.length > 1;
+    if (!f || !changed("console-notice", [f.dismissed, told, allNotices])) return;
+    var newest = briefly(told.at(-1) || ""), more = several || newest !== told[0] || newest.length > 160;
+    box.querySelectorAll(".notice-all").forEach(old => old.remove());
+    words.replaceChildren(...(allNotices ? told : [newest]).map(one => el("p", "", one)));
+    box.classList.toggle("notice-brief", more && !allNotices);
+    if (more) {
+      var all = el("button", "notice-all", allNotices ? "Show less" : several ? "Show all " + told.length : "Show all");
+      all.type = "button";
+      all.setAttribute("aria-expanded", String(allNotices));
+      all.onclick = function () { allNotices = !allNotices; drawNotices(frame); box.querySelector(".notice-all")?.focus(); };
+      box.insertBefore(all, shut);
+    }
+    // Nobody closes one that they have not seen without knowing it.
+    shut.textContent = several ? "Dismiss all" : "Dismiss";
+    shut.setAttribute("aria-label", several ? "Dismiss all notices" : "Dismiss notice");
+    shut.onclick = function () {
       box.hidden = true;
+      allNotices = false;
       conversationPost({request: conversationRequestID(), action: "noticed", revision: f.dismissed, value: String(told.length)}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
     };
     box.hidden = !told.length;
   }
+  // The name of a piece of work can be the whole order. Its beginning tells which one it is.
+  const briefly = text => text.replace(/“([^”]{61,})”/g, (_, name) => "“" + [...name].slice(0, 60).join("").trimEnd() + "…”");
 
   // Those that stand by themselves, with a list or a button of their own.
   function drawTold(f) {
