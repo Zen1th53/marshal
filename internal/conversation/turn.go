@@ -19,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/conversation/reply"
 	"github.com/Zen1th53/marshal/internal/conversation/session"
 	"github.com/Zen1th53/marshal/internal/conversation/voice"
+	"github.com/Zen1th53/marshal/internal/conversation/watch"
 )
 
 const (
@@ -29,6 +30,7 @@ const (
 
 // running is a turn that has not ended.
 type running struct {
+	silence      *watch.Silence
 	turn         string
 	conversation string
 	stop         context.CancelFunc
@@ -327,7 +329,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	if live.queued {
 		h.line.Gone(m.Conversation)
 	}
-	h.board.Start(m.Conversation, live.turn) // not earlier: a window that hears it opens the conversation
+	live.silence = h.board.Start(m.Conversation, live.turn) // not earlier: a window that hears it opens the conversation
 	moved(turn)
 
 	var last Event
@@ -517,9 +519,10 @@ prepare:
 			}
 			s.Told = work
 			live.replies(s.Handle, s.Mode, m, policy.Revision)
+			heard := live.silence.Lead.Begin(h.processProbe(s.Handle))
 			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{ReplayRevision: policy.Revision, Text: text, Files: m.Files})
 			word.sent()
-			return incoming(ctx, h.reading(s.Handle, events))
+			return incoming(ctx, h.reading(s.Handle, events, heard))
 		},
 		Cancel: func() error { return h.needs.Engine.Cancel(s.Handle) },
 		Added:  live.added,
@@ -553,6 +556,7 @@ prepare:
 		}
 		word.pass(fromReply(ev))
 	})
+	live.silence.Lead.End()
 	for id := range requests {
 		retire(id, live.both || result.Limit != nil || result.AccountGone || result.Missing)
 	}

@@ -50,7 +50,11 @@ func TestReplayCopyAndHandover(t *testing.T) {
 		events = h.Take(t.Context(), Message{Conversation: id, Engine: "b", Text: "next", About: "private summary"})
 		text, s := d.got(t, "lead b", i+1)
 		s.reply("done")
-		rest(t, events)
+		if !slices.ContainsFunc(rest(t, events), func(event Event) bool {
+			return event.Kind == Note && event.Text == "Another engine is taking over from A."
+		}) {
+			t.Error("missing handover notice for filtered history")
+		}
 		if strings.Contains(text, "private") || strings.Contains(text, "echo") || !strings.Contains(text, "unrelated") || !strings.Contains(text, "allowed") {
 			t.Error(text)
 		}
@@ -392,5 +396,43 @@ func TestReplayNewQueueAfterCutoff(t *testing.T) {
 	free(t, h, first.Conversation)
 	if got := last(t, h, first.Conversation); got.ID != id || got.State != TurnFinished {
 		t.Fatal("fresh queue was withheld")
+	}
+}
+
+func TestReplayWholePlan(t *testing.T) {
+	d := newDuo()
+	d.TakeOver = func(string, string) []OtherEngine { return []OtherEngine{{ID: "b", Title: "Other"}} }
+	d.ReplayFor = func(engine string) Replay {
+		return Replay{Revision: "current", Allow: func(_ []string, _ time.Time, texts ...string) bool {
+			return engine == "a" || !strings.Contains(texts[1], "warehouse code")
+		}}
+	}
+	h := connected(d.Needs)
+	defer h.Close()
+	events := h.Take(t.Context(), Message{Engine: "a", Text: "Plan the move"})
+	_, s := d.got(t, "lead a", 1)
+	padding := strings.Repeat("Check stock. ", 600)
+	s.says <- planOf(padding + "warehouse code" + padding + "Private destination")
+	ask := until(t, events, Asked)
+	id := ask[0].Conversation
+	must(t, h.Answer(id, ask[len(ask)-1].Question.ID, "y"))
+	s.says <- Event{Kind: Failed, Limit: &Limit{}, Text: "Limit reached."}
+	ask = until(t, events, Asked)
+	must(t, h.Answer(id, ask[len(ask)-1].Question.ID, "engine:b"))
+	text, s := d.got(t, "lead b", 1)
+	s.reply("Moved.")
+	rest(t, events)
+	if strings.Contains(text, "Private destination") {
+		t.Error("the takeover included a denied plan")
+	}
+
+	events = h.Take(t.Context(), Message{Conversation: id, Text: "What next?", Second: &Voice{Engine: "c"}})
+	_, lead := d.got(t, "lead b", 2)
+	text, second := d.got(t, "second c", 1)
+	lead.reply("Done.")
+	second.reply("Done.")
+	rest(t, events)
+	if strings.Contains(text, "Plan the move") || strings.Contains(text, "Private destination") || !strings.Contains(text, "What next?") {
+		t.Error("the new adviser did not receive just the allowed message")
 	}
 }

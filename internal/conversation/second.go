@@ -125,7 +125,7 @@ prepare:
 		}
 		before, whole := reply.Before(told, contextOfSecond(earlier, *m.Second))
 		if !whole {
-			note("The engine was told what was said so far, without the middle, which is too long.")
+			note(shorterHistory)
 		}
 		known := ""
 		if h.needs.KnownForSecond != nil {
@@ -155,14 +155,16 @@ prepare:
 	result = reply.Run(stop, reply.Engine{
 		Send: func(ctx context.Context) <-chan reply.Event {
 			s.Introduced, s.Told = true, work
+			heard := a.live.silence.Second.Begin(h.processProbe(s.Handle))
 			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{ReplayRevision: p.Revision, Text: text, Files: m.Files})
 			word.sent()
-			return incoming(ctx, h.guarded(a.mode, s.Handle, end, events))
+			return incoming(ctx, h.guarded(a.mode, s.Handle, end, events, heard))
 		},
 		Cancel: func() error { return h.needs.Engine.Cancel(s.Handle) },
 		SoFar:  func(now reply.Result) { a.soFar(notes, now) },
 		Every:  h.every,
 	}, func(ev reply.Event) { word.pass(fromReply(ev)) })
+	a.live.silence.Second.End()
 	result.Notes = append(notes, result.Notes...)
 	key = h.used(h.seconds, m.Conversation, s, result, introducing)
 	if leftIn(stop, result) != nil { // it does not keep to what it may do
@@ -240,13 +242,14 @@ func leftIn(stop context.Context, result reply.Result) *leftRole {
 // its mode, or when a step has changed a file without asking, the reply is ended. A no to a
 // plan can make the engine write the next plan, and so on without an end, so the first one is
 // its advice and at a second one the reply is over.
-func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc, in <-chan Event) <-chan Event {
+func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc, in <-chan Event, heard func()) <-chan Event {
 	out := make(chan Event)
 	go func() {
 		defer close(out)
 		planned, enough := false, false
 		var steps pair.Steps
 		for ev := range in {
+			heard()
 			if ev.Kind == ActivityStep && ev.Activity.State == ActivityDone && ev.Activity.Change != "" {
 				out <- ev // the user sees what it did
 				end(&leftRole{sentence: pair.Wrote, sure: true})

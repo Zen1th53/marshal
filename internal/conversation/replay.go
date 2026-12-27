@@ -18,11 +18,10 @@ func (t Turn) sources() []string {
 
 // permitted checks both voices together before either reply is shortened.
 func permitted(p Replay, t Turn, oldest time.Time) bool {
-	second := t.SecondReply
-	t.SecondReply = nil
-	words := toSaid(t)
-	if second != nil {
-		words.Reply = inFront(words.Reply, spoken(second.Reply))
+	words := toSaid(Turn{Text: t.Text, About: t.About, Files: t.Files})
+	words.Reply = spokenWithPlans(t.Reply, false)
+	if second := t.SecondReply; second != nil {
+		words.Reply = inFront(words.Reply, spokenWithPlans(second.Reply, false))
 	}
 	return p.Check(append([]string{t.ID}, t.sources()...), oldest, words.User, words.Reply)
 }

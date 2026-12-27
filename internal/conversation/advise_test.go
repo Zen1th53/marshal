@@ -57,7 +57,7 @@ func TestAChangeCountsAlsoAfterTheEnd(t *testing.T) {
 	in <- Event{Kind: ActivityStep, Activity: Activity{ID: "1", State: ActivityDone, Change: "+ x"}}
 	in <- Event{Kind: Finished}
 	close(in)
-	for range h.guarded("plan", nil, end, in) {
+	for range h.guarded("plan", nil, end, in, func() {}) {
 	}
 	if leftIn(stop, reply.Result{}) == nil {
 		t.Fatal("the change is forgotten")
