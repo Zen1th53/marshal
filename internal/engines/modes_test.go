@@ -219,3 +219,34 @@ func TestResumeKeepsCurrentModeWithoutSettingItAgain(t *testing.T) {
 		t.Errorf("resumed in %q with requests %q", got, f.chosen)
 	}
 }
+
+func TestNewConversationAfterAnAdviser(t *testing.T) {
+	h, _ := headWith(t, "claude", nil)
+	folder := t.TempDir()
+	open := func(order Order) Session {
+		t.Helper()
+		order.Engine, order.Folder = "claude", folder
+		s, failed := h.OpenTelling(t.Context(), order, nil)
+		if failed != nil {
+			t.Fatal(failed.Text)
+		}
+		return s
+	}
+
+	lead := open(Order{})
+	anew(h, "claude", func(f *fake) { f.mode = "plan" })
+	adviser := open(Order{Advises: true, Model: "haiku"})
+	if got := h.Modes(adviser).Now; got != "plan" {
+		t.Fatalf("adviser is in %q, want plan", got)
+	}
+	offered := h.Engines()[0].Modes
+	if !offered.Told || offered.Usual != "auto" {
+		t.Fatalf("after advice the usual mode is %q (told %t), want confirmed auto", offered.Usual, offered.Told)
+	}
+
+	anew(h, "claude", func(f *fake) { f.mode = "auto" })
+	next := open(Order{Mode: offered.Usual})
+	if first, second := h.Modes(lead).Now, h.Modes(next).Now; first != "auto" || second != "auto" {
+		t.Errorf("lead modes are %q and %q, want auto in both conversations", first, second)
+	}
+}
