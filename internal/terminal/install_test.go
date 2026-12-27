@@ -173,7 +173,8 @@ func TestRemoveMarshal(t *testing.T) {
 	const remove = "Remove Marshal from this computer"
 	s.tap(remove)
 	s.sees("local reports")
-	s.tap("[ Cancel ]", remove)
+	s.sees("Your project and conversations stay")
+	s.tap("[ Keep Marshal ]", remove)
 	s.sees("[ Yes, remove Marshal ]")
 	select {
 	case <-did:

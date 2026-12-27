@@ -42,7 +42,7 @@ func TestTreeOffer(t *testing.T) {
 func TestTreeStudy(t *testing.T) {
 	_, n := newWorld("shop")
 	var studied atomic.Bool
-	proposal := Study{Summary: "This project is nearly a tree. I will hold new work to its branches and leave the old links alone.", Choice: "Keep it a tree", Leave: "Leave it as it is", Ask: "Why this way?", Why: "I found 2 main folders, and only 1 link between folders outside a tree. Nobody points sideways in a tree, so a branch can be changed, rebuilt or given to one worker without touching the others. What two branches need is written in each.", Findings: []string{"orders/cart.ts, line 1: orders points sideways to accounts."}, Limits: []string{"Could not check what these kinds of files use: .rb."}}
+	proposal := Study{Version: 12, Summary: "This project is nearly a tree. I will hold new work to its branches and leave the old links alone.", Choice: "Keep it a tree", Leave: "Leave it as it is", Ask: "Why this way?", Why: "I found 2 main folders, and only 1 link between folders outside a tree. Nobody points sideways in a tree, so a branch can be changed, rebuilt or given to one worker without touching the others. What two branches need is written in each.", Findings: []string{"orders/cart.ts, line 1: orders points sideways to accounts."}, Limits: []string{"Could not check what these kinds of files use: .rb."}}
 	n.Tree.Open = func(context.Context) (TreeState, error) {
 		if studied.Load() {
 			return TreeState{Study: &proposal}, nil
@@ -65,7 +65,13 @@ func TestTreeStudy(t *testing.T) {
 	n.Tree.Map = func(context.Context, int) (TreeMap, error) { return TreeMap{}, nil }
 	n.Tree.Grow = func(context.Context, string, string) error { return nil }
 	n.Tree.Suggest = func(context.Context, string, string) (TreeSuggestion, error) { return TreeSuggestion{}, nil }
-	n.Tree.Choose = func(_ context.Context, c string) error { choices <- c; return nil }
+	n.Tree.Choose = func(_ context.Context, version int, c string) error {
+		if version != 12 {
+			t.Errorf("study version %d", version)
+		}
+		choices <- c
+		return nil
+	}
 	s := sit(t, n)
 	s.treeClick("Study this project")
 	stream <- Event{Kind: Progress, Text: "Checking how the folders use each other."}
@@ -102,7 +108,7 @@ func TestTreeStudy(t *testing.T) {
 
 func TestTreePlan(t *testing.T) {
 	_, n := newWorld("shop")
-	plan := TreePlan{"Shop (typescript): Runs the shop.\naccounts: Keeps the customers.\norders: Takes orders.", "Start this tree", "Change the plan"}
+	plan := TreePlan{"Shop (typescript): Runs the shop.\naccounts: Keeps the customers.\norders: Takes orders.", "Start this tree", "Change the plan", 0}
 	next := make(chan Event, 3)
 	revision := make(chan Event, 1)
 	n.Send = func(_ context.Context, m Message) <-chan Event {
@@ -116,7 +122,10 @@ func TestTreePlan(t *testing.T) {
 		return next
 	}
 	var starts atomic.Int32
-	n.Tree.Start = func(context.Context) error {
+	n.Tree.Start = func(_ context.Context, version int) error {
+		if version != 9 {
+			t.Errorf("plan version %d", version)
+		}
 		if starts.Add(1) == 1 {
 			return errors.New("There is a folder src already.")
 		}
@@ -141,6 +150,7 @@ func TestTreePlan(t *testing.T) {
 	s.sees("Revising the branches.")
 	s.sees("accounts: Keeps the customers.")
 	revised := plan
+	revised.Version = 9
 	revised.Text += "\ncart: Holds items."
 	revision <- Event{Kind: Finished, TreePlan: &revised, Text: "The first tree is planned."}
 	close(revision)
@@ -492,7 +502,7 @@ func TestTreeFixAgain(t *testing.T) {
 func TestTreePlanOnRequest(t *testing.T) {
 	for _, plan := range []bool{false, true} {
 		world, n := joined()
-		n.Tree.Start = func(context.Context) error { return nil }
+		n.Tree.Start = func(_ context.Context, version int) error { return nil }
 		n.Tree.Open = func(context.Context) (TreeState, error) { return TreeState{CanPlan: true}, nil }
 		s := sit(t, n)
 		s.sees("Ready")
@@ -510,7 +520,7 @@ func TestTreePlanOnRequest(t *testing.T) {
 			t.Fatal(m)
 		}
 		if plan {
-			world.stream <- Event{Kind: Finished, TreePlan: &TreePlan{"Cart handles orders.", "Start this tree", "Change the plan"}}
+			world.stream <- Event{Kind: Finished, TreePlan: &TreePlan{"Cart handles orders.", "Start this tree", "Change the plan", 0}}
 			close(world.stream)
 			s.sees("Start this tree")
 			s.treeClick("Start this tree")
@@ -572,4 +582,22 @@ func TestTreeFailedBeforeWork(t *testing.T) {
 	s.sees("Build it now")
 	s.treeClick("Put it aside")
 	s.until("put aside failed work", declined.Load)
+}
+
+func TestTreeDecisionAfterFixReturns(t *testing.T) {
+	_, n := joined()
+	var returned, refreshed, declined atomic.Bool
+	n.Work.Runs = func() ([]Run, error) {
+		if returned.Load() {
+			refreshed.Store(true)
+		}
+		return []Run{{ID: "basket", Decision: "shown", Branch: "work", State: RunFailed, Task: Task{Title: "Basket"}, TreeCheck: &TreeCheck{Refused: true, First: "cart.js, line 2 points sideways."}}}, nil
+	}
+	n.Work.FixAgain = func(context.Context, string, string, string) error { returned.Store(true); return nil }
+	n.Work.Decline = func(context.Context, string, string) (Delivery, error) { declined.Store(true); return Delivery{}, nil }
+	s := sit(t, n)
+	s.treeClick("[ Fix again ]")
+	s.until("repair request returned", refreshed.Load)
+	s.treeClick("[ Decline ]")
+	s.until("decline unchanged result", declined.Load)
 }

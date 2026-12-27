@@ -21,15 +21,17 @@ func TestRemarkWhileOpen(t *testing.T) {
 	s.sees("First words.")
 	s.press("unfinished")
 	s.sees("unfinished")
-	past := []Past{{FromUser: true, Text: "Before", After: []string{"Merged once."}}, {Pieces: inOne("First words.")}, {BySecond: true, Pieces: inOne("Second reply.")}}
+	past := []Past{{FromUser: true, Text: "Before", Withheld: true, After: []string{"Merged once."}}, {Pieces: inOne("First words.")}, {BySecond: true, Pieces: inOne("Second reply.")}}
 	b.set(nil, past...)
 	for range 2 {
 		b.news <- News{Kind: Remarked, Conversation: "c2"}
 	}
 	s.sees("Merged once.")
+	s.sees("This part is no longer told to engines.")
 	s.sees("unfinished")
 	s.open("Fix the date")
 	s.sees("Merged once.")
+	s.sees("This part is no longer told to engines.")
 	text := s.glass.text()
 	if strings.Count(text, "Merged once.") != 1 || !strings.Contains(text, "Second reply.") || strings.Index(text, "Second reply.") > strings.Index(text, "Merged once.") {
 		t.Fatal(text)
@@ -42,7 +44,7 @@ func TestTreeChangesElsewhere(t *testing.T) {
 	defer close(changed)
 	n.Changed = func(context.Context) <-chan struct{} { return changed }
 	var saved kept[TreeState]
-	plan := &TreePlan{"Make a shop", "Start this tree", "Change the plan"}
+	plan := &TreePlan{"Make a shop", "Start this tree", "Change the plan", 0}
 	saved.set(TreeState{Plan: plan})
 	n.Tree.Open = func(context.Context) (TreeState, error) { return saved.get(), nil }
 	s := sit(t, n)
@@ -331,12 +333,12 @@ func TestTreeReadDuringChoice(t *testing.T) {
 		newer.Choice = "Leave"
 		return newer, nil
 	}
-	n.Tree.Choose = func(context.Context, string) error { return nil }
+	n.Tree.Choose = func(context.Context, int, string) error { return nil }
 	w := newWindow(n, nil)
 	w.ctx = context.Background()
 	w.tree = &architectureView{TreeState: state}
 	w.refreshTree()
-	w.chooseTree("Leave")
+	w.chooseTree(state.Study.Version, "Leave")
 	for range 3 {
 		select {
 		case do := <-w.posts:
@@ -377,7 +379,7 @@ func TestReopenSavedTree(t *testing.T) {
 	_, n := joined()
 	for _, state := range []TreeState{
 		{Offer: StudyOffer{"Project", "Study now", "Later", true}},
-		{Plan: &TreePlan{"A shop", "Start this tree", "Change the plan"}},
+		{Plan: &TreePlan{"A shop", "Start this tree", "Change the plan", 0}},
 		{Study: &Study{Summary: "Summary", Choice: "Keep", Leave: "Leave"}},
 		{Study: &Study{Summary: "Summary", Choice: "Keep", Leave: "Leave"}, Choice: "Keep"},
 	} {
