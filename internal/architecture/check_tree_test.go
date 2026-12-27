@@ -39,7 +39,7 @@ func with(all map[string]treeFile, file, data string, more ...string) map[string
 }
 
 func check(root, reserved string, before, after map[string]treeFile) TreeCheck {
-	return checkTree(root, reserved, before, after, after)
+	return checkTree(TreeState{Folder: root}, reserved, before, after, after)
 }
 
 func clean(t *testing.T, c TreeCheck) {
@@ -93,8 +93,8 @@ func TestOutsideIsRefused(t *testing.T) {
 	// Agreed changes that were added when the work was joined are no trespass, but
 	// they have to fit the tree too.
 	worked := with(shop, "src/orders/index.ts", "export const n = 1\n")
-	clean(t, checkTree("src", "src/orders", shop, worked, with(worked, "src/main.ts", "import './orders'\n")))
-	if c := checkTree("src", "src/orders", shop, worked, with(worked, "src/accounts/index.ts", "import '../orders'\n")); !c.Refused {
+	clean(t, checkTree(TreeState{Folder: "src"}, "src/orders", shop, worked, with(worked, "src/main.ts", "import './orders'\n")))
+	if c := checkTree(TreeState{Folder: "src"}, "src/orders", shop, worked, with(worked, "src/accounts/index.ts", "import '../orders'\n")); !c.Refused {
 		t.Error("a sideways import came in with the joining")
 	}
 }
@@ -189,5 +189,39 @@ func TestOldBreaksStay(t *testing.T) {
 	clean(t, check("src", "src/orders", shop, use))
 	if c := check("src", "src/orders", alias, with(alias, "src/orders/index.ts", "import 'example.org/client'")); !c.Refused {
 		t.Error(c)
+	}
+}
+
+func TestConnectOldFolder(t *testing.T) {
+	for _, tc := range []struct{ address, file, card string }{
+		{"screens/refunds", "screens/node.json", `{"address":"screens","does":"Shows the shop.","children":["refunds"]}`},
+		{"refunds", "node.json", `{"does":"Is the shop.","children":["refunds"]}`},
+	} {
+		t.Run(tc.address, func(t *testing.T) {
+			ctx := t.Context()
+			p := holding(t, map[string]string{"screens/ui.js": "import '../lists/items.js'", "lists/items.js": "import '../screens/ui.js'"})
+			finished(t, p.StudyWith(ctx, Worker{}))
+			state, _, err := p.ChooseTree(ctx, "Grow new features as new branches")
+			if err != nil {
+				t.Fatal(err)
+			}
+			must(p.GrowBranch(ctx, TreeBranch{Address: tc.address, Does: "Returns payments."}))
+			base := disk(t, p.folder)
+			worker := with(base, tc.address+"/refunds.js", "export function refund() {}")
+			joined := with(worker, tc.file, tc.card)
+			for _, word := range []string{"node.json", "address", "does", "children", "imports"} {
+				if !strings.Contains(state.Rule, word) {
+					t.Errorf("missing %s in %s", word, state.Rule)
+				}
+			}
+			clean(t, checkTree(state, tc.address, base, worker, joined))
+			clean(t, checkTree(state, tc.address, joined, joined, joined))
+			if !checkTree(state, tc.address, base, worker, with(joined, tc.file, "{}")).Refused {
+				t.Error("accepted an empty card")
+			}
+			if tc.file == "node.json" && !checkTree(state, tc.address, base, worker, with(joined, "extra/code.js", "export {}")).Refused {
+				t.Error("accepted a new folder without a card")
+			}
+		})
 	}
 }

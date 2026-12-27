@@ -13,7 +13,7 @@ const cardName = "node.json"
 type card struct {
 	address, does     string
 	children, imports []string
-	lists, bad        bool // it has a list of packages; it cannot be used
+	bad               bool
 }
 
 func (c card) allows(name string) bool {
@@ -32,7 +32,7 @@ func address(root, dir string) string {
 
 // decode reads the fields one by one, so that a key given twice or a missing
 // address cannot pass for a right card. wrong is "" for a card that can be read.
-func decode(data string) (c card, wrong string) {
+func decode(data string, implicitRoot bool) (c card, wrong string) {
 	const unreadable = "cannot be read"
 	d := json.NewDecoder(strings.NewReader(data))
 	if first, err := d.Token(); err != nil || first != json.Delim('{') {
@@ -73,7 +73,7 @@ func decode(data string) (c card, wrong string) {
 			if name == "children" {
 				c.children = list
 			} else {
-				c.imports, c.lists = list, true
+				c.imports = list
 			}
 		default:
 			return c, "has the unknown field " + name
@@ -86,7 +86,7 @@ func decode(data string) (c card, wrong string) {
 		return c, unreadable
 	}
 	switch {
-	case !seen["address"]:
+	case !seen["address"] && !implicitRoot:
 		return c, "has no address"
 	case !seen["children"]:
 		return c, "does not name its children; an empty list is enough"
@@ -99,7 +99,7 @@ func decode(data string) (c card, wrong string) {
 // cards reads the cards and reports what is wrong with them. A folder has to have
 // one when a card stands above it; so the folders of an old project need none until
 // a branch grows there.
-func (s Snapshot) cards(root string, report func(Finding, string)) map[string]card {
+func (s Snapshot) cards(root string, legacy map[string]bool, report func(Finding, string)) map[string]card {
 	say := func(file, text string) { report(Finding{Kind: Card, File: file, Text: text}, text) }
 	cards, dirs := map[string]card{}, map[string]bool{root: true}
 	bad := map[string]bool{}
@@ -126,12 +126,12 @@ func (s Snapshot) cards(root string, report func(Finding, string)) map[string]ca
 		file := path.Join(dir, cardName)
 		f, ok := s.Files[file]
 		if !ok || !f.Mode.IsRegular() {
-			if s.carded(root, dir) {
+			if !legacy[dir] && s.carded(root, dir) {
 				say(file, "The folder "+Name(root, dir)+" has no card.")
 			}
 			continue
 		}
-		c, wrong := decode(f.Data)
+		c, wrong := decode(f.Data, legacy != nil && dir == root)
 		if want := address(root, dir); wrong == "" && c.address != want {
 			wrong = "gives the address " + quoted(c.address) + " instead of " + quoted(want)
 		}
@@ -144,12 +144,15 @@ func (s Snapshot) cards(root string, report func(Finding, string)) map[string]ca
 	}
 	for dir, c := range cards {
 		file := path.Join(dir, cardName)
-		if at, _ := head(cards, root, dir); c.lists && at != dir {
+		if at, _ := head(cards, root, dir); len(c.imports) > 0 && at != dir {
 			say(file, "Only the card at the top of a branch lists packages: that of "+Name(root, at)+".")
 		}
 		for _, name := range c.children {
-			if strings.Contains(name, "/") || !dirs[path.Join(dir, name)] {
+			child := path.Join(dir, name)
+			if strings.Contains(name, "/") || !dirs[child] {
 				say(file, "The card of "+Name(root, dir)+" names "+name+", which is no folder in it.")
+			} else if _, ok := s.Files[path.Join(child, cardName)]; legacy[child] && !ok {
+				say(path.Join(child, cardName), "The folder "+Name(root, child)+" has no card.")
 			}
 		}
 	}
@@ -158,6 +161,9 @@ func (s Snapshot) cards(root string, report func(Finding, string)) map[string]ca
 			continue
 		}
 		parent := path.Dir(dir)
+		if _, present := s.Files[path.Join(dir, cardName)]; legacy[dir] && !present {
+			continue
+		}
 		if c, ok := cards[parent]; ok && !slices.Contains(c.children, path.Base(dir)) {
 			say(path.Join(parent, cardName), "The card of "+Name(root, parent)+" does not name its child "+path.Base(dir)+".")
 		}
