@@ -125,23 +125,23 @@ func TestWorkBoundary(t *testing.T) {
 		delete(after, pair[0])
 		c := check(".", "a", base, after)
 		for _, f := range pair {
-			if strings.HasPrefix(f, "b/") && (!c.Refused || !slices.ContainsFunc(c.Findings, func(x TreeFinding) bool { return x.File == f })) {
+			if strings.HasPrefix(f, "b/") && (!c.NeedsRepair() || !slices.ContainsFunc(c.Findings, func(x TreeFinding) bool { return x.File == f })) {
 				t.Error(pair, c)
 			}
 		}
 	}
 	mode := maps.Clone(base)
 	mode["b/file.ts"] = treeFile{mode: 0111}
-	if !check(".", "a", base, mode).Refused {
+	if !check(".", "a", base, mode).NeedsRepair() {
 		t.Error("outside mode")
 	}
-	if !check(".", "a", base, with(base, "a/main.ts", "export * from '../b/file'")).Refused {
+	if !check(".", "a", base, with(base, "a/main.ts", "export * from '../b/file'")).NeedsRepair() {
 		t.Error("sideways")
 	}
-	if c := check(".", "a", base, with(base, "a/main.ts", "import '../../other'")); !c.Refused {
+	if c := check(".", "a", base, with(base, "a/main.ts", "import '../../other'")); !c.NeedsRepair() {
 		t.Error("escaped project")
 	}
-	if c := check(".", "a", base, with(base, "a/new.rs", "fn main(){}")); len(c.Limits) == 0 || c.Refused {
+	if c := check(".", "a", base, with(base, "a/new.rs", "fn main(){}")); len(c.Limits) == 0 || c.NeedsRepair() {
 		t.Error(c)
 	}
 	for i := range 20 {

@@ -54,8 +54,9 @@ the way from the root to the folder.
 4. Give every new folder a card and name it in the card of its father.
 5. The card at the top of a branch lists the packages of others that the branch
    uses, in "imports". So does the card of the root.
-6. Whoever works on a branch changes only its folder and what lies below it.
-   Connections elsewhere are made when the work is joined.
+6. An agent assigned to a branch may change its contents and the extra files named in the order.
+   Ask for a connection if the parent needs edits outside that scope.
+   Connect a new branch through its parent's card and the smallest call or registration.
 `
 
 func ruleText(root string) string {
