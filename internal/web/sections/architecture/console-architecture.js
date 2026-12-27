@@ -376,7 +376,12 @@ export function architecture(root, actions = {}) {
   const ownFiles = id => !logic && view === "sub:" + id && snapshot?.own?.[id] || null;
   const titleOf = id => ownFiles(id)?.name || nameOf(id);
   const opens = id => ownFiles(id) ? "" : areaView(id);
-  const linksOf = id => Object.entries(snapshot.connections || {}).filter(([edge, c]) => (c.from === id || c.to === id) && (!ownFiles(id) || drawn?.edges.some(e => e.id === edge)));
+  const innerParts = id => (snapshot.layouts?.["sub:" + id]?.nodes || []).filter(n => n.id !== id).length;
+  // The lines between its own files and the parts in it are told inside it only.
+  const linksOf = id => {
+    const within = new Set((snapshot.layouts?.["sub:" + id]?.edges || []).map(e => e.id)), own = !!ownFiles(id);
+    return Object.entries(snapshot.connections || {}).filter(([edge, c]) => (c.from === id || c.to === id) && within.has(edge) === own);
+  };
   const areaView = id => snapshot.layouts?.["sub:" + id]?.nodes?.length ? "sub:" + id : "";
   const logicLinksOf = id => (snapshot?.logic?.links?.[id] || []).filter(name => logicViews().includes(name));
 
@@ -1084,7 +1089,7 @@ export function architecture(root, actions = {}) {
       const partLogic = logic ? [] : logicLinksOf(id);
       const about = [
         change,
-        area ? count(snapshot.layouts[area].nodes.length, "part") + " inside" : "",
+        area ? count(innerParts(id), "part") + " inside" : "",
         bad ? count(bad, "problem") : "",
         fns.length ? count(fns.length, "function") : "",
         partLogic.length ? count(partLogic.length, "logic diagram") : ""
@@ -1093,7 +1098,7 @@ export function architecture(root, actions = {}) {
       const body = shape("g", { class: "ca-body", style: "--at:" + (x / later * 8).toFixed(1) });
       const text = 19, limit = Math.max(3, Math.floor((width - 22) / 10.4));
       const short = (words, n) => words.length > n ? words.slice(0, n - 1) + "…" : words;
-      const under = logic ? snapshot.logic.kinds?.[id] || "" : area ? count(snapshot.layouts[area].nodes.length, "part") : "";
+      const under = logic ? snapshot.logic.kinds?.[id] || "" : area ? count(innerParts(id), "part") : "";
       if (area) body.append(shape("rect", { class: "ca-under", x: 6, y: 6, width, height, rx: 12 }));
       body.append(shape("rect", { class: "ca-box", width, height, rx: 12 }),
         ...twoLines(title, limit).map((words, i, all) => shape("text", { x: width / 2, y: height / 2 + (under ? 1 : text / 3) + (all.length > 1 ? i * 22 - 11 : 0), "text-anchor": "middle" }, short(words, limit))));
@@ -1378,7 +1383,7 @@ export function architecture(root, actions = {}) {
     if (purpose) card.append(element("p", cutTo(purpose, 170)));
     const bad = problemsOf(id).length, fns = functionsOf(id).length, steps = logicLinksOf(id).length;
     card.append(element("small", [
-      opens(id) && count(snapshot.layouts[opens(id)].nodes.length, "part") + " inside",
+      opens(id) && count(innerParts(id), "part") + " inside",
       all.filter(c => c.to === id).length + " in, " + all.filter(c => c.from === id).length + " out",
       changeOf(id), bad && count(bad, "problem"), fns && count(fns, "function"), steps && "logic drawn"
     ].filter(Boolean).join(" · ")));
@@ -1793,7 +1798,7 @@ export function architecture(root, actions = {}) {
     if (own) host.append(element("p", "The files of " + nameOf(id) + " that belong to no part in it.", { class: "ca-muted" }));
     if (opens(id)) {
       const areaActs = element("div", null, { class: "ca-part-acts" });
-      areaActs.append(button("Open its " + count(snapshot.layouts[areaView(id)].nodes.length, "part"), () => go(areaView(id), true), { "aria-label": "Open " + nameOf(id), class: "ca-accept" }));
+      areaActs.append(button("Open its " + count(innerParts(id), "part"), () => go(areaView(id), true), { "aria-label": "Open " + nameOf(id), class: "ca-accept" }));
       host.append(areaActs);
     }
     const steps = logicLinksOf(id);

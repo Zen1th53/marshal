@@ -170,6 +170,16 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	// By kept the page keeps what is written and not sent; id is another one each time a
 	// conversation is opened.
 	talking := fields{"id": t.page, "kept": t.kept, "oldest": from + 1, "queue": c.drawWaiting(t), "facts": facts}
+	// The page may have loaded turns from before this frame when nothing was forgotten yet.
+	var marked []string
+	for _, r := range t.turns[:from] {
+		if r.marked {
+			marked = append(marked, r.id)
+		}
+	}
+	if len(marked) > 0 {
+		talking["withheld"] = marked
+	}
 	if t.empty() && c.last.ID != "" {
 		talking["last"] = fields{"id": c.last.ID, "title": strings.Join(strings.Fields(c.last.Title), " ")}
 	}

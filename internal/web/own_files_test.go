@@ -3,6 +3,7 @@ package web_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/web"
@@ -42,6 +43,9 @@ func TestOwnFilesInsideAPart(t *testing.T) {
 	b := mountMap(t, m, board)
 	names := `slot.querySelectorAll(".ca-node").map(n => n.getAttribute("aria-label")).sort().join()`
 	b.says(names, "Shop,Store")
+	// Around it, its own insides are no neighbours of it.
+	b.run(`slot.querySelectorAll(".ca-node").find(n => n.getAttribute("aria-label") === "Shop").dispatchEvent(new Event("pointerenter")); timers()`)
+	b.says(`slot.querySelector(".ca-peek").textContent`, "1 part inside", "0 in, 1 out")
 	b.run(`slot.querySelectorAll(".ca-node").find(n => n.getAttribute("aria-label") === "Shop").onclick()`)
 	b.says(names, "Price,Shop itself")
 	b.says(`slot.querySelectorAll(".ca-node").map(n => n.getAttribute("aria-description")).join("|")`, "|")
@@ -91,6 +95,36 @@ func TestLeftOutConnectionsAreTold(t *testing.T) {
 			b.calm()
 			p.says(p.do("map", "saidseen", nil), "done")
 			p.shows("places.map.drawing", nil)
+		})
+	}
+}
+
+// The same map once more says what it left out, and no line from before the engine worked.
+func TestSameMapSaysWhatItLeftOut(t *testing.T) {
+	t.Parallel()
+	const found, left = "Found 3 files. The engine divides them into parts.", "I left out A to B because no import was found."
+	for name, last := range map[string]string{"nothing": found, "a connection": left} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			needs := shopWithOwnFiles()
+			needs.Map.CreateWith = func(context.Context, string, web.MapBuilder) <-chan web.MapEvent {
+				out := make(chan web.MapEvent, 4)
+				out <- web.MapEvent{Kind: web.MapProgress, Text: found}
+				out <- web.MapEvent{Kind: web.MapThinking, On: true}
+				out <- web.MapEvent{Kind: web.MapProgress, Text: last}
+				out <- web.MapEvent{Kind: web.MapFinished, Text: "It is the same map."}
+				close(out)
+				return out
+			}
+			_, p := openWith(t, needs)
+			p.shows("places.map.state", "map")
+			p.says(p.do("map", "create", fields{"words": "Join A and B"}), "done")
+			board := p.shows("places.map.drawing.state", "same")
+			b := mountMap(t, p.json("GET", "/api/architecture", nil), board)
+			said := b.says(`slot.textContent`, "It is the same map.")
+			if strings.Contains(said, found) || strings.Contains(said, left) != (last == left) {
+				t.Errorf("the page says %s", said)
+			}
 		})
 	}
 }

@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -107,4 +108,30 @@ func TestForgottenBesideARunningReply(t *testing.T) {
 	p.shows("thread.turns.2.prompt", "wait")
 	p.shows("thread.turns.0.withheld", true)
 	p.tell(fields{"action": "stop"})
+}
+
+// The earlier messages that the page has loaded before the Forget are marked as well.
+func TestForgottenEarlierMessagesAreMarked(t *testing.T) {
+	g := &forgetful{changes: make(chan struct{})}
+	needs := g.needs()
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
+		all := make([]web.Turn, 40)
+		for i := range all {
+			all[i] = web.Turn{ID: strconv.Itoa(i + 1), Text: "Message " + strconv.Itoa(i+1), Withheld: g.forgot.get(), Engine: "claude", State: web.TurnFinished, Reply: []web.Part{{Text: "Yes."}}}
+		}
+		return all, nil
+	}
+	_, p := openWith(t, needs)
+	p.shows("places.memory.ready", true)
+	p.tell(fields{"action": "resume", "target": "kept-1"})
+	b, draw := drawn(t, p)
+	b.run(`press(document.querySelector("#console-shell"), "Load earlier messages")`)
+	draw()
+	marked := `[document.querySelectorAll("#console-thread .ct-prompt").length, document.querySelectorAll("#console-thread .ct-withheld").length].join()`
+	b.says(marked, "40,0")
+	p.says(p.do("memory", "delete", fields{"id": "m1"}), "done")
+	p.shows("thread.turns.0.withheld", true)
+	draw()
+	b.says(marked, "40,40")
+	b.calm()
 }
