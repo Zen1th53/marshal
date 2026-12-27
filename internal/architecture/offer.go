@@ -68,6 +68,7 @@ type Launch struct {
 
 // Map is one revision of the map.
 type Map struct {
+	imports  map[string]string
 	Revision int
 	Digest   string
 	Made     time.Time

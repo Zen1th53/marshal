@@ -21,6 +21,7 @@ func (m Map) Cards(root string, read func(string) ([]byte, error)) map[string]*C
 type Match struct {
 	ID, Evidence, Why string
 	score             int
+	Words             int // matching words, before bonuses for the kind of evidence
 }
 
 func words(text string) []string {
@@ -79,13 +80,15 @@ func Find(m Map, cards map[string]*Card, query string, evidence map[string][]Sig
 		// Each tier outweighs every word in the tier below it.
 		unit := len(terms) + 1
 		consider := func(line, detail, why string, tier int) {
+			tokens := words(line)
 			score := 0
 			for _, term := range terms {
-				if strings.Contains(strings.ToLower(line), term) {
+				if slices.Contains(tokens, term) {
 					score++
 				}
 			}
 			if score > 0 && tier*unit+score > best.score {
+				best.Words = score
 				best.score, best.Evidence, best.Why = tier*unit+score, detail, why
 			}
 		}

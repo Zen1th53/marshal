@@ -130,7 +130,7 @@ func leads(sources []string, root string) bool {
 
 // Build makes the proposal from what a study found below root. links is how many
 // uses there are between folders, right ones too.
-func Build(root string, sources []string, breaks []Link, links, unknown int) Proposal {
+func Build(root string, sources []string, breaks []Link, links, unknown int, held bool) Proposal {
 	p := Proposal{Root: root, Unknown: unknown, Leave: Leave, Ask: "Why this way?"}
 	folders, _ := count(sources, root)
 	for name := range folders {
@@ -184,7 +184,7 @@ func Build(root string, sources []string, breaks []Link, links, unknown int) Pro
 			p.Alone = append(p.Alone, name)
 		}
 	}
-	p.recommend(links)
+	p.recommend(links, held)
 	return p
 }
 
@@ -200,11 +200,11 @@ func many(n int, one, more string) string {
 
 const general = " Nobody points sideways in a tree, so a branch can be changed, rebuilt or given to one worker without touching the others. What two branches need is written in each."
 
-func (p *Proposal) recommend(links int) {
+func (p *Proposal) recommend(links int, held bool) {
 	circle := slices.ContainsFunc(p.Knots, func(k Pair) bool { return k.BothWays })
 	folders := many(len(p.Folders), "main folder", "main folders")
 	switch {
-	case len(p.Folders) < 2:
+	case !held && len(p.Folders) < 2:
 		p.Shape, p.Choice = Flat, Start
 		p.Summary = "This project has no branches yet. I will put a root card around what is there and grow the first branches from it. Your files stay as they are."
 		p.Why = fmt.Sprintf("I found %s and %s. There is nothing yet that divides the work, so every change meets every other one.", many(p.Sources, "code file", "code files"), folders)

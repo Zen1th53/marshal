@@ -274,12 +274,19 @@ func (p *Project) follow(ctx context.Context, title string) (Map, error) {
 		return ""
 	}
 	owner, ids := map[string]string{}, map[string]string{} // a file to its part; the folder of a card to its part
+	folderOwner := map[string]string{}
 	m := was.Map
 	m.Parts, m.Lines, m.Areas = nil, slices.Clone(m.Lines), slices.Clone(m.Areas)
 	at := map[string]int{}
 	for _, x := range was.Map.Parts {
 		for _, f := range x.Files {
 			owner[f] = x.ID
+			dir := path.Dir(f)
+			if prev, ok := folderOwner[dir]; ok && prev != x.ID {
+				folderOwner[dir] = ""
+			} else {
+				folderOwner[dir] = x.ID
+			}
 		}
 		at[x.ID] = len(m.Parts)
 		x.Files = nil
@@ -317,6 +324,17 @@ func (p *Project) follow(ctx context.Context, title string) (Map, error) {
 		dir, id := nearest(path.Dir(f.Path)), owner[f.Path]
 		if dir != "" && (dir != k.Folder || id == "" || strings.HasPrefix(id, "node-") || path.Base(f.Path) == tree.CardName) {
 			id = ids[dir]
+		} else if id == "" && f.Source {
+			// Without a card, inherit the closest folder's unambiguous owner.
+			for d := path.Dir(f.Path); ; d = path.Dir(d) {
+				if inherited, ok := folderOwner[d]; ok {
+					id = inherited
+					break
+				}
+				if d == "." {
+					break
+				}
+			}
 		}
 		if id != "" {
 			m.Parts[at[id]].Files = append(m.Parts[at[id]].Files, f.Path)
@@ -329,7 +347,11 @@ func (p *Project) follow(ctx context.Context, title string) (Map, error) {
 	if !first && revisions.Digest(m) == was.Digest {
 		return outward(was), nil
 	}
-	saved, err := p.book.Save(m, was.Number, "Drawn from the cards of the tree", revisions.By{})
+	why := "Drawn from the cards of the tree"
+	if m.Limit != "" {
+		why += ". " + m.Limit
+	}
+	saved, err := p.book.Save(m, was.Number, why, revisions.By{})
 	if err != nil {
 		return Map{}, err
 	}
@@ -376,7 +398,7 @@ func (p *Project) followLinks(ctx context.Context, list *files.Tree, m *revision
 	for i, f := range list.Files {
 		paths[i] = f.Path
 	}
-	uses, _, err := p.scans.Read(ctx, paths, list.Each)
+	uses, problems, err := p.scans.Read(ctx, paths, list.Each)
 	if err != nil {
 		return err
 	}
@@ -388,6 +410,9 @@ func (p *Project) followLinks(ctx context.Context, list *files.Tree, m *revision
 	for _, u := range uses {
 		edges = append(edges, create.Use{From: u.From, To: u.To, Name: u.Name})
 	}
+	m.Limit = mapLimit(list.Files, problems)
+	m.Imports = nil
+	m.Exact = true
 	old := m.Lines
 	m.Lines = nil
 	seen := map[[2]string]bool{}

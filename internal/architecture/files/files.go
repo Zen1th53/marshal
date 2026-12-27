@@ -59,7 +59,7 @@ func (t *Tree) Watch() {
 // Matches checks the file list and the bytes used by the drawing, even when
 // an edit preserved both the size and the modification time.
 func (t *Tree) Matches(ctx context.Context, now *Tree) (bool, error) {
-	if !slices.Equal(t.Files, now.Files) {
+	if !slices.EqualFunc(t.Files, now.Files, func(a, b File) bool { return a.Path == b.Path }) {
 		return false, nil
 	}
 	var paths []string

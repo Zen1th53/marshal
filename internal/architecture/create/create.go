@@ -13,10 +13,11 @@ import (
 
 // Map is a whole map.
 type Map struct {
-	Title string
-	Parts []Part
-	Lines []Line
-	Areas []Area
+	Imports map[string]string
+	Title   string
+	Parts   []Part
+	Lines   []Line
+	Areas   []Area
 }
 
 // Part names its own files one by one.
@@ -45,6 +46,7 @@ type Use struct {
 
 // Order says what to draw.
 type Order struct {
+	Source map[string]bool
 	Files  []string // the paths of the project's files
 	Uses   []Use
 	Before *Map   // the map to revise, or nil
@@ -170,16 +172,25 @@ func build(o Order, text string, check func(Map) []string) (Map, []string) {
 	if len(a.Parts) == 0 {
 		problem("the drawing has no parts")
 	}
+	repair := false
+	renamed := map[string]string{}
 	claimed := map[string]bool{}
 	nextPart := 1
 	for _, p := range a.Parts {
 		if _, exists := at[p.ID]; exists || !validID.MatchString(p.ID) {
 			problem("some parts lack distinct references")
+			repair = true
+			original := p.ID
 			for {
 				p.ID = fmt.Sprintf("part-%d", nextPart)
 				nextPart++
 				if _, used := at[p.ID]; !used {
 					break
+				}
+			}
+			if original != "" && renamed[original] == "" {
+				if _, exists := at[original]; !exists {
+					renamed[original] = p.ID
 				}
 			}
 		}
@@ -204,6 +215,7 @@ func build(o Order, text string, check func(Map) []string) (Map, []string) {
 					claim = ""
 				}
 				if !folders[claim] {
+					repair = true
 					problem("some parts refer to missing files")
 					continue
 				}
@@ -215,6 +227,23 @@ func build(o Order, text string, check func(Map) []string) (Map, []string) {
 		}
 	}
 
+	resolve := func(id string) string {
+		if replacement := renamed[id]; replacement != "" {
+			return replacement
+		}
+		return id
+	}
+	for i, p := range m.Parts {
+		m.Parts[i].Parent = resolve(p.Parent)
+	}
+	for i, l := range a.Lines {
+		a.Lines[i].From, a.Lines[i].To = resolve(l.From), resolve(l.To)
+	}
+	for _, area := range a.Areas {
+		for i, id := range area.Parts {
+			area.Parts[i] = resolve(id)
+		}
+	}
 	var free []string
 	for _, f := range o.Files {
 		id, ok := claims[f]
@@ -246,6 +275,7 @@ func build(o Order, text string, check func(Map) []string) (Map, []string) {
 		problem("no part names a file in the project")
 		return Map{}, problems
 	}
+	free = slices.DeleteFunc(free, func(f string) bool { return !o.Source[f] })
 	full := occupied(m.Parts, at)
 	// An empty group and unassigned files may belong together. Ask for
 	// clarification while keeping the complete drawing in reserve.
@@ -267,6 +297,9 @@ func build(o Order, text string, check func(Map) []string) (Map, []string) {
 		}
 		areas[area.ID] = true
 		m.Areas = append(m.Areas, Area{ID: area.ID, Name: area.Name, Parts: area.Parts})
+	}
+	if repair {
+		retry = append(retry, problems...)
 	}
 	return m, retry
 }
@@ -334,6 +367,7 @@ func addFolders(parts []Part, free []string, at map[string]int) []Part {
 
 func (m *Map) connect(uses []Use, a answered, full map[string]bool) {
 	m.Lines = Lines(m.Parts, uses)
+	m.Imports = map[string]string{}
 	atLine := map[string]int{}
 	for i, l := range m.Lines {
 		atLine[l.ID] = i
@@ -347,6 +381,9 @@ func (m *Map) connect(uses []Use, a answered, full map[string]bool) {
 		id := said.From + ">" + said.To
 		if i, ok := atLine[id]; ok {
 			if strings.TrimSpace(said.Label) != "" {
+				if !m.Lines[i].Stated && m.Imports[id] == "" {
+					m.Imports[id] = m.Lines[i].Label
+				}
 				m.Lines[i].Label = said.Label
 			}
 		} else {

@@ -326,6 +326,7 @@ func (p *Project) suggest(ctx context.Context, v treeView, feature, part string,
 		// A feature may also be a part ID. Only a click selects that part.
 		matches := point.Find(pointMap(v.drawing), v.cards, feature, evidence, sourceLanguages)
 		why = "No branch fits, so it is a new one at the root."
+		bestWords := 0
 		var choices []Choice
 		seen := map[string]bool{}
 		for _, match := range matches {
@@ -337,8 +338,14 @@ func (p *Project) suggest(ctx context.Context, v treeView, feature, part string,
 			seen[folder] = true
 			if len(choices) == 0 {
 				part, why = match.ID, match.Why
+				bestWords = match.Words
+			} else if match.Words+1 < bestWords {
+				continue
 			}
 			choices = append(choices, Choice{ID: match.ID, Label: card.Name + " (" + folder + ")"})
+			if len(choices) == 3 {
+				break
+			}
 		}
 		if len(choices) > 1 {
 			return TreeSuggestion{Question: "Where does this belong? I suggest " + choices[0].Label + ".", Choices: choices, Why: why}, nil

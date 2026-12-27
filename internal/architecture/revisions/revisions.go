@@ -20,10 +20,13 @@ import (
 
 // Map is the whole map: parts, lines between them, and areas.
 type Map struct {
-	Title string `json:"title"`
-	Parts []Part `json:"parts"`
-	Lines []Line `json:"lines"`
-	Areas []Area `json:"areas,omitempty"`
+	Limit   string            `json:"limit,omitempty"`
+	Imports map[string]string `json:"imports,omitempty"` // code evidence for lines labeled by the engine
+	Exact   bool              `json:"exact,omitempty"`   // code lines join the actual file owners
+	Title   string            `json:"title"`
+	Parts   []Part            `json:"parts"`
+	Lines   []Line            `json:"lines"`
+	Areas   []Area            `json:"areas,omitempty"`
 }
 
 // Part is a piece of the project. Its files are named one by one.
