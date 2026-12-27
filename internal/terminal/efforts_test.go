@@ -105,3 +105,21 @@ func TestEffortOfAnotherModel(t *testing.T) {
 		t.Errorf("it is lost before the efforts are known: %+v", c)
 	}
 }
+
+func TestNewConversationKeepsChosenModel(t *testing.T) {
+	w, needs, _ := levelled()
+	s := sit(t, needs)
+	s.sees("Engine One Big High")
+	s.say(w, "first")
+	s.ends(w, Event{Kind: Finished, Conversation: "c1"})
+	s.menu("Model and effort")
+	s.tap("Middle", "[ Close ]")
+	s.lastHas("Engine One Middle Medium")
+	s.sent(s.say(w, "use it"), "c1", "one", "middle", "medium")
+	s.ends(w, Event{Kind: Finished, Conversation: "c1"})
+	s.tap("[ New conversation ]")
+	s.sees("A new conversation")
+	s.lastHas("Engine One Middle Medium")
+	s.sent(s.say(w, "next"), "", "one", "middle", "medium")
+	s.ends(w, Event{Kind: Finished, Conversation: "c2"})
+}

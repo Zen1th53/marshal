@@ -94,7 +94,7 @@ func (w *window) openRun(id string, back func()) {
 		return func() { run, with.from = &all[i], all[i] }, err
 	}
 	list := func() { w.load(p, "", read) }
-	decide := func(do func(context.Context, string) (Delivery, error), say func(Delivery) string) func() {
+	decide := func(decision string, do func(context.Context, string) (Delivery, error), say func(Delivery) string) func() {
 		return func() {
 			if p.waiting {
 				return
@@ -111,7 +111,7 @@ func (w *window) openRun(id string, back func()) {
 					now()
 					merged = merged || d.Into != ""
 					if err != nil && err.Error() == stalePlace && w.page == p && w.needs.Tree.Map != nil && w.needs.Tree.ChoosePlace != nil {
-						w.placeMap(0, id)
+						w.placeMap(0, id, decision)
 						w.notice = stalePlace
 					}
 					if err == nil {
@@ -147,7 +147,7 @@ func (w *window) openRun(id string, back func()) {
 			rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
 		}
 		if r.Why == stalePlace && w.needs.Tree.Map != nil && w.needs.Tree.ChoosePlace != nil {
-			rows = append(rows, push("Open the map", func() { w.placeMap(0, id) }))
+			rows = append(rows, push("Open the map", func() { w.placeMap(0, id, r.Decision) }))
 		}
 		rows = append(rows, words(r.Warning, screen.Wrong, 0, width)...)
 		rows = append(rows, words(moved, screen.Normal, 0, width)...)
@@ -219,7 +219,7 @@ func (w *window) openRun(id string, back func()) {
 				decline := func(ctx context.Context, id string) (Delivery, error) {
 					return n.Decline(ctx, id, r.Decision)
 				}
-				rows = append(rows, push("Put it aside", decide(decline, func(Delivery) string {
+				rows = append(rows, push("Put it aside", decide(r.Decision, decline, func(Delivery) string {
 					return "The work is put aside. It is not lost: it stays under All workers."
 				})))
 			}
@@ -235,8 +235,17 @@ func (w *window) openRun(id string, back func()) {
 			}
 			aside()
 		}
-		if ended && !merged && !r.Empty && !r.takenUp && r.State != RunAccepted && n.Accept != nil {
-			conversation := w.main.conversation
+		canDecide := ended && !merged && !r.Empty && !r.takenUp && r.State != RunAccepted && n.Accept != nil
+		if canDecide && !r.refused() && !r.GoneOn && r.State != RunDeclined {
+			if r.Joining {
+				rows = append(rows, words("Connecting the branch…", screen.Normal, 0, width)...)
+			} else if len(r.Connections) > 0 {
+				rows = append(rows, words(r.Connections[0].Text, screen.Normal, 0, width)...)
+			}
+			w.joinButtons(r, func(label string, do func()) { rows = append(rows, push(label, do)) })
+		}
+		if canDecide && !r.refused() && !r.Joining && !r.needsJoin() {
+			conversation := r.Conversation
 			into := "your branch"
 			if r.Into != "" {
 				into = r.Into
@@ -248,7 +257,7 @@ func (w *window) openRun(id string, back func()) {
 			accept := func(ctx context.Context, id string) (Delivery, error) {
 				return n.Accept(ctx, id, r.Decision, conversation)
 			}
-			rows = append(rows, push(label, decide(accept, func(d Delivery) string { return "The work is now in " + d.Into + "." })))
+			rows = append(rows, push(label, decide(r.Decision, accept, func(d Delivery) string { return "The work is now in " + d.Into + "." })))
 			if len(r.InTheWay) > 0 && n.AcceptPast != nil {
 				rows = append(rows, words("Changes of yours that are in no commit are in the way:", screen.Normal, 0, width)...)
 				for _, f := range r.InTheWay {
@@ -256,7 +265,7 @@ func (w *window) openRun(id string, back func()) {
 				}
 				past := func(aside bool) func() {
 					said := ""
-					return decide(func(ctx context.Context, id string) (d Delivery, err error) {
+					return decide(r.Decision, func(ctx context.Context, id string) (d Delivery, err error) {
 						if d, said, err = n.AcceptPast(ctx, id, r.Decision, conversation, r.InTheWay, aside); err != nil && said != "" {
 							err = errors.New(said + " " + err.Error()) // where the files are matters more now
 						}
@@ -268,9 +277,9 @@ func (w *window) openRun(id string, back func()) {
 				}
 				rows = append(rows, push("Commit my changes, then merge", past(false)), push("Put my changes aside, then merge", past(true)))
 			}
-			if r.State != RunDeclined && !r.GoneOn {
-				aside()
-			}
+		}
+		if canDecide && r.State != RunDeclined && !r.GoneOn {
+			aside()
 		}
 		if r.ReviewWhy != "" {
 			rows = append(rows, gap())
