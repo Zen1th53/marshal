@@ -54,6 +54,9 @@ type Needs struct {
 	// Known is what an engine should know before it starts, for example the kept
 	// memories that fit the task. It is put into the message as it is.
 	Known func(task string) string
+	// ReplyLanguage returns the current kept preference for replies, or empty.
+	// It is independent of which memories match the task.
+	ReplyLanguage func() string
 	// StartMode is the permission mode that the settings have for an engine, for a worker
 	// whose order names none, and for work that is ordered in a conversation with another
 	// engine than its own. It is empty when
@@ -120,8 +123,10 @@ type Opening struct {
 
 // Happening is one thing that happened here.
 type Happening struct {
-	What  string // "plan", "build", "review", "design", "check", "join", "merge" or "decline"
-	Title string // the name of the task; empty when there is none
+	Run          string // run ID for routing, empty when no run is involved
+	Conversation string // conversation of the order or, for a merge, the tool call
+	What         string // "plan", "build", "review", "design", "check", "join", "merge" or "decline"
+	Title        string // the name of the task; empty when there is none
 	// Text is how it is: "started", "finished", "stopped", "failed: " and a sentence, or
 	// "ended before it was done, because Marshal was closed." A worker that the user is
 	// asked about first begins with "waits for Start or Not now.", and then "started" or
@@ -418,6 +423,7 @@ type PlanOrder struct {
 
 // BuildOrder gives one task to one new worker.
 type BuildOrder struct {
+	Origin string // ordering page or window, such as "tasks", "functions" or "terminal"
 	Task   Task
 	Engine EngineChoice
 	Mode   Mode // as PlanOrder.Mode
@@ -494,6 +500,7 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
+	Origin       string // ordering page or window, empty for older runs
 	Conversation string // ordering conversation for merge notices, empty for work started outside chat
 
 	Decision    string      `json:"-"` // opaque version returned by Runs and SavedRuns for Decide

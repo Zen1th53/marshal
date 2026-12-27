@@ -109,8 +109,11 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	if err != nil {
 		return fail(err)
 	}
+	if o.Origin == "" && o.Terms.conversation != "" {
+		o.Origin = "conversation"
+	}
 	k := kept{Scope: j.scope,
-		Run: Run{Conversation: o.Terms.conversation, ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Mode: mode, Account: o.account, State: Running,
+		Run: Run{Origin: o.Origin, Conversation: o.Terms.conversation, ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Mode: mode, Account: o.account, State: Running,
 			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
 		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, Terms: o.Terms, AfterRun: o.AfterRun,
 		Language: h.languageOf(task),
@@ -237,13 +240,14 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return h.endRun(k, fail(err))
 	}
 
-	text := brief(task, k.Language) + h.besideText(task.ID)
+	spoken := h.replyLanguage(k.Language)
+	text := brief(task, spoken) + h.besideText(task.ID)
 	if from != nil {
 		told.Own = k.Met != ""
 		text += rework.Brief(told)
 	}
 	ended := h.mind(j)
-	report, last := h.converseFrom(ctx, j, earlier{key, rework.Again(told)}, Worker, folder.Work, choice, k.Language, Message{Text: text}, env...)
+	report, last := h.converseFrom(ctx, j, earlier{key, rework.Again(told)}, Worker, folder.Work, choice, spoken, Message{Text: text}, env...)
 	ended()
 	if k.Caches {
 		caches.Drop(folder.Work)

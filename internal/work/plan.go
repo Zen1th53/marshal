@@ -61,11 +61,12 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 		}
 		g, _ := h.Goal()
 		spoken := language.Of(o.Text)
-		text := plan.Brief(o.Text, spoken.Ask(), held, rule) + g.notes()
+		reply := h.replyLanguage(spoken)
+		text := plan.Brief(o.Text, reply.Ask(), held, rule) + g.notes()
 		if change {
 			text += goal.Change(plan.Write(toPlan(open)))
 		}
-		answer, last := h.converse(ctx, j, Planner, h.needs.Folder, choice, spoken, Message{Text: text, Files: o.Files})
+		answer, last := h.converse(ctx, j, Planner, h.needs.Folder, choice, reply, Message{Text: text, Files: o.Files})
 		if last.Kind == Failed || last.Stopped {
 			return last
 		}

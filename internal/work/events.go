@@ -29,7 +29,7 @@ func (h *Head) note(job string, a about, text string) {
 
 func (h *Head) tell(a about, text string) {
 	if h.needs.Happened != nil {
-		h.needs.Happened(Happening{What: a.what, Title: a.title, Text: text, Chat: a.chat})
+		h.needs.Happened(Happening{Run: a.run, Conversation: a.terms.conversation, What: a.what, Title: a.title, Text: text, Chat: a.chat})
 	}
 }
 

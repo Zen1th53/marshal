@@ -132,13 +132,15 @@ func TestConcurrentAdmission(t *testing.T) {
 
 func TestShopPlanAndChat(t *testing.T) {
 	n := shop(t)
+	n.ReplyLanguage = func() string { return "Answer in Russian." }
 	n.Conversation = func(string) (Conversation, bool) { return Conversation{}, false }
 	answer := "Task: Sign in\nHead: accounts\nDo: sign in\nTask: Pay\nHead: orders\nDo: pay"
 	n.Engine = Engine{
 		OpenFor: func(context.Context, Opening) (Session, error) { return "planner", nil },
 		Close:   func(Session) {},
 		Send: func(_ context.Context, _ Session, m Message) <-chan Event {
-			if !strings.Contains(m.Text, "Keep old code in place.") || !strings.Contains(m.Text, "exactly one head") {
+			checkReplyLanguage(t, m.Text)
+			if strings.HasPrefix(m.Text, "You plan") && (!strings.Contains(m.Text, "Keep old code in place.") || !strings.Contains(m.Text, "exactly one head")) {
 				t.Error(m.Text)
 			}
 			ch := make(chan Event, 2)
@@ -153,12 +155,25 @@ func TestShopPlanAndChat(t *testing.T) {
 	defer h.Close()
 	run := func() Event {
 		var last Event
-		for last = range h.Plan(t.Context(), PlanOrder{Text: "Open a shop", Engine: EngineChoice{Engine: "test"}, Reference: "selection"}) {
+		for last = range h.Plan(t.Context(), PlanOrder{Text: "Open the shop with a catalog", Engine: EngineChoice{Engine: "test"}, Reference: "selection"}) {
 		}
 		return last
 	}
 	if last := run(); last.Kind != Finished {
 		t.Fatal(last)
+	}
+	choice := EngineChoice{Engine: "test"}
+	answer = "Use a catalog."
+	for last := range h.Design(t.Context(), PlanOrder{Text: "Open the shop with a catalog", Engine: choice}) {
+		if last.Kind == Failed {
+			t.Fatal(last)
+		}
+	}
+	answer = "No findings."
+	for last := range h.ReviewPlan(t.Context(), choice, Mode{}) {
+		if last.Kind == Failed {
+			t.Fatal(last)
+		}
 	}
 	for _, answer = range []string{"Task: Missing", "Task: Both\nHead: orders\nHead: accounts", "Task: Bad\nHead: ../orders"} {
 		if run().Kind != Failed {
@@ -181,6 +196,7 @@ func TestShopPlanAndChat(t *testing.T) {
 
 func TestShopWorkerMessages(t *testing.T) {
 	n := shop(t)
+	n.ReplyLanguage = func() string { return "Answer in Russian." }
 	h := New()
 	var sent []string
 	n.OpenWorker = func(_ context.Context, o Opening, b TreeHead) (Session, error) {
@@ -206,7 +222,7 @@ func TestShopWorkerMessages(t *testing.T) {
 	for _, old := range []earlier{{}, {key: "session", text: "Open again"}} {
 		j := &job{about: about{what: "build"}, scope: scope, grown: make(chan struct{}), heard: time.Now()}
 		j.words = []said{{text: "One more"}}
-		_, last := h.converseFrom(t.Context(), j, old, Worker, n.Folder, EngineChoice{}, language.Language{}, Message{Text: "Fresh"})
+		_, last := h.converseFrom(t.Context(), j, old, Worker, n.Folder, EngineChoice{}, h.replyLanguage(language.Of("Open the shop with a catalog")), Message{Text: "Fresh"})
 		if last.Kind != Finished {
 			t.Fatal(last)
 		}
@@ -215,6 +231,7 @@ func TestShopWorkerMessages(t *testing.T) {
 		t.Fatal(sent)
 	}
 	for _, m := range sent {
+		checkReplyLanguage(t, m)
 		if !strings.Contains(m, "Your branch starts at orders. Read its card, if it has one. Revision 4 (shop).") || !strings.Contains(m, "Import only your direct children") || !strings.Contains(m, "add or update node.json") {
 			t.Error(m)
 		}
@@ -541,6 +558,7 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 		content = `{"children":["give_discount_ten"]}`
 	}
 	n := shop(t)
+	n.ReplyLanguage = func() string { return "Answer in Russian." }
 	h := New()
 	review := func() Event {
 		var last Event
@@ -560,6 +578,7 @@ func playConnection(t *testing.T, folder, path, change, status string) {
 			return o.Folder, nil
 		},
 		Send: func(_ context.Context, s Session, m Message) <-chan Event {
+			checkReplyLanguage(t, m.Text)
 			if s == Reviewer {
 				if strings.Contains(m.Text, "+catalog.List()") && (!strings.Contains(m.Text, "authorized connection") || !strings.Contains(m.Text, "src/main.go")) {
 					t.Error("review attributes the root edit to the catalog worker")
@@ -859,7 +878,7 @@ func checkSideways(t *testing.T, why, report string) {
 	h := New()
 	h.Connect(n)
 	defer h.Close()
-	k := kept{Run: Run{ID: "basket", Branch: "work", State: RunFailed, Commit: "worker", Why: why}, Scope: TreeHead{Folder: "src/basket"}}
+	k := kept{Owner: "basket", Run: Run{ID: "basket", Branch: "work", State: RunFailed, Commit: "worker", Why: why}, Scope: TreeHead{Folder: "src/basket"}}
 	k.keepReport(report)
 	if err := h.save(k); err != nil {
 		t.Fatal(err)
@@ -872,6 +891,20 @@ func checkSideways(t *testing.T, why, report string) {
 	if r.Connection != nil || len(r.Join) != 0 || !strings.Contains(r.Why, why) || !strings.Contains(r.Why, "Go on") {
 		t.Error("unusable choice", r.Join, r.Why)
 	}
+	_, err = h.checkedTree(t.Context(), &k, "base", "combined", true)
+	check := func(err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), why) || !strings.Contains(err.Error(), "Go on") || !strings.Contains(err.Error(), "Decline") || strings.Contains(err.Error(), "Choose whether to connect") {
+			t.Error("wrong refusal", err)
+		}
+	}
+	check(err)
+	h.workers.Git = func(context.Context, string, ...string) (string, string, int) {
+		t.Error("attempted delivery of failed work")
+		return "", "", 1
+	}
+	_, _, err = h.Decide(t.Context(), r.ID, r.Decision, true, "", nil)
+	check(err)
 	if h.AnswerJoin(r.ID, r.Decision, false) == nil {
 		t.Error("accepted Keep separate")
 	}
@@ -880,5 +913,13 @@ func checkSideways(t *testing.T, why, report string) {
 	}
 	if last.Kind != Failed || !strings.Contains(last.Text, "Go on") {
 		t.Error(last.Text)
+	}
+}
+
+func checkReplyLanguage(t *testing.T, text string) {
+	t.Helper()
+	last := text[strings.LastIndex(text, "\n")+1:]
+	if strings.Contains(text, "language of the user's order") || strings.Contains(text, "Write to the user in English") || !strings.Contains(last, "Answer in Russian.") {
+		t.Error("missing or conflicting reply preference", last)
 	}
 }

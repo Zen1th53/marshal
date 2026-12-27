@@ -9,8 +9,9 @@ import (
 // Language is the language of an order. The zero value is that of an order
 // without words.
 type Language struct {
-	Name  string // empty when it is not sure
-	First string // the first sentence of the order
+	preference string
+	Name       string // empty when it is not sure
+	First      string // the first sentence of the order
 }
 
 // Of finds the language of the user's own words. A wrong name is worse than none,
@@ -19,10 +20,18 @@ func Of(words string) Language {
 	return Language{Name: name(words), First: first(words)}
 }
 
+// WithPreference applies a kept reply preference to this message only.
+func (l Language) WithPreference(wish string) Language {
+	l.preference = strings.TrimSpace(wish)
+	return l
+}
+
 // Ask is what an engine is told of the language near the start of a message.
 func (l Language) Ask() string {
 	rest := " Everything the user reads from you is in that language, also when other text here is in another one. What you write into the project follows the project and the order."
 	switch {
+	case l.preference != "":
+		return "Follow the user's kept reply language preference even when the order uses another language. " + l.preference + rest
 	case l.Name != "":
 		return "Write to the user in " + l.Name + ", the language of the user's order." + rest
 	case l.First != "":
@@ -33,6 +42,9 @@ func (l Language) Ask() string {
 
 // Remind is what an engine is told of it at the very end of a message.
 func (l Language) Remind() string {
+	if l.preference != "" {
+		return "(Follow the user's kept reply language preference. " + l.preference + ")"
+	}
 	switch {
 	case l.Name != "":
 		return "(Write to the user in " + l.Name + ".)"

@@ -88,7 +88,7 @@ func TestKilledWorkIsToldAsEnded(t *testing.T) {
 	_ = b.change(run.ID, func(k *kept) { k.Reviewing, k.ReviewLock = true, "gone" })
 	b.run(run.ID)
 	b.run(run.ID)
-	if len(told) != 2 || told[0] != (Happening{What: "build", Title: "Say hello", Text: closedWords, Chat: true}) || told[1].What != "review" || told[1].Text != closedWords {
+	if len(told) != 2 || told[0] != (Happening{Run: run.ID, What: "build", Title: "Say hello", Text: closedWords, Chat: true}) || told[1].What != "review" || told[1].Text != closedWords {
 		t.Errorf("%+v", told)
 	}
 	if text, err := b.receipt(run.ID); err != nil || !strings.Contains(text, closedWords) {

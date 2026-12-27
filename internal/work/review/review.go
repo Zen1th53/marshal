@@ -26,7 +26,7 @@ func Brief(language, title, do, done, diff string, files []string, compare strin
 Name files relative to the project's folder, and use no Markdown.
 Below are the task and the diff. The folder you are in has the project with this work in it. Change nothing.
 Look for what is really wrong: the task is not fulfilled, something breaks, something is missing. Leave out matters of taste.
-Write one line for each finding, exactly like this. The word Finding and one of the words high, medium and low stay as they are here; Marshal reads them. What is wrong is in the language of the user's order:
+Write one line for each finding, exactly like this. The word Finding and one of the words high, medium and low stay as they are here; Marshal reads them. What is wrong is in the reply language:
 
 Finding: high | path/to/file:12 | what is wrong
 

@@ -106,7 +106,7 @@ func (h *Head) newDesign(ctx context.Context, o PlanOrder, chat bool) (*job, err
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		g, _ := h.Goal()
-		spoken := language.Of(o.Text)
+		spoken := h.replyLanguage(language.Of(o.Text))
 		answer, last := h.converse(ctx, j, Designer, h.needs.Folder, choice, spoken, Message{Text: goal.Design(o.Text, spoken.Ask()) + goal.Notes(g.Requirements, ""), Files: o.Files})
 		if last.Kind == Failed || last.Stopped {
 			return last
@@ -157,6 +157,7 @@ func (h *Head) newPlanReview(ctx context.Context, engine EngineChoice, terms Ter
 			text = "The user's orders:\n" + strings.Join(g.Orders, "\n") + "\n\n" + text
 		}
 		j.named = h.named(h.needs.Folder, "")
+		spoken = h.replyLanguage(spoken)
 		answer, last := h.converse(ctx, j, Reviewer, h.needs.Folder, choice, spoken, Message{Text: goal.Look(text, spoken.Ask())})
 		if last.Kind == Failed || last.Stopped {
 			return last

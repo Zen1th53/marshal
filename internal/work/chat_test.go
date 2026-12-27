@@ -253,6 +253,12 @@ func TestStatusByPages(t *testing.T) {
 // is at work.
 func TestOrdersAboutNamedWork(t *testing.T) {
 	w := newTalks(t)
+	merged := make(chan Happening, 1)
+	w.needs.Happened = func(e Happening) {
+		if e.What == "merge" && e.Text == "finished" {
+			merged <- e
+		}
+	}
 	s := w.scripted(func(folder, text string, stop <-chan struct{}) string {
 		if strings.Contains(text, "The task: Endless") || strings.Contains(text, "Use one file") {
 			<-stop
@@ -287,6 +293,14 @@ func TestOrdersAboutNamedWork(t *testing.T) {
 	}
 	has("work_put_aside", named(two.ID), "kept on the branch "+two.Branch)
 	has("work_merge", named(one.ID), "“One” is now in trunk")
+	select {
+	case e := <-merged:
+		if e.Run != one.ID || e.Conversation != "two" {
+			t.Error(e)
+		}
+	default:
+		t.Error("missing merge notice")
+	}
 	if a, b := w.run(one.ID).State, w.run(two.ID).State; a != RunAccepted || b != RunDeclined {
 		t.Errorf("%s and %s", a, b)
 	}
