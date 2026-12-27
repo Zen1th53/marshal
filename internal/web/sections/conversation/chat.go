@@ -247,6 +247,10 @@ func (c *Chat) Begin(changed func()) {
 	c.look()
 	c.running.Add(1)
 	go c.watchQueue()
+	if c.needs.Remarked != nil {
+		c.running.Add(1)
+		go c.watchRemarks(c.needs.Remarked(c.ctx))
+	}
 	if c.needs.Follow != nil {
 		c.running.Add(1)
 		go c.watch()

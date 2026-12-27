@@ -74,12 +74,13 @@ type Action struct {
 }
 
 type Page struct {
-	needs Needs
-	leads func() (string, string, string)
-	ctx   context.Context
-	wg    sync.WaitGroup
-	mu    sync.Mutex
-	state *State
+	needs        Needs
+	leads        func() (string, string, string)
+	ctx          context.Context
+	wg           sync.WaitGroup
+	mu           sync.Mutex
+	state        *State
+	runningSince int
 }
 
 func New(n Needs, leads func() (string, string, string)) *Page {
@@ -103,6 +104,9 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 				p.mu.Lock()
 				if s.Question != nil && s.Question.Withdrawn {
 					s.Question = nil
+				}
+				if s.Running && (p.state == nil || !p.state.Running) {
+					p.runningSince = s.Version
 				}
 				p.state = &s
 				p.mu.Unlock()
@@ -128,6 +132,11 @@ func (p *Page) Do(kind string, body json.RawMessage) any {
 	}
 	p.mu.Lock()
 	s := p.state
+	// Progress can advance between drawing a button and receiving its click.
+	// Keep Stop within this study and check the exact answer below.
+	if s != nil && a.Version < s.Version && (kind == "answer" || kind == "stop" && a.Version >= p.runningSince) {
+		a.Version = s.Version
+	}
 	p.mu.Unlock()
 	a.Kind = kind
 	if s == nil || s.Version != a.Version || !s.offers(a) {

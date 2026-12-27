@@ -368,8 +368,9 @@ type Function struct {
 // Preparation is what one click does to the user's folder so that a worker can
 // start. Show Does beside the button.
 type Preparation struct {
-	Button string
-	Does   string
+	NeedsIdentity bool // Git needs a name or email before Prepare can commit.
+	Button        string
+	Does          string
 }
 
 // Task is one piece of work for one worker. A task that was not planned needs
@@ -545,7 +546,7 @@ type Run struct {
 	// InTheWay are the user's own files, with changes in no commit, for which a merge would
 	// be refused as things are now. It is there before any Accept, so say it without
 	// claiming that one was refused, and it goes when the user has settled it. Offer both
-	// ways of Head.AcceptPast then, each as one click, but only where Accept is offered
+	// OwnCommit and OwnAside with Head.Decide then, each as one click, but only where Accept is offered
 	// too: a run keeps this after a decline and beside a newer one. When neither would
 	// help, it is empty and Why says it.
 	InTheWay []string
@@ -557,7 +558,7 @@ type Run struct {
 	Newer string
 	// Wants says for what this run waits for the user, or is empty. Count and list what
 	// waits by it alone, in every window. For WantsAccount, WantsLimit or WantsCut, use a
-	// ReworkOrder to go on. Head.Decline puts it aside, and then it waits no longer.
+	// ReworkOrder to go on. Head.Decide with accept false puts it aside, and then it waits no longer.
 	Wants Wanted
 	// Dropped is what is in the user's branch and this work would take out of it, after a
 	// worker had brought the two together. Why says it in one sentence as long as the

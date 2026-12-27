@@ -105,9 +105,11 @@ func (w *wood) says(args ...string) string {
 	w.Helper()
 	cmd := exec.Command(w.git, args...)
 	cmd.Dir = w.folder
-	out, err := cmd.CombinedOutput()
+	var warned strings.Builder // no part of the answer
+	cmd.Stderr = &warned
+	out, err := cmd.Output()
 	if err != nil {
-		w.Fatalf("git %v: %v %s", args, err, out)
+		w.Fatalf("git %v: %v %s%s", args, err, out, &warned)
 	}
 	return strings.TrimSpace(string(out))
 }
@@ -185,7 +187,7 @@ func finished(k web.Run) bool { return k.State == web.RunFinished }
 
 func (w *wood) accept(k web.Run) (refused string) {
 	w.Helper()
-	got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "accept", "id": k.ID})
+	got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "accept", "id": k.ID, "decision": k.Decision})
 	if got["status"] == "done" {
 		return ""
 	}

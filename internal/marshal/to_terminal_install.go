@@ -11,7 +11,8 @@ import (
 // window, answered by the install branch.
 func (r *root) installOfTerminal() terminal.Install {
 	return terminal.Install{
-		Version: version,
+		Version:   version,
+		Uninstall: r.uninstall,
 		FirstUse: func(ctx context.Context) []terminal.Check {
 			return convert(r.firstUse(ctx), toTerminalCheck)
 		},

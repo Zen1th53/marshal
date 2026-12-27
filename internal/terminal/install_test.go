@@ -161,3 +161,26 @@ func TestReportFromTheError(t *testing.T) {
 	s.tap("[ Next ]")
 	s.did(reported, "The engine broke off.")
 }
+
+func TestRemoveMarshal(t *testing.T) {
+	_, n := joined()
+	n.Settings.List = func(context.Context) ([]SettingGroup, error) { return nil, nil }
+	did := make(chan string, 3)
+	n.Install.Uninstall = func() error { did <- "removed"; return nil }
+	s := sit(t, n)
+	s.menu("Settings")
+	const remove = "Remove Marshal from this computer"
+	s.tap(remove)
+	s.sees("local reports")
+	s.tap("[ Cancel ]", remove)
+	s.sees("[ Yes, remove Marshal ]")
+	select {
+	case <-did:
+		t.Fatal("removed before confirmation")
+	default:
+	}
+	s.tap("[ Yes, remove Marshal ]")
+	s.did(did, "removed")
+	s.sees("Marshal was removed.")
+	s.loses("Yes, remove Marshal")
+}

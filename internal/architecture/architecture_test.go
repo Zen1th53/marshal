@@ -388,3 +388,27 @@ func TestCreateFails(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestRelatedImports(t *testing.T) {
+	p := holding(t, map[string]string{
+		"web/start.js":    "// import '../fake/comment.js'\nconst note = \"require('../fake/string.js')\"\nimport '../lib/f.js'\nimport '../fake/binary.js'",
+		"fake/comment.js": "export default 1",
+		"fake/string.js":  "export default 2",
+		"fake/binary.js":  "bad\x00data",
+		"lib/f.ts":        "/* import '../fake/comment.js' */\nexport const f = 1",
+		"app/start.py":    "# import fake.comment\nfrom pkg import value",
+		"pkg/value.py":    "value = 1",
+	})
+	index(t, p)
+	check := func(file, other, reason string, line int) {
+		t.Helper()
+		a, err := p.Related(t.Context(), file, Page{})
+		if err != nil || len(a.Places) != 1 || a.Places[0].File != other || a.Places[0].Name != reason || a.Places[0].From != line {
+			t.Errorf("%s: got %+v, %v; want %s (%s) at line %d", file, a.Places, err, other, reason, line)
+		}
+	}
+	check("web/start.js", "lib/f.ts", "imported by it", 1)
+	check("lib/f.ts", "web/start.js", "imports it", 3)
+	check("app/start.py", "pkg/value.py", "imported by it", 1)
+	check("pkg/value.py", "app/start.py", "imports it", 2)
+}

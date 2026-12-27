@@ -2,6 +2,7 @@ package marshal
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -95,7 +96,12 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		GetReady:   func(m web.Message) { r.getReady(fromWebMessage(m)) },
 		Answer:     r.conversation.Answer,
 		AnswerWith: r.conversation.AnswerWith,
-		Stop:       r.conversation.Stop,
+		StopTurn: func(id, turn string) error {
+			if !r.conversation.StopTurn(id, turn) {
+				return errors.New("The reply has already ended.")
+			}
+			return nil
+		},
 		Queue: &web.Queue{
 			Add: func(m web.Message) error { return r.queue(fromWebMessage(m)) },
 			List: func(id string) ([]web.Queued, error) {
@@ -197,6 +203,9 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			return some(ctx, r.told(ctx), func(n notice) (web.Notice, bool) { // each needs an ID here
 				return web.Notice{ID: n.id, Text: n.text, Lines: n.lines, Place: toWebPlace[n.leads]}, n.id != ""
 			})
+		},
+		Remarked: func(ctx context.Context) <-chan string {
+			return some(ctx, r.conversation.Watch(ctx), func(n conversation.News) (string, bool) { return n.Conversation, n.Kind == conversation.NewsRemarked })
 		},
 		PutAway: func(id string) { r.before.putAway(id, false) },
 		ModesMoved: func(ctx context.Context) <-chan web.ModeMoved {

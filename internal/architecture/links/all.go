@@ -87,3 +87,23 @@ func (c *Cache) Read(ctx context.Context, paths []string, read Reader) ([]Use, [
 	}
 	return uses, problems, nil
 }
+
+// Related reports resolved imports in the language of the requested file.
+// Go package imports are already in the index.
+func Related(ctx context.Context, file string, paths []string, read Reader, emit func(from, to string, line int)) error {
+	switch {
+	case script.Reads(file):
+		uses, _, err := script.Read(ctx, paths, read, script.Parse)
+		for _, u := range uses {
+			emit(u.From, u.To, u.Line)
+		}
+		return err
+	case python.Reads(file) || path.Ext(file) == ".pyi":
+		uses, _, err := python.Read(ctx, paths, read, python.Parse)
+		for _, u := range uses {
+			emit(u.From, u.To, u.Line)
+		}
+		return err
+	}
+	return nil
+}

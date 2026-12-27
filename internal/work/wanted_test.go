@@ -117,7 +117,22 @@ func TestLimitWaitsForTheUser(t *testing.T) {
 		t.Error("one work that met the limit twice does not wait once")
 	}
 	anew := meet("Anew")
-	b.read(b.Build(ctx, BuildOrder{Task: Task{Title: "Anew"}, Engine: EngineChoice{Engine: "free"}}))
+	// The same words on a different branch do not resume this task.
+	task := b.run(anew).Task
+	other := task
+	other.Head = "elsewhere"
+	other.Reference = ""
+	build := func(task Task) {
+		t.Helper()
+		if last := b.read(b.Build(ctx, BuildOrder{Task: task, Engine: EngineChoice{Engine: "free"}})); last.Kind != Finished {
+			t.Fatal(last)
+		}
+	}
+	build(other)
+	if b.run(anew).Wants != WantsLimit {
+		t.Fatal("a different branch cleared the limit")
+	}
+	build(task)
 	aside := meet("Aside")
 	if _, err := b.Decline(ctx, aside); err != nil {
 		t.Fatal(err)

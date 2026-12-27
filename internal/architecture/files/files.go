@@ -89,7 +89,23 @@ func Folder(ctx context.Context, folder string) (*Tree, error) {
 		return nil, err
 	}
 	defer root.Close()
-	t := &Tree{each: func(ctx context.Context, paths []string, visit func(string, []byte, string)) error {
+	t := &Tree{each: Reader(folder)}
+	for _, p := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		info, err := root.Lstat(filepath.FromSlash(p))
+		if err != nil || !info.Mode().IsRegular() {
+			continue // deleted, a link, or another repository inside this one
+		}
+		t.Files = append(t.Files, File{Path: p, Size: info.Size(), Stamp: info.ModTime().UnixNano(), Source: isSource(p)})
+	}
+	return t, nil
+}
+
+// Reader visits a list of files in the folder without listing the project again.
+func Reader(folder string) func(context.Context, []string, func(string, []byte, string)) error {
+	return func(ctx context.Context, paths []string, visit func(string, []byte, string)) error {
 		for _, p := range paths {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -102,18 +118,7 @@ func Folder(ctx context.Context, folder string) (*Tree, error) {
 			visit(p, data, "")
 		}
 		return nil
-	}}
-	for _, p := range paths {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		info, err := root.Lstat(filepath.FromSlash(p))
-		if err != nil || !info.Mode().IsRegular() {
-			continue // deleted, a link, or another repository inside this one
-		}
-		t.Files = append(t.Files, File{Path: p, Size: info.Size(), Stamp: info.ModTime().UnixNano(), Source: isSource(p)})
 	}
-	return t, nil
 }
 
 // Names lists the paths of Folder without looking at the files, which is much

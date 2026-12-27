@@ -184,27 +184,29 @@ func TestRunTellsTestsReviewAndMode(t *testing.T) {
 func TestOwnChangesInTheWay(t *testing.T) {
 	_, needs := joined()
 	var mu sync.Mutex
-	run := Run{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "worker-1"}
+	run := Run{Decision: "shown", ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "worker-1"}
 	did := make(chan string, 2)
 	needs.Work = Work{
 		Functions: func(context.Context) []Function { return nil },
 		Runs:      func() ([]Run, error) { mu.Lock(); defer mu.Unlock(); return []Run{run}, nil },
-		Accept: func(_ context.Context, id, conversation string) (Delivery, error) {
-			if id != "r1" || conversation != "here" {
+		Accept: func(_ context.Context, id, decision, conversation string) (Delivery, error) {
+			if decision != "shown" || id != "r1" || conversation != "here" {
 				t.Error("wrong merge destination")
 			}
 			mu.Lock()
 			defer mu.Unlock()
+			run.Decision = "blocked"
 			run.InTheWay = []string{"beds.txt"}
 			return Delivery{}, errors.New("Nothing was merged.")
 		},
-		AcceptPast: func(_ context.Context, id, conversation string, files []string, aside bool) (Delivery, string, error) {
+		AcceptPast: func(_ context.Context, id, decision, conversation string, files []string, aside bool) (Delivery, string, error) {
 			mu.Lock()
 			defer mu.Unlock()
-			if conversation != "here" {
+			if decision != run.Decision || conversation != "here" {
 				t.Error("wrong retry conversation")
 			}
 			if len(files) == 1 { // another one is in the way since
+				run.Decision = "changed"
 				run.InTheWay = []string{"beds.txt", "paths.txt"}
 				return Delivery{}, "", errors.New("Another file is in the way.")
 			}
@@ -353,7 +355,7 @@ func TestVersionsOfATask(t *testing.T) {
 				{ID: "r2", Task: Task{Title: "Water"}, State: RunAccepted, Branch: "b2", Started: at.Add(-time.Hour), GoneOn: true, Next: "r3"},
 				{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b1", Started: at.Add(-2 * time.Hour), GoneOn: true, Next: "r3"}}, nil
 		},
-		Accept: func(context.Context, string, string) (Delivery, error) { return Delivery{}, nil },
+		Accept: func(context.Context, string, string, string) (Delivery, error) { return Delivery{}, nil },
 	}
 	s := sit(t, needs)
 	s.menu("Functions")
@@ -478,4 +480,47 @@ func TestMoreWorkOnAResult(t *testing.T) {
 	}
 	close(one)
 	close(two)
+}
+
+// A refresh can finish between the last paint and the mouse press.
+func TestMergeBeforeRepaint(t *testing.T) {
+	_, n := joined()
+	var version kept[string]
+	version.set("first")
+	n.Work.Runs = func() ([]Run, error) {
+		return []Run{{ID: "run", Decision: version.get(), State: RunFinished, Branch: "work", Task: Task{Title: "Orders"}}}, nil
+	}
+	clicked := make(chan string, 1)
+	n.Work.Accept = func(_ context.Context, run, decision, conversation string) (Delivery, error) {
+		clicked <- decision
+		return Delivery{}, errors.New("This work changed.")
+	}
+	s := sit(t, n)
+	s.post(func(w *window) { w.openRun("run", w.closePage) })
+	const merge = "[ Merge it into your branch ]"
+	s.sees(merge)
+	if !s.within(func(w *window) bool {
+		x, y, ok := s.glass.find(merge)
+		if !ok {
+			return false
+		}
+		version.set("second")
+		w.readAgain()
+		for w.page.rereading {
+			select {
+			case apply := <-w.posts:
+				apply()
+			case <-time.After(time.Second):
+				return false
+			}
+		}
+		s.pass(time.Second)
+		x += 10
+		s.take(w, fmt.Sprintf("\x1b[<0;%d;%dM\x1b[<0;%d;%dm", x, y, x, y))
+		return true
+	}) {
+		t.Fatal("could not refresh between frames")
+	}
+	s.did(clicked, "first")
+	s.sees("This work changed.")
 }

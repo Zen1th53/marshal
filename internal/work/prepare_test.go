@@ -28,7 +28,7 @@ func TestPrepare(t *testing.T) {
 	put(t, folder, "secret.txt", "s\n")
 	put(t, folder, ".gitignore", "secret.txt\n")
 	o := offer()
-	if o == nil || !strings.Contains(o.Button, "Git repository") || !strings.Contains(o.Does, folder) {
+	if o == nil || o.NeedsIdentity || !strings.Contains(o.Button, "Git repository") || !strings.Contains(o.Does, folder) {
 		t.Fatalf("%+v", o)
 	}
 	if err := b.Prepare(ctx); err != nil {

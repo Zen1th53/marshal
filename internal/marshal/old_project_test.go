@@ -399,9 +399,13 @@ func (o oldProject) says(args ...string) string {
 	o.t.Helper()
 	cmd := exec.Command(o.git, args...)
 	cmd.Dir = o.folder
-	out, err := cmd.CombinedOutput()
+	// Only its answer: Git also warns when a folder of a moment, with which Marshal tries whether
+	// it can write in the project, is gone before Git has looked into it.
+	var warned strings.Builder
+	cmd.Stderr = &warned
+	out, err := cmd.Output()
 	if err != nil {
-		o.t.Fatalf("git %v: %v %s", args, err, out)
+		o.t.Fatalf("git %v: %v %s%s", args, err, out, &warned)
 	}
 	return string(out)
 }

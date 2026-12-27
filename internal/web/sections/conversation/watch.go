@@ -228,3 +228,20 @@ func (t *talk) sentHere(k Turn) *turn {
 	}
 	return nil
 }
+
+func (c *Chat) watchRemarks(ids <-chan string) {
+	defer c.running.Done()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case id, ok := <-ids:
+			if !ok {
+				return
+			}
+			if id != "" {
+				c.RefreshRemarks(id)
+			}
+		}
+	}
+}

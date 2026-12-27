@@ -39,10 +39,11 @@ type root struct {
 	again    chan after     // what is to be done for the next start; see again.go
 	quit     chan struct{}  // closed when a window closes Marshal
 	ending   ending         // whether that, or the next start, was asked for
+	remove   func() error   // takes the program away; the tests have their own
+	crashes  crashWatch
 	merges   deliveries
-	onPage   shownRuns // which version of each run a window shows, for its next click
-	onGlass  shownRuns // the same of the terminal
-	asked    asking    // the question to all engines that is under way
+	versions versions
+	asked    asking // the question to all engines that is under way
 	begun    begunInTerminal
 	held     heldUp
 	moved    moved // the terminal changed how an engine stands or what a limit has left
@@ -73,6 +74,7 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 		}
 	}
 	r.before.records = r.opened
+	r.remove = h.install.Uninstall
 	h.engines.Connect(engines.Needs{
 		AdapterFolder: filepath.Join(r.place, "adapters"),
 		Progress:      func(_, line string) { h.terminal.Progress(line) },

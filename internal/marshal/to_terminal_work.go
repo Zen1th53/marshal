@@ -19,8 +19,11 @@ func (r *root) workOfTerminal() terminal.Work {
 	return terminal.Work{
 		Functions: func(ctx context.Context) []terminal.Function {
 			return convert(r.work.Functions(ctx), func(f work.Function) terminal.Function {
-				out := terminal.Function{ID: f.ID, Name: f.Name, Does: f.Does, Ready: f.Ready, Why: f.Why, Prepare: (*terminal.Preparation)(f.Prepare)}
-				if f.Prepare != nil && r.nameless(ctx) {
+				out := terminal.Function{ID: f.ID, Name: f.Name, Does: f.Does, Ready: f.Ready, Why: f.Why}
+				if p := f.Prepare; p != nil {
+					out.Prepare, out.NeedsIdentity = &terminal.Preparation{Button: p.Button, Does: p.Does}, p.NeedsIdentity
+				}
+				if out.NeedsIdentity {
 					out.GitNames = convert(r.namesForGit(), func(n nameForGit) terminal.QuestionChoice {
 						return terminal.QuestionChoice{ID: n.id, Label: n.label()}
 					})
@@ -28,8 +31,9 @@ func (r *root) workOfTerminal() terminal.Work {
 				return out
 			})
 		},
-		Prepare:   r.work.Prepare,
-		PrepareAs: r.prepareAs,
+		Prepare:             r.work.Prepare,
+		PrepareAs:           r.prepareAs,
+		PrepareWithIdentity: r.work.PrepareAs,
 		Plan: func(ctx context.Context, text string, files []terminal.File, c terminal.Choice) <-chan terminal.Event {
 			return r.ofTerminal(r.plan(r.untilClosed(ctx), work.PlanOrder{Text: text, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission),
 				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}))
@@ -52,11 +56,12 @@ func (r *root) workOfTerminal() terminal.Work {
 			return r.ofTerminal(r.review(r.untilClosed(ctx), work.ReviewOrder{Run: run, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Runs: func() ([]terminal.Run, error) {
-			all, err := r.runsShown(&r.onGlass)
+			all, err := r.runsShown()
 			return convert(all, func(k work.Run) terminal.Run {
 				out := toTerminalRun(k)
 				out.TreeCheck = toTerminalTreeCheck(r.checkOf(k))
-				if id, text := r.connectionOf(k); id != "" {
+				id, text, chosen := r.connectionOf(k)
+				if out.CanUndoJoin = chosen; id != "" {
 					out.Connections = []terminal.TreeJoin{{ID: id, Text: text}}
 				}
 				return out
@@ -73,16 +78,16 @@ func (r *root) workOfTerminal() terminal.Work {
 			d, err := r.work.Diff(ctx, run)
 			return toTerminalDiff(d), err
 		},
-		Accept: func(ctx context.Context, run, conversation string) (terminal.Delivery, error) {
-			d, err := r.accept(ctx, &r.onGlass, run, conversation)
+		Accept: func(ctx context.Context, run, decision, conversation string) (terminal.Delivery, error) {
+			d, err := r.accept(ctx, run, decision, conversation)
 			return terminal.Delivery(d), err
 		},
-		AcceptPast: func(ctx context.Context, run, conversation string, files []string, aside bool) (terminal.Delivery, string, error) {
-			d, said, err := r.acceptPast(ctx, &r.onGlass, run, conversation, files, aside)
+		AcceptPast: func(ctx context.Context, run, decision, conversation string, files []string, aside bool) (terminal.Delivery, string, error) {
+			d, said, err := r.acceptPast(ctx, run, decision, conversation, files, aside)
 			return terminal.Delivery(d), said, err
 		},
-		Decline: func(ctx context.Context, run string) (terminal.Delivery, error) {
-			d, err := r.decline(ctx, &r.onGlass, run)
+		Decline: func(ctx context.Context, run, decision string) (terminal.Delivery, error) {
+			d, err := r.decline(ctx, run, decision)
 			return terminal.Delivery(d), err
 		},
 		Usual: func(what string) terminal.Choice {
@@ -288,7 +293,7 @@ func toTerminalDiff(d work.Diff) terminal.Diff {
 
 func toTerminalRun(k work.Run) terminal.Run {
 	out := terminal.Run{
-		ID: k.ID, Task: toTerminalTask(k.Task), Engine: k.Engine, Model: k.Model, State: toTerminalRunState[k.State], Why: k.Why,
+		ID: k.ID, Decision: k.Decision, Task: toTerminalTask(k.Task), Engine: k.Engine, Model: k.Model, State: toTerminalRunState[k.State], Why: k.Why,
 		Button: toTerminalWorkButton(k.Button), Started: k.Started, Ended: k.Ended, Branch: k.Branch, Into: k.Into, Report: k.Report,
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Files: k.Files, Added: k.Added, Removed: k.Removed,
 		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Newer != "", Next: k.Newer, From: k.From, Settled: (k.Limit != nil || k.AccountGone) && k.Wants == "", CutOff: k.Wants == work.WantsCut, Warning: k.Waits,

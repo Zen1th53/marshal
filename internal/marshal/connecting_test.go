@@ -29,7 +29,7 @@ func withCounter(t *testing.T) (*wood, web.Run) {
 
 func (w *wood) connects(k web.Run, on bool) (refused string) {
 	w.Helper()
-	got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "joinbranch", "id": k.ID, "question": k.JoinID, "on": on})
+	got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "joinbranch", "id": k.ID, "decision": k.Decision, "question": k.JoinID, "on": on})
 	if got["status"] == "done" {
 		return ""
 	}
@@ -48,8 +48,19 @@ func (w *wood) onGlass(k web.Run) terminal.Run {
 	return all[at]
 }
 
-func chosenOnce(k web.Run) bool {
-	return finished(k) && strings.HasPrefix(k.Join, "You have chosen already.")
+func chosenOnce(k web.Run) bool { return finished(k) && k.CanUndoJoin }
+
+func asksAgain(k web.Run) bool { return finished(k) && k.JoinID != "" && !k.CanUndoJoin }
+
+// again presses "Choose again" on the page.
+func (w *wood) again(k web.Run) (refused string) {
+	w.Helper()
+	got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "undojoin", "id": k.ID, "decision": k.Decision})
+	if got["status"] == "done" {
+		return ""
+	}
+	refused, _ = got["text"].(string)
+	return refused
 }
 
 // The page connects the branch with one click: an engine writes the call, the user can still
@@ -79,19 +90,32 @@ func TestBranchIsConnected(t *testing.T) {
 
 	// The other way, in the terminal and after a restart.
 	w.restart()
-	on := w.onGlass(k).Connections
-	if len(on) != 1 {
-		t.Fatalf("%+v", on)
+	tree, on := w.r.needsOfTerminal(nil).Tree, w.onGlass(k)
+	if !on.CanUndoJoin {
+		t.Fatalf("it cannot be chosen again: %+v", on)
 	}
-	tree := w.r.needsOfTerminal(nil).Tree
-	if err := tree.Join(t.Context(), k.ID, on[0].ID, false); err != nil {
+	if err := tree.UndoJoin(t.Context(), k.ID, on.Decision); err != nil {
 		t.Fatal(err)
 	}
-	if err := tree.Join(t.Context(), k.ID, on[0].ID, true); err == nil {
+	if err := tree.UndoJoin(t.Context(), k.ID, on.Decision); err == nil {
+		t.Fatal("an old click in the terminal")
+	}
+	on = w.onGlass(k)
+	if on.CanUndoJoin || len(on.Connections) != 1 {
+		t.Fatalf("not asked again: %+v", on)
+	}
+	if err := tree.Join(t.Context(), k.ID, on.Decision, on.Connections[0].ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := tree.Join(t.Context(), k.ID, on.Decision, on.Connections[0].ID, true); err == nil {
 		t.Fatal("an old click in the terminal")
 	}
 	// And back, and merged.
 	k = w.run("the other choice", "counter", chosenOnce)
+	if why := w.again(k); why != "" {
+		t.Fatal(why)
+	}
+	k = w.run("the question again", "counter", asksAgain)
 	if why := w.connects(k, true); why != "" {
 		t.Fatal(why)
 	}
@@ -131,11 +155,11 @@ func TestConnectingIsStopped(t *testing.T) {
 		w.r.needsOfTerminal(nil).Work.StopJob(j.ID)
 	}
 	soonTrue(t, "its end", func() bool { return !w.r.connects(k.ID) })
-	k = w.run("the question again", "counter", func(k web.Run) bool { return finished(k) && k.JoinID != "" })
+	k = w.run("the question again", "counter", asksAgain)
 	if why := w.accept(k); why == "" {
 		t.Fatal("merged without its connection")
 	}
-	k = w.run("the question once more", "counter", func(k web.Run) bool { return finished(k) && k.JoinID != "" })
+	k = w.run("the question once more", "counter", asksAgain)
 	if why := w.connects(k, false); why != "" {
 		t.Fatal(why)
 	}

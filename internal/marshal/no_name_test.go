@@ -63,8 +63,8 @@ func TestOrderWithoutANameInGit(t *testing.T) {
 	g.sees("set user.name and user.email in the settings of Git, then try again.")
 
 	runs, err := r.work.Runs()
-	if err != nil || len(runs) != 0 || len(r.work.Jobs()) != 0 || all() != before {
-		t.Fatalf("something was begun: %+v %v %s", runs, err, all())
+	if after := all(); err != nil || len(runs) != 0 || len(r.work.Jobs()) != 0 || after != before {
+		t.Fatalf("something was begun: %+v %v %q instead of %q", runs, err, after, before)
 	}
 
 	settingsOfGit(t, hasName)
@@ -100,14 +100,12 @@ func TestMergeWithoutANameInGit(t *testing.T) {
 			t.Errorf("%s on the page: %q %q", press, status, text)
 		}
 	}
-	if _, err := w.window.Work.Runs(); err != nil { // the refusals on the page are in the list of the terminal
-		t.Fatal(err)
-	}
-	if _, err := w.window.Work.Accept(t.Context(), w.run, ""); err == nil || err.Error() != "Nothing was merged, "+noName {
+	version := versionIn(t, w.window.Work, w.run)
+	if _, err := w.window.Work.Accept(t.Context(), w.run, version, ""); err == nil || err.Error() != "Nothing was merged, "+noName {
 		t.Errorf("Accept in the terminal: %v", err)
 	}
 	for _, aside := range []bool{false, true} {
-		if _, said, err := w.window.Work.AcceptPast(t.Context(), w.run, "", []string{"list.txt"}, aside); said != "" || err == nil || err.Error() != "Nothing was merged, "+noName {
+		if _, said, err := w.window.Work.AcceptPast(t.Context(), w.run, version, "", []string{"list.txt"}, aside); said != "" || err == nil || err.Error() != "Nothing was merged, "+noName {
 			t.Errorf("AcceptPast in the terminal: %q %v", said, err)
 		}
 	}

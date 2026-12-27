@@ -72,7 +72,7 @@ func (w *window) load(p *page, failed string, get func() (func(), error)) {
 				p.sheet.branchReady()
 			}
 			// Only rows that move can come under a second click.
-			if !slices.EqualFunc(before, p.view(w, actions.Now{}).Rows, func(a, b screen.Row) bool { return a.Label == b.Label }) {
+			if !slices.EqualFunc(before, p.preview(w, actions.Now{}).Rows, func(a, b screen.Row) bool { return a.Label == b.Label }) {
 				w.moved = w.now()
 			}
 			if err != nil {
@@ -144,4 +144,10 @@ func words(text string, tone screen.Tone, indent, width int) []row {
 		rows = append(rows, row{Row: screen.Row{Button: screen.Button{Label: line}, Words: true, Tone: tone, Indent: indent}})
 	}
 	return rows
+}
+
+// Compare rows on a copy. Only a paint can replace the click handlers
+// belonging to the visible frame.
+func (p page) preview(w *window, now actions.Now) *screen.Page {
+	return p.view(w, now)
 }

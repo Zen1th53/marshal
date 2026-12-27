@@ -707,6 +707,42 @@ func (p *page) decide(f frame, label, words string) {
 
 func asks(f frame) bool { return f.Decision != nil }
 
+// version is the version of a run that the page shows now. It goes with a click on its result.
+func (p *page) version(run string) string {
+	p.t.Helper()
+	var d struct {
+		Places struct {
+			Work struct {
+				Runs []struct{ ID, Decision string }
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(p.get("/api/board")), &d); err != nil {
+		p.t.Fatal(err)
+	}
+	for _, k := range d.Places.Work.Runs {
+		if k.ID == run {
+			return k.Decision
+		}
+	}
+	return ""
+}
+
+// versionIn is the same in the terminal window.
+func versionIn(t *testing.T, w terminal.Work, run string) string {
+	t.Helper()
+	all, err := w.Runs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range all {
+		if k.ID == run {
+			return k.Decision
+		}
+	}
+	return ""
+}
+
 // get reads what the page reads beside its stream.
 func (p *page) get(path string) string {
 	p.t.Helper()

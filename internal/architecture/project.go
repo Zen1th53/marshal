@@ -86,7 +86,10 @@ func project(folder, keep, of string, n Needs) *Project {
 			}
 			return out, nil
 		},
-		Read:  func(p string) ([]byte, error) { return files.Read(folder, p) },
+		Read: func(p string) ([]byte, error) { return files.Read(folder, p) },
+		Imports: func(ctx context.Context, file string, paths []string, emit func(string, string, int)) error {
+			return links.Related(ctx, file, paths, files.Reader(folder), emit)
+		},
 		Tools: p.mapTools,
 		Guard: p.guarded,
 	})

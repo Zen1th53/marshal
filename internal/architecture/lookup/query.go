@@ -137,10 +137,6 @@ func (x *Index) Related(ctx context.Context, file string, page Page) (Answer, er
 		if err != nil {
 			return nil, "", err
 		}
-		modules, err := places(ctx, db, `SELECT path, line, end_line, name, kind, receiver, places FROM entries JOIN files ON files.id=file_id WHERE kind='module'`)
-		if err != nil {
-			return nil, "", err
-		}
 		var found []Place
 		seen := map[string]bool{file: true}
 		add := func(p Place, why string) {
@@ -163,45 +159,13 @@ COALESCE((SELECT line FROM entries WHERE file_id=files.id AND kind='package'), 1
 				add(p, "its test")
 			}
 		}
-		imports, err := places(ctx, db, `SELECT path, line, end_line, target, kind, receiver, places FROM entries JOIN files ON files.id=file_id
-WHERE kind='import' ORDER BY path, line`)
-		if err != nil {
-			return nil, "", err
-		}
-		everything, err := places(ctx, db, top+"ORDER BY path")
-		if err != nil {
-			return nil, "", err
-		}
-		target := func(from, spec string) func(string) bool {
-			if strings.HasSuffix(from, ".go") {
-				folder, ok := goFolder(modules, spec)
-				return func(p string) bool { return ok && strings.HasSuffix(p, ".go") && folderOf(p) == folder }
+		if lang == "go" {
+			if err := goRelated(ctx, db, file, top, add); err != nil {
+				return nil, "", err
 			}
-			if !strings.HasPrefix(spec, ".") {
-				return func(string) bool { return false }
-			}
-			want := path.Join(path.Dir(from), spec)
-			return func(p string) bool {
-				bare := strings.TrimSuffix(p, path.Ext(p))
-				return p == want || bare == want || bare == want+"/index"
-			}
-		}
-		for _, i := range imports {
-			if i.File != file {
-				continue
-			}
-			is := target(file, i.Name)
-			for _, p := range everything {
-				if is(p.File) && !strings.HasSuffix(p.File, "_test.go") {
-					add(p, "imported by it")
-				}
-			}
-		}
-		if !strings.HasSuffix(file, "_test.go") {
-			for _, i := range imports {
-				if target(i.File, i.Name)(file) {
-					add(i, "imports it")
-				}
+		} else if x.needs.Imports != nil {
+			if err := x.relatedImports(ctx, db, file, add); err != nil {
+				return nil, "", err
 			}
 		}
 		for _, p := range beside {
@@ -209,6 +173,79 @@ WHERE kind='import' ORDER BY path, line`)
 		}
 		return found, "", nil
 	})
+}
+
+func (x *Index) relatedImports(ctx context.Context, db *sql.DB, file string, add func(Place, string)) error {
+	paths, err := strs(ctx, db, "SELECT path FROM files ORDER BY path")
+	if err != nil {
+		return err
+	}
+	// Keep unreadable paths in resolution so another file cannot take
+	// their place, but never ask for their text.
+	unreadable, err := strs(ctx, db, "SELECT path FROM files WHERE hash=''")
+	if err != nil {
+		return err
+	}
+	skip := make(map[string]bool, len(unreadable))
+	for _, name := range unreadable {
+		skip[name] = true
+	}
+	var incoming []Place
+	err = x.needs.Imports(ctx, file, paths, func(from, to string, line int) {
+		if skip[from] || skip[to] {
+			return
+		}
+		if from == file {
+			add(Place{File: to, From: 1, To: 1}, "imported by it")
+		}
+		if to == file {
+			incoming = append(incoming, Place{File: from, From: line, To: line})
+		}
+	})
+	if err != nil {
+		return err
+	}
+	for _, p := range incoming {
+		add(p, "imports it")
+	}
+	return nil
+}
+
+func goRelated(ctx context.Context, db *sql.DB, file, top string, add func(Place, string)) error {
+	modules, err := places(ctx, db, `SELECT path, line, end_line, name, kind, receiver, places FROM entries JOIN files ON files.id=file_id WHERE kind='module'`)
+	if err != nil {
+		return err
+	}
+	imports, err := places(ctx, db, `SELECT path, line, end_line, target, kind, receiver, places FROM entries JOIN files ON files.id=file_id
+WHERE kind='import' AND language='go' ORDER BY path, line`)
+	if err != nil {
+		return err
+	}
+	code, err := places(ctx, db, top+"AND language='go' ORDER BY path")
+	if err != nil {
+		return err
+	}
+	var incoming []Place
+	for _, i := range imports {
+		folder, ok := goFolder(modules, i.Name)
+		if !ok {
+			continue
+		}
+		if i.File == file {
+			for _, p := range code {
+				if folderOf(p.File) == folder && !strings.HasSuffix(p.File, "_test.go") {
+					add(p, "imported by it")
+				}
+			}
+		}
+		if folderOf(file) == folder && !strings.HasSuffix(file, "_test.go") {
+			incoming = append(incoming, i)
+		}
+	}
+	for _, p := range incoming {
+		add(p, "imports it")
+	}
+	return nil
 }
 
 // folderOf returns "" or the folder with a closing slash.

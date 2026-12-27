@@ -568,7 +568,7 @@
       return;
     }
     if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => wait.place === "tasks" ?
-      pressPlace(b, "work", choice.action || "answer", choice.action ? {id: wait.id, ...choice.fields} : {id: wait.job, question: wait.question, choice: choice.id, ...choice.fields}) :
+      pressPlace(b, "work", choice.action || "answer", choice.action ? {id: wait.id, decision: wait.run?.decision, ...choice.fields} : {id: wait.job, question: wait.question, choice: choice.id, ...choice.fields}) :
       pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen, target: wait.target, targetSeen: wait.targetSeen}));
     waitsHost.update(waits, {...waitsPage, work: f?.places?.work, engines: f?.settings?.engines});
   }
@@ -1146,7 +1146,7 @@
     if (place === "map" && (action === "talk" || action === "point")) target.conversation = displayed?.conversation?.id;
     return postJSON("/api/do", Object.assign({}, fields, target)).then(function (r) {
       if (r.ok && r.d.status === "done") { feedback("", ""); forgetFailure(); return r.d; }
-      if ((place === "tree" || action === "joinbranch") && r.d?.text) return r.d;
+      if ((place === "tree" || action === "joinbranch" || action === "undojoin") && r.d?.text) return r.d;
       if (!r.d?.state) feedback("bad", r.d?.text || "Marshal is not answering.");
       return r.d?.state ? r.d : null;
     }, function () { feedback("bad", "Marshal is not answering."); return null; }).finally(function () { if (button) button.disabled = false; });

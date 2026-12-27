@@ -328,9 +328,9 @@ func (h *Head) StopOne(conversation string, who Seat) {
 	live.mu.Unlock()
 	switch {
 	case who == "":
-		h.Stop(conversation)
+		h.StopTurn(conversation, live.turn)
 	case left < 2 && (stop != nil || left == 0):
-		h.Stop(conversation)
+		h.StopTurn(conversation, live.turn)
 	case stop != nil:
 		stop()
 	}

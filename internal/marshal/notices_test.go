@@ -16,7 +16,7 @@ func takeIn(t *testing.T, r *root, p *page, branch string) {
 		t.Fatalf("not taken in: %+v %v", runs, err)
 	}
 	p.until("it on the page", rawHas(runs[0].ID))
-	p.do("work", "accept", map[string]any{"id": runs[0].ID})
+	p.do("work", "accept", map[string]any{"id": runs[0].ID, "decision": p.version(runs[0].ID)})
 }
 
 // twoWait is a project of 1.0.8 with finished work on two branches.

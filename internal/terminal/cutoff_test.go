@@ -111,7 +111,7 @@ func TestFirstScreenNamesWhatWasCutOff(t *testing.T) {
 	run := Run{ID: "r", Task: Task{Title: "Paint the door"}, State: RunStopped, CutOff: true, Branch: "b", Empty: true, Started: at}
 	runs.set([]Run{run, {ID: "s", Task: Task{Title: "Stopped by me"}, State: RunStopped, Branch: "b"}})
 	needs.Work.Runs = func() ([]Run, error) { return runs.get(), nil }
-	needs.Work.Decline = func(context.Context, string) (Delivery, error) {
+	needs.Work.Decline = func(context.Context, string, string) (Delivery, error) {
 		declined := run
 		declined.State = RunDeclined
 		runs.set([]Run{declined})
@@ -196,7 +196,7 @@ func TestToldWhatWasCutOff(t *testing.T) {
 		close(done)
 		return done
 	}
-	needs.Work.Decline = func(context.Context, string) (Delivery, error) {
+	needs.Work.Decline = func(context.Context, string, string) (Delivery, error) {
 		declined := run
 		declined.State = RunDeclined
 		runs.set([]Run{declined})

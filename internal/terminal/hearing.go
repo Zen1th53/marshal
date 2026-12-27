@@ -97,7 +97,7 @@ func (w *window) readAgain() {
 			}
 			before := p.shown
 			put()
-			if !slices.EqualFunc(before, p.view(w, w.possible()).Rows, func(a, b screen.Row) bool { return a.Label == b.Label && a.Note == b.Note }) {
+			if !slices.EqualFunc(before, p.preview(w, w.possible()).Rows, func(a, b screen.Row) bool { return a.Label == b.Label && a.Note == b.Note }) {
 				w.moved = w.now()
 			}
 		}

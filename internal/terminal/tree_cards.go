@@ -23,7 +23,7 @@ func (w *window) treeCards() []screen.Entry {
 		cards = append(cards, n.entry)
 	}
 	for _, r := range v.work {
-		if !v.dismissed[r.ID] || len(r.Connections) > 0 {
+		if closed, ok := v.dismissed[r.ID]; !ok || closed != r.joinChoice() {
 			add(w.workTreeCard(r))
 		}
 	}
@@ -202,40 +202,61 @@ func (w *window) workTreeCard(r Run) *note {
 	if r.Why == stalePlace && w.needs.Tree.Map != nil {
 		n.button("Open the map", func() { w.placeMap(0, r.ID) })
 	}
-	if len(r.Connections) > 0 && w.needs.Tree.Join != nil {
-		j := r.Connections[0]
-		n.entry.Text = strings.TrimSpace(n.entry.Text + "\n" + j.Text)
-		if failure := v.joinFailure[r.ID]; failure != "" {
-			n.entry.Text += "\n" + failure
-		}
-		if id, pending := v.joining[r.ID]; pending && id == j.ID {
-			return n
-		}
-		for _, label := range []string{"Connect the branch", "Keep separate"} {
-			n.button(label, func() {
-				v.joiningNow++
-				v.joining[r.ID] = j.ID
-				delete(v.joinFailure, r.ID)
-				w.later(func() func() {
-					err := w.needs.Tree.Join(w.ctx, r.ID, j.ID, label == "Connect the branch")
-					return func() {
-						v.joiningNow--
-						if w.tree != v {
-							return
-						}
-						if err != nil {
-							delete(v.joining, r.ID)
-							v.joinFailure[r.ID] = sentence(err)
-						} else {
-							w.askResults()
-						}
-						w.moved = w.now()
+	choice := r.joinChoice()
+	if len(r.Connections) > 0 {
+		n.entry.Text = strings.TrimSpace(n.entry.Text + "\n" + r.Connections[0].Text)
+	}
+	if pending, ok := v.joining[r.ID]; ok && pending == choice {
+		return n
+	}
+	act := func(label string, call func() error) {
+		n.button(label, func() {
+			v.joiningNow++
+			v.joining[r.ID] = choice
+
+			w.later(func() func() {
+				err := call()
+				return func() {
+					v.joiningNow--
+					if w.tree != v {
+						return
 					}
-				})
+					if err != nil {
+						if v.joining[r.ID] == choice {
+							delete(v.joining, r.ID)
+						}
+						w.notice = sentence(err)
+					}
+					w.askResults()
+					w.moved = w.now()
+				}
 			})
+		})
+	}
+	t := w.needs.Tree
+	if !r.CanUndoJoin && len(r.Connections) > 0 && t.Join != nil {
+		for _, label := range []string{"Connect the branch", "Keep separate"} {
+			act(label, func() error { return t.Join(w.ctx, r.ID, r.Decision, choice.connection, label == "Connect the branch") })
 		}
 	} else {
-		n.button("Close", func() { v.dismissed[r.ID] = true })
+		if r.CanUndoJoin && t.UndoJoin != nil {
+			act("Choose again", func() error { return t.UndoJoin(w.ctx, r.ID, r.Decision) })
+		}
+		n.button("Close", func() { v.dismissed[r.ID] = choice })
 	}
 	return n
+}
+
+// A new choice can refer to the same connection after a decision.
+type joinChoice struct {
+	decision, connection string
+	undo                 bool
+}
+
+func (r Run) joinChoice() joinChoice {
+	c := joinChoice{decision: r.Decision, undo: r.CanUndoJoin}
+	if len(r.Connections) > 0 {
+		c.connection = r.Connections[0].ID
+	}
+	return c
 }

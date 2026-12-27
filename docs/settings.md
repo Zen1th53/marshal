@@ -53,6 +53,8 @@ The [build described in Getting started](getting-started.md#build-110-from-main)
 | Look for a newer Marshal | Whether it asks for one by itself. With No it does so only when you click. | Yes |
 | Send crash reports | Ask each time, always or never. When it asks, you see what is in the report before it goes. | Ask each time |
 
+**Remove Marshal from this computer** stands at the end of the page and asks once. It does nothing while work runs here or while Marshal is open in another project. See [what it removes and what stays](install.md).
+
 ## Saved copies
 
 **Saved copies** backs up and restores conversations, memory and the map for this project. Your repository files stay as they are. On the Web, scroll to the bottom of **Settings**.

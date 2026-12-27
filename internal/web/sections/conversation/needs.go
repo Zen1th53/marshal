@@ -53,6 +53,9 @@ type Needs struct {
 	// of the engine. An engine that is not in it starts in its own start mode. It is
 	// asked together with Start and answers at once. Nil: none was chosen.
 	StartModes func() map[string]string
+	// Remarked names conversations with newly saved lines.
+	Remarked func(context.Context) <-chan string
+
 	// Follow gives the running reply of a conversation from its beginning, and
 	// then as it goes on. It is false when none runs. The end of the context ends
 	// the following and not the reply. Nil: a reply that another window started is
