@@ -84,6 +84,7 @@ func (r *root) plan(ctx context.Context, o work.PlanOrder) <-chan work.Event {
 }
 
 func (r *root) build(ctx context.Context, o work.BuildOrder) <-chan work.Event {
+	ctx = context.WithValue(ctx, newOrderKey{}, true)
 	return r.job("build", "Build", "Build"+named(work.TitleOf(o.Task)), func() <-chan work.Event {
 		return r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Build(ctx, o) })
 	})

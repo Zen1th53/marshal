@@ -229,7 +229,7 @@ func (leftForLater) Unwrap() error { return work.ErrBranchDeferred }
 func (r *root) resolve(ctx context.Context, t work.Task) (work.TreeHead, error) {
 	address, reference := t.Head, t.Reference
 	if address == "" && reference == "" {
-		if r.unplaced(t) {
+		if ordered, _ := ctx.Value(newOrderKey{}).(bool); !ordered && r.unplaced(t) {
 			address = "." // it was begun before the project was kept as a tree
 		} else {
 			reference = r.placeIn(t.Title + "\n" + t.Do)
@@ -489,11 +489,15 @@ func (r *root) placesNamed(ctx context.Context, order string) (named, fresh []st
 	return named, fresh
 }
 
-// unplaced says whether a run of this task was begun before the project was kept as a tree.
+// newOrderKey marks an order that a window gives anew, also when the same one was given before.
+type newOrderKey struct{}
+
+// unplaced says whether a run of this task was begun before the project was kept as a tree, and is
+// not decided yet: the same order after a Decline or an Accept is a new one.
 func (r *root) unplaced(t work.Task) bool {
 	all, _ := r.work.SavedRuns()
 	return slices.ContainsFunc(all, func(k work.Run) bool {
-		return k.Task.Head == "" && k.State != work.Running && k.Task.ID == t.ID && k.Task.Title == t.Title && k.Task.Do == t.Do
+		return k.Task.Head == "" && k.State != work.Running && k.State != work.RunDeclined && k.State != work.RunAccepted && k.Task.ID == t.ID && k.Task.Title == t.Title && k.Task.Do == t.Do
 	})
 }
 
