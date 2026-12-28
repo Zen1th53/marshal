@@ -132,6 +132,16 @@ func TestTheCardSaysWhatARepairDropped(t *testing.T) {
 	}
 }
 
+// What the user's branch has by itself was not dropped by the one that took its version.
+func TestWhatIsThereAlreadyIsNotSaidToBeDropped(t *testing.T) {
+	_, run := solved(t, map[string]string{"price/price.go": bothPrice + "\n// List is the price of several goods.\nfunc List() int { return 0 }\n"}, "It is there already.", func(string) string {
+		return bothPrice + "\n// List is the price of several goods.\nfunc List() int { return 0 }\n"
+	})
+	if strings.Contains(run.Why, "nothing of this order") {
+		t.Error(run.Why)
+	}
+}
+
 // A line that the user wrote is still not to be given up for the task.
 func TestARepairKeepsWhatTheUserWrote(t *testing.T) {
 	const tax = "const Tax = 20 // since January"

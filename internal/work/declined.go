@@ -59,10 +59,14 @@ func (h *Head) dropFolder(ctx context.Context, k kept) string {
 		}
 	}
 	switch {
-	case err != nil:
+	case len(gone) == 0 && err != nil:
 		return stays + err.Error()
 	case len(gone) == 0:
 		return ""
 	}
-	return "The folder " + folder + ", which was new for this work, is gone from your branch " + k.Into + " too, because nothing else was put into it."
+	after := ""
+	if err != nil {
+		after = " " + err.Error()
+	}
+	return "The folder " + folder + ", which was new for this work, is gone from your branch " + k.Into + " too, because nothing else was put into it." + after
 }

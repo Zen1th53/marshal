@@ -119,7 +119,7 @@ func (h *Head) undone(ctx context.Context, k *kept, from kept, solved bool) stri
 		}
 		switch {
 		case now == was:
-		case now == before, k.Met != "" && now == theirs:
+		case now == before, k.Met != "" && now == theirs && !holds(before, was, now):
 			whole = append(whole, file)
 		default:
 			for _, one := range gaveWay(was, now, before, theirs) {
@@ -138,6 +138,28 @@ func (h *Head) undone(ctx context.Context, k *kept, from kept, solved bool) stri
 		told = append(told, text+".")
 	}
 	return strings.Join(told, " ")
+}
+
+// holds reports whether a text has at least most of what a version wrote, so that the file is not lost as a whole.
+func holds(before, was, now string) bool {
+	has := func(text, line string) bool {
+		for other := range strings.Lines(text) {
+			if strings.TrimSpace(other) == line {
+				return true
+			}
+		}
+		return false
+	}
+	wrote, there := 0, 0
+	for line := range strings.Lines(was) {
+		if line = strings.TrimSpace(line); saysSomething(line) && !has(before, line) {
+			wrote++
+			if has(now, line) {
+				there++
+			}
+		}
+	}
+	return wrote > 0 && 2*there > wrote
 }
 
 // gaveWay are the lines of a version that are not there any more while one like it is, which stands in

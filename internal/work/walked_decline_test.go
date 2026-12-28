@@ -144,4 +144,15 @@ func TestDeclineLeavesAFolderThatIsInUse(t *testing.T) {
 			t.Errorf("%v, says %q", err, run.Folder)
 		}
 	})
+	t.Run("only the map fails", func(t *testing.T) {
+		h, _, committed := grownFor(t, "", 0)
+		drop := h.needs.DropBranch
+		h.needs.DropBranch = func(ctx context.Context, at TreeHead) ([]string, []string, error) {
+			gone, changed, _ := drop(ctx, at)
+			return gone, changed, errors.New("The map could not be drawn.")
+		}
+		if run := declined(t, h); len(*committed) == 0 || strings.Contains(run.Folder, "still in your branch") || !strings.Contains(run.Folder, "The map could not be drawn.") {
+			t.Errorf("committed %q, says %q", *committed, run.Folder)
+		}
+	})
 }
