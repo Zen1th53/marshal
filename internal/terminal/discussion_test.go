@@ -421,3 +421,45 @@ func TestWhyAnAdviserWasNotReached(t *testing.T) {
 		t.Fatalf("%s", got)
 	}
 }
+
+// The adviser that the user stops ends only when the whole discussion does. Until then it
+// is shown as stopped, not as stopping, while the lead goes on.
+func TestStoppingTheAdviser(t *testing.T) {
+	for name, pause := range map[string]bool{"in its guidance": false, "in a pause": true} {
+		w, tt := column(t)
+		w.needs.Two.Stop = func(context.Context, string, string, bool) error { return nil }
+		take := func(e Event) { e.Turn = "t1"; w.take(w.main, tt, e) }
+		guidance := Exchange{Number: 1, Kind: ExchangeGuidance}
+		done := guidance
+		done.Result = ResultGiven
+		take(Event{Kind: Exchanged, Second: true, Exchange: guidance})
+		if pause {
+			take(Event{Kind: Exchanged, Second: true, Exchange: done})
+			take(Event{Kind: Activity, Title: "Dig", State: ActivityStarted})
+		}
+		w.stopOne(true)
+		if !pause {
+			if got := w.movingOf(w.main.beside).Word; got != "Stopping" {
+				t.Errorf("%s, before it has stopped: %q", name, got)
+			}
+			done.Result = ResultStopped
+			take(Event{Kind: Exchanged, Second: true, Exchange: done})
+			take(Event{Kind: Activity, Title: "Dig", State: ActivityStarted})
+		}
+		adviser, lead := w.movingOf(w.main.beside), w.movingOf(w.main)
+		if adviser.Word != "Stopped" || !adviser.Still || adviser.Stop.ID != "" || lead.Word != "Working" || lead.Stop.ID == "" {
+			t.Errorf("%s: the adviser %q, still %t; the lead %q %q", name, adviser.Word, adviser.Still, lead.Word, lead.Stop.ID)
+		}
+	}
+}
+
+// While the user is asked, the one that waits says so too.
+func TestBothWaitForTheUser(t *testing.T) {
+	w, tt := column(t)
+	for _, e := range append(discussed()[:9], Event{Kind: Question, QuestionID: "way", Text: "Whose way?", Choices: []QuestionChoice{{ID: "lead", Label: "Go the lead's way"}}}) {
+		w.take(w.main, tt, e)
+	}
+	if got := w.movingOf(w.main.beside).Word; got != "Waiting for your answer" {
+		t.Fatalf("the adviser: %q", got)
+	}
+}

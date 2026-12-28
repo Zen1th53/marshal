@@ -54,10 +54,25 @@ func (w *window) awaits(k *talk) string {
 		other, word = w.main, "Waiting for the lead"
 	}
 	under := func(t *turn) bool { return t.open.Number != 0 && t.open.Result == "" }
-	if k.turn.over || !under(k.turn) && under(other.turn) {
-		return word
+	switch {
+	case k != b && b.turn.ending: // the user has stopped the adviser: nothing comes of it
+		return ""
+	case !k.turn.over && (under(k.turn) || !under(other.turn)):
+		return ""
+	case other.asking() != nil:
+		return "Waiting for your answer"
 	}
-	return ""
+	return word
+}
+
+// leftOut reports whether a talk is the adviser's of a discussion, which the user has
+// stopped and which has nothing under way. Its end comes only with that of the whole turn.
+func (w *window) leftOut(k *talk) bool {
+	if k != w.main.beside || k == nil || len(k.exchanges) == 0 {
+		return false
+	}
+	t := k.turn
+	return t.ending && !t.ended && t.open.Number == 0
 }
 
 // advice is what the button under a reply of the adviser passes on, "" for no button. In
