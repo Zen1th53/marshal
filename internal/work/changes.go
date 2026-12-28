@@ -49,7 +49,7 @@ func (h *Head) marked(ctx context.Context, top, name string) (tree string, at ti
 		return "", time.Time{}, false
 	}
 	if m.Base != "" {
-		m.Tree = changes.With(ctx, git.Run, top, m.Tree, m.Base, mostLooked, h.ownCommit())
+		m.Tree = changes.With(ctx, git.Run, top, m.Tree, m.Base, "HEAD", mostLooked, h.ownCommit())
 	}
 	return m.Tree, m.At, true
 }

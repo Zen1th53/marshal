@@ -151,11 +151,11 @@ func commits(ctx context.Context, git Git, top string, most int, which string) [
 	return all
 }
 
-// With is an earlier tree of the user's folder with what the merges after the commit base
-// have brought, those that own says are Marshal's. So what differs from it was changed
+// With is an earlier tree of the user's folder with what the merges after the commit base,
+// up to tip, have brought, those that own says are Marshal's. So what differs from it was changed
 // beside them. Merges that do not fit into the tree are left out.
-func With(ctx context.Context, git Git, top, tree, base string, looked int, own func(One) bool) string {
-	all := commits(ctx, git, top, looked, base+"..HEAD")
+func With(ctx context.Context, git Git, top, tree, base, tip string, looked int, own func(One) bool) string {
+	all := commits(ctx, git, top, looked, base+".."+tip)
 	for i := len(all) - 1; i >= 0; i-- {
 		if !own(all[i]) {
 			continue

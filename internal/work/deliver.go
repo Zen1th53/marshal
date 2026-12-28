@@ -79,6 +79,12 @@ func (h *Head) startDelivery() error {
 	return nil
 }
 
+// notYet is an ErrNotYet that tells the user what to choose.
+type notYet string
+
+func (n notYet) Error() string { return string(n) }
+func (n notYet) Unwrap() error { return ErrNotYet }
+
 // connectingAgain is an ErrConnectingAgain that tells the user what goes on.
 type connectingAgain string
 
@@ -105,7 +111,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	notice := about{what: "merge", run: run, chat: chat, terms: Terms{conversation: conversation}}
 	defer func() {
 		switch {
-		case errors.Is(err, ErrConnectingAgain):
+		case errors.Is(err, ErrConnectingAgain), errors.Is(err, ErrNotYet):
 			h.happened(notice, "has to wait: "+err.Error())
 		case err != nil:
 			h.happened(notice, "failed: "+err.Error())
@@ -172,7 +178,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 			}); err != nil {
 				return Delivery{}, "", err
 			}
-			return Delivery{}, "", errors.New(connectFirst + " What the check found is still on the card.")
+			return Delivery{}, "", notYet(connectFirst + " What the check found is still on the card.")
 		}
 		if k.Owner == "" {
 			if k.Scope, err = h.resolve(ctx, k.Task); err != nil {
@@ -399,6 +405,11 @@ func (h *Head) decline(ctx context.Context, run string, chat bool, decision stri
 			}
 		}
 	}
+	if err == nil {
+		if said := h.dropFolder(context.WithoutCancel(ctx), k); said != "" {
+			_ = h.change(run, func(k *kept) { k.Folder = said }) // else only the sentence is missing
+		}
+	}
 	h.happened(about{what: "decline", run: run, title: k.Task.Title, chat: chat}, "finished")
 	if err != nil {
 		err = errors.New("The work was put aside, but an earlier version could not be updated.")
@@ -408,7 +419,7 @@ func (h *Head) decline(ctx context.Context, run string, chat bool, decision stri
 
 // mergeable says why the work of a run is not to be merged as it is, or nothing.
 func (h *Head) mergeable(ctx context.Context, k kept, tip string) error {
-	if marked, check := rework.Marked(ctx, git.Run, k.Top, tip, k.Solve); check != nil {
+	if marked, check := rework.Marked(ctx, rework.Git(h.workers.Git), k.Top, tip, k.Solve); check != nil {
 		return check
 	} else if len(marked) > 0 {
 		return errors.New("Nothing was merged. " + marksLeft(marked))

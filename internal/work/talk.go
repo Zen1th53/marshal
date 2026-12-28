@@ -16,6 +16,7 @@ type mailbox struct {
 	poke   chan struct{} // has something when words, or talk, changed
 	hurry  chan struct{} // has something when the present answer is to end, for the words or for a pause
 	paused bool          // the user has paused it
+	again  bool          // the user has sent its work again, because it stood still
 }
 
 type said struct{ id, text, title string }
@@ -48,6 +49,32 @@ func (h *Head) Say(run, text string, now bool) error {
 	j.step(one.id, one.title, ActivityStarted) // it is done when the worker gets it
 	ring(j.poke)
 	return nil
+}
+
+// SendAgain ends the present answer of a worker that stands still, and lets it go on in the same
+// session with what it knows. The text of an error is a sentence for the user.
+func (h *Head) SendAgain(run string) error {
+	j := h.job(run)
+	if j == nil || j.what != "build" {
+		return errors.New(gone)
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	switch {
+	case j.shut || j.ended:
+		return errors.New(gone)
+	case j.still.IsZero():
+		return errors.New("The worker is at work again, so nothing was sent.")
+	}
+	j.again = true
+	ring(j.hurry) // under the lock, as in Say
+	return nil
+}
+
+func (j *job) sendsAgain() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.again
 }
 
 // Talk keeps a running worker's session open, so that the user can go on talking
@@ -94,8 +121,8 @@ func (h *Head) next(ctx context.Context, j *job, last Event, cutOff bool) (messa
 			h.rest(ctx, j)
 			continue
 		}
-		all := j.words
-		j.words = nil
+		all, again := j.words, j.again
+		j.words, j.again = nil, false
 		select {
 		case <-j.hurry:
 		default:
@@ -125,6 +152,9 @@ func (h *Head) next(ctx context.Context, j *job, last Event, cutOff bool) (messa
 				message = "The user interrupts you with this:\n" + message + "\n\nAnswer it, or take it into account. Then go on where you were and bring your task to its end, unless the user has just told you otherwise."
 			}
 			return message, true
+		}
+		if cutOff && again {
+			return "Nothing came from you for a while, so the user has ended that answer. Look at how far you were, go on there and bring your task to its end. If something you did was cut off, look whether it has to be done again.", true
 		}
 		if cutOff {
 			return "The user had paused you and lets you go on now. Look at how far you were, go on there and bring your task to its end. If something you did was cut off, look whether it has to be done again.", true
