@@ -79,7 +79,7 @@ flowchart LR
 | | |
 | --- | --- |
 | **Three engines over ACP** | Claude Code, Codex, and Antigravity connect exclusively over the Agent Client Protocol, with no terminal scraping. |
-| **Two models in one thread** | Pair any ready lead model with a read-only adviser (Claude Code or Codex). They discuss before the work and after it, side by side in a wide window, and you see all of it. |
+| **Two models in one thread** | Pair any ready lead model with a read-only adviser (Claude Code or Codex). It gives guidance before the work and looks at the result after it; one click asks the two to discuss a message first. You see all of it. |
 | **One click, two windows** | Work in the terminal window, the local Web window, or both at once on one live state. Every choice is one click, with no Confirm step before sending. |
 | **Isolated workers, clean commits** | Each worker builds in its own Git worktree (`~/.marshal-worktrees`) on a `marshal/...` branch, checked before **Accept**, with coding-tool attribution lines stripped from commit messages. |
 | **Your machine, your branch** | Marshal runs the engines you already installed, sends no usage telemetry, and only pushes when you ask. |
@@ -183,7 +183,8 @@ you ask.
 Pair any ready lead model (Claude Code, Codex, or Antigravity) with a read-only adviser
 (Claude Code or Codex) in the same thread. **With the adviser**, the adviser guides the lead
 before the work and looks at the result after it, and you read what they say to each other side by
-side; or send a message to only one of them. When they do not agree, one click decides.
+side. One click asks them to discuss a message before anything is changed, or sends it to only
+one of them. When they do not agree, one click decides.
 [Two models](docs/two-models.md)
 
 Marshal's **Auto** workflow and **Security** section are locked (**Soon**) and not enabled in

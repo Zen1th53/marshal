@@ -2,29 +2,42 @@
 
 ## 1.1.2
 
-Lets the two models of a conversation talk with each other, and repairs what the first days with 1.1.1 showed.
+The second model of a conversation advises the first before the work and looks at the result after it. Repairs what the first days with 1.1.1 showed.
 
 Changed:
 
 - With a second model, a message goes out **with the adviser**, where it said **to both**. The two no longer answer side by side at the same time: the adviser first tells the lead what matters, then the lead begins with that in hand. So the lead begins later than before, and there is no separate second answer. For one, choose **only** the second model beside **Send**.
-- The lead can ask its adviser something, or say what it has against the advice, before it begins. When they still do not agree, the work waits for one click: **Go the lead's way** or **Go the adviser's way**.
+- **discuss with the adviser**, beside **Send**, asks for a discussion of that one message: the lead first tells its adviser whether it agrees, what it will do and what it has against the advice, and is told to change nothing before the answer. After that message the choice from before is back.
+- The lead can also ask its adviser something, or object, without that click. When they still do not agree before the work, it waits for one click: **Go the lead's way** or **Go the adviser's way**.
+- Your order stands above the advice, and both models are told so. When the adviser says that something you ordered should not be done, or was left out, you are asked with one click: **Do what I ordered**, or **Go the adviser's way** before the work and **Leave it as it is** after it.
+- When the adviser agrees and names one small thing that is still missing, the lead does it in the same reply.
 - When the lead has changed something or given orders to workers, the adviser looks at the result. If it objects, the lead repairs it or says why not, and the adviser looks once more. It does not see yet what workers make of the orders.
 - The plan of a first tree is made by the lead alone.
 - Both windows show every part of the discussion with its number and how it ended, also after a restart. **Activity** has a line for each.
-- An adviser that cannot be reached, or takes too long, does not stop the work: its column says so, and the lead goes on alone. **Stop** ends one of the two or both, also while one only waits for the other.
+- An adviser that cannot be reached, or takes too long, does not stop the work: its column says why, and the lead goes on alone. It is no longer said that one “fell silent” and the other answered. **Stop** ends one of the two or both, also while one only waits for the other.
 - **Let the lead act on this** passes on only an objection to the result that is still open. Under a reply that the adviser gave you alone it passes on the whole reply.
+- Each of the two has its own time and tokens per second, and is named in both windows as the model that really answered.
+- **Decline** takes the folder of a new branch, and its line in the card above, out of your branch again when nothing else was put into it, and the card says so. The branches of a project's first tree keep theirs.
+- A worker from which nothing has come for 20 seconds, while no step of it is under way, is shown as standing still and no longer as writing. **Stop and send again** gives it its work once more, in both windows.
 
 Fixed:
 
 - An order that begins with “Grow the branch …”, or with the path of a new branch, asks once where the branch grows. Before, the same question could come a second time.
 - Finished work can be accepted after a new branch was ordered in your own branch meanwhile. Before, the first **Accept** was refused with “The work changed since this choice was shown”. When your branch and the work together do break a rule of the tree, the card says that your branch has changed, and **Fix again** brings the new commits to the worker.
-- An **Accept** that merges nothing yet says so on the card, with what it still needs and what was found in the work.
+- An **Accept** that merges nothing yet says so on the card, with what it still needs and what was found in the work. **Activity** and **Logs** say that it has to wait, and no longer that the merge failed.
+- “This conversation is no longer here.” no longer comes for a new conversation whose first message is still being saved, for example when you choose a model or open it in another window right then. 1.1.1 had this fault too.
+- A reply that Codex breaks off and writes anew stands there once, in both windows and after a restart.
+- A worker that solves a conflict with work you accepted before is told to keep what both orders ask for. Where a part of the order gave way, the card says so before you accept.
+- After **Forget it** during a reply, a line says that the result was not shown to the adviser.
 - A branch in Go counts as connected also when the code above it calls the methods of its type. A type that nothing calls is still no connection.
+- A branch in Python counts as connected with every usual form of import, such as `from tools import stars`, when the name is used.
 - **Connect the branch** keeps the inputs of a function that the worker had already changed, and brings the calls along. When it cannot, the card says what can help.
 - When Marshal makes a connection again by itself, the conversation, **Activity** and **Logs** say that the merge has to wait, and no longer that it failed.
 - A long order is named by its first sentence.
 - What breaks the build stands first on the card on the Web, also when the worker asks for something else.
 - On a phone the title of the first page no longer lies under the menu button.
+- The offer to study the project no longer moves the message box when it comes.
+- A new tab at the plain address of a Marshal that this browser already knows opens by itself, instead of “This page is not signed in”.
 
 ## 1.1.1
 

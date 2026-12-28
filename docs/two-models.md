@@ -22,30 +22,33 @@ You can pair two models from the same engine (for example Claude Opus and Claude
 
 ## Talking with the adviser, or to just one
 
-Once there is a second model, a button beside **Send** says who gets your message: **with the adviser**. Click it to choose. It is the same in both windows, and your choice stays until you change it.
+Once there is a second model, a button beside **Send** says who gets your message: **with the adviser**. Click it to choose. It is the same in both windows. Your choice stays until you change it; only **discuss with the adviser** counts for one message, and then the choice from before is back.
 
 - **with the adviser** — the lead does what you ask, and the adviser advises it. You read all of it.
+- **discuss with the adviser** — the same, but for this message the two discuss it before anything is changed: the lead first tells the adviser whether it agrees, what it will do and what it has against the advice.
 - **only \<lead\>** — only the lead answers. The adviser is not asked.
 - **only \<second\>** — only the adviser answers, and it speaks to you.
 
 There is no separate second answer to your message. If you want two independent opinions, send the question once to each.
 
-With the adviser a reply takes longer, because the lead waits for it, and it uses more of your limits: a plain question asks the adviser once, an order that changes something usually twice. The plan of a new project as a tree is made by the lead alone.
+With the adviser a reply takes longer, because the lead waits for it, and it uses more of your limits: a plain question asks the adviser once, an order that changes something usually twice, and a discussion more often. The plan of a new project as a tree is made by the lead alone.
 
-### How the two discuss
+### What the two say to each other
 
 Marshal carries the words of one model to the other, one after the other inside the same message:
 
 1. **Guidance.** The adviser reads your message and the project, and tells the lead what matters. The lead waits for it. When it has nothing to add, it says so.
-2. **The lead goes on.** It does what you asked, with the guidance in hand. If it thinks the guidance is wrong, or needs an answer first, it writes to the adviser instead and does not begin yet. The adviser answers.
+2. **The lead goes on.** It does what you asked, with the guidance in hand. If it thinks the guidance is wrong, or needs an answer first, it can write to the adviser instead. With **discuss with the adviser** it is told to do that every time and to change nothing yet. The adviser answers, and the lead begins.
 3. **You decide, when they do not come together.** If they still do not agree before the work, it waits for one click: **Go the lead's way** or **Go the adviser's way**.
-4. **A look at the result.** When the lead has changed a file or given orders to workers, the adviser looks at that. If it objects, the lead repairs it or says why not, and the adviser looks once more.
+4. **A look at the result.** When the lead has changed a file or given orders to workers, the adviser looks at that. If it objects, the lead repairs it or says why not, and the adviser looks once more. If it agrees and names one small thing that is still missing, the lead does that too.
+
+Your order stands above the advice, and both are told so. If the adviser says that something you ordered should not be done, or that it was left out on purpose, you are asked: **Do what I ordered**, or **Go the adviser's way** before the work and **Leave it as it is** after it.
 
 The lead stands on the left and the adviser on the right. In a narrow window they stand one below the other, the lead first. A small line with a number stands over each part, such as **1 · Guidance for the lead** or **5 · Look at the result**, so you see in which order they spoke. Another one below tells how it ended, such as **The adviser objects.** All of it stays when you open the conversation again later.
 
 That the adviser agrees is its opinion, not a test. Work that was given to workers goes on after the reply; the adviser sees the orders, not yet what comes of them.
 
-If the adviser cannot be reached or takes too long, its column says so and the lead goes on alone.
+If the adviser cannot be reached or takes too long, its column says why and the lead goes on alone. When you forget a memory while a reply runs, Marshal keeps back what could still hold it, and a line says so.
 
 Each reply has its own **Stop** button for as long as the discussion lasts, also while that model only waits. **■** on the Web or **Stop** in the terminal stops both. A Stop counts only for the reply it was shown with, never for the next one.
 
@@ -56,4 +59,4 @@ Look below the latest reply from the second model.
 - **Let the lead act on this** appears after a discussion only when the adviser's last word was an objection to the result. It passes that objection, and nothing else, to the lead to carry out under the lead’s permission mode. Under a reply that the adviser gave you alone, it passes on the whole reply.
 - **Swap** exchanges roles for the next message once the lead finishes, if both models can advise. An Antigravity lead cannot swap.
 
-If one of the two models fails or reaches its usage limit while the other is still available, Marshal says which one fell silent and offers **Go on with \<model\> only**.
+If one of the two models fails or reaches its usage limit while the other is still available, Marshal says why and offers **Go on with \<model\> only**.
