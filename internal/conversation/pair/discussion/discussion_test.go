@@ -9,7 +9,7 @@ import (
 // "a+" is a round of the lead in which files were changed.
 func play(written string, change func(n int, s *State)) string {
 	results := map[string]Result{"guides": Guided, "nothing": Nothing, "answers": Answered, "agrees": Agreed,
-		"objects": Objected, "says": Said, "gone": NotReached, "stopped": Stopped, "asks": Asked, "works": WentOn}
+		"objects": Objected, "says": Said, "gone": NotReached, "stopped": Stopped, "asks": Asked, "works": WentOn, "against": Against}
 	var s State
 	var steps []string
 	for n, word := range append(strings.Fields(written), "") {
@@ -17,7 +17,7 @@ func play(written string, change func(n int, s *State)) string {
 			change(n, &s)
 		}
 		step := Next(s)
-		if step == Way {
+		if step == Way || step == Order {
 			steps = append(steps, string(step))
 			s.Decided = true
 			step = Next(s)
@@ -77,6 +77,36 @@ func TestTheCourseOfADiscussionThatWasAskedFor(t *testing.T) {
 	} {
 		if got := play(c.written, func(_ int, s *State) { s.Discuss = true }); got != c.steps {
 			t.Errorf("%s:\n%s\nwant\n%s", name, got, c.steps)
+		}
+	}
+}
+
+// The user's order is theirs: whatever the two say to it, they are asked once and nobody else
+// decides.
+func TestTheCourseWhereTheAdviceIsAgainstTheOrder(t *testing.T) {
+	for name, c := range map[string]struct {
+		written        string
+		aside, discuss bool
+		steps          string
+	}{
+		"it is done all the same":             {"against works+ agrees", false, false, "guidance work look over"},
+		"left out, the user stands by it":     {"against works+ against works agrees", false, false, "guidance work look order repair second-look over"},
+		"left out, the user lets go of it":    {"against works+ against", true, false, "guidance work look order over"},
+		"left out without a word before":      {"guides works+ against works agrees", false, false, "guidance work look order repair second-look over"},
+		"the lead asks first":                 {"against asks against works+ agrees", false, false, "guidance work answer order last-word look over"},
+		"asked before, and still not done":    {"against asks against works+ against works agrees", false, false, "guidance work answer order last-word look repair second-look over"},
+		"let go before, and rightly not done": {"against asks against works+ against", true, false, "guidance work answer order last-word look over"},
+		"the adviser yields":                  {"against asks agrees works+ agrees", false, false, "guidance work answer work look over"},
+		"in a discussion that was asked for":  {"against asks against works+ agrees", false, true, "guidance stand answer order last-word look over"},
+	} {
+		got := play(c.written, func(_ int, s *State) { s.Discuss, s.Aside = c.discuss, c.aside })
+		if got != c.steps {
+			t.Errorf("%s:\n%s\nwant\n%s", name, got, c.steps)
+		}
+	}
+	for _, s := range []State{{Rounds: []Round{{Guidance, Against}, {Work, WentOn}}}, {Rounds: []Round{{Guidance, Guided}, {Work, WentOn}}}} {
+		if s.Warned() != (s.Rounds[0].Result == Against) {
+			t.Errorf("%+v", s)
 		}
 	}
 }
@@ -150,6 +180,10 @@ func TestTheVerdictIsReadAndNotShown(t *testing.T) {
 		{"My VERDICT: AGREE", "My VERDICT: AGREE", Said},
 		{"VERDICT: AGREE, but rename x", "VERDICT: AGREE, but rename x", Agreed},
 		{"VERDICT: OBJECTION.", "", Objected},
+		{"It is forbidden.\nVERDICT: AGAINST THE ORDER", "It is forbidden.", Against},
+		{"It is forbidden.\nVERDICT: AGAINST THE ORDER (only if something that the user clearly ordered should not be done at all)", "It is forbidden.", Against},
+		{"No.\n**VERDICT: AGAINST THE ORDER (you still think, or you both do, that something the user clearly ordered should not be done at all)**", "No.", Against},
+		{"It is missing.\nVERDICT: ORDER NOT DONE (something the user clearly ordered was left out on purpose)", "It is missing.", Against},
 		{"Verdicts are for\njudges\n\n", "Verdicts are for\njudges\n\n", Said},
 		{"", "", Said},
 	} {

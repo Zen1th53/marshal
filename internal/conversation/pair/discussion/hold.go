@@ -1,6 +1,7 @@
 package discussion
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -20,12 +21,17 @@ var verdicts = []struct {
 	words  string
 	result Result
 }{
+	{"AGAINST THE ORDER", Against}, {"ORDER NOT DONE", Against},
 	{"NOTHING TO ADD", Nothing}, {"GUIDANCE", Guided}, {"ANSWERED", Answered}, {"AGREED", Agreed}, {"AGREE", Agreed},
 	{"OBJECTION", Objected}, {"OBJECTED", Objected}, {"OBJECTS", Objected}, {"OBJECT", Objected},
 }
 
-// explained is what the adviser is told beside one of the verdicts and may copy with it.
-const explained = "(IT ONLY ASKED SOMETHING)"
+// explained is what the adviser is told beside some of the verdicts and may copy with them.
+var explained = []string{
+	"", "(IT ONLY ASKED SOMETHING)", "(ONLY IF SOMETHING THAT THE USER CLEARLY ORDERED SHOULD NOT BE DONE AT ALL)",
+	"(YOU STILL THINK, OR YOU BOTH DO, THAT SOMETHING THE USER CLEARLY ORDERED SHOULD NOT BE DONE AT ALL)",
+	"(SOMETHING THE USER CLEARLY ORDERED WAS LEFT OUT ON PURPOSE)",
+}
 
 // Hold takes the marker lines out of a text while it is written, and reads them. Capitals,
 // bold and spaces in them do not matter.
@@ -181,8 +187,7 @@ func read(rest string) (result Result, alone bool) {
 		if !is || strings.IndexFunc(after, unicode.IsLetter) == 0 {
 			continue
 		}
-		after = strings.Trim(after, " .!")
-		return v.result, after == "" || after == explained
+		return v.result, slices.Contains(explained, strings.Trim(after, " .!"))
 	}
 	return "", false
 }

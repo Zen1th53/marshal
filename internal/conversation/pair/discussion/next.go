@@ -1,6 +1,8 @@
 package discussion
 
-// Kind says what is done in one step of a discussion. Way asks the user, and Over ends it.
+import "slices"
+
+// Kind says what is done in one step of a discussion. Way and Order ask the user, and Over ends it.
 type Kind string
 
 const (
@@ -9,6 +11,7 @@ const (
 	Work       Kind = "work"        // the lead works, or says what it has against the advice
 	Answer     Kind = "answer"      // the adviser answers what the lead said to it
 	Way        Kind = "way"         // the user decides whose way it is
+	Order      Kind = "order"       // the user decides whether something they ordered is done
 	LastWord   Kind = "last-word"   // the lead works, and nothing it says to the adviser counts any more
 	Look       Kind = "look"        // the adviser looks at what was done
 	Repair     Kind = "repair"      // the lead answers the objection
@@ -25,6 +28,7 @@ const (
 	Answered   Result = "answered"
 	Agreed     Result = "agreed"
 	Objected   Result = "objected"
+	Against    Result = "against"    // it is against what the user ordered, or that was not done
 	Said       Result = "no-verdict" // it said something without a verdict, which is no agreement
 	NotReached Result = "not-reached"
 	Stopped    Result = "stopped"
@@ -48,6 +52,8 @@ type State struct {
 	Gone bool
 	// Decided says that the user chose whose way it is.
 	Decided bool
+	// Aside says that the user let go of what they ordered.
+	Aside bool
 	// Discuss says that the user asked for a discussion: the lead begins only after an answer
 	// of its adviser, and not while that one objects.
 	Discuss bool
@@ -82,6 +88,10 @@ func Next(s State) Kind {
 		switch {
 		case s.Gone:
 			return LastWord
+		case last.Result == Against && !s.Decided: // it is about the user's order, so nobody else decides
+			return Order
+		case last.Result == Against:
+			return LastWord
 		case s.count(Answer) < answers && s.Discuss && last.Result == Objected:
 			return Stand
 		case s.count(Answer) < answers:
@@ -93,7 +103,11 @@ func Next(s State) Kind {
 	case LastWord:
 		return s.after()
 	case Look:
-		if last.Result == Objected && !s.Gone {
+		switch {
+		case s.Gone:
+		case last.Result == Against && !s.Decided:
+			return Order
+		case last.Result == Objected || last.Result == Against && !s.Aside:
 			return Repair
 		}
 	case Repair:
@@ -102,6 +116,12 @@ func Next(s State) Kind {
 		}
 	}
 	return Over
+}
+
+// Warned reports whether the adviser advised against the order before the work. Then somebody
+// has to look whether it was carried out, also when nothing seems to be done.
+func (s State) Warned() bool {
+	return !s.Aside && slices.ContainsFunc(s.Rounds, func(r Round) bool { return r.Result == Against })
 }
 
 // answers is how often the adviser answers the lead before the work.

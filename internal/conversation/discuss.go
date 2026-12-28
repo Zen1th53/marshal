@@ -51,6 +51,7 @@ type talk struct {
 	open  *Exchange    // the round that is over and not told as such yet
 	said  string       // the words of the last round
 	words pair.Words   // what the next round tells
+	order string       // what the user decided about their order
 	owed  *Exchange    // the round whose words go to the other one now, until they are sent
 	ended reply.Result // how the last round of the lead ended
 	in    int          // tokens of the lead in all rounds
@@ -107,10 +108,11 @@ func (t *talk) run(stop context.Context) {
 			t.askLead(stop, kind)
 		case pair.Stand, pair.Work, pair.LastWord:
 			t.askLead(stop, kind)
-		case pair.Way:
-			t.asksUser()
+		case pair.Way, pair.Order:
+			t.asksUser(kind)
 			continue // the words go on to the lead with what the user decides
 		default:
+			t.keepsBack() // the user may have decided that nothing goes on
 			return
 		}
 		t.keepsBack()
@@ -180,7 +182,16 @@ func (t *talk) begins(kind pair.Kind, from Seat) {
 
 // was notes what became of the round that is open.
 func (t *talk) was(kind pair.Kind, result pair.Result) {
-	t.open.Result = ExchangeResult(result)
+	if t.open.Result = ExchangeResult(result); result == pair.Against {
+		switch t.open.Result = ExchangeObjected; kind {
+		case pair.Guidance:
+			t.open.Result, t.open.Why = ExchangeGuided, "The adviser advises against something that you ordered."
+		case pair.Answer:
+			t.open.Why = "The adviser advises against something that you ordered."
+		default:
+			t.open.Why = "Something that you ordered was not done."
+		}
+	}
 	t.state.Rounds = append(t.state.Rounds, pair.Round{Kind: kind, Result: result})
 }
 
@@ -208,7 +219,7 @@ func (t *talk) closes(next pair.Kind) bool {
 	if e.To != "" {
 		t.owed = e
 	}
-	if next == pair.Way && t.owed != nil { // it goes on when the user has decided
+	if (next == pair.Way || next == pair.Order) && t.owed != nil { // it goes on when the user has decided
 		waits := *e
 		waits.To, e = "", &waits
 	}
@@ -268,7 +279,7 @@ func (t *talk) goesOn(e *Exchange, next pair.Kind) bool {
 	case e.Kind == ExchangeGuidance && e.Result == ExchangeNothing:
 		return false
 	}
-	return next == pair.Stand || next == pair.Work || next == pair.LastWord || next == pair.Way || next == pair.Repair
+	return next == pair.Stand || next == pair.Work || next == pair.LastWord || next == pair.Way || next == pair.Order || next == pair.Repair
 }
 
 // mayHear reports whether the other one may be told the words of the round that is over.
@@ -350,14 +361,17 @@ func (t *talk) askAdviser(kind pair.Kind) {
 		}
 	}
 	t.words = pair.Words{Text: said, CutShort: t.open.CutShort}
-	if kind == pair.Answer {
+	if became == pair.Against {
+		t.words.Way = t.order // where it was decided before
+	}
+	if kind == pair.Answer || kind == pair.Guidance && became == pair.Against {
 		t.words.Verdict = verdicts[became]
 	}
 	t.was(kind, became)
 }
 
 // verdicts are the words with which one is passed on. Where they are missing there was none.
-var verdicts = map[pair.Result]string{pair.Answered: "ANSWERED", pair.Agreed: "AGREE", pair.Objected: "OBJECT", pair.Nothing: "NOTHING TO ADD"}
+var verdicts = map[pair.Result]string{pair.Answered: "ANSWERED", pair.Agreed: "AGREE", pair.Objected: "OBJECT", pair.Nothing: "NOTHING TO ADD", pair.Against: "AGAINST THE ORDER"}
 
 // fits is a verdict as it counts in a round: about the guidance there can only be some or none,
 // and guidance is no verdict anywhere else.
@@ -367,6 +381,10 @@ func fits(kind pair.Kind, verdict pair.Result, said string) pair.Result {
 		return verdict
 	case kind != pair.Guidance && verdict == pair.Guided:
 		return pair.Said
+	case kind == pair.SecondLook && verdict == pair.Against: // they do not agree, and the user can act on it
+		return pair.Objected
+	case verdict == pair.Against:
+		return verdict
 	case kind != pair.Guidance:
 		return verdict
 	case said == "":
@@ -375,20 +393,28 @@ func fits(kind pair.Kind, verdict pair.Result, said string) pair.Result {
 	return pair.Guided
 }
 
-// asksUser lets the user decide with one click whose way it is. Without the adviser there is
-// nothing to decide.
-func (t *talk) asksUser() {
+// asksUser lets the user decide with one click whose way it is, or whether something they
+// ordered is done. Without the adviser there is nothing to decide.
+func (t *talk) asksUser(kind pair.Kind) {
 	live, turn := t.live, t.turn
 	lead, adviser := t.leader().Whole(), t.adviser().Whole()
 	q := Question{ID: live.turn + ".way", At: time.Now(),
 		Text:    lead + " and " + adviser + " do not agree on how to do this. Whose way shall it be?",
 		Choices: []Choice{{ID: pair.LeadsWay, Label: "Go the lead's way"}, {ID: pair.AdvisersWay, Label: "Go the adviser's way"}},
 	}
+	if kind == pair.Order {
+		q.ID, q.Text = live.turn+".order", adviser+" advises against something that you ordered. What shall "+lead+" do?"
+		q.Choices = []Choice{{ID: pair.AsOrdered, Label: "Do what I ordered"}, {ID: pair.LeftAside, Label: "Go the adviser's way"}}
+		if t.state.Done {
+			q.Text = "Something that you ordered was not done. What shall " + lead + " do?"
+			q.Choices[1].Label = "Leave it as it is"
+		}
+	}
 	at := len(turn.Reply)
 	turn.Reply = append(turn.Reply, Part{Question: &Question{ID: q.ID, Text: q.Text, Choices: q.Choices}})
 	live.saved.lead(*turn) // it can wait for hours
 	answers := make(chan string, 1)
-	live.desk.Open(q.ID, []string{pair.LeadsWay, pair.AdvisersWay}, func(choice string) error { answers <- choice; return nil }, func() {
+	live.desk.Open(q.ID, []string{q.Choices[0].ID, q.Choices[1].ID}, func(choice string) error { answers <- choice; return nil }, func() {
 		live.tell(Event{Kind: Asked, Question: q})
 		t.h.board.Ask(live.turn, q.ID, q)
 	})
@@ -404,6 +430,9 @@ func (t *talk) asksUser() {
 	turn.Reply[at] = Part{Question: &q}
 	live.saved.lead(*turn)
 	t.words.Way, t.words.Adds = q.Answer, q.Words
+	if kind == pair.Order {
+		t.order, t.state.Aside = q.Answer, q.Answer == pair.LeftAside
+	}
 	if t.state.Decided = q.Answer != ""; !t.state.Decided {
 		t.owed = nil
 		return
@@ -484,13 +513,14 @@ func (t *talk) looksAt(asks bool) {
 		out = t.h.needs.Outcome(t.live.conversation, t.turn.ID)
 	}
 	own := changes(t.turn.Reply)
-	if own == "" && len(out.Orders) == 0 && (asks || !out.Look) {
+	if own == "" && len(out.Orders) == 0 && (asks || !out.Look && !t.state.Warned()) {
 		return
 	}
 	t.state.Done = true
 	t.words = pair.Words{
 		Message: toSaid(Turn{Text: t.turn.Text, Files: t.turn.Files, About: t.turn.About}).User, Text: lastWords(t.turn.Reply),
 		Steps: stepsOf(t.turn.Reply), Changes: cmp.Or(out.Changes, own), Added: addedIn(t.turn.Reply), Orders: out.Orders,
+		Way: t.order,
 	}
 }
 

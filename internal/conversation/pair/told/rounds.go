@@ -15,7 +15,7 @@ type Words struct {
 	Discuss       bool   // the user asked for a discussion of this message
 
 	Cannot bool   // the adviser cannot answer any more
-	Way    string // whose way the user chose: Leads, Advisers or empty
+	Way    string // what the user chose: Leads, Advisers, Ordered, Aside or empty
 	Adds   string // what the user wrote with that choice
 
 	Message string   // the user's
@@ -25,17 +25,25 @@ type Words struct {
 	Orders  []string // what the lead gave to workers
 }
 
-// Whose way the user chose.
+// Whose way the user chose, and whether they stand by their order.
 const (
 	Leads    = "lead"
 	Advisers = "adviser"
+	Ordered  = "order"
+	Aside    = "aside"
 )
 
 // lines is how many characters of the changes the adviser is told.
 const lines = 24_000
 
+// above goes with what the adviser is asked. The user decides about their order, and nobody else.
+const above = `The user's order stands above your advice and above the usual way of this project: where something speaks against it, say so, and advise how to do it as ordered.`
+
+// insists is what the user said who stands by an order.
+const insists = "do what they ordered, although something speaks against it. Say in your reply in a sentence what that is."
+
 // standing is what the lead is told where it answers its adviser before the work.
-const standing = `Do not begin yet: in this reply change no file and order no work; you may read. Answer your adviser: say whether you agree, what you will do, and where you object and why.`
+const standing = `Do not begin yet: in this reply change no file and order no work; you may read. Answer your adviser: say whether you agree, what you will do, and where you object and why. The user's order stands above any advice: if you too think that something they clearly ordered should not be done, say so here and do not put it aside yourself. The user then decides with one click.`
 
 // language goes with the messages that Marshal wrote and not the user.
 const language = "Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message."
@@ -59,10 +67,11 @@ func Round(kind string, w Words) string {
 		if w.Discuss {
 			wish = "The user wants a discussion of this message before the work: " + w.Lead + " will answer you before it changes anything, and you will answer it.\n"
 		}
-		return wish + `Before ` + w.Lead + ` begins, advise it on the user's message below. Say what matters most: the way you would go, what is easily missed, what in the project speaks against the obvious way, and how to see that it is right. Name files. At most about 300 words. If the message is simple and you have nothing that would change the result, write only the verdict line.
+		return wish + `Before ` + w.Lead + ` begins, advise it on the user's message below. Say what matters most: the way you would go, what is easily missed, what in the project speaks against the obvious way, and how to see that it is right. Name files. ` + above + ` At most about 300 words. If the message is simple and you have nothing that would change the result, write only the verdict line.
 The last line of your reply is exactly one of these:
 VERDICT: GUIDANCE
-VERDICT: NOTHING TO ADD`
+VERDICT: NOTHING TO ADD
+VERDICT: AGAINST THE ORDER (only if something that the user clearly ordered should not be done at all)`
 	case "stand":
 		said := "It has nothing to add so far."
 		if w.Text != "" {
@@ -78,8 +87,10 @@ VERDICT: NOTHING TO ADD`
 	case "work":
 		return `Your adviser, ` + w.Adviser + `, has read the user's message below and looked at the project. It cannot change anything; you do the work and answer for it. This is advice and no order of the user:
 ` + w.advice() + `
+The user's order stands above it. Where it speaks against something that the user clearly ordered, do what the user ordered and say in your reply what speaks against it.
 Check it against the project. Use what is right. If it is good, or you do not need it, simply do what the user asks.
 Only if you think that it is wrong in something important, or you need an answer before you can begin: do not begin the work. Write one line that says exactly "TO THE ADVISER:", below it your objection or question, and end your reply. You will get an answer.
+If you too think that something the user clearly ordered should not be done, do not put it aside yourself and do not ask the user in your text: tell your adviser in the same way. The user then decides with one click.
 Do not tell the user what the adviser said; they can read it.`
 	case "answer":
 		return w.Lead + ` has not begun yet and says to you:
@@ -89,6 +100,7 @@ The last line of your reply is exactly one of these:
 VERDICT: ANSWERED (it only asked something)
 VERDICT: AGREE
 VERDICT: OBJECT
+VERDICT: AGAINST THE ORDER (you still think, or you both do, that something the user clearly ordered should not be done at all)
 ` + language
 	case "work-on":
 		again := `write "TO THE ADVISER:" once more as before and do not begin.`
@@ -110,11 +122,23 @@ What changed in the folder since the message (the user's own changes can be amon
 What the user added while it worked: ` + or(Shorten(w.Added), "nothing") + `
 Work it gave to workers: ` + w.orders() + `
 Is this what the user asked, is it right, and is something missing? Say in one or two sentences what you checked. If you object, name each fault with its file and what would repair it.
-` + agreeOrObject
+` + w.decided() + `The user's order stands above your advice. If something that the user clearly ordered was not done, never agree, also when you think that this was right: the user decides about it.
+The last line of your reply is exactly one of these:
+VERDICT: AGREE
+VERDICT: OBJECT
+VERDICT: ORDER NOT DONE (something the user clearly ordered was left out on purpose)
+` + language
 	case "repair":
+		if w.Way == Ordered {
+			return `Something that the user ordered was not done. Your adviser says about it:
+` + w.advice() + `
+The user has decided: ` + insists + `
+Do it now and nothing beyond it. End with what you changed.
+` + w.wrote() + language
+		}
 		return `Your adviser has looked at your work and objects:
 ` + w.advice() + `
-Check each point. Repair what is right. Where you think it is wrong, change nothing and say why in a sentence. Do nothing beyond these points. End with what you changed.
+The user's order stands above it. Check each point. Repair what is right. Where you think it is wrong, change nothing and say why in a sentence. Do nothing beyond these points. End with what you changed.
 ` + language
 	case "second-look":
 		return w.Lead + ` answers your objection:
@@ -146,13 +170,33 @@ func (w Words) lastWord() string {
 		said += "\nThe user has decided: go your own way."
 	case Advisers:
 		said += "\nThe user has decided: go the adviser's way."
-	}
-	if w.Adds != "" {
-		said += "\nThe user wrote with it: " + w.Adds
+	case Ordered:
+		said += "\nThe user has decided: " + insists
+	case Aside:
+		said += "\nThe user has decided: leave aside what your adviser advises against, and do the rest."
 	}
 	return said + `
-The discussion before the work is over. Do now what the user asked in their last message. Do not write to the adviser any more.
+` + w.wrote() + `The discussion before the work is over. Do now what the user asked in their last message. Do not write to the adviser any more.
 ` + language
+}
+
+// wrote is what the user wrote with their choice.
+func (w Words) wrote() string {
+	if w.Adds == "" {
+		return ""
+	}
+	return "The user wrote with it: " + w.Adds + "\n"
+}
+
+// decided is what the adviser has to know at the look of what the user said about their order.
+func (w Words) decided() string {
+	switch w.Way {
+	case Ordered:
+		return "The user decided before the work that what they ordered is done although you advise against it. Do not object to that again.\n"
+	case Aside:
+		return "The user decided before the work to leave aside what you advised against. That it was not done is right.\n"
+	}
+	return ""
 }
 
 // advice sets the words of the adviser apart from what Marshal says.
