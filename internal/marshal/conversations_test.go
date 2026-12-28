@@ -133,8 +133,13 @@ func TestEmptyCopyKeepsItsModel(t *testing.T) {
 	p.say(f, "The first matter")
 	f = p.until("the reply", ended(1))
 	// It was opened when the model was chosen, and the message brought the mode.
-	if o := next(t, e.opened); o.Model != "haiku" || e.mode.Load() != "edits" || len(e.opened) > 0 {
+	if o := next(t, e.opened); o.Model != "haiku" || e.mode.Load() != "edits" {
 		t.Fatalf("not as chosen: %+v in %v", o, e.mode.Load())
+	}
+	// A choice that comes in the same moment as the message can open one for the next new
+	// conversation. The message itself opens none.
+	if len(e.opened) > 0 && !r.conversation.Unprepare() {
+		t.Fatalf("opened anew for the message: %+v", next(t, e.opened))
 	}
 	first, err := r.needsOfWeb().Conversation.Conversations()
 	if err != nil || len(first) != 1 {
