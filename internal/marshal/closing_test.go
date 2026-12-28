@@ -262,12 +262,11 @@ func TestClosingWhileAWorkerRuns(t *testing.T) {
 				p.until("the played engine", func(f frame) bool { return f.Conversation.Facts.Model.Current == "large" })
 				p.do("work", "build", map[string]any{"text": "A long story"})
 			} else {
-				g.click("[ Functions ]")
-				g.click("  Build ")
-				g.sees("What is to be built?")
+				g.pressesTo("[ Functions ]", "  Build ")
+				g.pressesTo("  Build ", "What is to be built?")
 				_, _ = io.WriteString(g.keys, "A long story")
 				g.sees("A long story")
-				g.click("[ Give it to a worker ]")
+				g.pressesAway("[ Give it to a worker ]")
 			}
 			g.waits("the worker at work", func() bool {
 				all, _ := r.work.Runs()
