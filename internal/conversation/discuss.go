@@ -594,13 +594,16 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 		case pair.Repair:
 			t.words = pair.Words{Text: textOf(parts), Changes: changes(parts)}
 			if t.turn.Second != nil && t.second.Err() == nil {
-				if now := t.outcome().Changes; now != t.looked { // a command changes files too, and no step tells it
-					t.words.Changes, t.words.Whole = now, true
+				switch out := t.outcome(); { // a command changes files too, and no step tells it
+				case out.Unseen:
+					t.words.Unseen = true
+				case out.Changes != t.looked:
+					t.words.Changes, t.words.Whole = out.Changes, true
 				}
 			}
 		case pair.Addition:
 		default:
-			t.looksAt(became == pair.Asked)
+			t.looksAt(became == pair.Asked, stepsOf(parts) != "")
 		}
 	}
 	t.said = textOf(parts)
@@ -610,13 +613,14 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 
 // looksAt notes whether the lead did something, and then what the adviser is told of it. When
 // the lead asks and does not say that it works, a folder that differs is no work of its own.
-func (t *talk) looksAt(asks bool) {
+// stepped says that it took a step in this round, which counts where the folder is not known.
+func (t *talk) looksAt(asks, stepped bool) {
 	if t.turn.Second == nil || t.second.Err() != nil {
 		return
 	}
 	out := t.outcome()
 	own := changes(t.turn.Reply)
-	t.state.Idle = t.h.needs.Outcome != nil && !asks && own == "" && len(out.Orders) == 0 && !out.Look
+	t.state.Idle = t.h.needs.Outcome != nil && !asks && own == "" && len(out.Orders) == 0 && !out.Look && !(out.Unseen && stepped)
 	if t.state.Undone() { // the user is asked at once
 		return
 	}

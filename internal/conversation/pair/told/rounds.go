@@ -25,6 +25,7 @@ type Words struct {
 	Steps   string   // what the lead did, one step in a line
 	Changes string   // what changed in the folder
 	Whole   bool     // at the second look: Changes is all since the user's message, and not the same as at the first
+	Unseen  bool     // at the second look: the folder could not be compared
 	Added   string   // what the user added meanwhile
 	Orders  []string // what the lead gave to workers
 }
@@ -210,7 +211,11 @@ func (w Words) since() string {
 	if w.Whole {
 		return "What changed in the folder since the user's message, all of it, which is not the same as at your first look: " + or(begin(w.Changes), "nothing that Marshal can see")
 	}
-	return "What changed since your first look: " + or(begin(w.Changes), "nothing")
+	nothing := "nothing"
+	if w.Unseen {
+		nothing = "Marshal could not compare the folder, so look for yourself"
+	}
+	return "What changed since your first look: " + or(begin(w.Changes), nothing)
 }
 
 // decided is what the adviser has to know at a look of what the user decided between the two.

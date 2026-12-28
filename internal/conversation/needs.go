@@ -106,6 +106,7 @@ type Needs struct {
 // the order.
 type Outcome struct {
 	Look    bool     // there is something to look at, such as a changed folder
+	Unseen  bool     // the folder could not be compared, so that Changes is empty says nothing
 	Changes string   // what changed in the folder, with the list of the files first; "" when it is not known
 	Orders  []string // the title and the task of each piece of work that the lead gave to workers
 }

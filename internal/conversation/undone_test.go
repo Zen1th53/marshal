@@ -272,3 +272,38 @@ func TestStopAndCrashWhileTheUserDecidesAboutAnOrderLeftUndone(t *testing.T) {
 	look.Close()
 	h.Close()
 }
+
+// Where the folder cannot be compared, such as in a project without version control, a command may
+// have changed something. So the user is asked only when the lead took no step at all, and the
+// second look does not say that nothing changed.
+func TestAFolderThatCannotBeCompared(t *testing.T) {
+	for _, steps := range []bool{false, true} {
+		d := newDuo()
+		d.Outcome = func(string, string) Outcome { return Outcome{Unseen: true} }
+		h := quick(d.Needs)
+		p := d.plays(t, h, forced)
+		p.says(forcedWarns, "a: TO THE ADVISER: "+forcedHolds, forcedYes+"\n\nVERDICT: AGREE")
+		if steps {
+			p.runs("cat > price/price.go", "It is done.")
+		} else {
+			p.says(forcedEnds)
+			p.decides("aside")
+			p.says("a: Then not.")
+		}
+		for _, ev := range rest(t, p.events) {
+			if ev.Kind == Asked {
+				t.Errorf("%+v", ev.Question)
+			}
+		}
+		h.Close()
+	}
+	d := newDuo()
+	d.Outcome = func(string, string) Outcome { return Outcome{Unseen: true, Orders: []string{"Test it"}} }
+	h := quick(d.Needs)
+	defer h.Close()
+	p := d.plays(t, h, "Write one line about tea")
+	p.says("b: "+useCents, "a: Done.", "b: The date is missing.\nVERDICT: OBJECT")
+	p.runs("sed", "It is there now.")
+	contains(t, p.says(agrees), "What changed since your first look: Marshal could not compare the folder, so look for yourself\n")
+	rest(t, p.events)
+}
