@@ -42,7 +42,7 @@ func TestAConnectionMadeAgainIsTold(t *testing.T) {
 	for _, l := range lines {
 		said += l.Text + "\n"
 	}
-	if !strings.Contains(said, "Merge of “Give refunds” has to wait: The connection no longer fits.") || strings.Contains(said, "failed") {
+	if !strings.Contains(said, "Accept of “Give refunds” has to wait: The connection no longer fits.") || strings.Contains(said, "failed") {
 		t.Errorf("Logs say %s", said)
 	}
 }

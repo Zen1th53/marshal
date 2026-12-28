@@ -69,7 +69,7 @@ func TestMergeIsToldWhereItWasOrdered(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			line := "The work of “" + k.Task.Title + "” was merged into main."
+			line := "The work of “" + k.Task.Title + "” was accepted into main."
 			if from == "terminal" {
 				glass := w.r.needsOfTerminal(nil).Work
 				runs, err := glass.Runs()
@@ -119,7 +119,7 @@ func TestEngineMergesOnlyWithAClick(t *testing.T) {
 		t.Fatal(why)
 	}
 	w.run("the merged work", "Give refunds", func(k web.Run) bool { return k.State == web.RunAccepted })
-	line := "The work of “" + k.Task.Title + "” was merged into main."
+	line := "The work of “" + k.Task.Title + "” was accepted into main."
 	below := func(f frame) bool {
 		return slices.ContainsFunc(remarks(f), func(below []string) bool { return slices.Equal(below, []string{line}) })
 	}

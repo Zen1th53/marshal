@@ -26,7 +26,7 @@ func TestAConnectionMadeAgainIsNoFailure(t *testing.T) {
 		if l.Kind != "merge" {
 			continue
 		}
-		if strings.Contains(lineShown(l), "has to wait: The connection no longer fits.") && l.Text == "Merge has to wait." {
+		if strings.Contains(lineShown(l), "has to wait: The connection no longer fits.") && l.Text == "Accept has to wait." {
 			putOff++
 		}
 		if strings.Contains(lineShown(l), "failed") {
@@ -50,7 +50,7 @@ func TestAnAcceptThatAsksForAChoiceIsNoFailure(t *testing.T) {
 	}
 	for _, l := range lines {
 		if l.Kind == "merge" {
-			if l.Text != "Merge has to wait." || strings.Contains(lineShown(l), "failed") {
+			if l.Text != "Accept has to wait." || strings.Contains(lineShown(l), "failed") {
 				t.Errorf("shown as %q: %q", l.Text, lineShown(l))
 			}
 			return

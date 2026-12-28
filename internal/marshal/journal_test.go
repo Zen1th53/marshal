@@ -59,7 +59,7 @@ func TestBuildAndMergeAreLogged(t *testing.T) {
 		t.Fatal(err)
 	}
 	const of = " of “Make the file”"
-	want := []string{"The work" + of + " was merged into main.", "Build" + of + " finished.", "Build" + of + " started.",
+	want := []string{"The work" + of + " was accepted into main.", "Build" + of + " finished.", "Build" + of + " started.",
 		"The work" + of + " was declined.", "Build" + of + " finished.", "Build" + of + " started."}
 	f := p.until("the lines in Logs", func(f frame) bool {
 		var texts []string
@@ -126,7 +126,7 @@ func TestChatDeclineIsNoMerge(t *testing.T) {
 		h.Chat, h.Title = true, "Greet"
 		r.noteOrdered(h)
 	}
-	kinds := map[string]string{"Decline of “Greet” finished.": "decline", "Merge of “Greet” finished.": "merge",
+	kinds := map[string]string{"Decline of “Greet” finished.": "decline", "Accept of “Greet” finished.": "merge",
 		"Decline of “Greet” failed: secret.txt is gone": "decline"}
 	p.until("the lines of the chat", func(f frame) bool {
 		found := 0
