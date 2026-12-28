@@ -3,7 +3,6 @@ package connect
 import (
 	"context"
 	"encoding/json"
-	"io/fs"
 	"os"
 	"path"
 	"reflect"
@@ -207,10 +206,13 @@ func choosesCaller(folder string, requests []string) bool {
 }
 
 // Choose tells the one who connects to find the calling file, when the requests name
-// none. It is empty when they do, or when a file there uses the branch already.
+// none and nothing uses the branch yet. It is empty when they name one.
 func Choose(project, folder string, requests []string) string {
-	if !choosesCaller(folder, requests) || InUse(project, folder) {
+	if !choosesCaller(folder, requests) {
 		return ""
+	}
+	if InUse(project, folder) {
+		return "The project uses " + path.Base(folder) + " already, so only its card is missing. Add no call for it."
 	}
 	where := path.Dir(folder) + "/"
 	if where == "./" {
@@ -218,26 +220,6 @@ func Choose(project, folder string, requests []string) string {
 	}
 	return "No file is named that uses the branch. Choose the one existing source file directly in " + where + " that should use " + path.Base(folder) +
 		", and add the smallest call or registration there. That one file counts as named in the request."
-}
-
-// InUse reports whether a source file of the parent uses the branch already.
-func InUse(project, folder string) bool {
-	root, err := os.OpenRoot(project)
-	if err != nil {
-		return false
-	}
-	defer root.Close()
-	files, err := fs.ReadDir(root.FS(), path.Dir(folder))
-	if err != nil {
-		return false
-	}
-	return slices.ContainsFunc(files, func(f fs.DirEntry) bool {
-		if !f.Type().IsRegular() || !source(f.Name()) {
-			return false
-		}
-		text, err := root.ReadFile(path.Join(path.Dir(folder), f.Name()))
-		return err == nil && len(uses(f.Name(), string(text), folder)) > 0
-	})
 }
 
 func request(file, edit string) (string, error) {

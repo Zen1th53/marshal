@@ -84,7 +84,7 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 	parent := path.Dir(folder)
 	parentCard := path.Join(parent, "node.json")
 	_, card := allowed[parentCard]
-	chooses := choosesCaller(folder, requests)
+	chooses := choosesCaller(folder, requests) && !inUseAt(ctx, git, top, sub, folder, before)
 	// A request can ask for what the project has: its parent was written with the call, or named the
 	// branch when it was grown.
 	inPlaceNow := func(file string, asked []string) bool {
@@ -136,7 +136,7 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 		delete(allowed, file)
 		fields = fields[2:]
 	}
-	if card && !call && !parentUses(ctx, git, top, sub, folder, after) {
+	if card && !call && !inUseAt(ctx, git, top, sub, folder, after) {
 		return errors.New("The parent still needs a call or registration. Send the work back or keep it separate.")
 	}
 	if (card || call) && !listsChild([]byte(show(after, parentCard)), folder) {

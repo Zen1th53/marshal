@@ -307,6 +307,11 @@ func TestAConnectionThatBreaksItsCallersIsShownBeforeAccept(t *testing.T) {
 // worked plays a worker with two replies: its work, and what it makes of being sent back.
 func worked(t *testing.T, head, folder string, found TreeFindings, replies ...string) (sent []string, run Run) {
 	t.Helper()
+	return workedIn(t, map[string]string{"main.go": "package main\n\nfunc main() {}\n", "src/main.go": "package main\n\nfunc main() {}\n", "src/node.json": `{"address":"","children":["orders"]}`}, head, folder, found, replies...)
+}
+
+func workedIn(t *testing.T, project map[string]string, head, folder string, found TreeFindings, replies ...string) (sent []string, run Run) {
+	t.Helper()
 	n := shop(t)
 	n.Resolve = func(context.Context, Task) (TreeHead, error) {
 		return TreeHead{Head: head, Folder: folder, Revision: 1, Digest: "digest", Reference: "place"}, nil
@@ -333,9 +338,9 @@ func worked(t *testing.T, head, folder string, found TreeFindings, replies ...st
 	fake := workerGit(t, n.Folder, &branch)
 	h.workers.Git = func(ctx context.Context, dir string, a ...string) (string, string, int) {
 		if a[0] == "worktree" && a[1] == "add" {
-			write(t, a[len(a)-2], "main.go", "package main\n\nfunc main() {}\n")
-			write(t, a[len(a)-2], "src/main.go", "package main\n\nfunc main() {}\n")
-			write(t, a[len(a)-2], "src/node.json", `{"address":"","children":["orders"]}`)
+			for name, text := range project {
+				write(t, a[len(a)-2], name, text)
+			}
 		}
 		return fake(ctx, dir, a...)
 	}

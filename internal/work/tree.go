@@ -95,11 +95,11 @@ func (h *Head) workerInstruction(b TreeHead, files []string) string {
 	} else {
 		scope = fmt.Sprintf("Your branch starts at %s. Folder: %s. Card: %s. Ordered files: %s.", b.Head, b.Folder, card, strings.Join(files, ", "))
 	}
-	own := ""
+	in := "in your folder"
 	if b.root() {
-		own = " A file that is directly in your folder is yours: edit it yourself instead of asking for it, because nobody else does."
+		in = "directly " + in
 	}
-	return scope + own + "\nRun the tree check and report what you could not verify. Request only connections still needed after your edits. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, write Join: none needed."
+	return scope + " A file that is " + in + " is yours: edit it yourself instead of asking for it, because nobody else does." + "\nRun the tree check and report what you could not verify. Request only connections still needed after your edits. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, write Join: none needed."
 }
 
 func joins(requests []string, report string) []string {

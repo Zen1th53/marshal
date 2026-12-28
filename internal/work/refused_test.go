@@ -127,12 +127,16 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 				return "", "", 128
 			}
 			return text, "", 0
-		case "ls-tree":
+		case "grep":
+			commit, word := a[len(a)-3], a[len(a)-4]
 			var out string
-			for _, name := range slices.Sorted(maps.Keys(r.files[a[len(a)-2]])) {
-				if path.Dir(name) == path.Dir(last+"x") {
-					out += name + "\x00"
+			for _, name := range slices.Sorted(maps.Keys(r.files[commit])) {
+				if strings.Contains(r.files[commit][name], word) {
+					out += commit + ":" + name + "\x00"
 				}
+			}
+			if out == "" {
+				return "", "", 1
 			}
 			return out, "", 0
 		case "update-ref":

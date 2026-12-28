@@ -421,14 +421,13 @@ const orderedStays = "Where the user's order, or a later word of the user, asks 
 // connectionsStay keeps what the work needs to be of use. The one who connects makes those edits.
 const connectionsStay = "The connections that you asked for before still count. Write Join: none needed only when the work is in use without them."
 
-// ownRequests are the edits that the worker of the root asks for in files of its own folder.
-// A connection is made in the folder above, and the root has none.
+// ownRequests are the edits that a worker asks for in its own folder. A connection is made in the
+// folder above, so nobody else makes them. Of the root's folder only the files directly in it are its own.
 func (k kept) ownRequests(report string) (own []string) {
-	if !k.Scope.root() {
-		return nil
-	}
+	folder := path.Clean(k.Scope.Folder)
 	for _, request := range joins(nil, report) {
-		if path.Dir(connect.File(request)) == path.Clean(k.Scope.Folder) {
+		file := connect.File(request)
+		if path.Dir(file) == folder || !k.Scope.root() && strings.HasPrefix(file, folder+"/") {
 			own = append(own, request)
 		}
 	}
