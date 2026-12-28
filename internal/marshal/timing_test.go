@@ -32,6 +32,7 @@ type slowAgy struct {
 	st           *stage
 	n            int
 	model, level string
+	open         time.Time // its session
 }
 
 type stage struct {
@@ -41,8 +42,10 @@ type stage struct {
 	starts                    int // of the program, for whatever
 	sessions                  int // that were opened in the project
 	sent                      map[string]time.Time
-	prompts                   []time.Time
+	prompts                   []arrival
 }
+
+type arrival struct{ at, open time.Time } // when it came, and since when its session was open
 
 func (p *slowAgy) Input() io.WriteCloser { return p.toIt }
 
@@ -108,6 +111,7 @@ func (p *slowAgy) serve() {
 			} else {
 				time.Sleep(p.st.list)
 			}
+			p.open = time.Now()
 			reply(object{"sessionId": "s1", "configOptions": p.opts()})
 		case "session/set_config_option":
 			time.Sleep(p.st.option)
@@ -122,7 +126,7 @@ func (p *slowAgy) serve() {
 		case "session/prompt":
 			text := m.Params.Prompt[0].Text
 			p.st.mu.Lock()
-			p.st.prompts = append(p.st.prompts, time.Now())
+			p.st.prompts = append(p.st.prompts, arrival{time.Now(), p.open})
 			p.st.mu.Unlock()
 			go func() {
 				switch {
@@ -204,10 +208,12 @@ func (s *stage) when(name string) time.Time {
 	return s.sent[name]
 }
 
-// written waits until the n-th message has reached the engine, and says when that was.
-func (s *stage) written(t *testing.T, n int) time.Time {
+// taken waits until the n-th message has reached the engine. That it needed no start is told by the
+// time since when its session was open, and not by the time that it took: it is saved before, and on
+// a busy disk that can take a second.
+func (s *stage) taken(t *testing.T, n int) arrival {
 	t.Helper()
-	for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
 		s.mu.Lock()
 		if len(s.prompts) > n {
 			defer s.mu.Unlock()
@@ -216,7 +222,7 @@ func (s *stage) written(t *testing.T, n int) time.Time {
 		s.mu.Unlock()
 	}
 	t.Fatalf("message %d never reached the engine", n)
-	return time.Time{}
+	return arrival{}
 }
 
 // ready waits until the engine that was opened early waits for a message.
@@ -301,7 +307,7 @@ func TestTrueWordsFromTheInstantOfSend(t *testing.T) {
 		t.Fatalf("it never said %q: %+v", begins, words)
 		return time.Time{}
 	}
-	sent := st.written(t, 0)
+	sent := st.taken(t, 0).at
 	for _, c := range []struct {
 		what       string
 		came, from time.Time
@@ -338,8 +344,8 @@ func TestSecondMessageNeedsNoNewStart(t *testing.T) {
 	}
 	had, began := st.opened(), time.Now()
 	p.say(f, "two")
-	if took := st.written(t, 1).Sub(began); took > soon {
-		t.Errorf("the second message reached the engine after %v", took)
+	if open := st.taken(t, 1).open; !open.Before(began) {
+		t.Errorf("the second message waited for a session that was opened %v after it", open.Sub(began))
 	}
 	p.until("the second reply", ended(2))
 	if now := st.opened(); now != had || had != 1 {
@@ -362,8 +368,8 @@ func TestFirstMessageNeedsNoStart(t *testing.T) {
 	for turn, text := range []string{"one", "another matter"} {
 		began := time.Now()
 		p.say(f, text)
-		if took := st.written(t, turn).Sub(began); took > soon {
-			t.Errorf("%q reached the engine after %v", text, took)
+		if open := st.taken(t, turn).open; !open.Before(began) {
+			t.Errorf("%q waited for a session that was opened %v after it", text, open.Sub(began))
 		}
 		f = p.until("the reply", ended(1))
 		if strings.Contains(f.raw, "Starting Antigravity") {
