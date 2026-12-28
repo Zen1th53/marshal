@@ -23,6 +23,7 @@ func (c *Chat) bringBack(t *talk, id string) reply {
 	t.removed = nil
 	m := r.message
 	if m.Held || !c.busy(t) {
+		t.discuss = t.discuss || m.Discuss && t.second != nil
 		c.mu.Unlock()
 		out := reply{Status: "done", Message: m.Text}
 		if len(m.Files) > 0 || m.About != "" {
@@ -30,7 +31,7 @@ func (c *Chat) bringBack(t *talk, id string) reply {
 		}
 		return out
 	}
-	with := goods{files: m.Files, name: m.About, who: m.Who}
+	with := goods{files: m.Files, name: m.About, who: m.Who, discuss: m.Discuss}
 	for _, a := range c.about {
 		if a.turn == nil && a.in(t) && a.text == m.Text {
 			with.about, with.name = a.about, a.name

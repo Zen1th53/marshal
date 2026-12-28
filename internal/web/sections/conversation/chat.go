@@ -103,6 +103,7 @@ type talk struct {
 
 	second  *second // advises beside the lead; nil: one model. It is never changed, only replaced
 	who     Who     // which of the two the next message goes to; empty is both
+	discuss bool    // the two are to discuss the next message, whatever who is; it holds for that one only
 	pairing bool    // the two are being kept
 	removed *removed
 	unkept  bool   // they were changed before the first message had its conversation
@@ -659,8 +660,12 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 	if t != c.open {
 		return "Another conversation is open now.", false
 	}
-	if t.second != nil && with.who == "" {
-		with.who = cmp.Or(t.who, Both)
+	chosen := t.second != nil && with.who == ""
+	if chosen {
+		with.who, with.discuss = cmp.Or(t.who, Both), t.discuss
+		if t.discuss {
+			with.who = Both
+		}
 	}
 	if t.second != nil && with.who != OnlyLead {
 		if why := c.unfit(t.second.engine); why != "" {
@@ -671,7 +676,13 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 		with.about, with.name, c.open.pointed = c.open.pointed.text, c.open.pointed.name, nil
 	}
 	if c.busy(t) || len(t.shared) > 0 {
-		return c.share(t, text, with)
+		if why, waits = c.share(t, text, with); why == "" && chosen && with.discuss {
+			t.discuss = false
+		}
+		return why, waits
+	}
+	if chosen {
+		t.discuss = false
 	}
 	c.leave(t, text, with)
 	c.changed()

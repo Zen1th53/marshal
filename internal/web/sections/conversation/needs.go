@@ -283,6 +283,8 @@ type Queued struct {
 	Held  bool   // it goes only after GoOn or SendNow
 	About string // the AboutName of the Message; empty when that is not kept
 	Who   Who    // as in Message
+	// Discuss is that of the Message.
+	Discuss bool
 }
 
 // Message is what the user says to the Marshal.
@@ -301,6 +303,9 @@ type Message struct {
 	// are always those of the lead. Nil: only one model is chosen.
 	Second *Voice
 	Who    Who // to which of the two it goes; empty without Second
+	// Discuss asks the two to discuss this message before the lead changes anything. It
+	// is set only with Who Both, and never by GetReady.
+	Discuss bool
 }
 
 // File is one file attached to a message.

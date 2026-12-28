@@ -13,9 +13,10 @@ type goods struct {
 	about string // for the engine
 	name  string // what that is about, for the page
 
-	who    Who     // which of two models it goes to
-	passed bool    // it passes on what the second said
-	beside *beside // set when it was written beside a place on the map
+	who     Who     // which of two models it goes to
+	discuss bool    // the two are to discuss it first
+	passed  bool    // it passes on what the second said
+	beside  *beside // set when it was written beside a place on the map
 }
 
 func (c *Chat) busy(t *talk) bool { return t.asked != nil || t.running() != nil || c.replying[t] }
@@ -35,7 +36,7 @@ func (c *Chat) drawWaiting(t *talk) []fields {
 		out = append(out, fields{"id": t.cutOff, "text": last.prompt, "revision": 1, "state": "uncertain", "held": false, "onlySecond": t.onlySecond})
 	}
 	for _, m := range t.shared {
-		out = append(out, fields{"id": m.ID, "text": m.Text + c.sharedAbout(t, m) + with(m.Files) + c.onlyTo(t, m.Who), "revision": m.revision(), "state": "intent", "held": m.Held})
+		out = append(out, fields{"id": m.ID, "text": m.Text + c.sharedAbout(t, m) + with(m.Files) + c.goesTo(t, m), "revision": m.revision(), "state": "intent", "held": m.Held})
 	}
 	return out
 }
