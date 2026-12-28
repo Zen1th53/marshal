@@ -32,6 +32,23 @@ func (w *window) closeExchange(k *talk, t *turn) {
 	t.open, t.over = Exchange{}, true
 }
 
+// awaits is what one of the two says while it is the other's turn, "" when it is its own.
+func (w *window) awaits(k *talk) string {
+	b := w.main.beside
+	if b == nil || k != b && k != w.main {
+		return ""
+	}
+	other, word := b, "Waiting for the adviser"
+	if k == b {
+		other, word = w.main, "Waiting for the lead"
+	}
+	under := func(t *turn) bool { return t.open.Number != 0 && t.open.Result == 0 }
+	if k.turn.over || !under(k.turn) && under(other.turn) {
+		return word
+	}
+	return ""
+}
+
 func (x Exchange) above() string {
 	switch x.Kind {
 	case KindGuidance:

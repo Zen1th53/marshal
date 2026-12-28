@@ -160,3 +160,36 @@ func TestNoteInEitherColumn(t *testing.T) {
 		}
 	}
 }
+
+// Neither has an end until the discussion is over. In its pauses the one that is not
+// speaking says whom it waits for, and both can still be stopped.
+func TestPausesOfADiscussion(t *testing.T) {
+	w, tt := column(t)
+	w.needs.Two.Stop = func(context.Context, string, string, bool) error { return nil }
+	check := func(at, lead, second string) {
+		t.Helper()
+		b := w.main.beside
+		first, other := w.movingOf(w.main), w.movingOf(b)
+		if first.Word != lead || other.Word != second || first.Stop.ID == "" || other.Stop.ID == "" {
+			t.Errorf("%s: the lead %q %q, the adviser %q %q", at, first.Word, first.Stop.ID, other.Word, other.Stop.ID)
+		}
+		if first.Word == "Waiting for the adviser" && first.Thought != "" || other.Word == "Waiting for the lead" && other.Thought != "" {
+			t.Errorf("%s: one that waits still shows a thought", at)
+		}
+	}
+	take := func(e Event) { e.Turn = "t1"; w.take(w.main, tt, e) }
+	take(Event{Kind: Exchanged, Second: true, Exchange: Exchange{Number: 1, Kind: KindGuidance}})
+	take(Event{Kind: Thinking, Second: true, On: true, Text: "The drain."})
+	check("guidance", "Waiting for the adviser", "Thinking")
+	take(Event{Kind: TextPiece, Second: true, Text: "Mind the drain."})
+	take(Event{Kind: Exchanged, Second: true, Exchange: Exchange{Number: 1, Kind: KindGuidance, Result: ResultGiven}})
+	take(Event{Kind: Activity, Title: "Dig", State: ActivityStarted})
+	check("the lead works", "Working", "Waiting for the lead")
+	take(Event{Kind: Exchanged, Second: true, Exchange: Exchange{Number: 2, Kind: KindLook}})
+	take(Event{Kind: Activity, Second: true, Title: "Read a.md", State: ActivityStarted})
+	check("the look", "Waiting for the adviser", "Working")
+	take(Event{Kind: Exchanged, Second: true, Exchange: Exchange{Number: 2, Kind: KindLook, Result: ResultObjected}})
+	take(Event{Kind: Exchanged, Exchange: Exchange{Number: 3, Kind: KindRepair}})
+	take(Event{Kind: TextPiece, Text: "I uncover it."})
+	check("the repair", "Writing", "Waiting for the lead")
+}
