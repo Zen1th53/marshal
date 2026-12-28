@@ -103,14 +103,13 @@ func TestGoneAccountInTheTerminalWindow(t *testing.T) {
 func TestTwoVoicesInTheTerminalWindow(t *testing.T) {
 	g, _, _ := inTerminal(t, t.TempDir(), t.TempDir())
 	g.sees("Ready")
-	g.click("[ Not now ]") // the offer to study the project takes its place on the screen
-	g.click("[ Model and effort ]")
-	g.click("Add a second model")
-	g.click("Played Middle")
-	g.click("[ Close ]")
-	g.click("[ to both")
-	g.click("[ only Played Middle ]")
-	g.sees("[ only Played Middle ▾ ]")
+	g.pressesAway("[ Not now ]") // the offer to study the project takes its place on the screen
+	g.pressesTo("[ Model and effort ]", "Add a second model")
+	g.pressesTo("Add a second model", "Two models answer")
+	g.pressesTo("Played Middle", "● Played Middle")
+	g.pressesAway("[ Close ]")
+	g.pressesTo("[ to both", "[ only Played Middle ]")
+	g.pressesTo("[ only Played Middle ]", "[ only Played Middle ▾ ]")
 	g.writes("Hello there", "[ Send ]")
 	g.sees("You said: Hello there")
 	g.sees("[ Let the lead act on this ]")
@@ -118,9 +117,8 @@ func TestTwoVoicesInTheTerminalWindow(t *testing.T) {
 		t.Fatalf("not only the second, or the choice is forgotten:\n%s", all)
 	}
 
-	g.click("[ only Played Middle ▾ ]")
-	g.click("to both ]")
-	g.sees("[ to both ▾ ]")
+	g.pressesTo("[ only Played Middle ▾ ]", "to both ]")
+	g.pressesTo("to both ]", "[ to both ▾ ]")
 	g.writes("Make a todo list", "[ Send ]")
 	beside := func() bool {
 		return slices.ContainsFunc(strings.Split(g.shown(), "\n"), func(row string) bool {

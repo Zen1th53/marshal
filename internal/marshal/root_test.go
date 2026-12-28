@@ -394,7 +394,7 @@ func (p *page) shows(what string, ok func(frame) bool) frame {
 // until waits for a frame that was not taken yet.
 func (p *page) until(what string, ok func(frame) bool) frame {
 	p.t.Helper()
-	end, last := time.After(10*time.Second), frame{}
+	end, last := time.After(patience), frame{}
 	for {
 		select {
 		case f, open := <-p.frames:
