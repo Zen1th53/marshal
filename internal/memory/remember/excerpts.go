@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -51,10 +52,10 @@ func sourceKeys(ids []string) []string {
 	return keys
 }
 
-// Rules collects forgotten sources and the last deletion without a known source.
+// Rules collects forgotten sources and the latest Forget.
 type Rules struct {
 	excluded Exclusions
-	unknown  time.Time
+	latest   time.Time
 	ids      map[string]bool
 	forgets  []forgotten
 	told     Exclusions // what the kept notes say that engines are told
@@ -66,9 +67,9 @@ type forgotten struct {
 }
 
 // AllowsMemory reports whether engines are told a kept note. The user kept it, so it is
-// withheld only when it comes from a forgotten turn, says a forgotten code or nothing but a
-// forgotten wording, or has an untraced engine source. A later decision to keep it takes
-// precedence.
+// withheld only when it comes from a forgotten turn, quotes a forgotten
+// wording or code, or has an untraced engine source. A later decision to
+// keep it takes precedence.
 func (r Rules) AllowsMemory(m Memory) bool {
 	decided := m.decided()
 	for _, f := range r.forgets {
@@ -81,6 +82,7 @@ func (r Rules) AllowsMemory(m Memory) bool {
 			}
 		}
 		if slices.ContainsFunc(m.Sources, func(key string) bool { return f.excluded[key] }) ||
+			f.excluded.quotes(m.Title, nil) || f.excluded.quotes(m.Body, nil) ||
 			f.excluded.holds(m.Body) || f.excluded.codeIn(m.Title) || f.excluded.codeIn(m.Body) {
 			return false
 		}
@@ -111,7 +113,11 @@ func (m Memory) decided() time.Time {
 		return m.Changed
 	}
 	for _, s := range slices.Backward(m.Past) {
-		if s.What != past.Proposed && s.What != past.TakenOver {
+		if s.What == past.TakenOver {
+			// An earlier edit to a waiting proposal was not a Keep either.
+			return time.Time{}
+		}
+		if s.What != past.Proposed {
 			return s.At
 		}
 	}
@@ -135,7 +141,8 @@ func (r Rules) Allows(sources []string, oldest time.Time, texts ...string) bool 
 }
 
 func (r Rules) allowsKeys(keys []string, oldest time.Time, texts ...string) bool {
-	if len(keys) == 0 || !r.unknown.IsZero() && !oldest.After(r.unknown) {
+	// Even an independent turn must be known to postdate the last Forget.
+	if len(keys) == 0 || !oldest.After(r.latest) {
 		return false
 	}
 	for _, key := range keys {
@@ -153,20 +160,18 @@ func (r Rules) allowsKeys(keys []string, oldest time.Time, texts ...string) bool
 
 func (r *Rules) merge(id string, at time.Time, saved Exclusions) {
 	r.ids[digest(id)] = true
-	linked := false
 	for key, value := range saved {
 		if value {
 			r.excluded[key] = true
-			linked = linked || strings.HasPrefix(key, "turn:")
 		}
 	}
 	if at.IsZero() {
 		at = undated
 	}
-	r.forgets = append(r.forgets, forgotten{at, saved})
-	if (!linked || saved["unknown"]) && at.After(r.unknown) {
-		r.unknown = at
+	if at.After(r.latest) {
+		r.latest = at
 	}
+	r.forgets = append(r.forgets, forgotten{at, saved})
 }
 
 // undated stands for the time of a Forget that is not known: nothing is later.
@@ -190,7 +195,7 @@ func numbered(word string) bool { return strings.ContainsFunc(word, unicode.IsNu
 func scan(text string, visit func(string, bool) bool) bool {
 	words := split(strings.ToLower(text))
 	for i, w := range words {
-		standalone := len(words) == 1 || utf8.RuneCountInString(w) >= 6 || numbered(w)
+		standalone := len(words) == 1 || distinctive(w)
 		if visit(w, standalone) || i > 0 && visit(words[i-1]+" "+w, true) {
 			return true
 		}
@@ -200,6 +205,16 @@ func scan(text string, visit func(string, bool) bool) bool {
 
 func (e Exclusions) add(title, body string) {
 	for _, text := range []string{title, body} {
+		if text == "" {
+			continue
+		}
+		words := split(strings.ToLower(text))
+		if len(words) == 0 {
+			e["symbols:"+strconv.Itoa(len(text))] = true
+			e["quote:"+digest(text)] = true
+		} else if len(words) <= passage {
+			e["quote:"+digest(strings.Join(words, " "))] = true
+		}
 		scan(text, func(part string, save bool) bool {
 			if !save {
 				part = "short:" + part
@@ -232,10 +247,64 @@ func (m *Memory) include(earlier Exclusions, steps []past.Step) {
 // repeats reports whether a text has something of a forgotten wording. What a kept note
 // says too is no sign of it, because engines are told that note.
 func (r Rules) repeats(text string) bool {
+	if r.excluded.quotes(text, r.told) {
+		return true
+	}
 	return scan(text, func(part string, standalone bool) bool {
 		word, short := digest(part), digest("short:"+part)
 		return (r.excluded[word] || standalone && r.excluded[short]) && !r.told[word] && !r.told[short]
 	})
+}
+
+// Four consecutive words distinguish a passage from shared vocabulary.
+// The three adjacent pairs are available even in older deletion records.
+const passage = 4
+
+func distinctive(w string) bool { return utf8.RuneCountInString(w) >= 6 || numbered(w) }
+
+func (e Exclusions) quotes(text string, allowed Exclusions) bool {
+	words := split(strings.ToLower(text))
+	pairs := 0
+	for i := range words {
+		if i > 0 {
+			pair := digest(words[i-1] + " " + words[i])
+			if e[pair] && !allowed[pair] {
+				pairs++
+				// Short shared lead-ins such as "the gate code is" can
+				// precede different values. Require a distinctive word or a fifth word.
+				if pairs >= passage || pairs == passage-1 && slices.ContainsFunc(words[i+1-passage:i+1], distinctive) {
+					return true
+				}
+			} else {
+				pairs = 0
+			}
+		}
+		// A complete short title or body can also occur within a longer note.
+		for n := 1; n <= passage && n <= i+1; n++ {
+			key := "quote:" + digest(strings.Join(words[i+1-n:i+1], " "))
+			if e[key] && !allowed[key] {
+				return true
+			}
+		}
+	}
+	// Punctuation alone has no words. Try only recorded byte lengths.
+	for key := range e {
+		length, ok := strings.CutPrefix(key, "symbols:")
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(length)
+		if err != nil || n <= 0 {
+			continue
+		}
+		for i := 0; i <= len(text)-n; i++ {
+			key := "quote:" + digest(text[i:i+n])
+			if e[key] && !allowed[key] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // holds reports whether a text says nothing but these wordings.
@@ -305,6 +374,14 @@ func (b *Book) Excluded() (Rules, error) {
 		if r.Kind != archiveKind || r.Key == "" || json.Unmarshal(r.Bytes, &saved) != nil {
 			return Rules{}, errDamagedGone
 		}
+		if saved.Sum != "" {
+			sum := saved.Sum
+			saved.Sum = ""
+			data, err := json.Marshal(saved)
+			if err != nil || digest(string(data)) != sum {
+				return Rules{}, errDamagedGone
+			}
+		}
 		if saved.Excluded == nil {
 			// Older archives contain only fingerprints and can include drops.
 			if json.Unmarshal(r.Bytes, &saved.Excluded) != nil || saved.Excluded == nil {
@@ -330,6 +407,7 @@ func (b *Book) Excluded() (Rules, error) {
 
 // Keep the deletion time inside the record even in stores without timestamps.
 type archivedForget struct {
+	Sum      string     `json:"sum,omitempty"`
 	At       time.Time  `json:"forgottenAt"`
 	Excluded Exclusions `json:"excluded"`
 }
@@ -345,7 +423,12 @@ func (b *Book) archive(old past.Gone) error {
 		e = Exclusions{}
 	}
 	e.add(old.Title, "")
-	data, err := json.Marshal(archivedForget{At: old.At, Excluded: e})
+	saved := archivedForget{At: old.At, Excluded: e}
+	data, err := json.Marshal(saved)
+	if err == nil {
+		saved.Sum = digest(string(data))
+		data, err = json.Marshal(saved)
+	}
 	if err != nil {
 		return err
 	}

@@ -62,7 +62,11 @@ next:
 				// The user said yes to the text, not to the place of another memory.
 				k.Kept, k.Changed = true, after(k.Changed)
 				k.Replaces, k.TargetChanged = "", time.Time{}
-				k.record(past.Step{What: past.Kept, At: k.Changed})
+				action := past.Kept
+				if what == TakenOver {
+					action = past.TakenOver
+				}
+				k.record(past.Step{What: action, At: k.Changed})
 				if err := b.save(k); err != nil {
 					return added, err
 				}

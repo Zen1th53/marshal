@@ -44,6 +44,8 @@ type TalkTurn struct {
 
 // Store keeps this branch's records in the project. What another process put
 // must be there at the next List, because an engine's tools run beside the window.
+// Delete must also remove unfinished copies of that record left by interrupted
+// writes. Only the project store knows where those files are.
 type Store struct {
 	Put    func(Record) error                           // adds or replaces the one with the same kind and key
 	Get    func(kind, key string) (Record, bool, error) // false: there is none
