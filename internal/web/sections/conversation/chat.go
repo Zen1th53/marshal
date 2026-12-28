@@ -971,12 +971,14 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		}
 	case Exchanged:
 		r.exchanged(event.Exchange, c.number)
+		r.facts.Model = cmp.Or(event.Facts.Model, r.facts.Model)
 	case Added:
 		if event.Added != nil {
 			r.original = nil
 			r.addWords(*event.Added, c.number("part"))
 		}
 	case Finished:
+		event.Facts.Model = cmp.Or(event.Facts.Model, r.facts.Model)
 		r.facts = event.Facts
 		if !event.Facts.Sent.IsZero() {
 			r.started = event.Facts.Sent

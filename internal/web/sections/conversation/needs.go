@@ -496,11 +496,15 @@ type Choice struct {
 
 // Facts is the line under a reply. A zero is a figure the engine did not tell.
 type Facts struct {
-	Engine      string
-	Model       string
-	TokensIn    int
-	TokensOut   int
-	Duration    time.Duration
+	Engine    string
+	Model     string
+	TokensIn  int
+	TokensOut int
+	Duration  time.Duration
+	// Worked is how long this model itself was at work in a discussion, without the time in
+	// which it waited for the other one or for the user. Zero: not known, and outside of a
+	// discussion it is the Duration.
+	Worked      time.Duration
 	Sent        time.Time // when the user's message was sent
 	ContextUsed int       // tokens the conversation takes now
 	ContextSize int       // tokens it can take at most; 0 when that is unknown

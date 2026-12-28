@@ -233,7 +233,7 @@ func (t *talk) spent() (tokens, speed int) {
 }
 
 func (r *turn) rate() int {
-	if took := r.facts.Duration.Seconds(); took >= 1 {
+	if took := r.took().Seconds(); took >= 1 {
 		return int(float64(r.facts.TokensOut)/took + .5)
 	}
 	return 0
@@ -484,6 +484,9 @@ func drawTurn(r *turn) map[string]any {
 	}
 	if !r.finished.IsZero() && !r.untimed {
 		t["finishedAt"] = stamp(r.finished)
+		if r.discusses() {
+			t["tookMs"] = r.took().Milliseconds()
+		}
 	}
 	if r.facts.TokensIn > 0 {
 		t["inputTokens"] = r.facts.TokensIn
