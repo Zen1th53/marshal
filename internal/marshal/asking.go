@@ -283,6 +283,9 @@ func (r *root) placeFor(ctx context.Context, title, do string, ask asker) (s arc
 	}
 	named, fresh := r.placeLines(ctx, do)
 	if len(named)+len(fresh) == 0 {
+		named, fresh = r.placeToGrow(ctx, cmp.Or(do, title))
+	}
+	if len(named)+len(fresh) == 0 {
 		named, fresh = r.placesNamed(ctx, title+"\n"+do)
 	}
 	if len(named) == 1 && len(fresh) == 0 { // the order says where
@@ -378,7 +381,38 @@ func (r *root) placeLines(ctx context.Context, order string) (named, fresh []str
 	if father == state.Folder {
 		father = "." // the folder in which the tree begins is its root
 	}
-	address := path.Join(father, strings.TrimPrefix(folder, father+"/"))
+	return r.placeUnder(ctx, state.Folder, father, path.Join(father, strings.TrimPrefix(folder, father+"/")))
+}
+
+// growLine is the beginning of an order that says which branch is to be grown. A name without a
+// stroke needs a colon after it, for "Grow the branch that …" names none.
+var growLine = regexp.MustCompile("^(?i:grow (?:the |a )?(?:new )?branch) [`'\"]?([^\\s`'\":,;]+/[^\\s`'\":,;]+|[^\\s`'\":,;]+[`'\"]?:)")
+
+// pathLine is the beginning of an order with nothing but the path of its place: "web/greeting: …".
+var pathLine = regexp.MustCompile("^[`'\"]?([^\\s`'\":,;]+/[^\\s`'\":,;]+)[`'\"]?:\\s")
+
+// placeToGrow is the place of an order that begins with the branch it wants grown. Files that it
+// names further on, such as the caller in the branch above, do not make the place uncertain.
+func (r *root) placeToGrow(ctx context.Context, order string) (named, fresh []string) {
+	order = strings.TrimSpace(order)
+	found := growLine.FindStringSubmatch(order)
+	if found == nil {
+		found = pathLine.FindStringSubmatch(order)
+	}
+	state, err := r.mapped.Tree()
+	if err != nil || !state.Held || found == nil {
+		return nil, nil
+	}
+	address := strings.TrimPrefix(strings.TrimRight(strings.TrimPrefix(found[1], "./"), "`'\":/."), state.Folder+"/")
+	if path.Ext(address) != "" {
+		return nil, nil // it is a file
+	}
+	return r.placeUnder(ctx, state.Folder, path.Dir(address), address)
+}
+
+// placeUnder is one place under a father that is there: the branch when it is there too, else
+// the new one.
+func (r *root) placeUnder(ctx context.Context, folder, father, address string) (named, fresh []string) {
 	if !fs.ValidPath(address) || address == "." {
 		return nil, nil
 	}
@@ -388,7 +422,7 @@ func (r *root) placeLines(ctx context.Context, order string) (named, fresh []str
 	if _, err := r.treeHead(ctx, address, ""); err == nil {
 		return []string{address}, nil
 	}
-	if _, err := fs.Stat(r.files(), path.Join(state.Folder, address)); errors.Is(err, fs.ErrNotExist) {
+	if _, err := fs.Stat(r.files(), path.Join(folder, address)); errors.Is(err, fs.ErrNotExist) {
 		return nil, []string{address}
 	}
 	return nil, nil
