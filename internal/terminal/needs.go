@@ -395,6 +395,7 @@ const (
 	Quiet                                  // Title and Took: this command runs and has printed nothing for so long
 	Helpers                                // Steps: the helpers that the engine gave work to, whole each time; none takes them away
 	Exchanged                              // Exchange: told before its words, and with the same Number and a Result after them
+	WrittenAnew                            // Text, the end of the answer so far, is taken away, also behind a thought: the engine writes it anew
 )
 
 // Exchange is one time that one of the two models speaks to the other in the discussion

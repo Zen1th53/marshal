@@ -456,6 +456,8 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			t.no = false
 			w.say(k, screen.Entry{Kind: screen.Reply, Text: e.Text})
 		}
+	case WrittenAnew:
+		k.takeBack(e.Text)
 	case Thinking:
 		t.thinking = e.On
 		t.thought += e.Text
@@ -520,6 +522,23 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		}
 		w.tellSilence()
 	}
+}
+
+// takeBack takes the end of what the engine has said away, because it writes it anew.
+func (k *talk) takeBack(text string) {
+	last := len(k.entries) - 1
+	for last >= 0 && k.entries[last].Kind == screen.Thought {
+		last--
+	}
+	if last < 0 || k.entries[last].Kind != screen.Reply {
+		return
+	}
+	if e := &k.entries[last]; e.Text != text {
+		e.Text = strings.TrimSuffix(e.Text, text)
+		e.Rev++
+		return
+	}
+	k.entries = slices.Delete(k.entries, last, last+1)
 }
 
 // step shows a step, or how a step that was begun goes on or has ended.
