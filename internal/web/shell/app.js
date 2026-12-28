@@ -543,6 +543,8 @@
   var waitsModule, waitsLoading, waitsHost;
   var waitsPage = {};
   var treeModule, treeLoading, chatTree, mapTree, mapSlot;
+  // As much as the tree takes above the message box is left free below it, see app.css.
+  const treeRoom = () => $("console-shell").style.setProperty("--tree-room", $("console-tree").offsetHeight + "px");
   function updateTree(f) {
     const state = !downAt && f?.places?.tree;
     if (!treeModule) {
@@ -556,11 +558,11 @@
     if (!chatTree) {
       chatTree = treeModule.mountTree($("console-tree"), false, send,
         () => goSection("architecture"), () => $("console-composer").querySelector(".cc-input")?.focus());
-      if (typeof ResizeObserver === "function") new ResizeObserver(() =>
-        $("console-shell").style.setProperty("--tree-room", $("console-tree").offsetHeight + "px")).observe($("console-tree"));
+      if (typeof ResizeObserver === "function") new ResizeObserver(treeRoom).observe($("console-tree")); // a window of another width
     }
     const conversation = f?.conversation?.kept, turn = f?.thread?.turns?.at(-1)?.kept;
     chatTree.update(state, f?.folder, state?.CanPlan && conversation && turn ? {conversation, turn} : null, {talking: waitsPage.talking, under: waitsPage.card || workAsks(f)});
+    treeRoom(); // at once: a busy browser tells of a new size only later, and a click can come before
     const slot = $("console-map").querySelector(".tree-slot");
     if (slot !== mapSlot) {
       mapSlot = slot;
