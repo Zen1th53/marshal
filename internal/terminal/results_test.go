@@ -223,7 +223,7 @@ func checkMerge(t *testing.T, origin, open, want string) {
 	}
 	s := sit(t, needs)
 	s.post(func(w *window) { w.main.conversation = open; w.openRun("r1", w.closePage) })
-	s.tap("[ Merge it into your branch ]")
+	s.tap("[ Accept ]")
 	s.sees("Nothing was merged.")
 	s.sees("beds.txt")
 	s.sees("[ Commit my changes, then merge ]")
@@ -372,15 +372,15 @@ func TestVersionsOfATask(t *testing.T) {
 	}
 	s.tap("  Water")
 	s.sees(`− return "HELLO"`)
-	s.sees("[ Merge it into your branch ]")
+	s.sees("[ Accept ]")
 	s.show("MENDED")
 	s.tap("[ Close ]")
 	s.menu("Functions")
 	s.tap("  All workers", "[ Show 2 earlier versions ]")
 	s.sees("earlier version  12:00")
 	s.sees("earlier version  11:00")
-	if strings.Contains(s.glass.text(), "merged") {
-		t.Fatal("an earlier version is called merged")
+	if strings.Contains(s.glass.text(), "accepted") {
+		t.Fatal("an earlier version is called accepted")
 	}
 	s.show("VERSIONS")
 	s.tap("earlier version  11:00")
@@ -503,7 +503,7 @@ func TestMergeBeforeRepaint(t *testing.T) {
 	}
 	s := sit(t, n)
 	s.post(func(w *window) { w.openRun("run", w.closePage) })
-	const merge = "[ Merge it into your branch ]"
+	const merge = "[ Accept ]"
 	s.sees(merge)
 	if !s.within(func(w *window) bool {
 		x, y, ok := s.glass.find(merge)
@@ -521,7 +521,7 @@ func TestMergeBeforeRepaint(t *testing.T) {
 			}
 		}
 		s.pass(time.Second)
-		x += 10
+		x += 4
 		s.take(w, fmt.Sprintf("\x1b[<0;%d;%dM\x1b[<0;%d;%dm", x, y, x, y))
 		return true
 	}) {

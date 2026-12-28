@@ -30,11 +30,11 @@ func TestWorkThatDoesNotBuildIsSaidBeforeItsMerge(t *testing.T) {
 				s.show("card")
 			}
 			s.treeClick("A result waits for you")
-			s.sees("[ Merge it into main ]")
+			s.sees("[ Accept into main ]")
 			s.reads(notice)
 			text := s.flat()
-			if strings.Index(text, notice) > strings.Index(text, "[ Merge it into main ]") {
-				t.Fatalf("the merge is offered first:\n%s", s.glass.text())
+			if strings.Index(text, notice) > strings.Index(text, "[ Accept into main ]") {
+				t.Fatalf("Accept is offered first:\n%s", s.glass.text())
 			}
 			s.show("work")
 		})

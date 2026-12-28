@@ -155,8 +155,9 @@ func TestNoIsNoFailure(t *testing.T) {
 	s.pass(time.Second)
 	s.click("[ No, leave it ]")
 	<-w.answers
+	w.stream <- Event{Kind: Answered, QuestionID: "q", Answer: "n"} // a conversation tells it before the engine hears it
 	w.stream <- Event{Kind: Activity, Title: "Change two.txt", State: ActivityFailed}
-	s.sees("– Change two.txt")
+	s.sees("– Change two.txt  declined")
 	w.stream <- Event{Kind: TextPiece, Text: "I left it."}
 	s.sees("I left it.")
 	w.stream <- Event{Kind: Activity, Title: "Read three.txt", State: ActivityFailed}
@@ -166,6 +167,7 @@ func TestNoIsNoFailure(t *testing.T) {
 	s.pass(time.Second)
 	s.click("[ Nor this ]")
 	<-w.answers
+	w.stream <- Event{Kind: Answered, QuestionID: "q2", Answer: "n"}
 	w.stream <- Event{Kind: Failed, Text: "You said no, and it stopped there."}
 	close(w.stream)
 	s.sees("You said no, and it stopped there.")
@@ -174,6 +176,23 @@ func TestNoIsNoFailure(t *testing.T) {
 		t.Fatal("a no was shown as a failure")
 	}
 	s.show("AFTER A NO")
+}
+
+// A no that did not arrive and is then given in another window counts for what is under way then.
+func TestNoGivenAgainElsewhere(t *testing.T) {
+	w, needs := joined()
+	s := sit(t, needs)
+	s.say(w, "hello")
+	w.stream <- Event{Kind: Question, QuestionID: "q", Text: "Change two.txt?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No, leave it", No: true}}}
+	s.tap("[ No, leave it ]")
+	<-w.answers
+	w.stream <- Event{Kind: Answered, QuestionID: "q"}
+	s.sees("[ No, leave it ]")
+	w.stream <- Event{Kind: Activity, StepID: "two", Title: "Change two.txt", State: ActivityStarted}
+	w.stream <- Event{Kind: Answered, QuestionID: "q", Answer: "n"}
+	w.stream <- Event{Kind: Activity, StepID: "two", Title: "Change two.txt", State: ActivityFailed}
+	s.sees("– Change two.txt  declined")
+	close(w.stream)
 }
 
 // Why an engine asks stands on the card as its own words, and a reply that failed for

@@ -85,6 +85,7 @@ type turn struct {
 	pending   map[int]*string // local answers awaiting a result or a stream event, by card
 	no        bool            // the user said no, and nothing new has come since
 	refused   map[int]bool    // steps that were under way at that no, by key
+	clicked   map[int]*click  // the answers given here that are not known to have arrived, by card
 	steps     map[string]int  // the keys of the steps, by the ID that the engine gave them
 	you       int             // the key of the message it answers
 	todo      []ToDoStep      // the engine's own list
@@ -96,6 +97,13 @@ type turn struct {
 	unasked bool  // only the second is to answer, so nothing comes here
 	ending  bool  // this one of the two was stopped by a click
 	itself  bool  // it had ended before anybody stopped it
+}
+
+// click is how a reply stood when a question was answered here. The one who asked can have
+// heard it, and gone on, long before the window knows that the answer has arrived.
+type click struct {
+	steps map[int]bool // what was under way, or was only told as left out since, by key
+	quiet bool         // nothing new has come since
 }
 
 type questionOnCard struct {
@@ -453,7 +461,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			k.entries[last].Text += e.Text
 			k.entries[last].Rev++
 		} else if strings.TrimSpace(e.Text) != "" {
-			t.no = false
+			t.goesOn()
 			w.say(k, screen.Entry{Kind: screen.Reply, Text: e.Text})
 		}
 	case WrittenAnew:
@@ -541,6 +549,8 @@ func (k *talk) takeBack(text string) {
 	k.entries = slices.Delete(k.entries, last, last+1)
 }
 
+const declined = "declined" // beside a step that a no has stopped
+
 // step shows a step, or how a step that was begun goes on or has ended.
 func (w *window) step(k *talk, t *turn, id string, a PastActivity) {
 	title, output, state, note := stepWords(a.Title), a.Output, stepState(a.State), ""
@@ -551,11 +561,11 @@ func (w *window) step(k *talk, t *turn, id string, a PastActivity) {
 		state = screen.Refused // it only reads: its own mode has said no before anybody was asked
 	}
 	if state == screen.Refused {
-		note = "declined"
+		note = declined
 	}
 	goesOn := func(s *screen.Entry) {
 		if state == screen.Failed && t.refused[s.Key] {
-			state = screen.Refused
+			state, note = screen.Refused, declined
 		}
 		s.Text, s.State, s.Note = title, state, note
 		if output != "" {
@@ -579,11 +589,16 @@ func (w *window) step(k *talk, t *turn, id string, a PastActivity) {
 		}
 	}
 	if state == screen.Failed && t.no {
-		state = screen.Refused
-	} else {
-		t.no = false
+		state, note = screen.Refused, declined
+	} else if state != screen.Failed {
+		t.goesOn()
 	}
 	s := w.say(k, screen.Entry{Kind: screen.Step, Text: title, Note: note, State: state, Output: output, Change: a.Change})
+	for _, c := range t.clicked {
+		if c.quiet && state == screen.Failed {
+			c.steps[s.Key] = true
+		}
+	}
 	s.All.ID = numbered(showWhole, s.Key)
 	if id != "" {
 		if t.steps == nil {
@@ -670,7 +685,8 @@ func (w *window) question(k *talk, t *turn, e Event) {
 			card.Choices = append(card.Choices, screen.Button{ID: numbered("startOptions.", card.Key), Label: "Engine and permissions"})
 		}
 		at = len(t.asked)
-		t.asked, t.no = append(t.asked, questionOnCard{card.Key, e.QuestionID, e.Choices, e.At}), false
+		t.asked = append(t.asked, questionOnCard{card.Key, e.QuestionID, e.Choices, e.At})
+		t.goesOn()
 		if w.at == k && e.Answer == "" {
 			if w.covers() && !w.page.written() && w.page != w.quitting {
 				w.closePage() // an open list would hide the question
@@ -698,6 +714,7 @@ func (w *window) reopen(k *talk, t *turn, key int) {
 	w.updateWorkClock(k)
 	card.Rev++
 	t.no, t.refused, w.moved = false, nil, w.now()
+	delete(t.clicked, key) // what is under way at the next answer counts
 }
 
 // answered closes a card with the choice of that ID and what the user wrote with it.
@@ -706,7 +723,9 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, given, words strin
 	if card == nil || card.Answer != "" && t.pending[q.entry] == nil {
 		return
 	}
+	c := t.clicked[q.entry]
 	delete(t.pending, q.entry)
+	delete(t.clicked, q.entry)
 	card.Answer = "Answered"
 	if card.Plan != "" {
 		card.Whole = false // it was read
@@ -726,12 +745,35 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, given, words strin
 		return
 	}
 	card.No = true
-	t.no, t.refused = true, map[int]bool{}
-	for _, e := range k.entries {
-		if e.Kind == screen.Step && e.State == screen.Started {
-			t.refused[e.Key] = true
+	if c == nil { // it was answered somewhere else
+		c = &click{k.underWay(), true}
+	}
+	t.no, t.refused = c.quiet, c.steps
+	for key := range t.refused { // the one who asked can have left it out before its answer was known to have arrived
+		if s := k.entry(key); s != nil && s.State == screen.Failed {
+			s.State, s.Note = screen.Refused, declined
+			s.Rev++
 		}
 	}
+}
+
+// goesOn notes that something new has come: what fails from now on is no part of a no before it.
+func (t *turn) goesOn() {
+	t.no = false
+	for _, c := range t.clicked {
+		c.quiet = false
+	}
+}
+
+// underWay are the steps that have begun and not ended, by key.
+func (k *talk) underWay() map[int]bool {
+	all := map[int]bool{}
+	for _, e := range k.entries {
+		if e.Kind == screen.Step && e.State == screen.Started {
+			all[e.Key] = true
+		}
+	}
+	return all
 }
 
 // withTheWords is an answer with what the user wrote with it.
@@ -978,9 +1020,9 @@ func (w *window) answerQuestion(key, choice int, with string) {
 	// Close the buttons while the request is in flight. Only a confirmed
 	// refusal should affect the state of running tools.
 	if t.pending == nil {
-		t.pending = make(map[int]*string)
+		t.pending, t.clicked = make(map[int]*string), make(map[int]*click)
 	}
-	t.pending[key] = &id
+	t.pending[key], t.clicked[key] = &id, &click{k.underWay(), true}
 	card.Answer = "Sending…"
 	w.updateWorkClock(k)
 	card.Rev++

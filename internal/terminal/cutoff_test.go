@@ -140,7 +140,7 @@ func TestFirstScreenNamesWhatWasCutOff(t *testing.T) {
 	s.loses("The bridge")
 	s.tap("[ Show the work “Paint the door” ]")
 	s.sees("cut off")
-	s.tap("[ Put it aside ]", "[ Close ]")
+	s.tap("[ Decline ]", "[ Close ]")
 	s.loses("Paint the door")
 	s.tap("[ Open “The harbour” ]")
 	s.sees("[ Send it again ]")
@@ -173,7 +173,7 @@ func TestCutWorkGoneOnWith(t *testing.T) {
 }
 
 // With CutOffs the window opens no conversation to find them, and older ones are named too.
-// Work that had not begun can be built or put aside.
+// Work that had not begun can be built or declined.
 func TestToldWhatWasCutOff(t *testing.T) {
 	_, needs := joined()
 	needs.OpenConversation = func(context.Context, string) ([]Past, error) {
@@ -207,7 +207,7 @@ func TestToldWhatWasCutOff(t *testing.T) {
 	s.sees("Both replies in “The bridge”")
 	s.tap("[ Show the work “Paint the door” ]")
 	s.sees("The worker had not begun yet.")
-	s.tap("[ Put it aside ]", "[ Close ]")
+	s.tap("[ Decline ]", "[ Close ]")
 	s.loses("Paint the door")
 	runs.set([]Run{run})
 	s.menu("Functions")

@@ -353,11 +353,11 @@ func TestConnectionInWork(t *testing.T) {
 	s.tap("A result waits for you")
 	s.sees("[ Back ]")
 	s.sees("Screens: counter")
-	s.gone("Merge it into")
+	s.gone("[ Accept")
 	s.sees("[ Keep separate ]")
 	s.tap("[ Connect the branch ]")
 	s.sees("Connecting the branch")
-	s.gone("Merge it into")
+	s.gone("[ Accept")
 	s.tap("[ Choose again ]")
 	s.sees("[ Keep separate ]")
 }
@@ -410,7 +410,7 @@ func TestTreeBreakWithConnection(t *testing.T) {
 	s.treeClick("A result waits for you")
 	s.sees("[ Back ]")
 	s.sees(reason)
-	s.gone("Merge it into")
+	s.gone("Accept into")
 	s.gone("Keep separate")
 	s.sees("[ Accept ]")
 	s.sees("[ Fix again ]")
@@ -562,7 +562,7 @@ func TestNoConnectionNeeded(t *testing.T) {
 	s.sees("A result waits for you")
 	s.gone("Connect the branch")
 	s.treeClick("A result waits for you")
-	s.sees("Merge it into")
+	s.sees("[ Accept ]")
 	s.gone("Keep separate")
 }
 
@@ -580,8 +580,8 @@ func TestTreeFailedBeforeWork(t *testing.T) {
 	s := sit(t, n)
 	s.treeClick("Show the work")
 	s.sees("Build it now")
-	s.treeClick("Put it aside")
-	s.until("put aside failed work", declined.Load)
+	s.treeClick("[ Decline ]")
+	s.until("decline failed work", declined.Load)
 }
 
 func TestTreeDecisionAfterFixReturns(t *testing.T) {
