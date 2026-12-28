@@ -16,7 +16,7 @@ func TestAConnectionMadeAgainIsTold(t *testing.T) {
 	if why := w.accept(w.run("the first", "counter", connected)); why != "" {
 		t.Fatal(why)
 	}
-	if why := w.accept(w.run("the second", "Give refunds", connected)); !strings.Contains(why, "Marshal is rebuilding it") {
+	if why := w.accept(w.run("the second", "Give refunds", connected)); !strings.Contains(why, "Marshal started to make the connection again") {
 		t.Fatalf("not connected again: %q", why)
 	}
 	w.p.until("the end of the new connection", func(f frame) bool {

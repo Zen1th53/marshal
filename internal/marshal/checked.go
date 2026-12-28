@@ -154,6 +154,13 @@ func (r *root) checkTree(ctx context.Context, c work.TreeChange) (unclear string
 	return "", nil
 }
 
+// hasAcceptedMap reports whether there is a map to compare the code with. The tree check of a worker
+// has nothing to say before.
+func (r *root) hasAcceptedMap() bool {
+	all, err := r.mapped.History()
+	return err == nil && slices.ContainsFunc(all, func(v architecture.Revision) bool { return v.Accepted })
+}
+
 // filesInNamed are the files with a finding that lie in a folder which the order names, such as
 // docs/. The check knows single files only.
 func filesInNamed(found architecture.TreeCheck, named []string) (files []string) {

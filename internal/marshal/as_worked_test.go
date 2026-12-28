@@ -220,6 +220,42 @@ func TestFirstCardOfTheFatherIsNotAskedOfTheUser(t *testing.T) {
 	}
 }
 
+// What the connection has changed is not asked of the user, and work that breaks the build is not
+// said to do nothing only.
+func TestWhatAlsoNeedsAChangeIsSaidTruly(t *testing.T) {
+	w := keptAsTree(t)
+	k := work.Run{State: work.RunFinished, Task: work.Task{Head: "lists/own"}, Report: "Done.\n\nJoin: web/web.go Pass 0 to Total."}
+	if why := w.r.alsoNeeds(k).Why; !strings.Contains(why, "a change in web/web.go") || !strings.Contains(why, "may do nothing") {
+		t.Error(why)
+	}
+	k.Builds = &work.Built{State: work.CheckFailed, Why: "The project does not build with this work: web/web.go:7:40: x."}
+	if why := w.r.alsoNeeds(k).Why; !strings.Contains(why, "or the project does not build with this work") {
+		t.Error(why)
+	}
+	k.Connected = &work.Connected{Built: work.CheckPassed, Also: []string{"web/web.go"}}
+	if why := w.r.alsoNeeds(k).Why; why != "" {
+		t.Error("asked for what is done: ", why)
+	}
+}
+
+// A worker is told to run the tree check only where there is an accepted map to compare with.
+func TestAWorkerChecksTheTreeOnlyWithAnAcceptedMap(t *testing.T) {
+	w := keptAsTree(t)
+	if maps, err := w.r.mapped.History(); err != nil || w.r.hasAcceptedMap() {
+		t.Fatal("nobody has accepted a map: ", maps, err)
+	}
+	m, err := w.r.mapped.Map()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.r.mapped.Accept(m.Revision, m.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if !w.r.hasAcceptedMap() {
+		t.Error("the accepted map is not found")
+	}
+}
+
 // connected is true when no engine writes the connection any more.
 func connected(k web.Run) bool { return chosenOnce(k) && !k.Joining && k.JoinID != "" }
 
@@ -299,7 +335,7 @@ func TestTwoConnectedBeforeTheFirstAccept(t *testing.T) {
 	}
 	k := w.run("the second", "Give refunds", connected)
 	if why := w.accept(k); why != "" {
-		if !strings.Contains(why, "Marshal is rebuilding it") {
+		if !strings.Contains(why, "Marshal started to make the connection again") {
 			t.Fatal(why)
 		}
 		shown := k.Decision
