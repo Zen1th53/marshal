@@ -32,6 +32,7 @@ type kept struct {
 	joinUnclear     string
 	WorkerUnclear   string
 	WorkerBreaks    TreeFindings // findings already shown before choosing a connection
+	FoundWith       string       // the commit of the user's branch that a merge was checked with when it found Run.Breaks; empty when the work has them by itself
 	PriorFiles      []string     // paths named in earlier orders for this unmerged work
 	TaskFiles       []string     // exact file list given to this worker
 	PendingTree     *TreeChange  `json:",omitempty"` // combined result for the map after delivery
@@ -251,7 +252,7 @@ func (h *Head) runs(look bool) ([]Run, error) {
 		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State == RunFinished && k.Newer == "" && !k.Empty && len(k.Breaks) == 0 {
 			k.Connection = &Connection{Question: "Connect the branch?", Connect: "Connect the branch", Separate: "Keep separate"}
 		}
-		k.Why = k.whyUnbuilt()
+		k.Why = strings.TrimSpace(k.whyUnbuilt() + " " + k.waitsToConnect())
 		if c := k.Connected; c != nil && k.State == RunFinished && k.Newer == "" && !k.connecting {
 			k.Why = strings.TrimSpace(k.Why + " " + c.words(k.Into))
 		}

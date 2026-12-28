@@ -163,7 +163,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 			}); err != nil {
 				return Delivery{}, "", err
 			}
-			return Delivery{}, "", errors.New("Choose whether to connect the branch before merging.")
+			return Delivery{}, "", errors.New(connectFirst + " What the check found is still on the card.")
 		}
 		if k.Owner == "" {
 			if k.Scope, err = h.resolve(ctx, k.Task); err != nil {
@@ -291,6 +291,9 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 				k.Unclear = unclear
 			}
 			k.Conflict, k.InTheWay, k.Refused = files, mine, true
+			if now := (*foundAtMerge)(nil); errors.As(err, &now) {
+				k.FoundWith = now.with
+			}
 			retry = *k
 		})
 		if saved == nil && errors.Is(err, connect.Conflict) && h.needs.Engine.OpenFor != nil && retry.ConnectBranch == nil {

@@ -275,12 +275,12 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		if err := h.save(k); err != nil {
 			return h.endRun(k, fail(err))
 		}
-		if told.Conflict, err = rework.Meet(whole, git.Run, folder.Path, mine); err != nil {
+		if told.Conflict, err = rework.Meet(whole, rework.Git(h.workers.Git), folder.Path, mine); err != nil {
 			return h.endRun(k, fail(err))
 		}
 		told.Met = true
 		if k.Since == "" {
-			k.Since = deliver.Parted(whole, git.Run, k.Top, start, mine)
+			k.Since = deliver.Parted(whole, deliver.Git(h.workers.Git), k.Top, start, mine)
 		}
 		k.Solve = append(slices.Clone(k.Solve), told.Conflict...)
 	}
@@ -318,7 +318,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		}
 		_ = h.unsign(whole, k) // when it fails, Accept tries it again and says so
 		h.measure(whole, &k)
-		if told.Met && k.Commit != "" && deliver.Has(whole, git.Run, k.Top, mine, k.Commit) {
+		if told.Met && k.Commit != "" && deliver.Has(whole, deliver.Git(h.workers.Git), k.Top, mine, k.Commit) {
 			k.Base = mine // what came in from the user is not this worker's change
 			h.measure(whole, &k)
 		}

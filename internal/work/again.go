@@ -55,6 +55,9 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 		return nil, err
 	}
 	if o.decision != "" {
+		if k.FoundWith != "" && len(k.Breaks) > 0 && k.Joined == "" {
+			o.Solve = true // the worker cannot put right what it does not see
+		}
 		if k.decision() != o.decision || len(k.Breaks) == 0 || k.State == RunAccepted || k.State == RunDeclined || k.PendingSource != "" {
 			return nil, staleDecision
 		}
