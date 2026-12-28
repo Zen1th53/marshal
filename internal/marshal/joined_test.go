@@ -272,7 +272,14 @@ func TestNoOrderDuringARemoval(t *testing.T) {
 			removed := make(chan string, 1)
 			remove := func() {
 				if from == "page" {
-					got := p.ask("/api/do", map[string]any{"section": "install", "action": "uninstall", "confirmed": true})
+					press := func() map[string]any {
+						return p.ask("/api/do", map[string]any{"section": "install", "action": "uninstall", "confirmed": true})
+					}
+					got := press()
+					// The page hears a moment after Marshal itself that a reply has ended. Until then it says so.
+					for end := time.Now().Add(10 * time.Second); got["text"] == "Wait for the work to finish before removing Marshal." && time.Now().Before(end); got = press() {
+						time.Sleep(5 * time.Millisecond)
+					}
 					removed <- fmt.Sprint(got["status"])
 				} else if err := window.Install.Uninstall(); err != nil {
 					removed <- "refused"
