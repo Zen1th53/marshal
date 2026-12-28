@@ -330,6 +330,7 @@ var (
 		conversation.StepsTold:     terminal.ToDo,
 		conversation.TriesAgain:    terminal.Retry,
 		conversation.CommandQuiet:  terminal.Quiet,
+		conversation.WrittenAnew:   terminal.WrittenAnew,
 		conversation.Exchanged:     terminal.Exchanged,
 	}
 	toTerminalPlace = map[leads]terminal.SaidPage{toSettings: terminal.SaidSettings, toBranches: terminal.SaidBranch}
@@ -451,7 +452,7 @@ func toTerminalActivity(a conversation.Activity) terminal.ActivityState {
 
 func toTerminalExchange(x conversation.Exchange) terminal.Exchange {
 	return terminal.Exchange{Number: x.Number, Kind: terminal.ExchangeKind(x.Kind), Result: terminal.ExchangeResult(x.Result),
-		CutShort: x.CutShort, Why: x.Why}
+		CutShort: x.CutShort, Why: x.Why, Refused: x.Refused}
 }
 
 func toTerminalPiece(p conversation.Part) terminal.PastPiece {

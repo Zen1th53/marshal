@@ -77,14 +77,14 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			if files := r.runNamed(run).InTheWay; err != nil && d.Into == "" && len(files) > 0 {
 				err = &web.WorkInTheWay{Files: files, Text: err.Error()}
 			}
-			return web.Delivery(d), err
+			return toWebDelivery(d), err
 		},
 		Settle: func(ctx context.Context, run, decision string, files []string, aside bool) (string, error) {
 			return r.settle(ctx, run, decision, files, aside)
 		},
 		Decline: func(ctx context.Context, run, decision string) (web.Delivery, error) {
 			d, err := r.decline(ctx, run, decision)
-			return web.Delivery(d), err
+			return toWebDelivery(d), err
 		},
 		GoOn: func(ctx context.Context, run, note string, with web.WorkWith) <-chan web.WorkEvent {
 			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode), Account: with.Account, Solve: r.conflicts(run)}), toWebWorkEvent)
@@ -412,3 +412,7 @@ var (
 		work.Failed:       web.WorkFailed,
 	}
 )
+
+func toWebDelivery(d work.Delivery) web.Delivery {
+	return web.Delivery{Branch: d.Branch, Into: d.Into}
+}

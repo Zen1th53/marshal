@@ -246,6 +246,11 @@ func TestAStandingWorkerGetsItsWorkAgain(t *testing.T) {
 		run = all[at].ID
 		return time.Since(all[at].Still) >= 20*time.Second && strings.Contains(p.get("/api/board"), `"still"`)
 	})
+	needs := r.needsOfTerminal(nil).Work
+	all, err := needs.Runs()
+	if at := slices.IndexFunc(all, func(k terminal.Run) bool { return k.ID == run }); err != nil || at < 0 || !all[at].Still || needs.SendAgain == nil {
+		t.Errorf("the terminal does not know that it stands still, or offers nothing: %+v %v", all, err)
+	}
 	p.do("work", "sendagain", map[string]any{"id": run})
 	next(t, e.begun) // the engine has it a second time
 	r.work.Stop(run)
@@ -270,5 +275,14 @@ func TestTheUserDecidesAboutAnOrderPutAside(t *testing.T) {
 	_, turn := p.both("the end", 1)
 	if !strings.Contains(turn.text(), "Vouchers get 10 percent off now.") || !strings.Contains(s.last("claude"), "do what they ordered") {
 		t.Errorf("%+v\nthe lead was told:\n%s", turn, s.last("claude"))
+	}
+}
+
+// Words that may go to no other model are told so to both windows, which then offer no button.
+func TestRefusedWordsAreKnownInBothWindows(t *testing.T) {
+	x := conversation.Exchange{Number: 1, Kind: conversation.ExchangeDirect, Refused: true}
+	page, glass := toWebExchange(x), toTerminalExchange(x)
+	if !page.Refused || page.Kind != web.ExchangeDirect || !glass.Refused || glass.Kind != terminal.ExchangeDirect {
+		t.Errorf("the page gets %+v, the terminal %+v", page, glass)
 	}
 }

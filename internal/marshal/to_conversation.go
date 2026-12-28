@@ -218,7 +218,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 }
 
 func toEngineMessage(m conversation.EngineMessage) engines.Message {
-	return engines.Message{Text: m.Text, Context: true, Steps: true, Waits: true,
+	return engines.Message{Text: m.Text, Context: true, Steps: true, Waits: true, Anew: true,
 		Files: convert(m.Files, func(f conversation.File) engines.File { return engines.File{Path: f.Path, Name: f.Name} })}
 }
 
@@ -301,6 +301,8 @@ func fromEngine(e engines.Event) conversation.Event {
 		})}
 	case engines.KindRetry:
 		return conversation.Event{Kind: conversation.TriesAgain, Text: e.Retry}
+	case engines.KindAnew:
+		return conversation.Event{Kind: conversation.WrittenAnew, Text: e.Anew}
 	case engines.KindWaits:
 		return conversation.Event{Kind: conversation.Progress, Text: e.Waits}
 	case engines.KindQuiet:

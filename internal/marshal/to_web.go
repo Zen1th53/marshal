@@ -349,6 +349,7 @@ var (
 		conversation.AddedToTurn:   web.Added,
 		conversation.TriesAgain:    web.TriesAgain,
 		conversation.CommandQuiet:  web.CommandQuiet,
+		conversation.WrittenAnew:   web.WrittenAnew,
 		conversation.StepsTold:     web.StepsTold,
 		conversation.Exchanged:     web.Exchanged,
 	}
@@ -459,7 +460,7 @@ func quietWords(command string) string { return "It has printed nothing for a wh
 // toWebExchange passes the words for kinds and results on as they are: both branches write
 // them alike.
 func toWebExchange(x conversation.Exchange) web.Exchange {
-	return web.Exchange{Number: x.Number, Kind: web.ExchangeKind(x.Kind), Result: web.ExchangeResult(x.Result), CutShort: x.CutShort, Why: x.Why}
+	return web.Exchange{Number: x.Number, Kind: web.ExchangeKind(x.Kind), Result: web.ExchangeResult(x.Result), CutShort: x.CutShort, Why: x.Why, Refused: x.Refused}
 }
 
 func toWebPart(p conversation.Part) web.Part {
