@@ -13,7 +13,7 @@ import (
 )
 
 var runWords = map[RunState]string{RunRunning: "at work", RunFinished: "finished", RunStopped: "stopped",
-	RunFailed: "failed", RunAccepted: "merged", RunDeclined: "put aside"}
+	RunFailed: "failed", RunAccepted: "accepted", RunDeclined: "declined"}
 
 func (r Run) name() string {
 	if name := oneLine(r.Task.Title); name != "" {
@@ -243,12 +243,8 @@ func (w *window) openRun(id string, back func()) {
 				decline := func(ctx context.Context, id string) (Delivery, error) {
 					return n.Decline(ctx, id, r.Decision)
 				}
-				label := "Put it aside"
-				if r.decidableBreak() {
-					label = "Decline"
-				}
-				rows = append(rows, push(label, decide(r.Decision, decline, func(d Delivery) string {
-					return cmp.Or(d.Note, "The work is put aside. It is not lost: it stays under All workers.")
+				rows = append(rows, push("Decline", decide(r.Decision, decline, func(d Delivery) string {
+					return cmp.Or(d.Note, "The work was declined. It is not lost: it stays under All workers.")
 				})))
 			}
 		}
@@ -279,15 +275,13 @@ func (w *window) openRun(id string, back func()) {
 			if conversation == "" {
 				conversation = w.main.conversation
 			}
-			into := "your branch"
-			if r.Into != "" {
-				into = r.Into
-			}
-			label := "Merge it into " + into
-			if r.decidableBreak() {
-				label = "Accept"
-			} else if r.GoneOn { // the newest one can have come to nothing
-				label = "Merge this earlier version into " + into
+			label := "Accept"
+			switch {
+			case r.decidableBreak():
+			case r.GoneOn: // the newest one can have come to nothing
+				label = "Merge this earlier version into " + cmp.Or(r.Into, "your branch")
+			case r.Into != "":
+				label = "Accept into " + r.Into
 			}
 			accept := func(ctx context.Context, id string) (Delivery, error) {
 				return n.Accept(ctx, id, r.Decision, conversation)

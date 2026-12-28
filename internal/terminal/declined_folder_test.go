@@ -16,7 +16,7 @@ func TestDeclineSaysWhatBecameOfTheFolder(t *testing.T) {
 		run    Run
 		clicks []string
 	}{
-		"on its page": {run, []string{"Show the work", "Put it aside"}},
+		"on its page": {run, []string{"Show the work", "[ Decline ]"}},
 		"on its card": {broken, []string{"[ Decline ]"}},
 	} {
 		t.Run(name, func(t *testing.T) {
