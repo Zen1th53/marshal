@@ -114,3 +114,32 @@ func Shorten(text string) string {
 	keep := (one - utf8.RuneCountInString(cut)) / 2
 	return strings.TrimSpace(string(all[:keep])) + cut + strings.TrimSpace(string(all[len(all)-keep:]))
 }
+
+// gist is how many characters of the adviser's words stand in a question to the user.
+const gist = 200
+
+// Gist is the beginning of a text on one line and without its Markdown signs: whole sentences, or
+// the first words when already the first sentence is too long.
+func Gist(text string) string {
+	lines := strings.Split(strings.NewReplacer("`", "", "**", "").Replace(text), "\n")
+	for n, line := range lines {
+		lines[n] = strings.TrimLeft(line, " \t#>-*•")
+	}
+	all := []rune(strings.Join(strings.Fields(strings.Join(lines, " ")), " "))
+	if len(all) <= gist {
+		return string(all)
+	}
+	sentence, word := 0, gist
+	for n := range gist {
+		if all[n+1] != ' ' {
+			continue
+		}
+		if word = n + 1; strings.ContainsRune(".!?…。！？", all[n]) {
+			sentence = n + 1
+		}
+	}
+	if sentence > 0 {
+		return string(all[:sentence])
+	}
+	return string(all[:word]) + " …"
+}

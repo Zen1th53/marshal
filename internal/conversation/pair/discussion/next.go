@@ -30,8 +30,9 @@ const (
 	Agreed     Result = "agreed"
 	Adds       Result = "adds" // it agrees and wants one small thing more
 	Objected   Result = "objected"
-	Against    Result = "against"    // it is against what the user ordered, or that was not done
-	Said       Result = "no-verdict" // it said something without a verdict, which is no agreement
+	Against    Result = "against"         // it is against what the user ordered, or that was not done
+	OnlyChoice Result = "only-the-choice" // it objects to nothing but what the user decided
+	Said       Result = "no-verdict"      // it said something without a verdict, which is no agreement
 	NotReached Result = "not-reached"
 	Stopped    Result = "stopped"
 

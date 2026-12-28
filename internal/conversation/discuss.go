@@ -48,16 +48,18 @@ type talk struct {
 	state  pair.State
 	number int
 
-	open  *Exchange    // the round that is over and not told as such yet
-	said  string       // the words of the last round
-	words pair.Words   // what the next round tells
-	order string       // what the user decided about their order
-	owed  *Exchange    // the round whose words go to the other one now, until they are sent
-	ended reply.Result // how the last round of the lead ended
-	in    int          // tokens of the lead in all rounds
-	out   int
-	done  bool // the lead came to an end of its work
-	over  bool // it says no more
+	open    *Exchange     // the round that is over and not told as such yet
+	said    string        // the words of the last round
+	words   pair.Words    // what the next round tells
+	order   string        // what the user decided about their order
+	chose   []pair.Choice // all that the user decided, for the adviser's looks
+	advised []string      // what the adviser said before the work
+	owed    *Exchange     // the round whose words go to the other one now, until they are sent
+	ended   reply.Result  // how the last round of the lead ended
+	in      int           // tokens of the lead in all rounds
+	out     int
+	done    bool // the lead came to an end of its work
+	over    bool // it says no more
 }
 
 // discuss gets both replies, puts them into the turn and returns the last event.
@@ -185,12 +187,14 @@ func (t *talk) was(kind pair.Kind, result pair.Result) {
 	switch t.open.Result = ExchangeResult(result); result {
 	case pair.Adds:
 		t.open.Result = ExchangeAgreed
+	case pair.OnlyChoice:
+		t.open.Result, t.open.Why = ExchangeAnswered, "The adviser holds to what it said before you decided."
 	case pair.Against:
 		switch t.open.Result = ExchangeObjected; kind {
 		case pair.Guidance:
 			t.open.Result, t.open.Why = ExchangeGuided, "The adviser advises against something that you ordered."
-		case pair.Answer:
-			t.open.Why = "The adviser advises against something that you ordered."
+		case pair.Answer: // a window would say of an objection once more that it is one
+			t.open.Result, t.open.Why = ExchangeAnswered, "The adviser advises against something that you ordered."
 		default:
 			t.open.Why = "Something that you ordered was not done."
 		}
@@ -292,8 +296,14 @@ func (t *talk) mayHear(from Seat) bool {
 		engine = t.m.Second.Engine
 	}
 	w := t.words
+	told := append([]string{w.Text, w.Steps, w.Changes, w.Added}, w.Orders...)
+	if from == SeatLead { // with a look goes what the user wrote with a click
+		for _, c := range t.chose {
+			told = append(told, c.Adds)
+		}
+	}
 	return t.h.replay(engine).Check(append([]string{t.turn.ID}, t.turn.sources()...), t.live.sent,
-		t.turn.Text, inFront(append([]string{w.Text, w.Steps, w.Changes, w.Added}, w.Orders...)...))
+		t.turn.Text, inFront(told...))
 }
 
 func (t *talk) leader() pair.Model {
@@ -309,6 +319,7 @@ func (t *talk) adviser() pair.Model {
 // askAdviser gets one round of the adviser.
 func (t *talk) askAdviser(kind pair.Kind) {
 	line, most := adviserLine, t.h.within.answer
+	looks := kind == pair.Look || kind == pair.SecondLook
 	switch kind {
 	case pair.Guidance:
 		most = t.h.within.guidance
@@ -319,6 +330,7 @@ func (t *talk) askAdviser(kind pair.Kind) {
 	t.begins(kind, SeatSecond)
 	w := t.words
 	w.Lead, w.Adviser, w.Discuss = t.leader().Whole(), t.adviser().Whole(), t.m.Discuss
+	w.Choices = t.chose
 	r := &asking{text: pair.Tell(kind, w), first: kind == pair.Guidance, hold: pair.NewHold(false), within: most}
 	if r.first {
 		t.a.tell(Event{Kind: Progress, Text: sendingLine})
@@ -359,6 +371,17 @@ func (t *talk) askAdviser(kind pair.Kind) {
 			became, t.open.Why = pair.NotReached, t.a.facts.Engine+" said nothing."
 		}
 		became = fits(kind, became, said)
+		if became == pair.OnlyChoice && !(looks && len(t.chose) > 0) {
+			became = pair.Said
+		} else if looks && t.repeats(r.hold.Verdict(), said) {
+			became = pair.OnlyChoice
+			if way := t.chose[len(t.chose)-1].Way; kind == pair.Look && (way == pair.AdvisersWay || way == pair.LeftAside) {
+				became = pair.Objected // the user wants the same, so the lead may have done something else
+			}
+		}
+	}
+	if !looks {
+		t.advised = append(t.advised, said)
 	}
 	if became == pair.NotReached {
 		if result.Failure == "" {
@@ -376,6 +399,17 @@ func (t *talk) askAdviser(kind pair.Kind) {
 		t.words.Verdict = verdicts[became]
 	}
 	t.was(kind, became)
+}
+
+// repeats reports whether an objection at a look is, word for word, one from before the work.
+// Then it is about what the user has decided since. That an order they
+// stand by was not done is no such objection.
+func (t *talk) repeats(verdict pair.Result, said string) bool {
+	if len(t.chose) == 0 || said == "" || verdict != pair.Objected && (verdict != pair.Against || t.order == pair.AsOrdered) {
+		return false
+	}
+	same := func(before string) bool { return slices.Equal(strings.Fields(before), strings.Fields(said)) }
+	return slices.ContainsFunc(t.advised, same)
 }
 
 // verdicts are the words with which one is passed on. Where they are missing there was none.
@@ -413,7 +447,11 @@ func (t *talk) asksUser(kind pair.Kind) {
 		Choices: []Choice{{ID: pair.LeadsWay, Label: "Go the lead's way"}, {ID: pair.AdvisersWay, Label: "Go the adviser's way"}},
 	}
 	if kind == pair.Order {
-		q.ID, q.Text = live.turn+".order", adviser+" advises against something that you ordered. What shall "+lead+" do?"
+		about := "."
+		if gist := pair.Gist(t.words.Text); gist != "" {
+			about = ": “" + gist + "”"
+		}
+		q.ID, q.Text = live.turn+".order", adviser+" advises against something that you ordered"+about+" What shall "+lead+" do?"
 		q.Choices = []Choice{{ID: pair.AsOrdered, Label: "Do what I ordered"}, {ID: pair.LeftAside, Label: "Go the adviser's way"}}
 		if t.state.Done {
 			q.Text = "Something that you ordered was not done. What shall " + lead + " do?"
@@ -440,6 +478,9 @@ func (t *talk) asksUser(kind pair.Kind) {
 	turn.Reply[at] = Part{Question: &q}
 	live.saved.lead(*turn)
 	t.words.Way, t.words.Adds = q.Answer, q.Words
+	if q.Answer != "" {
+		t.chose = append(t.chose, pair.Choice{Way: q.Answer, Adds: q.Words, Late: t.state.Done})
+	}
 	if kind == pair.Order {
 		t.order, t.state.Settled, t.state.Aside = q.Answer, q.Answer != "", q.Answer == pair.LeftAside
 	} else {
@@ -534,7 +575,6 @@ func (t *talk) looksAt(asks bool) {
 	t.words = pair.Words{
 		Message: toSaid(Turn{Text: t.turn.Text, Files: t.turn.Files, About: t.turn.About}).User, Text: lastWords(t.turn.Reply),
 		Steps: stepsOf(t.turn.Reply), Changes: cmp.Or(out.Changes, own), Added: addedIn(t.turn.Reply), Orders: out.Orders,
-		Way: t.order,
 	}
 }
 

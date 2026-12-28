@@ -220,6 +220,7 @@ func TestStopAndCrashInADiscussion(t *testing.T) {
 			p.says(at.before...)
 			if at.who == "" {
 				until(t, p.events, Asked)
+				eventually(t, "it is saved", func() bool { return exchanges(saved(t, d.Store, p.id).SecondReply.Reply) == at.again })
 			} else {
 				_, speaks = p.next(at.who)
 				if at.name == "the lead works" {
