@@ -148,17 +148,18 @@ func (j *job) take(e Event, card string) {
 }
 
 // answered takes the answer that was given in another window, as a press here does. The look
-// at what runs may have closed the question already. An empty choice says that the answer did
-// not arrive.
+// at what runs may have closed the question already. An empty choice says that the other
+// window's answer did not arrive.
 func (j *job) answered(question, choice string) {
 	if choice == "" {
+		if j.other != question {
+			return // nothing of that window was taken, or the answer from here has arrived
+		}
 		j.unsaid(question)
 		if j.settled == question {
 			j.settled = "" // Jobs tells it again
 		}
-		if j.other == question {
-			j.other = ""
-		}
+		j.other = ""
 		return
 	}
 	q, open := j.gone[question]

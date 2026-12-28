@@ -890,8 +890,14 @@ func (p *Page) answer(q request) any {
 		j.with = with
 		j.mode = mode
 	}
-	if no { // whatever was told meanwhile, this is the answer that arrived
+	// Whatever was told meanwhile, this is the answer that arrived.
+	if no {
 		j.refused[asked.ID] = mine
+	} else {
+		j.unsaid(asked.ID)
+	}
+	if j.other == asked.ID {
+		j.other = ""
 	}
 	delete(j.gone, asked.ID) // if it is told back, that is nothing new
 	j.settled = asked.ID

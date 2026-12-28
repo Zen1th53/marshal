@@ -163,3 +163,43 @@ func TestOwnAnswerToldBack(t *testing.T) {
 	elsewhere(j, "q", "n")
 	ends(t, j, "2", "failed")
 }
+
+// The answer that arrived from here stands, whenever the other window tells that its own did not.
+func TestEmptyAnswerAfterAPress(t *testing.T) {
+	for name, one := range map[string]struct {
+		press, other, want string
+		during             bool
+	}{
+		"told during, failed after": {press: "n", other: "y", during: true, want: "declined"},
+		"both after":                {press: "n", other: "y", want: "declined"},
+		"yes here":                  {press: "y", other: "n", during: true, want: "failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, j := asks(func(j *job) error {
+				if one.during {
+					elsewhere(j, "q", one.other)
+				}
+				return nil
+			})
+			press(p, "q", one.press)
+			if !one.during {
+				elsewhere(j, "q", one.other)
+			}
+			elsewhere(j, "q", "")
+			ends(t, j, "1", one.want)
+			if j.settled != "q" {
+				t.Error("the question that was answered here is open again")
+			}
+		})
+	}
+}
+
+// A Yes from here that arrived is not overruled by a No that was told meanwhile.
+func TestYesHereAgainstANoElsewhere(t *testing.T) {
+	p, j := asks(func(j *job) error {
+		elsewhere(j, "q", "n")
+		return nil
+	})
+	press(p, "q", "y")
+	ends(t, j, "1", "failed")
+}
