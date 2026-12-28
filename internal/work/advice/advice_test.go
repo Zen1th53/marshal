@@ -30,7 +30,7 @@ func TestAdvice(t *testing.T) {
 		t.Error("one engine is no comparison")
 	}
 	add(5, Past{Engine: "b", Name: "B", Decided: true})
-	if e, why := Engine(all); e != "a" || !strings.Contains(why, "A was merged at the first try 4 times out of 5") {
+	if e, why := Engine(all); e != "a" || !strings.Contains(why, "A was accepted at the first try 4 times out of 5") {
 		t.Errorf("%s %s", e, why)
 	}
 	add(4, Past{Engine: "b", Name: "B", Decided: true, Good: true})

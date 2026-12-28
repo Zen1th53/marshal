@@ -41,7 +41,7 @@ func TestBuildAfterAMerge(t *testing.T) {
 	})
 	one := b.build("One")
 	two := b.start(BuildOrder{Task: Task{Title: "Two"}, AfterRun: one.ID})
-	until(t, "the wait", func() bool { return strings.Contains(b.run(two).Waits, "“One” is merged") })
+	until(t, "the wait", func() bool { return strings.Contains(b.run(two).Waits, "“One” is accepted") })
 	go b.replay(b.Review(ctx, ReviewOrder{Run: one.ID, Merge: true}))
 	findings <- "Finding: low | One.txt:1 | short"
 	b.wake()
@@ -58,7 +58,7 @@ func TestBuildAfterAMerge(t *testing.T) {
 	b.Decline(ctx, two)
 	b.wake()
 	until(t, "the end", func() bool { return b.run(three).State == RunFailed })
-	if r := b.run(three); !strings.Contains(r.Why, "put aside") || r.Branch != "" {
+	if r := b.run(three); !strings.Contains(r.Why, "was declined") || r.Branch != "" {
 		t.Errorf("%+v", r)
 	}
 	if last, r := b.last(b.Rework(ctx, ReworkOrder{Run: three})); last.Kind != Finished || r.State != RunFinished {

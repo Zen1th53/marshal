@@ -43,7 +43,7 @@ func TestTaskList(t *testing.T) {
 	next := b.Build(ctx, BuildOrder{Task: task})
 	id := (<-next).Job
 	until(t, "the branch reservation", func() bool {
-		return strings.Contains(b.run(id).Waits, "merged or put aside")
+		return strings.Contains(b.run(id).Waits, "accepted or declined")
 	})
 	if _, err := b.Decline(ctx, stopped); err != nil {
 		t.Fatal(err)

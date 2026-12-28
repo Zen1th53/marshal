@@ -90,7 +90,7 @@ func (h *Head) digest(look bool) (string, error) {
 	return b.String(), nil
 }
 
-var taskWords = map[TaskState]string{TaskOpen: "open", TaskRunning: "a worker is at it", TaskWaits: "built, waits for the user's word", TaskDone: "merged"}
+var taskWords = map[TaskState]string{TaskOpen: "open", TaskRunning: "a worker is at it", TaskWaits: "built, waits for the user's word", TaskDone: "accepted"}
 
 func taskText(t Planned, runs []Run) string {
 	var b strings.Builder
@@ -211,9 +211,9 @@ func stateWords(r Run) string {
 		}
 		return "failed, its work is kept"
 	case RunAccepted:
-		return "merged into " + r.Into
+		return "accepted into " + r.Into
 	case RunDeclined:
-		return "put aside"
+		return "declined"
 	}
 	return string(r.State)
 }
