@@ -154,6 +154,12 @@ func (w *window) openRun(id string, back func()) {
 		rows = append(rows, words(reason, screen.Quiet, 0, width)...)
 		rows = append(rows, words(w.figures(r), screen.Quiet, 0, width)...)
 		limited := w.limitRows(r, width)
+		if why := r.whyNow(); why != "" && len(limited) == 0 { // those say the same as it is now, and it can be long ago
+			rows = append(rows, words(why, screen.Wrong, 0, width)...)
+			if r.TreeCheck != nil {
+				rows = append(rows, gap())
+			}
+		}
 		if c := r.TreeCheck; c != nil {
 			findings := c.Lines(w.tree.details[id])
 			rows = append(rows, words(findings, screen.Wrong, 0, width)...)
@@ -163,8 +169,6 @@ func (w *window) openRun(id string, back func()) {
 			for _, l := range c.Limits {
 				rows = append(rows, words(l, screen.Quiet, 0, width)...)
 			}
-		} else if len(limited) == 0 { // they say the same as it is now, and it can be long ago
-			rows = append(rows, words(r.Why, screen.Wrong, 0, width)...)
 		}
 		if (r.Why == stalePlace || r.Why == uncommittedPlace) && w.needs.Tree.Map != nil && w.needs.Tree.ChoosePlace != nil {
 			rows = append(rows, push("Open the map", func() { w.placeMap(0, id, r.Decision) }))

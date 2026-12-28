@@ -197,6 +197,10 @@ func (w *window) projectCard() *note {
 	return n
 }
 
+// whyMost is how many rows of a reason a card shows at first. An engine can write a long one, and
+// its beginning has to stay on the screen with the buttons.
+const whyMost = 8
+
 func (w *window) workTreeCard(r Run) *note {
 	v := w.tree
 	if r.State == RunRunning && r.breaksTree() {
@@ -211,21 +215,22 @@ func (w *window) workTreeCard(r Run) *note {
 		}
 		return n
 	}
-	n := treeNote(r.name(), r.Why)
-	if c := r.TreeCheck; c != nil {
-		n.entry.Text = c.Lines(v.details[r.ID])
-		n.entry.QuietLines = c.Limits
-		if !v.details[r.ID] && n.entry.Text != c.Lines(true) {
-			n.button("Show all", func() { v.details[r.ID] = true })
-		}
+	why, folded := r.whyNow(), false
+	if rows := screen.Wrap(why, max(min(w.cols-8, 96), 1)); !v.details[r.ID] && len(rows) > whyMost+1 {
+		why, folded = strings.Join(rows[:whyMost], "\n")+"\n…", true
 	}
-	if r.Why == uncommittedPlace || r.Why == stalePlace {
-		if r.TreeCheck != nil {
-			n.entry.Text = strings.TrimSpace(n.entry.Text + "\n" + r.Why)
-		}
-		if !r.breaksTree() {
-			n.button("Show the work", func() { w.openRun(r.ID, w.closePage) })
-		}
+	n := treeNote(r.name(), why)
+	if c := r.TreeCheck; c != nil {
+		found := c.Lines(v.details[r.ID])
+		n.entry.Text = strings.TrimSpace(why + "\n\n" + found) // apart, or it reads like one more old break
+		n.entry.QuietLines = c.Limits
+		folded = folded || !v.details[r.ID] && found != c.Lines(true)
+	}
+	if folded {
+		n.button("Show all", func() { v.details[r.ID] = true })
+	}
+	if (r.Why == uncommittedPlace || r.Why == stalePlace) && !r.breaksTree() {
+		n.button("Show the work", func() { w.openRun(r.ID, w.closePage) })
 	}
 	if r.Why == uncommittedPlace && r.Button != nil && w.needs.Press != nil {
 		n.button(r.Button.Title, func() { w.press(*r.Button) })
@@ -253,7 +258,7 @@ func (w *window) workTreeCard(r Run) *note {
 	if r.Joining {
 		n.entry.Text = strings.TrimSpace(n.entry.Text + "\nConnecting the branch…")
 	} else if len(r.Connections) > 0 {
-		n.entry.Text = strings.TrimSpace(n.entry.Text + "\n" + r.Connections[0].Text)
+		n.entry.Text = strings.TrimSpace(n.entry.Text + "\n\n" + r.Connections[0].Text)
 	}
 	w.joinButtons(r, n.button)
 	if !r.needsJoin() {
@@ -263,6 +268,15 @@ func (w *window) workTreeCard(r Run) *note {
 }
 
 func (r Run) breaksTree() bool { return r.TreeCheck != nil && r.TreeCheck.Refused }
+
+// whyNow is Why as it stands beside what was found in the tree. Work that did not finish and
+// breaks the tree has the break for its reason, so that is not told twice.
+func (r Run) whyNow() string {
+	if r.breaksTree() && r.State != RunFinished && r.Why != stalePlace && r.Why != uncommittedPlace {
+		return ""
+	}
+	return r.Why
+}
 
 func (r Run) decidableBreak() bool {
 	return r.breaksTree() && r.State != RunRunning && r.State != RunAccepted && r.State != RunDeclined &&
