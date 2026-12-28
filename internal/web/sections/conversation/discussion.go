@@ -127,10 +127,10 @@ func (r *turn) toActOn() string {
 
 // openObjection are the words with which the second objected to the finished work, when that
 // was the last it said. What was said before the work the lead has heard, and the user has
-// decided about it where that was needed.
+// decided about it where that was needed. Words that were refused go to no other model.
 func (r *turn) openObjection() string {
 	b := r.exchange()
-	if e := b.exchange; e.Result != ResultObjected || e.Kind != ExchangeLook && e.Kind != ExchangeSecondLook {
+	if e := b.exchange; e.Refused || e.Result != ResultObjected || e.Kind != ExchangeLook && e.Kind != ExchangeSecondLook {
 		return ""
 	}
 	return saidIn(r.blocks[slices.Index(r.blocks, b):])

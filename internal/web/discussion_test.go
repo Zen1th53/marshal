@@ -255,10 +255,16 @@ func TestOnlyAnOpenObjectionIsPassedOn(t *testing.T) {
 	look := func(number int, kind web.ExchangeKind, result web.ExchangeResult) []web.Event {
 		return []web.Event{exchanged(number, kind, ""), words("My words.", true), exchanged(number, kind, result)}
 	}
+	refused := exchanged(5, web.ExchangeLook, web.ResultObjected)
+	refused.Exchange.Refused, refused.Exchange.Why = true, "The journal is full."
+	alone := exchanged(1, web.ExchangeDirect, web.ResultNoVerdict)
+	alone.Exchange.Refused, alone.Exchange.Why = true, "The journal is full."
 	for name, one := range map[string]struct {
 		events []web.Event
 		passes string
 	}{
+		"an objection that was refused":      {append(upTo(4), exchanged(5, web.ExchangeLook, ""), words("My words.", true), refused), ""},
+		"a refused answer to the user":       {[]web.Event{alone, words("My words.", true)}, ""},
 		"the second look objects":            {all, "Still open: 0.99."},
 		"the first look objects":             {upTo(5), "The lines are still rounded."},
 		"nobody looked at the repair":        {append(upTo(6), look(7, web.ExchangeSecondLook, web.ResultNotReached)...), ""},
@@ -283,6 +289,16 @@ func TestOnlyAnOpenObjectionIsPassedOn(t *testing.T) {
 		}
 		o.end()
 	}
+}
+
+// An answer that the adviser gave the user alone, and that may not go on, says why and asks
+// for no verdict.
+func TestARefusedAnswerToTheUser(t *testing.T) {
+	t.Parallel()
+	alone := exchanged(1, web.ExchangeDirect, web.ResultNoVerdict)
+	alone.Exchange.Refused, alone.Exchange.Why = true, "The journal is full."
+	_, p := restarted(t, keptOf([]web.Event{exchanged(1, web.ExchangeDirect, ""), words("Round once.", true), alone}))
+	p.reads("the adviser", true, "note: 1 · Answer to you", "text: Round once.", "note: The journal is full.")
 }
 
 // When the two do not come together, the work waits for one click of the user.

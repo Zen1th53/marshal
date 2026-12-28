@@ -81,6 +81,7 @@ const (
 	ExchangeLook       = sections.ExchangeLook
 	ExchangeRepair     = sections.ExchangeRepair
 	ExchangeSecondLook = sections.ExchangeSecondLook
+	ExchangeDirect     = sections.ExchangeDirect
 
 	ResultGiven        = sections.ResultGiven
 	ResultNothingToAdd = sections.ResultNothingToAdd

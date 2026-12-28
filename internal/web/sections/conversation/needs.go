@@ -208,6 +208,7 @@ const (
 	ExchangeLook       = pair.ExchangeLook
 	ExchangeRepair     = pair.ExchangeRepair
 	ExchangeSecondLook = pair.ExchangeSecondLook
+	ExchangeDirect     = pair.ExchangeDirect
 
 	ResultGiven        = pair.ResultGiven
 	ResultNothingToAdd = pair.ResultNothingToAdd

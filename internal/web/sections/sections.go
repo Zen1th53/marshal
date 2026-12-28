@@ -101,6 +101,7 @@ const (
 	ExchangeLook       = conversation.ExchangeLook
 	ExchangeRepair     = conversation.ExchangeRepair
 	ExchangeSecondLook = conversation.ExchangeSecondLook
+	ExchangeDirect     = conversation.ExchangeDirect
 
 	ResultGiven        = conversation.ResultGiven
 	ResultNothingToAdd = conversation.ResultNothingToAdd

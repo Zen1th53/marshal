@@ -14,6 +14,7 @@ type Exchange struct {
 	Result   ExchangeResult // empty while it goes on
 	CutShort bool           // its time was over, so the words are only a beginning
 	Why      string         // a plain sentence: why it was not reached, or its words not passed on
+	Refused  bool           // these words go to no other model, so nothing may offer to pass them on
 }
 
 // ExchangeKind is what an Exchange is.
@@ -27,6 +28,7 @@ const (
 	ExchangeLook       ExchangeKind = "look"        // at the result
 	ExchangeRepair     ExchangeKind = "repair"      // or why not
 	ExchangeSecondLook ExchangeKind = "second-look" // at the points of the first one
+	ExchangeDirect     ExchangeKind = "direct"      // to the user alone; told only where it was Refused
 )
 
 // ExchangeResult is how an Exchange ended.
@@ -52,6 +54,7 @@ func (e Exchange) Heading() string {
 	what := map[ExchangeKind]string{
 		ExchangeGuidance: "Guidance for the lead", ExchangeToAdviser: "The lead goes on", ExchangeAnswer: "Answer to the lead",
 		ExchangeLook: "Look at the result", ExchangeRepair: "Answer to the objection", ExchangeSecondLook: "Second look at the result",
+		ExchangeDirect: "Answer to you",
 	}[e.Kind]
 	switch {
 	case e.Result == ResultAsked:
@@ -79,6 +82,9 @@ func (e Exchange) Outcome() string {
 		return ""
 	}
 	says := e.outcome()
+	if e.Kind == ExchangeDirect {
+		says = "" // nobody asked it for a verdict
+	}
 	if e.CutShort && says == "" {
 		says = "Its time was over, so this is only a beginning."
 	}
