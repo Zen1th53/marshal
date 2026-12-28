@@ -242,8 +242,11 @@ func Tied(found []Match) int {
 // colon is the name of the thing. The father, the language and that it is a branch are known
 // without it.
 func ChildName(feature, father string, languages map[string]string) string {
+	if cut, off := strings.CutSuffix(strings.TrimSpace(feature), "…"); off {
+		feature = cut[:strings.LastIndexFunc(cut, unicode.IsSpace)+1] // its last word may be half of one
+	}
 	heading, _, titled := strings.Cut(feature, ": ")
-	known := slices.Concat([]string{strings.ToLower(father)}, folders, near)
+	known := slices.Concat([]string{strings.ToLower(father), "called", "named"}, folders, near)
 	for _, language := range languages {
 		known = append(known, language)
 	}

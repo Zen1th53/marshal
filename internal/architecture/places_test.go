@@ -208,3 +208,31 @@ func TestImportBesideUseInsidePackage(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Work is called after its beginning, which can end in the middle of a word.
+func TestCutOffNameIsNoFolder(t *testing.T) {
+	p, _ := startedShop(t, "javascript")
+	for _, wish := range []string{"Under src add a new folder curren…", "Under src add a new folder named curren…", "Rewrite the new branch names in goods"} {
+		s := must(p.SuggestBranch(t.Context(), wish, ""))
+		if strings.HasSuffix(s.Address, "curren") || strings.HasSuffix(s.Address, "/names") {
+			t.Errorf("%s: %+v", wish, s)
+		}
+	}
+}
+
+func TestNamedFolderOfSeveralParts(t *testing.T) {
+	s := must(piecesShop(t).SuggestBranch(t.Context(), "A price tag in site", ""))
+	if !strings.HasPrefix(s.Address, "site/") && (len(s.Choices) == 0 || !strings.HasSuffix(s.Choices[0].Label, "(site)")) {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestFatherIsTheSameEachTime(t *testing.T) {
+	p := grownShop(t)
+	v := must(p.view(nil))
+	for range 50 {
+		if part := v.partIn("."); part != "tree-root" {
+			t.Fatalf("the root is %q", part)
+		}
+	}
+}

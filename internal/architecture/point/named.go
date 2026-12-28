@@ -24,10 +24,10 @@ const (
 )
 
 // word is a word of a sentence without the marks around it. last says that the clause ends
-// with it, stop that the sentence does.
+// with it, stop that the sentence does, cut that the text breaks off there, perhaps in the word.
 type word struct {
-	text               string
-	quoted, last, stop bool
+	text                    string
+	quoted, last, stop, cut bool
 }
 
 func spoken(text string) []word {
@@ -37,7 +37,7 @@ func spoken(text string) []word {
 		bare := strings.ToLower(strings.TrimLeft(open, marks))
 		if bare != "" {
 			after := field[len(open):]
-			out = append(out, word{bare, len(bare) < len(open), strings.ContainsAny(after, ends), strings.ContainsAny(after, stops)})
+			out = append(out, word{bare, len(bare) < len(open), strings.ContainsAny(after, ends), strings.ContainsAny(after, stops), strings.HasPrefix(after, "…") || strings.HasPrefix(after, "...")})
 		}
 	}
 	return out
@@ -83,6 +83,9 @@ func Asked(text string) (name, under string) {
 	words := spoken(text)
 	for i, w := range words {
 		before := at(words, i-1).text
+		if before == "new" && at(words, i-2).text == "the" {
+			continue // one that is there already
+		}
 		if !slices.Contains(folders, w.text) || w.last || before != "new" && !(slices.Contains(articles, before) && slices.Contains(making, at(words, i-2).text)) {
 			continue
 		}
@@ -90,7 +93,7 @@ func Asked(text string) (name, under string) {
 		if said := at(words, next); said.text == "called" || said.text == "named" {
 			next, given = next+1, true
 		}
-		if n := at(words, next); folderName.MatchString(n.text) && !slices.Contains(follows, n.text) &&
+		if n := at(words, next); !n.cut && folderName.MatchString(n.text) && !slices.Contains(follows, n.text) &&
 			(given || n.quoted || n.last || slices.Contains(follows, at(words, next+1).text) || next+1 == len(words)) {
 			name = n.text
 			if next++; n.stop {

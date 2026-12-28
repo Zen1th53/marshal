@@ -482,9 +482,9 @@ func (p *Project) placeNamed(v treeView, root, word string) (string, bool) {
 	return found[0], true
 }
 
-// partIn is the one part that lies in exactly this folder, or "".
+// partIn is the part whose card lies in this folder, or else the only part there, or "".
 func (v treeView) partIn(folder string) string {
-	part := ""
+	var parts []string
 	for id, c := range v.cards {
 		if c.Folder != folder {
 			continue
@@ -492,12 +492,12 @@ func (v treeView) partIn(folder string) string {
 		if c.File != "" {
 			return id
 		}
-		if part != "" {
-			return ""
-		}
-		part = id
+		parts = append(parts, id)
 	}
-	return part
+	if len(parts) != 1 {
+		return ""
+	}
+	return parts[0]
 }
 
 // fitting finds the parts for a feature, the best first. What the code of the parts says is
@@ -515,8 +515,10 @@ func (p *Project) fitting(ctx context.Context, v treeView, feature string, code 
 	name, _ := point.Asked(feature) // here it is a folder that is there
 	for _, word := range append(point.Mentioned(feature), name) {
 		if folder, there := p.placeNamed(v, root, word); word != "" && there && folder != root {
-			if part := v.partIn(folder); part != "" {
-				named = append(named, part)
+			for id, c := range v.cards {
+				if c.Folder == folder {
+					named = append(named, id)
+				}
 			}
 		}
 	}
