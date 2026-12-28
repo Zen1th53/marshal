@@ -153,12 +153,13 @@ type modelWatch struct {
 type modelStep struct {
 	action, model string
 	session       engines.Session
+	at            time.Time
 }
 
 func (e *modelWatch) record(action string, s engines.Session) {
 	model, _ := e.Chosen(s)
 	select {
-	case e.steps <- modelStep{action, model, s}:
+	case e.steps <- modelStep{action, model, s, time.Now()}:
 	default:
 		e.t.Error("too many engine operations")
 	}
@@ -192,13 +193,13 @@ func (e *modelWatch) Send(ctx context.Context, s engines.Session, m engines.Mess
 	return e.Head.Send(ctx, s, m)
 }
 
-func (e *modelWatch) expect(t *testing.T, action, model string, session engines.Session) engines.Session {
+func (e *modelWatch) expect(t *testing.T, action, model string, session engines.Session) modelStep {
 	t.Helper()
 	got := next(t, e.steps)
 	if got.action != action || got.model != model || session != "" && got.session != session {
 		t.Fatalf("wanted %s %s on %q, got %+v", action, model, session, got)
 	}
-	return got.session
+	return got
 }
 
 // The waiting engine follows a model that is not the usual one, without a new start, and keeps
@@ -210,7 +211,7 @@ func TestFirstWordOfAnotherModel(t *testing.T) {
 	defer r.close()
 	p := visit(t, r)
 	f := p.until("the models", usesModel("large"))
-	first := e.expect(t, "opened", "large", "")
+	first := e.expect(t, "opened", "large", "").session
 	f = p.pickModel(f, "small")
 	e.expect(t, "changed", "small", first)
 	f, _ = p.replyTime(f, "one", 1)
@@ -227,7 +228,7 @@ func TestFirstWordOfAnotherModel(t *testing.T) {
 		t.Errorf("work would go on with %+v", now)
 	}
 
-	second := e.expect(t, "opened", "small", "") // the one for the next new conversation
+	second := e.expect(t, "opened", "small", "").session // the one for the next new conversation
 	p.conversation(f, "new", "")
 	f = p.until("a new conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 && usesModel("small")(f) })
 	f = p.pickModel(f, "third")
@@ -235,7 +236,7 @@ func TestFirstWordOfAnotherModel(t *testing.T) {
 	if err := r.settings.Set(t.Context(), "appearance", "dark"); err != nil {
 		t.Fatal(err)
 	}
-	third := e.expect(t, "opened", "third", "")
+	third := e.expect(t, "opened", "third", "").session
 	if all := e.chats(r.opened.Folder); all[2].Model != "third" {
 		t.Errorf("after a change of a setting it was opened for %+v", all[2])
 	}
@@ -310,15 +311,21 @@ func TestFirstWordOfAReopenedConversation(t *testing.T) {
 	}
 }
 
-// What is chosen or opened in the terminal is ready before the message too.
+// What is chosen or opened in the terminal is ready before the message too: Send starts
+// nothing and changes nothing, however slow the computer is.
 func TestFirstWordInTheTerminal(t *testing.T) {
 	folder, state := t.TempDir(), t.TempDir()
-	r, e := slowly(t, folder, state)
+	begin := func() (*root, *modelWatch) {
+		e := &modelWatch{t, slowEngine(t), make(chan modelStep, 16)}
+		r := beginWith(t, e, folder, state)
+		r.beside.Go(r.openEarly)
+		return r, e
+	}
 	small := terminal.Next{Lead: terminal.Choice{EngineID: "played", ModelID: "small"}}
-	say := func(needs terminal.Needs, next terminal.Next) (id string) {
+	say := func(needs terminal.Needs, e *modelWatch, waits engines.Session) (id string) {
 		t.Helper()
 		began, first := time.Now(), time.Duration(0)
-		for e := range needs.Send(context.Background(), terminal.Message{Text: "Now", Conversation: next.Conversation, Engine: "played", Model: "small"}) {
+		for e := range needs.Send(context.Background(), terminal.Message{Text: "Now", Conversation: small.Conversation, Engine: "played", Model: "small"}) {
 			if e.Conversation != "" {
 				id = e.Conversation
 			}
@@ -329,27 +336,32 @@ func TestFirstWordInTheTerminal(t *testing.T) {
 				t.Error(e.Text)
 			}
 		}
-		t.Logf("the first word came after %v", first)
-		if first == 0 || first > playedWord+soon {
-			t.Errorf("the first word came after %v", first)
+		asked := e.expect(t, "sent", "small", waits)
+		t.Logf("the engine was asked after %v, the first word came after %v", asked.at.Sub(began), first)
+		if first == 0 {
+			t.Error("no first word")
 		}
 		return id
 	}
+
+	r, e := begin()
 	needs := r.needsOfTerminal(nil)
-	e.opens(t, r.opened.Folder, 1)
+	waits := e.expect(t, "opened", "large", "").session
 	needs.GetReady(t.Context(), small)
-	time.Sleep(playedChange + soon)
-	small.Conversation = say(needs, small)
+	e.expect(t, "changed", "small", waits)
+	small.Conversation = say(needs, e, waits)
 	r.close()
 
-	r, e = slowly(t, folder, state)
+	r, e = begin()
 	defer r.close()
 	needs = r.needsOfTerminal(nil)
-	e.opens(t, r.opened.Folder, 1)
+	e.expect(t, "opened", "small", "")
 	needs.GetReady(t.Context(), small)
-	e.opens(t, r.opened.Folder, 2)
-	time.Sleep(2 * playedChange) // as above
-	say(needs, small)
+	waits = e.expect(t, "opened", "small", "").session
+	say(needs, e, waits)
+	if all := e.chats(r.opened.Folder); all[0].Resume != "" || all[1].Resume == "" {
+		t.Errorf("it is not the earlier session that was made ready: %+v", all)
+	}
 }
 
 // turning is two engines of which the first turns out to be signed out when it is asked for
