@@ -83,6 +83,12 @@ type kept struct {
 	// The user's branch as it was brought into this work, and the commit where the two
 	// had parted; both empty when it never was.
 	Met, Since string
+
+	// The version whose conflict this work was to solve, and what of it is not here any more.
+	Earlier, EarlierBase string `json:",omitempty"`
+	Undone               string `json:",omitempty"`
+	// The files of the connection that the version before this one had.
+	Unjoined []string `json:",omitempty"`
 }
 
 func (k *kept) accepted(into string) {
@@ -262,6 +268,7 @@ func (h *Head) runs(look bool) ([]Run, error) {
 				k.Why = strings.TrimSpace(k.Why + " " + incomplete)
 			}
 			k.Why = strings.TrimSpace(k.Why + " " + droppedWords(k.Dropped, k.Into))
+			k.Why = strings.TrimSpace(k.Why + " " + k.Undone + " " + k.unjoinedWords())
 			if k.State != RunFailed { // that has a reason of its own, mostly the same one
 				k.Why = strings.TrimSpace(k.Why + " " + triedWords(all, k.ID))
 			}

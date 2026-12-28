@@ -116,7 +116,7 @@ func TestAcceptSaysWhatChanged(t *testing.T) {
 
 // brings plays the git of a worker's folder over the snapshots, with the merge of the user's branch into it.
 func (r *history) brings(t *testing.T) func(context.Context, string, ...string) (string, string, int) {
-	plain, open, met := r.git(t), map[string]string{}, map[string]string{}
+	plain, open, met, both := r.git(t), map[string]string{}, map[string]string{}, map[string]string{}
 	return func(ctx context.Context, dir string, a ...string) (string, string, int) {
 		branch, last := open[dir], a[len(a)-1]
 		switch a[0] {
@@ -151,14 +151,20 @@ func (r *history) brings(t *testing.T) func(context.Context, string, ...string) 
 		case "merge":
 			met[dir] = last
 			for name, text := range r.files[last] {
-				if r.files["base"][name] != text {
+				was, mine := r.files["base"][name], r.files[r.refs[branch]][name]
+				switch {
+				case was == text:
+				case was != mine && mine != text:
+					write(t, dir, name, "<<<<<<< HEAD\n"+mine+"=======\n"+text+">>>>>>> "+last+"\n")
+					both[dir] += name + "\x00"
+				default:
 					write(t, dir, name, text)
 				}
 			}
-			return "", "", 0
+			return "", "", min(1, len(both[dir]))
 		case "diff":
 			if slices.Contains(a, "--diff-filter=U") {
-				return "", "", 0
+				return both[dir], "", 0
 			}
 			if slices.Contains(a, "--cached") {
 				return "", "", 1

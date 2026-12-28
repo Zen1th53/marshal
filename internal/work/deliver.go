@@ -414,7 +414,7 @@ func (h *Head) decline(ctx context.Context, run string, chat bool, decision stri
 
 // mergeable says why the work of a run is not to be merged as it is, or nothing.
 func (h *Head) mergeable(ctx context.Context, k kept, tip string) error {
-	if marked, check := rework.Marked(ctx, git.Run, k.Top, tip, k.Solve); check != nil {
+	if marked, check := rework.Marked(ctx, rework.Git(h.workers.Git), k.Top, tip, k.Solve); check != nil {
 		return check
 	} else if len(marked) > 0 {
 		return errors.New("Nothing was merged. " + marksLeft(marked))

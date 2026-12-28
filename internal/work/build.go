@@ -14,7 +14,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/caches"
 	"github.com/Zen1th53/marshal/internal/work/connect"
 	"github.com/Zen1th53/marshal/internal/work/deliver"
-	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/language"
 	"github.com/Zen1th53/marshal/internal/work/leftover"
 	"github.com/Zen1th53/marshal/internal/work/messages"
@@ -310,7 +309,12 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	spoken := h.replyLanguage(words.Language)
 	text := brief(words.Task, spoken) + h.besideText(k.TaskFiles)
 	if from != nil {
-		told.Own = k.Met != ""
+		if told.Own = k.Met != ""; told.Own {
+			told.Accepted, told.Mine = h.metWork(whole, k)
+		}
+		if !told.Merged {
+			told.Joined = h.joinedFiles(whole, *from)
+		}
 		text += rework.Brief(told)
 	}
 	checked := false
@@ -378,6 +382,10 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		k.Join = slices.Clone(from.Join)
 	}
 	k.keepReport(plain.Text(report, h.named(folder.Path, k.Sub)))
+	if len(k.Join) == 0 && len(told.Joined) > 0 && !k.Scope.root() {
+		// The user has connected this work once. A worker that does not see those edits cannot take them back.
+		k.Join = slices.Clone(from.Join)
+	}
 	if last.Facts.Engine != "" {
 		k.Engine = last.Facts.Engine
 	}
@@ -398,7 +406,11 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		k.Why = strings.TrimSpace(k.Why + " " + gone)
 	}
 	k.Dropped, k.ComparisonFailed = h.missing(whole, k)
-	if marked, check := rework.Marked(whole, git.Run, k.Top, k.Commit, k.Solve); check != nil && last.Kind == Finished && !last.Stopped {
+	if from != nil && !told.Merged {
+		k.Undone = h.undone(whole, &k, *from, told.Met)
+		k.Unjoined = told.Joined
+	}
+	if marked, check := rework.Marked(whole, rework.Git(h.workers.Git), k.Top, k.Commit, k.Solve); check != nil && last.Kind == Finished && !last.Stopped {
 		last = Event{Kind: Failed, Text: check.Error(), Facts: last.Facts}
 	} else if len(marked) > 0 && last.Kind == Finished && !last.Stopped {
 		last = Event{Kind: Failed, Text: marksLeft(marked), Facts: last.Facts}
@@ -414,7 +426,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		j.step("build", "Checks that your branch still builds with this work", ActivityDone)
 	}
 	if well && last.Text == "" {
-		last.Text = droppedWords(k.Dropped, k.Into)
+		last.Text = strings.TrimSpace(droppedWords(k.Dropped, k.Into) + " " + k.Undone)
 		if k.ComparisonFailed {
 			last.Text = incomplete
 		}

@@ -23,7 +23,10 @@ type Told struct {
 	Met      bool     // the user's branch was brought in
 	Conflict []string // the files with conflicts from that
 	Own      bool     // the user's branch is in this work, now or since an earlier worker
+	Accepted bool     // with it came work of others that the user had ordered and accepted
+	Mine     []string // then the lines that the user wrote there themselves
 	Missing  []string // what an earlier worker took out of it
+	Joined   []string // the files that connected the earlier version; those edits are not in this folder
 }
 
 // mostReport is how much of the earlier report is passed on, in bytes.
@@ -83,13 +86,31 @@ func still(t Told, say func(format string, args ...any)) {
 	} else if t.Met {
 		say("The user's branch has moved on, and its new commits have been brought into this folder.")
 	}
-	if t.Own {
-		say("What stands in the user's branch is the user's own word and newer than the task, so it counts more than the task. Every line that came from there stays as it is, also where the task asks for something else at the same place; put the work of the task beside it. Only words of the user in this message about that very place count more. Where both cannot stand, keep the user's lines and leave that part of the task out. Say at the end in plain words which lines of the user you changed or took out, and what of the task is not done because of the user's lines.")
+	switch {
+	case t.Own && !t.Accepted:
+		say("What stands in the user's branch is %s", ownWord)
+	case t.Own:
+		say("What came in from the user's branch is other work that the user ordered and accepted. It does not count more than your task, and your task does not count more than it: both orders hold. Where both changed the same place, write one version that does what both ask for, for example one function with the new inputs of the one and the new calculation of the other. Do not put a place back as it was before the task, do not write the task's work as a second version beside it that nothing calls, and bring along what calls it in your own files. If a part of the task really cannot be done together with that work, end with one line for it that begins with %s and names in plain words what of the task is not done.", LeftOut)
+		if len(t.Mine) > 0 {
+			say("These lines there the user wrote themselves. They are %s\n- %s", ownWord, strings.Join(t.Mine, "\n- "))
+		}
 	}
-	if len(t.Missing) > 0 {
+	switch {
+	case len(t.Missing) == 0:
+	case t.Accepted:
+		say("These lines are in the user's branch and are missing in this folder or were rewritten here. Put back as they were those that the user wrote themselves, unless the user's words above say otherwise. Of the others see that what they do is still done:\n- %s", strings.Join(t.Missing, "\n- "))
+	default:
 		say("These lines are in the user's branch and are missing in this folder or were rewritten here. Put them back as they were, unless the user's words above say otherwise:\n- %s", strings.Join(t.Missing, "\n- "))
 	}
+	if len(t.Joined) > 0 {
+		say("The earlier version was connected to the project by edits of these files. They are not in this folder, and somebody makes them again after you, so nothing that you see there says that a new input or function of the task is not wanted:\n- %s", strings.Join(t.Joined, "\n- "))
+	}
 }
+
+// LeftOut begins the line in which a worker names what of its task it did not do.
+const LeftOut = "Left out:"
+
+const ownWord = "the user's own word and newer than the task, so it counts more than the task. Every line that came from there stays as it is, also where the task asks for something else at the same place; put the work of the task beside it. Only words of the user in this message about that very place count more. Where both cannot stand, keep the user's lines and leave that part of the task out. Say at the end in plain words which lines of the user you changed or took out, and what of the task is not done because of the user's lines."
 
 // Unmerged lists unresolved paths before settlement removes conflict stages.
 func Unmerged(ctx context.Context, git Git, folder string) ([]string, error) {
