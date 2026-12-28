@@ -16,7 +16,7 @@ const waited = run => {
 const kinds = {plan: "Plan", build: "Build", join: "Connection", review: "Review", design: "Design", check: "Tests"};
 const now = {plan: "Making the plan", build: "Building", join: "Connecting the branch", review: "Reviewing", design: "Writing the design", check: "Running the tests"};
 const tests = {passed: "Tests passed", failed: "Tests failed", "not run": "Tests did not run"};
-const ends = {running: ["Building", "run"], finished: ["Ready for you", "you"], accepted: ["Accepted", "ok"], declined: ["Declined", "stop"], stopped: ["Stopped", "stop"], failed: ["Not finished", "back"], done: ["Done", "ok"]};
+const ends = {running: ["Building", "run"], finished: ["Ready for you", "you"], accepted: ["Accepted", "ok"], declined: ["Declined", "stop"], stopped: ["Stopped", "stop"], failed: ["Not finished", "back"], left: ["Left for later", "stop"], done: ["Done", "ok"]};
 const connector = unconnected => unconnected ? "The engine that was to connect it says" : "The engine that connected it says";
 const linesShown = 2000, silent = 180;
 const tokens = n => n >= 1e6 ? Number((n / 1e6).toFixed(1)) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
@@ -311,12 +311,12 @@ export function mountConsoleView(slot, board) {
       if (running && job.tell && can("tell")) acts.push({text: "Tell it something", quiet: true, run: () => write({id: job.id, action: "tell", hint: "The worker reads it while it works", go: "Send"})});
       const run = (state.runs || []).find(r => r.id === job.run);
       if (running && job.kind === "build" && run && can("talk")) acts.push({text: run.talk ? "Let it end by itself" : "Let it wait for my words", quiet: true, run: b => send(b, "talk", {id: run.id, on: !run.talk})});
-      if (!running && ["failed", "stopped"].includes(job.state) && !offline) {
+      if (!running && ["failed", "stopped", "left"].includes(job.state) && !offline) {
         let retry = job.retry;
         if (job.kind === "review") retry = job.task === "+plan" ? "reviewplan" : job.own ? "reviewown" : "review";
         if (job.kind === "check") retry = "check";
         const id = job.own || retry === "build" ? job.task : job.run;
-        if (retry && can(retry)) acts.push({text: "Try again", run: b => send(b, retry, {id, text: job.order, ...chosen()})});
+        if (retry && can(retry)) acts.push({text: job.state === "left" ? "Order it again" : "Try again", quiet: job.state === "left", run: b => send(b, retry, {id, text: job.order, ...chosen()})});
       }
       // It has not started: it is not allowed yet, or has no free place.
       const waits = running && job.waits, paused = waits && run?.paused;

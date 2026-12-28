@@ -359,11 +359,14 @@ type Event struct {
 	// EndedByMarshal is with Stopped: Marshal was closed, the user did not stop it. Text
 	// may say so in one sentence.
 	EndedByMarshal bool
-	Button         Button
-	Steps          []Step
-	Mode           Mode
-	Review         *Review // with Finished: what a review has found
-	Design         string  // with Finished of a design: the whole of it; it may be empty
+	// Left is with Failed: the user said not now, in whatever window, and nothing was started.
+	// Text says so. That is no failure.
+	Left   bool
+	Button Button
+	Steps  []Step
+	Mode   Mode
+	Review *Review // with Finished: what a review has found
+	Design string  // with Finished of a design: the whole of it; it may be empty
 }
 
 // Activity is one use of a tool. State is "started", "done" or "failed".
