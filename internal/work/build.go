@@ -206,7 +206,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		if silent {
 			told.Report = ""
 			if told.Refusal != "" {
-				told.Refusal = "The check refused the work. Run the tree check and repair what it finds."
+				told.Refusal = h.refusedAnyhow()
 			}
 		}
 		for i, finding := range found(from.Run) {

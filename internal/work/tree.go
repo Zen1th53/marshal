@@ -99,7 +99,25 @@ func (h *Head) workerInstruction(b TreeHead, files []string) string {
 	if b.root() {
 		in = "directly " + in
 	}
-	return scope + " A file that is " + in + " is yours: edit it yourself instead of asking for it, because nobody else does." + "\nRun the tree check and report what you could not verify. Request only connections still needed after your edits. A new request takes the place of all earlier ones for the same file, so name everything that is still to be done there. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, write Join: none needed."
+	return scope + " A file that is " + in + " is yours: edit it yourself instead of asking for it, because nobody else does." + "\n" + h.ownCheck() + " Request only connections still needed after your edits. A new request takes the place of all earlier ones for the same file, so name everything that is still to be done there. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, write Join: none needed."
+}
+
+// ownCheck asks a worker for the tree check only where one can say something.
+func (h *Head) ownCheck() string {
+	if h.canCheckTree() {
+		return "Run the tree check and report what you could not verify."
+	}
+	return "Marshal checks the tree after you finish, so run no tree check yourself. In your report, name anything else that you could not verify."
+}
+
+func (h *Head) canCheckTree() bool { return h.needs.CanCheckTree != nil && h.needs.CanCheckTree() }
+
+// refusedAnyhow stands for a refusal whose own words may not be told.
+func (h *Head) refusedAnyhow() string {
+	if h.canCheckTree() {
+		return "The check refused the work. Run the tree check and repair what it finds."
+	}
+	return "The check refused the work. Go through your changes by the tree rules and repair what breaks them."
 }
 
 // asksAnew takes the requests of a later report. What it asks of a file counts instead of what was

@@ -23,6 +23,9 @@ type Needs struct {
 	// Return a sentence for unclear results, TreeFindings for rule breaks,
 	// and other errors only when the check itself could not be completed.
 	CheckTree func(context.Context, TreeChange) (unclear string, err error)
+	// CanCheckTree reports whether a worker's own tree check can say something: there is an
+	// accepted map to compare the code with. Without it no worker is told to run that check.
+	CanCheckTree func() bool
 	// AcceptedBreaks records the violations present in an accepted merge.
 	AcceptedBreaks func(context.Context, TreeChange, TreeFindings) error
 	// FollowTree refreshes the map after delivery, including merges ordered in chat.
