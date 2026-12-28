@@ -395,6 +395,7 @@ const (
 	Quiet                                  // Title and Took: this command runs and has printed nothing for so long
 	Helpers                                // Steps: the helpers that the engine gave work to, whole each time; none takes them away
 	Exchanged                              // Exchange: told before its words, and with the same Number and a Result after them
+	WrittenAnew                            // Text, the end of the answer so far, is taken away, also behind a thought: the engine writes it anew
 )
 
 // Exchange is one time that one of the two models speaks to the other in the discussion
@@ -408,6 +409,7 @@ type Exchange struct {
 	// is a plain sentence: why the adviser was not reached, or its words not passed on.
 	CutShort bool
 	Why      string
+	Refused  bool // these words go to no other model, so nothing may offer to pass them on
 }
 
 // ExchangeKind is what an Exchange is.
@@ -421,6 +423,7 @@ const (
 	ExchangeLook       ExchangeKind = "look"   // at the result
 	ExchangeRepair     ExchangeKind = "repair" // or why not
 	ExchangeSecondLook ExchangeKind = "second-look"
+	ExchangeDirect     ExchangeKind = "direct" // to the user alone; told only where it was Refused
 )
 
 // ExchangeResult is how an Exchange ended.
@@ -829,6 +832,8 @@ type Work struct {
 	// Tell writes to a worker that is at work. Words that the user gives with a no to one of
 	// its questions go this way too, right after AnswerJob.
 	Tell func(ctx context.Context, run, words string) error
+	// SendAgain ends the answer of a worker that stands Still, and lets it go on.
+	SendAgain func(run string) error
 	// Pause holds a worker without ending it, and Resume lets it go on. PauseAll and
 	// ResumeAll do so with all of them and say how many there were.
 	Pause, Resume       func(run string) error
@@ -1078,6 +1083,7 @@ type Run struct {
 	InTheWay  []string
 	Asks      bool   // with RunRunning: the user has not said yes to its start, so nothing is done yet
 	Paused    bool   // with RunRunning: the user has paused it
+	Still     bool   // with RunRunning: nothing comes from it and no step of it is under way; see Work.SendAgain
 	Open      bool   // with RunRunning: its session stays open for more words, see Work.Reopen
 	Reviewing bool   // a review of it runs now
 	Reopens   bool   // it has ended, and its own session can be opened again
@@ -1139,7 +1145,10 @@ type DiffLine struct {
 
 // Delivery says where the work is now. Into is "" when it was not merged. It can
 // be set together with an error: then the work is merged and something else failed.
-type Delivery struct{ Branch, Into string }
+type Delivery struct {
+	Branch, Into string
+	Note         string // after a decline: what became of the folder of a new branch, or empty
+}
 
 // Memory is what Marshal remembers of this project, and what waits for the user's
 // yes or no. Without Search there is no page of the memories.

@@ -67,6 +67,9 @@ func (w *window) rework(r Run, with *pick, back func()) []row {
 		}))
 	}
 	if r.State == RunRunning {
+		if r.Still && !r.Paused && n.SendAgain != nil {
+			rows = append(rows, push("Stop and send again", func() { w.sendAgain(r.ID, back) }))
+		}
 		if n.Tell != nil {
 			rows = append(rows, push("Write to the worker", func() { w.openTell(r.ID, back) }))
 		}
