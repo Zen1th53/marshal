@@ -282,3 +282,40 @@ func TestActOnAnOpenObjectionAtOnce(t *testing.T) {
 	}
 	s.ends(w, Event{Kind: Finished})
 }
+
+// Where the two do not agree before the work, the user decides with one click. The
+// question stands under both columns and is still there in words after a restart.
+func TestGoWhoseWay(t *testing.T) {
+	const leads, advisers = "Go the lead's way", "Go the adviser's way"
+	w, needs, _, _ := two()
+	s := sit(t, needs)
+	s.sees("Engine One Large")
+	s.add()
+	s.say(w, "Dig a bed.")
+	for _, e := range discussed()[:9] { // up to the adviser's answer
+		if e.Kind == Exchanged && e.Exchange.Number == 3 && e.Exchange.Result != 0 {
+			e.Exchange.Result = ResultObjected
+		}
+		e.Conversation = "c9"
+		w.stream <- e
+	}
+	w.stream <- Event{Kind: Question, QuestionID: "way", Text: "They do not agree before the work. Whose way?",
+		Choices: []QuestionChoice{{ID: "lead", Label: leads}, {ID: "adviser", Label: advisers}}}
+	s.sees("[ " + advisers + " ]")
+	s.order("The old one.", "Whose way?")
+	s.gone("[ Let the lead act on this ]")
+	s.tap("[ " + advisers + " ]")
+	if a := <-w.answers; a != [2]string{"c9", "way=adviser"} {
+		t.Fatalf("answered %q", a)
+	}
+	s.ends(w, Event{Kind: Finished}, Event{Kind: Finished, Second: true})
+
+	restarted, _ := column(t)
+	restarted.main.turn = nil
+	past := saved()
+	past[1].Pieces = append(past[1].Pieces[:2:2], PastPiece{Question: &PastQuestion{Text: "Whose way?", Answer: advisers}})
+	restarted.show("c9", past)
+	if got := said(restarted, false); !strings.HasSuffix(got, "Whose way?") {
+		t.Fatalf("after a restart:\n%s", got)
+	}
+}
