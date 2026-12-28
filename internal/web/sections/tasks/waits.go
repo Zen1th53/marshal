@@ -232,6 +232,13 @@ func (r Run) treeChoice() bool {
 	return r.Tree != nil && r.Tree.Refused && !r.Joining && !r.Empty && (r.State == RunFailed || r.State == RunFinished || r.State == RunStopped) && r.Next == ""
 }
 
+// unconnected reports whether the branch still waits to be connected: what an engine wrote about
+// it then is not the word of one that connected it. The run itself is asked, because a row with
+// findings offers no connection and an opened run does not say what can be taken back.
+func (r Run) unconnected() bool {
+	return r.needsConnection() && !r.CanUndoJoin && r.State != RunAccepted
+}
+
 func (r Run) needsConnection() bool {
 	switch strings.ToLower(strings.Trim(strings.TrimSpace(r.Join), ".!")) {
 	case "", "none", "none needed", "no connection needed":

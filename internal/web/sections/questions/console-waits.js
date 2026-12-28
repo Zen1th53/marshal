@@ -95,7 +95,7 @@ function result(words, w, repairNote) {
   const told = [run.state === "finished" && run.why, run.sentBack].filter(Boolean).join("\n");
   if (told) shortened(words, "cw-body cw-back", told, 10);
   if (run.connected) {
-    words.append(make("b", "", "The engine that connected it says"));
+    words.append(make("b", "", run.unconnected ? "The engine that was to connect it says" : "The engine that connected it says"));
     const said = reading(run.connected);
     said.classList.add("cw-body", "cw-back");
     shortened(words, "", run.connected, 10, said);

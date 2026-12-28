@@ -416,7 +416,7 @@ func (p *Page) Frame() any {
 			row["sentBack"], row["repaired"] = r.sentBack(), r.afterRepair() != ""
 		}
 		if r.Connected != "" {
-			row["connected"] = r.Connected
+			row["connected"], row["unconnected"] = r.Connected, r.unconnected()
 		}
 		if r.Tree != nil {
 			row["tree"] = r.Tree
@@ -543,7 +543,7 @@ func (p *Page) Read(ask func(string) string) any {
 	if at < 0 {
 		return refused(errors.New("This run is not here any more."))
 	}
-	out := map[string]any{"status": "done", "run": run}
+	out := map[string]any{"status": "done", "run": run, "unconnected": run.unconnected()}
 	if p.needs.Diff != nil {
 		diff, err := p.needs.Diff(p.ctx, id)
 		if err != nil {
