@@ -133,3 +133,36 @@ func TestAMessageHeldBackSilencedNobody(t *testing.T) {
 		}
 	}
 }
+
+// One that is at its limit or signed out did not fall silent: its failure says why it gave
+// no reply. Going on without it stays one click.
+func TestOneThatSaidWhyDidNotFallSilent(t *testing.T) {
+	signIn := &SignInPlace{Engine: "two"}
+	for name, c := range map[string]struct {
+		event Event
+		past  Past
+	}{
+		"at its limit": {Event{Limited: true}, Past{Limited: true}},
+		"signed out":   {Event{SignIn: signIn}, Past{SignIn: signIn}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			live, tt := column(t)
+			e := c.event
+			e.Kind, e.Second, e.Text = Failed, true, usedUpWhy
+			live.take(live.main, tt, Event{Kind: Finished})
+			live.take(live.main, tt, e)
+			live.end(live.main, tt)
+			restarted, _ := column(t)
+			restarted.main.turn = nil
+			failed := c.past
+			failed.By, failed.BySecond, failed.Failure = swift, true, usedUpWhy
+			restarted.show("c9", []Past{{FromUser: true, Text: "Dig.", Second: swift},
+				{By: Choice{EngineID: "one", ModelID: "large"}, Pieces: inOne("Done."), Facts: Facts{TokensOut: 3}}, failed})
+			for when, w := range map[string]*window{"live": live, "after a restart": restarted} {
+				if lines, buttons := drawn(w); strings.Contains(lines, "fell silent") || !strings.Contains(buttons, goOnLead) {
+					t.Errorf("%s:\n%s\nbuttons:\n%s", when, lines, buttons)
+				}
+			}
+		})
+	}
+}

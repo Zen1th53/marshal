@@ -566,6 +566,7 @@ type Past struct {
 	Notes    []string     // of a reply: the sentences of its Note events
 	Stopped  bool         // the user stopped this reply
 	Held     bool         // with Failure: as in Event
+	Limited  bool         // with Failure: as in Event
 	Answered string       // of a reply, failed or not: the model that answered, "" when not told
 	// EndedByMarshal, with Stopped: it was not the user, Marshal itself ended. It stays
 	// after the user has decided about a CutOff.
