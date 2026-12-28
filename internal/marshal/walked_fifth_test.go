@@ -1,11 +1,14 @@
 package marshal
 
 import (
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/web"
@@ -186,5 +189,124 @@ func TestAWorkerIsToldToCheckOnlyAgainstAnAcceptedMap(t *testing.T) {
 	}
 	if told := order("Add the second one", "second"); !strings.Contains(told, check) {
 		t.Errorf("there is an accepted map, and the worker is told: %s", told)
+	}
+}
+
+// Work was compiled when it ended, and then the user's branch moved on so that it would break there.
+// Accept compiles again, for as long as that takes, and merges nothing the first time; the other
+// parts of the window go on meanwhile. The next Accept merges. The compiler is played.
+func TestAcceptCompilesAgainAfterTheBranchMoved(t *testing.T) {
+	const broken = "web/web.go:5:35: not enough arguments in call to price.Total"
+	for _, window := range []string{"page", "terminal"} {
+		t.Run("in the "+window, func(t *testing.T) {
+			w := plant(t, map[string]string{
+				"go.mod":          "module example.invalid/shop\n\ngo 1.22\n",
+				"price/price.go":  "package price\n\nfunc Total(cents, n int) int { return cents * n }\n",
+				"web/web.go":      "package web\n\nfunc Show() {}\n",
+				"main.go":         "package main\n\nimport \"example.invalid/shop/web\"\n\nfunc main() { web.Show() }\n",
+				"node.json":       `{"address":"","does":"Runs the shop.","children":["price","web"]}` + "\n",
+				"price/node.json": `{"address":"price","does":"Works out what a customer pays.","children":[]}` + "\n",
+				"web/node.json":   `{"address":"web","does":"Shows prices.","children":[]}` + "\n",
+			})
+			marks := t.TempDir() // the compiler says that it has begun, and ends when it may
+			compiler := "#!/bin/sh\nhas() { while read -r line; do case \"$line\" in *\"$1\"*) return 0;; esac; done; return 1; }\n" +
+				"if has 'signed bool' < price/price.go && has 'price.Total' < web/web.go; then : > '" + marks + "/begun'; n=0; while [ ! -e '" + marks + "/on' ] && [ $n -lt 600 ]; do n=$((n+1)); /bin/sleep 0.1; done; echo '" + broken + "'; exit 1; fi\nexit 0\n"
+			if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "go"), []byte(compiler), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			w.playing("when: customers\n", "when: signfee\n"+writes("price/price.go", "package price\n\nfunc Total(cents, n int, signed bool) int { return cents * n }")+"  say: Total takes the fee.\n\nwhen: customers\n")
+			if asked, head := w.ordersIn("A signfee inside the total of price/price.go"); len(asked) != 0 || head != "price" {
+				t.Fatalf("asked %q, begun in %q", asked, head)
+			}
+			k := w.run("the work", "A signfee", finished)
+			if k.Unbuilt || strings.Contains(k.Why, "does not build") {
+				t.Fatalf("it builds, and the card says %q", k.Why)
+			}
+			w.write("web/web.go", "package web\n\nimport \"example.invalid/shop/price\"\n\nfunc Show() { println(price.Total(350, 2)) }\n")
+			w.commit()
+			accept := func(k web.Run) string {
+				if window == "page" {
+					return w.accept(k)
+				}
+				if _, err := w.r.needsOfTerminal(nil).Work.Accept(t.Context(), k.ID, w.onGlass(k).Decision, ""); err != nil {
+					return err.Error()
+				}
+				return ""
+			}
+			refused := make(chan string, 1)
+			go func() { refused <- accept(k) }()
+			soonTrue(t, "the compiler", func() bool { _, err := os.Stat(filepath.Join(marks, "begun")); return err == nil })
+			began := time.Now()
+			if _, err := w.r.needsOfWeb().Work.Runs(); err != nil || time.Since(began) > 30*time.Second {
+				t.Errorf("the list of work waits for the compiler: %v %v", time.Since(began), err)
+			}
+			if err := os.WriteFile(filepath.Join(marks, "on"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if why := next(t, refused); !strings.HasPrefix(why, "Nothing was merged yet. ") || !strings.Contains(why, broken) || strings.Contains(w.read("price/price.go"), "signed") {
+				t.Fatalf("the first Accept says %q", why)
+			}
+			if k = w.run("the work", "A signfee", finished); !k.Unbuilt || !strings.HasPrefix(k.Why, "The project does not build with this work: "+broken) {
+				t.Errorf("the card says %q", k.Why)
+			}
+			if why := accept(k); why != "" || !strings.Contains(w.read("price/price.go"), "signed") {
+				t.Errorf("not merged by the second Accept: %q", why)
+			}
+		})
+	}
+}
+
+// Marshal is closed while an Accept waits for the compiler. It does not wait minutes for that, and
+// nothing is merged.
+func TestClosingDoesNotWaitForTheCompiler(t *testing.T) {
+	for _, window := range []string{"page", "terminal"} {
+		t.Run("Accept in the "+window, func(t *testing.T) {
+			w := plant(t, map[string]string{
+				"go.mod":          "module example.invalid/shop\n\ngo 1.22\n",
+				"main.go":         "package main\n\nfunc main() {}\n",
+				"price/price.go":  "package price\n\nfunc Total(cents, n int) int { return cents * n }\n",
+				"node.json":       `{"address":"","does":"Runs the shop.","children":["price"]}` + "\n",
+				"price/node.json": `{"address":"price","does":"Works out what a customer pays.","children":[]}` + "\n",
+			})
+			marks := t.TempDir()
+			compiler := "#!/bin/sh\n[ -e '" + marks + "/slow' ] || exit 0\n: > '" + marks + "/begun'\nexec /bin/sleep 25\n"
+			if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "go"), []byte(compiler), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			w.playing("when: customers\n", "when: signfee\n"+writes("price/price.go", "package price\n\nfunc Total(cents, n int, signed bool) int { return cents * n }")+"  say: Total takes the fee.\n\nwhen: customers\n")
+			w.ordersIn("A signfee inside the total of price/price.go")
+			k := w.run("the work", "A signfee", finished)
+			w.write("notes.md", "Mine.\n")
+			w.commit()
+			if err := os.WriteFile(filepath.Join(marks, "slow"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				if window == "page" {
+					body := fmt.Sprintf(`{"section":"work","action":"accept","id":%q,"decision":%q}`, k.ID, k.Decision)
+					q, _ := http.NewRequest("POST", w.p.base+"/api/do", strings.NewReader(body))
+					q.Header.Set("Authorization", "Bearer "+w.p.bearer)
+					q.Header.Set("Origin", w.p.base)
+					q.Header.Set("Content-Type", "application/json")
+					if reply, err := w.p.client().Do(q); err == nil { // the window may be gone before it answers
+						reply.Body.Close()
+					}
+				} else {
+					w.r.needsOfTerminal(nil).Work.Accept(w.r.life, k.ID, w.onGlass(k).Decision, "")
+				}
+			}()
+			soonTrue(t, "the compiler", func() bool { _, err := os.Stat(filepath.Join(marks, "begun")); return err == nil })
+			began := time.Now()
+			w.r.close()
+			if took := time.Since(began); took > 12*time.Second {
+				t.Errorf("closing took %v", took)
+			}
+			<-done
+			if strings.Contains(w.read("price/price.go"), "signed") {
+				t.Error("merged after all")
+			}
+		})
 	}
 }

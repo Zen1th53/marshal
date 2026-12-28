@@ -244,6 +244,11 @@ func (r *root) decide(ctx context.Context, run, shown string, accept bool, own w
 	merged = r.savedRun(run).State == work.RunAccepted
 	r.merges.clicked(run, 1)
 	defer r.merges.clicked(run, -1)
+	// The compiler before a merge can take minutes, and closing Marshal does not wait for it. A merge
+	// that began comes to its end all the same.
+	ctx, end := context.WithCancel(ctx)
+	defer end()
+	defer context.AfterFunc(r.life, end)()
 	d, said, err = r.work.Decide(ofRun(ctx, run), run, shown, accept, own, files)
 	if err == nil || d.Into != "" {
 		r.placeSettled(run)

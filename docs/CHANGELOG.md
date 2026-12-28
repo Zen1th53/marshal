@@ -47,7 +47,7 @@ Fixed:
 - A branch counts as connected also when the folder above puts the name of the file together in its code.
 - A question that an engine asks and does not wait for stays until you answer it, while it works or connects a branch.
 - A worker is told to run the tree check only where you accepted a map. Marshal checks the work itself in any case.
-- A file that you name in an order decides its branch, also when the map does not list that file yet.
+- A file that you name at the beginning of an order decides its branch, also when the map does not list that file yet.
 - The line that Marshal makes a connection again goes away when that has ended.
 - An order that you close with **Not now** is left for later. **Tasks**, **Activity** and **Logs** no longer count it as an error.
 - **Stop and send again** is offered on the Web also when a reply stands still in the middle.
