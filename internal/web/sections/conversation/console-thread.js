@@ -601,6 +601,7 @@ function createConsoleThread() {
 
   function onResize() {
     if (!viewport.clientHeight) return;
+    dockQuestion(asking);
     if (following) {
       pin();
       if (room && list.offsetHeight >= Math.max(room, viewport.clientHeight)) slide(room - viewport.clientHeight);
@@ -796,8 +797,18 @@ function createConsoleThread() {
   const pairs = new Map();
   const attention = document.getElementById("console-attention");
   const home = attention?.parentNode;
-  function dockQuestion(host = home) {
-    if (attention && host && attention.parentNode !== host) host.append(attention);
+  // The question stands in the column of the lead when that is beside the other one, as in
+  // the style of the two. In a narrow window it would be above the longer column, out of
+  // sight, so there it stays below both, over the message box.
+  let asking;
+  const beside = () => !(frame.offsetWidth < 640);
+  function dockQuestion(host) {
+    asking = host;
+    host = host && beside() ? host : home;
+    if (!attention || !host || attention.parentNode === host) return;
+    const focused = attention.contains(document.activeElement) && document.activeElement;
+    host.append(attention); // in its home it is the last one too
+    if (focused) focused.focus({preventScroll: true});
   }
 
   function update(snapshot) {

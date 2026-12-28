@@ -295,6 +295,14 @@ func TestTheUserDecidesWithOneClick(t *testing.T) {
 	p.shows("decision.lines.0.text", whoseWay.Text)
 	draw()
 	b.says(`document.querySelector(".ct-lead-column .ca-card").textContent`, whoseWay.Text, "Go the lead's way", "Go the adviser's way")
+	// In a narrow window the columns stand below each other. There the question stays below
+	// both, where the reader is, and goes back when there is room.
+	b.run(`document.querySelector(".ct-frame").offsetWidth = 362`)
+	draw()
+	b.says(`String(document.getElementById("console-attention").parentNode.className)`, "console-column")
+	b.says(`document.querySelector(".ca-card").textContent`, "Go the adviser's way")
+	b.run(`document.querySelector(".ct-frame").offsetWidth = 900`)
+	draw()
 	b.run(`globalThis.clock += 600; press(document.querySelector(".ct-lead-column .ca-card"), "Go the adviser's way")`)
 	p.waitFor("the answer", func() bool { o.mu.Lock(); defer o.mu.Unlock(); return slices.Equal(o.answers, []string{"way adviser"}) })
 	o.say(exchanged(4, web.ExchangeToAdviser, ""), words("Done.", false), finished(false), finished(true))
