@@ -62,7 +62,8 @@ type window struct {
 	setup       string    // what Head.Progress says is being done
 	listing     int       // how often the engines are being asked for now
 	listingFrom time.Time // since when
-	freshList   int       // request for the saved choice when starting a conversation
+	freshList   int       // the first request that tells what a new conversation begins with
+	freshPairs  int       // what pairs was when that conversation began
 	lists       int       // how often they were asked for at all
 	listed      int       // which of these is shown
 	complete    bool      // a whole list has come
@@ -179,7 +180,7 @@ func (w *window) run(ctx context.Context) {
 	defer w.device.Close()
 	w.openTree()
 	w.refresh()
-	w.loadEngines()
+	w.beginNew()
 	w.followLook()
 	w.followNews()
 	w.askNotices()

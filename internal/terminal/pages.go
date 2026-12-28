@@ -255,10 +255,16 @@ func (w *window) newConversation() {
 			w.show("", nil)
 			w.askLast()
 			w.askCuts()
-			w.loadEngines() // what a new one begins with may have changed
-			w.freshList = w.lists
+			w.beginNew()
 		}, nil
 	})
+}
+
+// beginNew asks for what a new conversation begins with, which may have changed. What
+// another window has chosen for it comes with the answer.
+func (w *window) beginNew() {
+	w.loadEngines()
+	w.freshList, w.freshPairs = w.lists, w.pairs
 }
 
 // change runs something that decides where the next message goes; until it is

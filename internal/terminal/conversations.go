@@ -69,6 +69,7 @@ func (w *window) openAbout(c Conversation) {
 					w.notice = done + " " + isAside
 				}
 				w.show("", nil)
+				w.beginNew()
 			}
 			w.askLast()
 			w.askCuts()
