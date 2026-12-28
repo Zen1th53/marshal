@@ -123,6 +123,30 @@ func Asked(text string) (name, under string) {
 	return "", ""
 }
 
+// Heading is the path of a folder with which a request begins, before a colon: "price/gift-wrap"
+// of "price/gift-wrap: a fee". Only words such as "add a new folder" can stand before it. It is
+// "" when the request begins in another way, as with the path of a file.
+func Heading(text string) string {
+	for _, field := range strings.Fields(text) {
+		said := strings.TrimRight(field, ends+marks)
+		folder := strings.ToLower(strings.TrimLeft(said, marks))
+		if said == field && (folder == "new" || slices.Contains(making, folder) || slices.Contains(articles, folder) || slices.Contains(folders, folder)) {
+			continue
+		}
+		folder = strings.TrimSuffix(strings.TrimPrefix(folder, "./"), "/")
+		if !strings.Contains(field[len(said):], ":") || !strings.Contains(folder, "/") {
+			return ""
+		}
+		for name := range strings.SplitSeq(folder, "/") {
+			if !folderName.MatchString(name) {
+				return ""
+			}
+		}
+		return folder
+	}
+	return ""
+}
+
 // Mentioned are the places that a request names as those where something is to be: "in price",
 // "under orders", "in the price folder".
 func Mentioned(text string) []string {
