@@ -122,3 +122,12 @@ func TestAdviceIsOfTheModelThatAnswered(t *testing.T) {
 		s.ends(w, Event{Kind: Finished})
 	}
 }
+
+// A message without an adviser asks for no discussion.
+func TestNoAdviserNoDiscussion(t *testing.T) {
+	w, _ := column(t)
+	w.second = Choice{}
+	if m := w.withSecond(Message{Discuss: true}); m.Discuss {
+		t.Fatalf("%+v", m)
+	}
+}

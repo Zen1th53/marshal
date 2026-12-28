@@ -349,7 +349,7 @@ func (w *window) writerOf(key int) string {
 // withSecond says in a message which second model there is and who answers.
 func (w *window) withSecond(m Message) Message {
 	if m.Second = w.second; !w.paired() {
-		m.To = Both
+		m.To, m.Discuss = Both, false
 	} else {
 		m.Second = w.whole(w.second)
 	}
