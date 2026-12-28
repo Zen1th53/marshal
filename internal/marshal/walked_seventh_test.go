@@ -158,6 +158,9 @@ func TestAMessageKeptBackNamesNobodySilent(t *testing.T) {
 		if all := turn.said() + turn.Second.said(); strings.Contains(all, "fell silent") || strings.Contains(all, "Send your message again") {
 			t.Errorf("%s: the page says\n%s", when, all)
 		}
+		if !strings.Contains(turn.Advice, "possibly because you forgot a memory") || !turn.Limited {
+			t.Errorf("%s: the page says only %q, or offers it as a fault to report", when, turn.Advice)
+		}
 		past, err := pastOf(t, r)
 		if err != nil {
 			t.Fatal(err)

@@ -26,7 +26,7 @@ Fixed:
 - Finished work can be accepted after a new branch was ordered in your own branch meanwhile. Before, the first **Accept** was refused with “The work changed since this choice was shown”. When your branch and the work together do break a rule of the tree, the card says that your branch has changed, and **Fix again** brings the new commits to the worker.
 - An **Accept** that merges nothing yet says so on the card, with what it still needs and what was found in the work. **Activity** and **Logs** say that it has to wait, and no longer that the merge failed.
 - “This conversation is no longer here.” no longer comes for a new conversation whose first message is still being saved, for example when you choose a model or open it in another window right then. 1.1.1 had this fault too.
-- A reply that Codex breaks off and writes anew stands there once, in both windows and after a restart.
+- When Codex falls silent for minutes in the middle of a sentence and then writes its reply anew, the broken part is taken away, in both windows and after a restart. A part that ended with a full stop, and the report of a worker, can still stand there twice.
 - A worker that solves a conflict with work you accepted before is told to keep what both orders ask for. Where a part of the order gave way, the card says so before you accept.
 - After **Forget it** during a reply, a line says that the result was not shown to the adviser.
 - A branch in Go counts as connected also when the code above it calls the methods of its type. A type that nothing calls is still no connection.

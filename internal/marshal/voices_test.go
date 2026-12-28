@@ -231,6 +231,7 @@ type spoke struct {
 type shownTurn struct {
 	ID, State string
 	Absent    bool
+	Limited   bool // not offered as a fault to report
 	Advice    string
 	Alone     *struct{ Who string }
 	Blocks    []shownBlock
