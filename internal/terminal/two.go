@@ -259,16 +259,15 @@ func (w *window) offerAdvice(key int, whole bool) {
 		return
 	}
 	var buttons []screen.Button
-	if _, all := w.main.reply(key); whole && replyText(all) != "" {
+	if whole && w.advice(key) != "" {
 		buttons = append(buttons, screen.Button{ID: numbered(letLeadAct, key), Label: "Let the lead act on this"})
 	}
 	w.offer(e, append(buttons, screen.Button{ID: numbered(pairButton, swapPair), Label: "Swap"})...)
 }
 
-// letLeadAct sends a reply of the second to the lead as the next message.
+// letLeadAct sends advice of the second to the lead as the next message.
 func (w *window) letLeadAct(key int) {
-	_, all := w.main.reply(key)
-	text := replyText(all)
+	text := w.advice(key)
 	if text == "" || !w.paired() || !slices.Contains(w.offers, key) {
 		return
 	}

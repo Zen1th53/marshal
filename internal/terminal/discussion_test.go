@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -192,4 +193,92 @@ func TestPausesOfADiscussion(t *testing.T) {
 	take(Event{Kind: Exchanged, Exchange: Exchange{Number: 3, Kind: KindRepair}})
 	take(Event{Kind: TextPiece, Text: "I uncover it."})
 	check("the repair", "Writing", "Waiting for the lead")
+}
+
+// ended is a turn after a restart in which the adviser said these things.
+func ended(second ...PastPiece) []Past {
+	lead := Choice{EngineID: "one", ModelID: "large"}
+	return []Past{{FromUser: true, Text: "Dig a bed.", Choice: lead, Second: swift},
+		{By: lead, Pieces: inOne("Done."), Facts: Facts{TokensOut: 11}},
+		{By: swift, BySecond: true, Pieces: second, Facts: Facts{TokensOut: 14}}}
+}
+
+func was(n int, kind ExchangeKind, result ExchangeResult, text string) []PastPiece {
+	return []PastPiece{{Exchange: &Exchange{Number: n, Kind: kind, Result: result}}, {Text: text}}
+}
+
+// The button under the adviser's reply passes on an objection that is still open, and
+// nothing else of what was said.
+func TestActOnAnOpenObjection(t *testing.T) {
+	guidance := was(1, KindGuidance, ResultGiven, "Mind the drain.")
+	open := ended(slices.Concat(guidance, was(2, KindLook, ResultObjected, "The drain is covered."))...)
+	twice := ended(slices.Concat(guidance, was(2, KindLook, ResultObjected, "The drain is covered."),
+		was(4, KindSecondLook, ResultObjected, "It is still covered."))...)
+	twice[1].Pieces = append(was(3, KindRepair, 0, "I uncovered it."), PastPiece{Text: "Done."})
+	agreed := ended(slices.Concat(guidance, was(2, KindLook, ResultObjected, "The drain is covered."),
+		was(4, KindSecondLook, ResultAgreed, "It is open."))...)
+	repaired := ended(slices.Concat(guidance, was(2, KindLook, ResultObjected, "The drain is covered."))...)
+	repaired[1].Pieces = was(3, KindRepair, 0, "I uncovered it.")
+	before := ended(was(1, KindAnswer, ResultObjected, "Still not there.")...)
+	alone := ended(PastPiece{Text: "Dig by the fence."})
+
+	for name, c := range map[string]struct {
+		past  []Past
+		words string // what the button passes on, "" for no button
+	}{
+		"an objection at the look":           {open, "The drain is covered."},
+		"two that do not agree":              {twice, "It is still covered."},
+		"agreed at the second look":          {agreed, ""},
+		"repaired and not looked at":         {repaired, ""},
+		"an objection before the work":       {before, ""},
+		"a reply of the adviser on its own":  {alone, "Dig by the fence."},
+		"an earlier turn without discussion": {slices.Concat(open, alone), "Dig by the fence."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, needs, _, _ := two()
+			needs.OpenConversation = func(context.Context, string) ([]Past, error) { return c.past, nil }
+			s := sit(t, needs)
+			s.sees("Engine One Large")
+			s.menu("Conversations")
+			s.tap("Name the project's parts")
+			s.sees("[ Swap ]")
+			if c.words == "" {
+				s.gone("[ Let the lead act on this ]")
+				return
+			}
+			s.tap("[ Let the lead act on this ]")
+			m := <-w.sent
+			<-w.turn
+			if m.To != OnlyLead || m.Text != "Act on this advice of Engine Two Swift:\n\n"+c.words {
+				t.Fatalf("sent %q to %q", m.Text, m.To)
+			}
+			s.ends(w, Event{Kind: Finished})
+		})
+	}
+}
+
+// The same while the reply comes: two looks that object leave the second one open.
+func TestActOnAnOpenObjectionAtOnce(t *testing.T) {
+	w, needs, _, _ := two()
+	s := sit(t, needs)
+	s.sees("Engine One Large")
+	s.add()
+	s.say(w, "Dig a bed.")
+	for _, e := range discussed() {
+		if e.Exchange.Kind == KindSecondLook && e.Exchange.Result != 0 {
+			e.Exchange.Result = ResultObjected
+		}
+		e.Conversation = "c9"
+		w.stream <- e
+	}
+	s.gone("[ Let the lead act on this ]") // the discussion is not over
+	s.ends(w, Event{Kind: Finished}, Event{Kind: Finished, Second: true, Facts: Facts{TokensOut: 3}})
+	s.sees("They do not agree")
+	s.tap("[ Let the lead act on this ]")
+	m := <-w.sent
+	<-w.turn
+	if m.To != OnlyLead || m.Text != "Act on this advice of Engine Two Swift:\n\nNow it is right." {
+		t.Fatalf("sent %q to %q", m.Text, m.To)
+	}
+	s.ends(w, Event{Kind: Finished})
 }

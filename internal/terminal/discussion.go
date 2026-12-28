@@ -49,6 +49,47 @@ func (w *window) awaits(k *talk) string {
 	return ""
 }
 
+// advice is what the button under a reply of the adviser passes on, "" for no button. In
+// a turn in which the two have discussed that is only an objection that is still open:
+// the last thing either of them said is a look of the adviser, and it objects.
+// Any other reply of the adviser is passed on whole.
+func (w *window) advice(key int) string {
+	all := w.main.all()
+	var last Exchange
+	from := 0
+	for i, e := range all {
+		if e.Kind == screen.You && e.Note == "" { // a turn begins
+			last, from = Exchange{}, 0
+		} else if x, ok := w.main.exchangeAt(e.Key); ok && x.Number > last.Number {
+			last, from = x, i
+		}
+	}
+	if last.Number == 0 {
+		_, reply := w.main.reply(key)
+		return replyText(reply)
+	}
+	if last.Kind != KindLook && last.Kind != KindSecondLook || last.Result != ResultObjected {
+		return ""
+	}
+	end := from + 1
+	for end < len(all) && all[end].Kind != screen.You {
+		if _, next := w.main.exchangeAt(all[end].Key); next {
+			break
+		}
+		end++
+	}
+	return replyText(all[from:end])
+}
+
+// exchangeAt is the exchange whose line has that key, in either column.
+func (k *talk) exchangeAt(key int) (Exchange, bool) {
+	x, ok := k.exchanges[key]
+	if !ok && k.beside != nil {
+		x, ok = k.beside.exchanges[key]
+	}
+	return x, ok
+}
+
 func (x Exchange) above() string {
 	switch x.Kind {
 	case KindGuidance:
