@@ -109,6 +109,7 @@ func (w *window) readAgain() {
 func (w *window) runs() ([]Run, error) {
 	all, err := w.needs.Work.Runs()
 	all = slices.Clone(all)
+	w.recount(all)
 	// Index follow-up work once for the whole list.
 	active, continued := map[string]bool{}, map[string]bool{}
 	latest := map[Task]time.Time{}

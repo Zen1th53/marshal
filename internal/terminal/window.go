@@ -115,6 +115,7 @@ type window struct {
 	last         Conversation // the newest one
 	results      []Run        // work that waits for the user: finished, or ended by a limit
 	resultsAsked int          // counts how often it was asked for
+	tally        tally        // what connected work changes
 	resultsShown int          // which of these is shown
 	cutReplies   []cut        // the replies that were cut off, and the work
 	cutWork      []cut
