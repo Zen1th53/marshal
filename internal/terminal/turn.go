@@ -84,7 +84,7 @@ type turn struct {
 	asked     []questionOnCard
 	pending   map[int]*string // local answers awaiting a result or a stream event, by card
 	no        bool            // the user said no, and nothing new has come since
-	refused   map[int]bool    // steps that were under way at that no, by key
+	refused   map[int]bool    // steps that were under way at a no, by key
 	clicked   map[int]*click  // the answers given here that are not known to have arrived, by card
 	steps     map[string]int  // the keys of the steps, by the ID that the engine gave them
 	you       int             // the key of the message it answers
@@ -748,8 +748,12 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, given, words strin
 	if c == nil { // it was answered somewhere else
 		c = &click{k.underWay(), true}
 	}
-	t.no, t.refused = c.quiet, c.steps
-	for key := range t.refused { // the one who asked can have left it out before its answer was known to have arrived
+	t.no = t.no || c.quiet // the receipt of an earlier no can come after that of a later one
+	if t.refused == nil {
+		t.refused = map[int]bool{}
+	}
+	for key := range c.steps { // the one who asked can have left it out before its answer was known to have arrived
+		t.refused[key] = true
 		if s := k.entry(key); s != nil && s.State == screen.Failed {
 			s.State, s.Note = screen.Refused, declined
 			s.Rev++

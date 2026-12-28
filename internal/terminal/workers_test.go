@@ -158,6 +158,48 @@ func TestAStepToldOnlyAsLeftOut(t *testing.T) {
 	close(stream)
 }
 
+// The words with a first no can take longer than a second no to the same worker. The late
+// receipt takes nothing from the second one.
+func TestTwoNosToAWorker(t *testing.T) {
+	_, needs := joined()
+	did := make(chan string, 2)
+	stream, receipt := make(chan Event), make(chan bool, 1)
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} },
+		Build:     func(context.Context, Task, Choice) <-chan Event { return stream },
+		AnswerJob: func(string, string, string) error { return nil },
+		Tell:      func(context.Context, string, string) error { did <- "told"; <-receipt; return nil },
+	}
+	s := sit(t, needs)
+	s.menu("Functions")
+	s.tap("  Build")
+	s.press("water")
+	s.tap("[ Give it to a worker ]")
+	step := func(id string, state ActivityState) {
+		stream <- Event{Kind: Activity, Job: "r1", StepID: id, Title: "Change " + id + ".txt", State: state}
+	}
+	ask := func(id string) {
+		stream <- Event{Kind: Question, Job: "r1", QuestionID: id, Text: "Change " + id + ".txt?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}
+	}
+	step("one", ActivityStarted)
+	ask("one")
+	s.tap("[ No, and say why ]")
+	s.press("It rains.")
+	s.sees("It rains.")
+	s.tap("[ Say no ]")
+	s.did(did, "told")
+	step("one", ActivityFailed)
+	step("two", ActivityStarted)
+	ask("two")
+	s.tap("[ No ]")
+	s.sees("→ No")
+	receipt <- true
+	s.sees("– Change one.txt  declined")
+	step("two", ActivityFailed)
+	s.sees("– Change two.txt  declined")
+	close(stream)
+}
+
 // A question of a worker that is being stopped here was not answered.
 func TestStoppedWorkerWasNotAnswered(t *testing.T) {
 	_, needs := joined()
