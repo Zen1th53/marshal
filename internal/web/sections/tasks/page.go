@@ -415,6 +415,10 @@ func (p *Page) Frame() any {
 		if p.waitsForWord(r) {
 			row["sentBack"], row["repaired"] = r.sentBack(), r.afterRepair() != ""
 		}
+		row["whyFirst"] = p.whyFirst(r)
+		if first := p.asksFirst(r); first != "" {
+			row["asksFirst"] = first
+		}
 		if r.Connected != "" && !r.Joining { // until then they are of an earlier try
 			row["connected"], row["unconnected"] = r.Connected, r.unconnected()
 		}
@@ -941,6 +945,7 @@ type refusal struct {
 	files, conflict []string // what stood in the way then: files of the user, and places with other changes
 	decision        string   // the version of the work that was refused
 	read            bool     // the run has been read since
+	asked           bool     // it only brought up the question about the connection, and that was read
 	own             bool     // it says only that the files stand in the way
 	before          Run      // the run as it stood when that was pressed
 }
@@ -958,13 +963,53 @@ func (p *Page) refusedAs(r Run) string {
 	if w := p.refused[r.ID]; w != nil && w.own && p.needs.Settle != nil && len(w.files) > 0 && slices.Equal(w.files, r.InTheWay) {
 		return ""
 	}
+	if w := p.refused[r.ID]; w != nil && w.asks(r) {
+		return "" // asksFirst tells it
+	}
 	return p.refused[r.ID].words()
+}
+
+// asksFirst is what the card of a run says after an Accept that merged nothing and only brought
+// up the question whether to connect the branch. The run does not tell what was found in the work
+// until that is answered, so the page does, unless the run's own words name it. It needs mu.
+func (p *Page) asksFirst(r Run) string {
+	w := p.refused[r.ID]
+	if w == nil || !w.asks(r) || w.told(r) {
+		return ""
+	}
+	return "Nothing was merged yet. Choose first whether to connect the branch, then accept the work. This was found in it:\n" + strings.Join(w.before.Tree.breaks(), "\n")
+}
+
+// asks reports whether r waits for the answer to a question that was not there before this Accept,
+// in place of the findings that were.
+func (w *refusal) asks(r Run) bool {
+	b := w.before
+	return b.Tree != nil && b.Tree.Refused && b.JoinID == "" && r.JoinID != "" && r.unconnected() && !r.Joining && r.State == RunFinished && (r.Tree == nil || !r.Tree.Refused)
+}
+
+// told reports whether r says by itself what was found in the work before this Accept.
+func (w *refusal) told(r Run) bool {
+	return !slices.ContainsFunc(w.before.Tree.breaks(), func(line string) bool { return !strings.Contains(r.Why, line) })
+}
+
+// whyFirst reports whether what a run says of itself stands before everything else on its card:
+// that the project does not build with it, or what was found in it. It needs mu.
+func (p *Page) whyFirst(r Run) bool {
+	w := p.refused[r.ID]
+	return r.unbuilt() || w != nil && w.asks(r) && w.told(r)
 }
 
 // settled reports whether what stood in the way is no longer there as it was. r was read
 // after the refusal. Another version of the work has not been refused yet. Any other
 // refusal stays: nobody tells when that is over.
 func (w *refusal) settled(r Run) bool {
+	if w.asks(r) {
+		w.asked = true
+		return false
+	}
+	if w.asked {
+		return true
+	}
 	if !w.read {
 		// Marshal can have connected the branch anew before anybody looked.
 		if b := w.before; b.ID != "" && !r.Joining && (b.CanUndoJoin != r.CanUndoJoin || b.JoinID != r.JoinID || b.Connected != r.Connected) {
