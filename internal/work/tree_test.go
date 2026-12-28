@@ -729,6 +729,9 @@ export const label = off(3);`
 				}
 				return "package main", "", 0
 			}
+			if path == "src/node.json" && args[1] == before+":"+path {
+				return `{"children":[]}`, "", 0 // the card that the engine changed
+			}
 			return content, "", 0
 		case "diff-tree":
 			changes := status + "\x00" + file + "\x00"
