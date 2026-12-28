@@ -181,6 +181,10 @@ type Needs struct {
 // each event of the second has Event.Second, each model that was asked ends with its own
 // Finished or Failed, in any order, and the channel is closed after both. The end of the
 // context of Send, and StopReply, stop both. ReplyEnded is told when both have ended.
+//
+// The two can also discuss inside a turn: they speak one after the other, each several
+// times, in the same stream. Each model still ends once, when the discussion is over, and
+// an Exchanged event tells who is about to say what; see Exchange.
 type Two struct {
 	// Choose keeps with a conversation which two models answer from the next message on.
 	// Without an engine in second there is only one; it is told so too, that every window
@@ -387,6 +391,50 @@ const (
 	Retry                                  // Text is one plain sentence: why the engine tries again by itself
 	Quiet                                  // Title and Took: this command runs and has printed nothing for so long
 	Helpers                                // Steps: the helpers that the engine gave work to, whole each time; none takes them away
+	Exchanged                              // Exchange: told before its words, and with the same Number and a Result after them
+)
+
+// Exchange is one time that one of the two models speaks to the other in the discussion
+// about a message, or that the lead goes on after it. It belongs to the column of the one
+// who speaks, and stands before the words.
+type Exchange struct {
+	Number int // within the turn, from 1, over both columns
+	Kind   ExchangeKind
+	Result ExchangeResult // empty while it goes on
+	// CutShort says that the time for it was over, so its words are only a beginning. Why
+	// is a plain sentence: why the adviser was not reached, or its words not passed on.
+	CutShort bool
+	Why      string
+}
+
+// ExchangeKind is what an Exchange is.
+type ExchangeKind string
+
+// The kinds. The lead speaks in ToAdviser and Repair, the adviser in the others.
+const (
+	ExchangeGuidance   ExchangeKind = "guidance"   // before the lead begins
+	ExchangeToAdviser  ExchangeKind = "to-adviser" // the lead works, or says what it has against the advice; the Result tells which
+	ExchangeAnswer     ExchangeKind = "answer"
+	ExchangeLook       ExchangeKind = "look"   // at the result
+	ExchangeRepair     ExchangeKind = "repair" // or why not
+	ExchangeSecondLook ExchangeKind = "second-look"
+)
+
+// ExchangeResult is how an Exchange ended.
+type ExchangeResult string
+
+// The results. Silence is not agreement, so a lead that goes on has only gone on.
+const (
+	ResultGiven        ExchangeResult = "guidance-given"
+	ResultNothingToAdd ExchangeResult = "nothing-to-add"
+	ResultAnswered     ExchangeResult = "answered"
+	ResultAgreed       ExchangeResult = "agreed"
+	ResultObjected     ExchangeResult = "objected"
+	ResultNoVerdict    ExchangeResult = "no-verdict"
+	ResultNotReached   ExchangeResult = "not-reached"
+	ResultStopped      ExchangeResult = "stopped" // also when its time was over
+	ResultAsked        ExchangeResult = "asked"
+	ResultWentOn       ExchangeResult = "went-on"
 )
 
 // ActivityState is how far the use of a tool is.
@@ -441,6 +489,7 @@ type Event struct {
 	Limited        bool         // with Failed of a conversation: a used-up limit is the reason, so there is nothing to report
 	Permission     string       // ID of the permission mode the engine is in now
 	Files          []File
+	Exchange       Exchange // of Exchanged
 }
 
 // ToDoStep is one line of the engine's own list. A State of 0 is not begun yet.
@@ -553,6 +602,9 @@ type PastPiece struct {
 	Question *PastQuestion
 	Added    *Message // what the user said while the reply was coming; only its Text and Files count
 	Thought  string   // what the engine thought
+	Note     string   // one plain sentence that stands at this place of the reply
+	// Exchange stands before the words it belongs to, with its Result when it has ended.
+	Exchange *Exchange
 }
 
 // PastQuestion is a question that was asked, with the words of the answer, ""

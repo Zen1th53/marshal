@@ -36,11 +36,20 @@ func (t *turn) hears(k *talk, e Event, now time.Time) {
 
 const retryWait = "retryWait"
 
+// longFor is how long a reply has no word before it is offered to send the message again.
+const longFor = 20 * time.Second
+
 // A followed reply needs a named turn that this window can stop.
 func (w *window) longWait() bool {
 	k := w.main
 	t := k.turn
-	if !w.stoppable(k) || t.stopped || !t.wrote.IsZero() || k.asking() != nil || w.now().Sub(t.since) < 20*time.Second {
+	if !w.stoppable(k) || t.stopped || k.asking() != nil {
+		return false
+	}
+	if k.beside != nil && !t.handed.IsZero() {
+		return w.longSilent()
+	}
+	if !t.wrote.IsZero() || w.now().Sub(t.since) < longFor {
 		return false
 	}
 	if b := k.beside; b != nil {

@@ -9,8 +9,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
-// Two models in one conversation: the lead is its Marshal, the second advises. The lead
-// is the choice of the window, as when it is alone. While both answer, the reply of the
+// Two models in one conversation: the lead is its Marshal, the second advises it. The lead
+// is the choice of the window, as when it is alone. While both speak, the reply of the
 // second is a talk of its own beside the conversation; when the turn has ended it becomes
 // a part of it.
 
@@ -117,6 +117,7 @@ func (k *talk) join(b *talk) {
 	}
 	k.facts, k.buttons = merged(k.facts, b.facts), merged(k.buttons, b.buttons)
 	k.signIns, k.heads = merged(k.signIns, b.signIns), merged(k.heads, b.heads)
+	k.exchanges = merged(k.exchanges, b.exchanges)
 	k.beside = nil
 }
 
@@ -258,16 +259,15 @@ func (w *window) offerAdvice(key int, whole bool) {
 		return
 	}
 	var buttons []screen.Button
-	if _, all := w.main.reply(key); whole && replyText(all) != "" {
+	if whole && w.advice(key) != "" {
 		buttons = append(buttons, screen.Button{ID: numbered(letLeadAct, key), Label: "Let the lead act on this"})
 	}
 	w.offer(e, append(buttons, screen.Button{ID: numbered(pairButton, swapPair), Label: "Swap"})...)
 }
 
-// letLeadAct sends a reply of the second to the lead as the next message.
+// letLeadAct sends advice of the second to the lead as the next message.
 func (w *window) letLeadAct(key int) {
-	_, all := w.main.reply(key)
-	text := replyText(all)
+	text := w.advice(key)
 	if text == "" || !w.paired() || !slices.Contains(w.offers, key) {
 		return
 	}
@@ -564,7 +564,7 @@ func (w *window) pairRows(p *page) []screen.Row {
 	if w.paired() {
 		second, remove = name(w.second), "Remove"
 	}
-	rows := []screen.Row{{Button: screen.Button{Label: "Two models answer"}, Head: true},
+	rows := []screen.Row{{Button: screen.Button{Label: "A lead and an adviser"}, Head: true},
 		{Button: button(listLead, "The lead: "+name(w.present()))},
 		{Button: button(listSecond, "The second: "+second), Side: button(removeSecond, remove)}}
 	if w.paired() {
@@ -576,7 +576,8 @@ func (w *window) pairRows(p *page) []screen.Row {
 			rows = append(rows, r.Row)
 		}
 	}
-	say("The second only advises: Marshal opens its engine in reading mode, where there is one, and says no to every change it asks for.", screen.Quiet)
+	say("The second is the adviser: it advises the lead before the work and looks at it after.", screen.Quiet)
+	say("It may change no file: Marshal opens its engine in reading mode, where there is one, and says no to every change it asks for.", screen.Quiet)
 	if e := w.engine(w.second.EngineID); w.paired() && !p.ofSecond && e.AsSecond != "" { // else it stands in the list
 		say(oneLine(e.AsSecond), screen.Normal)
 	}

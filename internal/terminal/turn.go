@@ -42,6 +42,7 @@ type talk struct {
 	turns        map[int]string      // what Needs calls a turn, by the key of its message
 	cut          cutOff              // the last reply, when Marshal ended before it did
 	beside       *talk               // the reply of the second model, while a turn of both is coming
+	exchanges    map[int]Exchange    // of the lines above the words of an exchange, by the key of their entry
 	heads        map[int]head        // of the names over replies, by the key of their entry
 }
 
@@ -65,6 +66,11 @@ type turn struct {
 	silent   bool      // but the engine itself has said and done nothing yet; see life.go
 	wrote    time.Time // when the last piece of text came
 	thought  string    // what it has thought and no entry has yet
+	open     Exchange  // the exchange whose words are coming; see discussion.go
+	openAt   int       // and the key of its line
+	over     bool      // its last exchange has ended and nothing has come since
+	closedAt int       // the last key when it ended: what is said later does not join its words
+	handed   time.Time // of the main turn: when the last exchange began or ended
 
 	restingSince time.Time
 	rested       time.Duration
@@ -427,9 +433,16 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	}
 	t.writing = false
 	switch e.Kind {
+	case TextPiece, Thinking, Activity, Question:
+		t.over = false
+	}
+	switch e.Kind {
+	case Exchanged:
+		t.thinking = false
+		w.exchange(k, t, e.Exchange)
 	case TextPiece:
 		t.writing, t.thinking = true, false
-		if last := len(k.entries) - 1; last >= 0 && k.entries[last].Kind == screen.Reply && t.began {
+		if last := len(k.entries) - 1; last >= 0 && k.entries[last].Kind == screen.Reply && t.began && k.entries[last].Key > t.closedAt {
 			k.entries[last].Text += e.Text
 			k.entries[last].Rev++
 		} else if strings.TrimSpace(e.Text) != "" {
@@ -451,6 +464,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		}
 	case Finished:
 		w.keepToDo(k, t)
+		w.closeExchange(k, t)
 		t.ended, t.halted, t.itself = true, e.Stopped, !t.stopped && !e.Stopped
 		if t.by != nil {
 			e.Facts = t.by.facts(e.Facts)
@@ -470,6 +484,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		w.tellSilence()
 	case Failed:
 		w.keepToDo(k, t)
+		w.closeExchange(k, t)
 		t.ended, t.itself = true, !t.stopped && !t.ending
 		switch {
 		case t.stopped:
@@ -848,6 +863,7 @@ func (w *window) endOf(k *talk, t *turn) bool {
 	}
 	w.keepThought(k, t)
 	w.keepToDo(k, t)
+	w.closeExchange(k, t)
 	lost := t.followed && !t.ended && !t.stopped
 	if t.stopped && (t.by == nil || !t.itself) || t.halted {
 		if last := len(k.entries) - 1; last < 0 || !stoppedFacts(k.entries[last]) && !(k.entries[last].Kind == screen.Trouble && k.entries[last].Text == endedByMarshal) {

@@ -973,6 +973,8 @@ func (w *window) state(k *talk) string {
 		return "One moment"
 	case t == nil:
 		return "Ready"
+	case w.leftOut(k) && !t.stopped:
+		return stoppedWord
 	case t.stopped || t.ending && !t.ended:
 		return "Stopping"
 	case k.asking() != nil:
@@ -985,6 +987,8 @@ func (w *window) state(k *talk) string {
 		return "Waiting"
 	case k.progress != "" || k == w.main && w.setup != "":
 		return "Getting ready"
+	case w.awaits(k) != "":
+		return w.awaits(k)
 	default:
 		return t.word(k, w.now())
 	}
@@ -1024,6 +1028,9 @@ func (w *window) movingOf(k *talk) screen.Moving {
 			return screen.Moving{Reply: true, Word: cmp.Or(oneLine(k.job.standing), w.state(k)), Still: true}
 		}
 		return screen.Moving{}
+	}
+	if w.leftOut(k) && !t.stopped {
+		return screen.Moving{Reply: true, Word: stoppedWord, Still: true}
 	}
 	m := screen.Moving{Reply: true, Word: w.state(k), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since) - t.rested}
 	if line != "" {
