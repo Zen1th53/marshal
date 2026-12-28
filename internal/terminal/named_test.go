@@ -57,3 +57,22 @@ func TestTheHeadingNamesTheModelThatAnswered(t *testing.T) {
 		t.Errorf("two turns: %q", got)
 	}
 }
+
+// The name is told at the end of a round of the adviser already, long before its reply ends.
+func TestTheHeadingIsNamedAfterARound(t *testing.T) {
+	w, tt := column(t)
+	x := Exchange{Number: 1, Kind: ExchangeGuidance}
+	w.take(w.main, tt, Event{Kind: Exchanged, Second: true, Exchange: x})
+	w.take(w.main, tt, Event{Kind: TextPiece, Second: true, Text: "Mind the drain."})
+	x.Result = ResultGiven
+	w.take(w.main, tt, Event{Kind: Exchanged, Second: true, Exchange: x, Facts: Facts{Engine: "Engine Two", Model: "Deep"}})
+	var got []string
+	for _, e := range w.main.all() {
+		if strings.HasSuffix(e.Text, "· the second") {
+			got = append(got, e.Text)
+		}
+	}
+	if len(got) != 1 || got[0] != "Engine Two Deep · the second" {
+		t.Fatalf("%q", got)
+	}
+}

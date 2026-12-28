@@ -444,6 +444,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	switch e.Kind {
 	case Exchanged:
 		t.thinking = false
+		w.headAnswered(k, t, e.Facts.Model) // told at the end of a round of the adviser
 		w.exchange(k, t, e.Exchange)
 	case TextPiece:
 		t.writing, t.thinking = true, false
