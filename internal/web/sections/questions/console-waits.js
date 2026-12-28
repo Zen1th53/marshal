@@ -65,7 +65,8 @@ function result(words, w, repairNote) {
   const {run, can} = w, actions = [];
   if (!run) return actions;
   if (run.dropped) words.append(make("span", "", "Rewrites or removes your lines in " + plural(run.dropped, "file") + "."));
-  if (run.unbuilt) words.append(make("b", "cw-body", "If you accept this as it is, " + (run.into || "your branch") + " does not build any more."));
+  const unbuilt = run.unbuilt && !run.joining && (!run.join || run.canUndoJoin); // else the connection may be what is missing
+  if (unbuilt) words.append(make("b", "cw-body", "If you accept this as it is, " + (run.into || "your branch") + " does not build any more."));
   const add = (label, action, fields) => actions.push({label, action, fields});
   const goes = can.goon && (!run.next || run.cut || run.held);
   const tree = run.tree;
@@ -156,8 +157,8 @@ function result(words, w, repairNote) {
   if (can.review && !run.reviewing) add(run.reviewed ? "Review again" : "Review", "review");
   // What can be accepted as it stands is offered first, as in Tasks. Work that would leave the
   // branch not building is not.
-  if (run.unbuilt) for (const a of actions) a.plain = ["accept", "settle", "decline", "review"].includes(a.action);
-  const accept = (broken || finished) && !run.unbuilt && !run.conflict?.length && !run.inWay ? actions.findIndex(a => a.action === "accept") : -1;
+  if (unbuilt) for (const a of actions) a.plain = ["accept", "settle", "decline", "review"].includes(a.action);
+  const accept = (broken || finished) && !unbuilt && !run.conflict?.length && !run.inWay ? actions.findIndex(a => a.action === "accept") : -1;
   if (accept > 0) actions.unshift(...actions.splice(accept, 1));
   return actions;
 }

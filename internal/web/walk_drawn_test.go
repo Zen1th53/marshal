@@ -89,7 +89,7 @@ func TestUnbuiltDrawn(t *testing.T) {
 	}
 }
 
-// An order that was answered with Not now, in Tasks and in Logs.
+// An order that was answered with Not now, in Tasks, in Logs and in Activity.
 func TestLeftForLaterDrawn(t *testing.T) {
 	eachSize(t, "5-not-now-tasks", func(t *testing.T, name string, phone bool) {
 		w, p, events := orderedIn(t)
@@ -100,12 +100,14 @@ func TestLeftForLaterDrawn(t *testing.T) {
 		p.shows("places.work.jobs.0.failure", notGrown)
 		drawnPage(t, name, w, "tasks", phone, nil)
 	})
-	eachSize(t, "5-not-now-logs", func(t *testing.T, name string, phone bool) {
-		needs := talkedWithBoth()
-		needs.Logs.LastLines = func(int) ([]web.LogLine, error) {
-			return []web.LogLine{{Time: time.Now().Add(-time.Minute), Kind: "build", Text: "Build of “A greeting in web” started."},
-				{Time: time.Now(), Kind: "build", Text: leftLine}}, nil
-		}
-		drawnAt(t, name, needs, "kept-1", "logs", phone, nil)
-	})
+	for _, place := range []string{"logs", "activity"} {
+		eachSize(t, "5-not-now-"+place, func(t *testing.T, name string, phone bool) {
+			needs := talkedWithBoth()
+			needs.Logs.LastLines = func(int) ([]web.LogLine, error) {
+				return []web.LogLine{{Time: time.Now().Add(-time.Minute), Kind: "build", Text: "Build of “A greeting in web” started."},
+					{Time: time.Now(), Kind: "build", Text: leftLine}}, nil
+			}
+			drawnAt(t, name, needs, "kept-1", place, phone, nil)
+		})
+	}
 }

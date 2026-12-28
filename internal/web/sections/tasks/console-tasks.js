@@ -355,7 +355,9 @@ export function mountConsoleView(slot, board) {
       const limit = run.state === "failed" && goes && run.limit, until = Date.parse(limit?.until), holds = limit && !(until <= at);
       if (holds || (run.accountGone && goes)) acts.push(...alternatives(run, limit || {engine: run.engine, accounts: run.accounts}, until, busy));
       if (!broken && ["stopped", "failed"].includes(run.state) && goes && !(run.cut && !run.branch) && !(holds && until) && !run.accountGone) acts.push({text: "Go on" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, ...chosen()})});
-      const unbuilt = run.unbuilt && !past && "If you accept this as it is, " + (run.into || "your branch") + " does not build any more.";
+      // Accept can be offered: before that the connection may be what is missing.
+      const eligible = !run.joining && (!run.tree?.Refused || broken) && (!run.join || run.canUndoJoin);
+      const unbuilt = run.unbuilt && !past && eligible && "If you accept this as it is, " + (run.into || "your branch") + " does not build any more.";
       const connection = !past && ["finished", "failed"].includes(run.state) && !run.held && !run.cut;
       if (connection && run.canUndoJoin) {
         acts.push({text: "Choose again", off: busy, run: b => send(b, "undojoin", {id: run.id, decision: run.decision})});
@@ -364,7 +366,6 @@ export function mountConsoleView(slot, board) {
           run: b => send(b, "joinbranch", {id: run.id, decision: run.decision, question: run.joinID, on})});
       }
       // The user's own files are in the way: either press settles that and accepts.
-      const eligible = !run.joining && (!run.tree?.Refused || broken) && (!run.join || run.canUndoJoin);
       const settles = () => { if (eligible && run.inWay && run.myFiles?.length && can("settle")) for (const [words, aside] of [["Commit my changes, then accept", false], ["Put my changes aside, then accept", true]]) acts.push({text: words, off: busy, files: run.myFiles, run: b => deliver(b, "settle", run, {on: aside, files: run.myFiles})}); };
       if (broken || run.state === "finished" && !past) {
         if (eligible && can("accept") && !run.empty) acts.push({text: busy ? "Working…" : broken ? "Accept" : run.into ? "Accept into " + run.into : "Accept", first: !repairs && !run.inWay && !unbuilt, off: busy, run: b => deliver(b, "accept", run)});

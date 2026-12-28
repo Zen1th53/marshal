@@ -102,3 +102,35 @@ func TestWorkFoundNotToBuildAtAccept(t *testing.T) {
 	c, _ := drawn(t, p)
 	c.says(`document.querySelector("#console-waits").textContent`, leavesMainBroken, "Nothing was merged yet")
 }
+
+// While the branch waits to be connected there is no Accept yet, and the connection may be what is
+// missing: only that stands out. Kept separate, the work is told as what it is.
+func TestUnbuiltWorkThatWaitsForItsConnection(t *testing.T) {
+	t.Parallel()
+	var run kept[web.Run]
+	now := unbuilt()
+	now.Join, now.JoinID = giftWrap.Join, "join-1"
+	run.set(now)
+	needs := one(&run)
+	needs.Work.GoOn = func(context.Context, string, string, web.WorkWith) <-chan web.WorkEvent { return nil }
+	_, p := openWith(t, needs)
+	p.shows("places.work.runs.0.joinID", "join-1")
+	const tasks, chat = `slot.querySelectorAll(".ct-row").find(n => n.textContent.includes("Under price add"))`, `[...document.querySelectorAll("#console-waits li")].find(n => n.textContent.includes("Under price add"))`
+	b := tasksOf(t, p)
+	c, _ := drawn(t, p)
+	for row, on := range map[string]*browser{tasks: b, chat: c} {
+		if got := on.says(row+`.textContent`, "not enough arguments in call to price.Total", "Connect the branch"); strings.Contains(got, "If you accept this") {
+			t.Errorf("it speaks of an Accept that is not offered: %s", got)
+		}
+		if bright := on.run(`[...` + row + `.querySelectorAll("button")].filter(b => b.className.split(" ").includes("first")).map(b => b.textContent).join("|")`).String(); bright != "Connect the branch" {
+			t.Errorf("the buttons that stand out are %q", bright)
+		}
+		on.calm()
+	}
+	now.CanUndoJoin, now.JoinID, now.Decision = true, "", "separate"
+	run.set(now)
+	p.shows("places.work.runs.0.decision", "separate")
+	tasksOf(t, p).says(tasks+`.textContent`, leavesMainBroken, "Accept into main")
+	d, _ := drawn(t, p)
+	d.says(chat+`.textContent`, leavesMainBroken, "Accept into main")
+}
