@@ -18,6 +18,7 @@ Changed:
 - **Let the lead act on this** passes on only an objection to the result that is still open. Under a reply that the adviser gave you alone it passes on the whole reply.
 - Each of the two has its own time and tokens per second, and is named in both windows as the model that really answered.
 - **Decline** takes the folder of a new branch, and its line in the card above, out of your branch again when nothing else was put into it, and the card says so. The branches of a project's first tree keep theirs.
+- In the terminal finished work has the buttons **Accept into \<branch\>** and **Decline**, as on the Web, and the chat and the state of a work say accepted and declined.
 - A worker from which nothing has come for 20 seconds, while no step of it is under way, is shown as standing still and no longer as writing. **Stop and send again** gives it its work once more, in both windows.
 
 Fixed:
@@ -29,6 +30,7 @@ Fixed:
 - When Codex falls silent for minutes in the middle of a sentence and then writes its reply anew, the broken part is taken away, in both windows and after a restart. A part that ended with a full stop, and the report of a worker, can still stand there twice.
 - A worker that solves a conflict with work you accepted before is told to keep what both orders ask for. Where a part of the order gave way, the card says so before you accept.
 - After **Forget it** during a reply, a line says that the result was not shown to the adviser. When Marshal held a message back because of it, the page no longer offers to go on with one of the two models.
+- When you answer a worker with **No**, the step that it leaves out is shown as declined in the terminal, and no longer as failed, also when you clicked on the Web.
 - A branch in Go counts as connected also when the code above it calls the methods of its type. A type that nothing calls is still no connection.
 - A branch in Python counts as connected with every usual form of import, such as `from tools import stars`, when the name is used.
 - **Connect the branch** keeps the inputs of a function that the worker had already changed, and brings the calls along. When it cannot, the card says what can help.

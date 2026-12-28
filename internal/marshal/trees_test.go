@@ -763,7 +763,7 @@ func TestOneWorkerInABranch(t *testing.T) {
 		w.run("it has begun", strings.Fields(words)[1], func(web.Run) bool { return true })
 	}
 	w.run("the second waits", "second", func(k web.Run) bool {
-		return strings.Contains(k.Waits, "Waits until the work on this branch is merged")
+		return strings.Contains(k.Waits, "Waits until the work on this branch is accepted")
 	})
 	first := w.run("the first", "slow", finished)
 	if k := w.run("the second still waits", "second", func(web.Run) bool { return true }); k.State != web.RunRunning || k.Waits == "" {

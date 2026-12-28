@@ -135,7 +135,7 @@ func (r *root) noteOrdered(h work.Happening) {
 		return
 	}
 	kind, what := h.What, map[string]string{"plan": "Plan", "design": "Design", "build": "Build", "review": "Review", "check": "Test run", "join": "Connection",
-		"merge": "Merge", "decline": "Putting aside"}[h.What]
+		"merge": "Merge", "decline": "Decline"}[h.What]
 	if kind == "design" {
 		kind = "plan"
 	}
