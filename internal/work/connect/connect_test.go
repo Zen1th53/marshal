@@ -272,16 +272,23 @@ func TestScriptConnectionUsesAnImportedName(t *testing.T) {
 // A list in Go has nothing to call either.
 func TestGoDataIsConnectedWithoutACall(t *testing.T) {
 	for code, connected := range map[string]bool{
-		"var Goods = goods.List":               true,
-		"var Shop = shop{Goods: goods.List}":   true,
-		"var _ = goods.List":                   false,
-		"func f() { _ = goods.List }":          false,
-		"// goods.List":                        false,
-		"var Goods = other.List":               false,
-		"var Goods []goods.Good":               false,
-		"type shop struct{ all []goods.Good }": false,
-		"func f(all map[string]goods.Good) {}": false,
-		"var Best = goods.Good{Name: \"tea\"}": true,
+		"var Goods = goods.List":                        true,
+		"var Shop = shop{Goods: goods.List}":            true,
+		"var _ = goods.List":                            false,
+		"func f() { _ = goods.List }":                   false,
+		"// goods.List":                                 false,
+		"var Goods = other.List":                        false,
+		"var Goods []goods.Good":                        false,
+		"type shop struct{ all []goods.Good }":          false,
+		"func f(all map[string]goods.Good) {}":          false,
+		"var Best = goods.Good{Name: \"tea\"}":          true,
+		"var cart goods.Cart\nfunc f() { cart.Set(1) }": true,
+		"func f(cart *goods.Cart) { cart.Set(1) }":      true,
+		"type shop struct{ cart goods.Cart }\nfunc (s *shop) f() { s.cart.Set(1) }":                    true,
+		"func f(all map[string]*goods.Cart) { for _, c := range all { c.Set(1) } }":                    true,
+		"var cart goods.Cart\nfunc f() {}":                                                             false,
+		"var cart goods.Cart\nfunc f(cart other) { cart.Set(1) }":                                      false,
+		"type a struct{ cart goods.Cart }\ntype b struct{ cart other }\nfunc f(x b) { x.cart.Set(1) }": false,
 	} {
 		git := func(_ context.Context, _ string, args ...string) (string, string, int) {
 			switch {

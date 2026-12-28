@@ -56,6 +56,7 @@ func goUses(file, text string, leads leading) (map[string]int, bool) {
 		// nothing else in the file explains.
 		is = func(id *ast.Ident) bool { return id.Obj == nil && !others[id.Name] && !others[plainName(id.Name)] }
 	}
+	of := valuesOf(f, is)
 	uses := map[string]int{}
 	unused := map[ast.Expr]bool{} // a value given to nothing but "_", or only a type
 	onlyType := func(t ast.Expr) {
@@ -98,10 +99,112 @@ func goUses(file, text string, leads leading) (map[string]int, bool) {
 			if id, ok := n.X.(*ast.Ident); ok && is(id) && !unused[n] {
 				uses[n.Sel.Name]++
 			}
+		case *ast.CallExpr:
+			if method, ok := n.Fun.(*ast.SelectorExpr); ok && of.has(method.X) {
+				uses[method.Sel.Name]++
+			}
 		}
 		return true
 	})
 	return uses, true
+}
+
+// values finds the values in a file whose type is one of the branch. A branch can be used only
+// through the methods of such a value, as in "var cart basket.Cart" and then "cart.Set(id, 1)".
+type values struct {
+	is     func(*ast.Ident) bool // the name of the branch's package
+	fields map[string]bool       // struct fields by name; false when another field of that name has another type
+}
+
+func valuesOf(f *ast.File, is func(*ast.Ident) bool) values {
+	v := values{is, map[string]bool{}}
+	ast.Inspect(f, func(n ast.Node) bool {
+		s, ok := n.(*ast.StructType)
+		if !ok {
+			return true
+		}
+		for _, field := range s.Fields.List {
+			names := field.Names
+			if t, ok := bare(field.Type).(*ast.SelectorExpr); ok && len(names) == 0 {
+				names = []*ast.Ident{t.Sel} // an embedded type gives its name
+			}
+			for _, name := range names {
+				same, seen := v.fields[name.Name]
+				v.fields[name.Name] = v.typed(field.Type) && (same || !seen)
+			}
+		}
+		return true
+	})
+	return v
+}
+
+// bare is a type without its pointer.
+func bare(t ast.Expr) ast.Expr {
+	if p, ok := t.(*ast.StarExpr); ok {
+		return p.X
+	}
+	return t
+}
+
+// typed reports whether a type is one of the branch, or a list or map of it.
+func (v values) typed(t ast.Expr) bool {
+	switch t := t.(type) {
+	case *ast.SelectorExpr:
+		id, ok := t.X.(*ast.Ident)
+		return ok && v.is(id)
+	case *ast.StarExpr:
+		return v.typed(t.X)
+	case *ast.ParenExpr:
+		return v.typed(t.X)
+	case *ast.ArrayType:
+		return v.typed(t.Elt)
+	case *ast.Ellipsis:
+		return v.typed(t.Elt)
+	case *ast.MapType:
+		return v.typed(t.Value)
+	}
+	return false
+}
+
+func (v values) has(x ast.Expr) bool {
+	switch x := x.(type) {
+	case *ast.ParenExpr:
+		return v.has(x.X)
+	case *ast.StarExpr:
+		return v.has(x.X)
+	case *ast.UnaryExpr:
+		return x.Op == token.AND && v.has(x.X)
+	case *ast.IndexExpr:
+		return v.has(x.X)
+	case *ast.SelectorExpr:
+		return v.fields[x.Sel.Name]
+	case *ast.Ident:
+		if x.Obj == nil {
+			return false
+		}
+		switch d := x.Obj.Decl.(type) {
+		case *ast.ValueSpec:
+			return v.typed(d.Type)
+		case *ast.Field:
+			return v.typed(d.Type)
+		case *ast.AssignStmt:
+			return v.assigned(d, x.Name)
+		}
+	}
+	return false
+}
+
+// assigned reports whether a short declaration gives this name such a value: itself, or one of a
+// list or map in a loop.
+func (v values) assigned(d *ast.AssignStmt, name string) bool {
+	at := slices.IndexFunc(d.Lhs, func(l ast.Expr) bool { id, ok := l.(*ast.Ident); return ok && id.Name == name })
+	if at < 0 {
+		return false
+	}
+	if loop, ok := d.Rhs[0].(*ast.UnaryExpr); ok && loop.Op == token.RANGE {
+		return at == 1 && v.has(loop.X)
+	}
+	return len(d.Lhs) == len(d.Rhs) && v.has(d.Rhs[at])
 }
 
 // plainName is a name as a folder and its package have it in common, such as giftwrap for gift-wrap.
