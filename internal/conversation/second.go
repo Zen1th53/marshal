@@ -159,6 +159,7 @@ type asking struct {
 	first  bool          // text goes with the user's message
 	hold   *pair.Hold    // takes out its verdict
 	within time.Duration // how long it may take, from the sending
+	sent   bool          // it went out
 }
 
 // consult sends a message to the second model's own session and follows its reply.
@@ -269,6 +270,7 @@ prepare:
 			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{ReplayRevision: p.Revision, Text: text, Files: files})
 			word.sent()
 			if r != nil {
+				r.sent = true
 				late := time.AfterFunc(r.within, func() { end(errLate) })
 				context.AfterFunc(ctx, func() { late.Stop() })
 			}

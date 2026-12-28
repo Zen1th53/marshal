@@ -101,7 +101,9 @@ func Beside(name, reply string) string {
 }
 
 // ToAdviser marks what the lead said to the second among what was said earlier.
-func ToAdviser(words string) string { return "[Said to the second model in this conversation, not to the user:]\n" + words }
+func ToAdviser(words string) string {
+	return "[Said to the second model in this conversation, not to the user:]\n" + words
+}
 
 // Shorten leaves out the middle of a very long text.
 func Shorten(text string) string {

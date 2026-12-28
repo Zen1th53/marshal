@@ -91,7 +91,7 @@ func (t Turn) talkedOver() string {
 	for _, r := range all {
 		said := spoken(r.parts)
 		switch {
-		case said == "" || r.Result == ExchangeNothing:
+		case said == "" || r.Result == ExchangeNothing && r.To == "":
 		case r.From == SeatSecond:
 			out = append(out, pair.Beside(t.SecondReply.model(), pair.Shorten(said)))
 		case r.Result == ExchangeAsked:

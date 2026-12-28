@@ -405,6 +405,7 @@ prepare:
 	if !h.stillPermitted(live) || !maySend(policy, live, m, earlier, live.continuing) {
 		return reply.Result{Failure: withheld}
 	}
+	live.round.mayTell(policy, live, turn)
 	turn.ReplayRevision = policy.Revision
 	choice := choiceOf(m, policy)
 	origin := originFor(policy, originOf(m, earlier))
@@ -547,6 +548,7 @@ prepare:
 				text = voice.Introduce(known, before, front, m.Text)
 				s.Introduced = true
 			}
+			live.round.sent = true
 			if !goesOn {
 				s.TreeRules, s.Told, live.spoke = rules, work, s
 			}
