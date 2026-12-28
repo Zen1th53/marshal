@@ -81,8 +81,11 @@ func (h *Head) discuss(stop context.Context, live *running, m Message, isNew boo
 func (t *talk) run(stop context.Context) {
 	for !t.over {
 		kind := t.next(stop)
+		over := t.open
 		if !t.closes(kind) { // what one said may not be told to the other, so there is no discussion
-			t.state.Gone = true
+			if t.state.Gone = true; kind == pair.Look || kind == pair.SecondLook {
+				t.looksNot(kind, over)
+			}
 			kind = t.next(stop)
 		}
 		if stop.Err() != nil {
@@ -120,6 +123,23 @@ func (t *talk) finishes() {
 	t.live.saved.lead(*t.turn)
 	t.live.saved.second(t.a.came)
 	t.live.saved.saver.Wait()
+}
+
+// looksNot notes, where a look would stand, why there is none. work is the round of the lead
+// whose words may not go to the adviser.
+func (t *talk) looksNot(kind pair.Kind, work *Exchange) {
+	t.begins(kind, SeatSecond)
+	switch {
+	case work.Refused:
+		t.open.Why = work.Why
+	case !t.h.stillPermitted(t.live):
+		t.open.Why = "A memory was forgotten meanwhile, so the result was not shown to the adviser."
+	default:
+		t.open.Why = "Marshal could not show the result to the adviser, possibly because you forgot a memory."
+	}
+	t.said = ""
+	t.was(kind, pair.NotReached)
+	t.closes(pair.Over)
 }
 
 // next is what comes now. The adviser is gone when the user stopped it, and when its engine
