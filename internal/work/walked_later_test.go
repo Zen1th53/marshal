@@ -116,7 +116,7 @@ func TestAConnectionThatWasMadeAgainSaysSo(t *testing.T) {
 			t.Errorf("it is over, and still told: %q %+v", err, told)
 		}
 		// The list of what went wrong counted this as an error.
-		if !errors.Is(err, ErrConnectingAgain) || slices.ContainsFunc(told, func(n Happening) bool { return n.What == "merge" && !strings.HasPrefix(n.Text, "put off: ") }) {
+		if !errors.Is(err, ErrConnectingAgain) || slices.ContainsFunc(told, func(n Happening) bool { return n.What == "merge" && !strings.HasPrefix(n.Text, "has to wait: ") }) {
 			t.Errorf("nothing went wrong, and it is told as a failure: %+v", told)
 		}
 		mu.Unlock()

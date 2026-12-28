@@ -106,7 +106,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	defer func() {
 		switch {
 		case errors.Is(err, ErrConnectingAgain):
-			h.happened(notice, "put off: "+err.Error())
+			h.happened(notice, "has to wait: "+err.Error())
 		case err != nil:
 			h.happened(notice, "failed: "+err.Error())
 		}
