@@ -79,6 +79,12 @@ func (h *Head) startDelivery() error {
 	return nil
 }
 
+// connectingAgain is an ErrConnectingAgain that tells the user what goes on.
+type connectingAgain string
+
+func (c connectingAgain) Error() string { return string(c) }
+func (c connectingAgain) Unwrap() error { return ErrConnectingAgain }
+
 // OwnWay is what happens to changes of the user that stand in the way of a merge.
 type OwnWay string
 
@@ -98,7 +104,10 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	conversation, _ := ctx.Value(conversationKey{}).(string)
 	notice := about{what: "merge", run: run, chat: chat, terms: Terms{conversation: conversation}}
 	defer func() {
-		if err != nil {
+		switch {
+		case errors.Is(err, ErrConnectingAgain):
+			h.happened(notice, "put off: "+err.Error())
+		case err != nil:
 			h.happened(notice, "failed: "+err.Error())
 		}
 	}()
@@ -300,7 +309,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 			// The new job checks this version again after delivery releases the project lock.
 			if _, startErr := h.beginJoin(ctx, retry, "", true); startErr == nil {
 				// Windows and lists keep this sentence, so it has to be true after the job has ended too.
-				err = errors.New("The connection no longer fits. Your branch " + dest + " changed after it was made, so nothing was merged. Marshal started to make the connection again. The card of this work says how that ended, and you can choose Accept there.")
+				err = connectingAgain("The connection no longer fits. Your branch " + dest + " changed after it was made, so nothing was merged. Marshal started to make the connection again. The card of this work says how that ended, and you can choose Accept there.")
 			}
 		}
 		return Delivery{}, "", err

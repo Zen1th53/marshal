@@ -423,6 +423,9 @@ func TestWorkIsNotNamedAfterItsPlace(t *testing.T) {
 		"Father: site\nFolder: stock_note\nDoes: Shows \"few left\" beside a product name when fewer than five units remain.\nImplement in TypeScript. Write only within site/stock_note.": "Shows \"few left\" beside a product name when fewer than five units remain.",
 		"Father: web\nFolder: receipt_line\nDoes: Formats a receipt line for a product and count.\nImplement in Go, matching web conventions.":                                             "Formats a receipt line for a product and count.",
 		"Father: web\nFolder: receipt_line\n\nImplement a receipt line.":                                                                                                                   "Implement a receipt line.",
+		// A lead wrote its whole order in one paragraph, and all that fitted became the name.
+		"Implement basket only. Shop interfaces: Go 1.22, standard library. Goods has names and prices.": "Implement basket only.",
+		"Change price.go so that Go 1.22 builds it, e.g. with a loop. Then run it.":                      "Change price.go so that Go 1.22 builds it, e.g. with a loop.",
 		"Father: web":                      "Father: web",
 		"Does: it work?\nLook at main.go.": "Does: it work?",
 		"Fix: the total is wrong\nSee it.": "Fix: the total is wrong",

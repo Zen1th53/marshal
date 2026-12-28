@@ -20,6 +20,10 @@ const (
 	planKey  = "tasks"
 )
 
+// ErrConnectingAgain is in the answer to an Accept that merged nothing because the user's
+// branch had changed: the connection is made again by itself, and nothing went wrong.
+var ErrConnectingAgain = errors.New("The connection is made again.")
+
 // ErrBranchDeferred tells Resolve callers the user chose to postpone this branch.
 var ErrBranchDeferred = errors.New("This branch was left for later.")
 
