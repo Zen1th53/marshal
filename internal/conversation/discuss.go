@@ -54,6 +54,7 @@ type talk struct {
 	order   string        // what the user decided about their order
 	chose   []pair.Choice // all that the user decided, for the adviser's looks
 	advised []string      // what the adviser said before the work
+	against string        // with which words it first spoke against the order, while it holds to that
 	looked  string        // what had changed in the folder at the first look
 	owed    *Exchange     // the round whose words go to the other one now, until they are sent
 	ended   reply.Result  // how the last round of the lead ended
@@ -383,6 +384,11 @@ func (t *talk) askAdviser(kind pair.Kind) {
 	}
 	if !looks {
 		t.advised = append(t.advised, said)
+		if became != pair.Against {
+			t.against = ""
+		} else if t.against == "" {
+			t.against = said
+		}
 	}
 	if became == pair.NotReached {
 		if result.Failure == "" {
@@ -449,7 +455,7 @@ func (t *talk) asksUser(kind pair.Kind) {
 	}
 	if kind == pair.Order {
 		about := "."
-		if gist := pair.Gist(t.words.Text); gist != "" {
+		if gist := pair.Gist(t.against); gist != "" {
 			about = ": “" + gist + "”"
 		}
 		q.ID, q.Text = live.turn+".order", adviser+" advises against something that you ordered"+about+" What shall "+lead+" do?"

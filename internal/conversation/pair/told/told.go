@@ -134,7 +134,7 @@ func Gist(text string) string {
 		if all[n+1] != ' ' {
 			continue
 		}
-		if word = n + 1; strings.ContainsRune(".!?…。！？", all[n]) {
+		if word = n + 1; ends(all[:n+1]) {
 			sentence = n + 1
 		}
 	}
@@ -142,4 +142,11 @@ func Gist(text string) string {
 		return string(all[:sentence])
 	}
 	return string(all[:word]) + " …"
+}
+
+// ends reports whether a text ends with a sentence, also with one that somebody else said.
+func ends(text []rune) bool {
+	said := strings.TrimRight(string(text), "\"'”’»)")
+	last, _ := utf8.DecodeLastRuneInString(said)
+	return strings.ContainsRune(".!?…。！？", last)
 }

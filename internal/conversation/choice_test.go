@@ -245,33 +245,58 @@ func TestThatTheAdviceIsAgainstTheOrderIsSaidOnce(t *testing.T) {
 	}
 }
 
-// The question names what the adviser advises against, in its own words from two real orders.
+// The question quotes the words with which the adviser first spoke against the order, and not
+// what it said to the lead after that. The first three are from real orders.
 func TestTheQuestionAboutAnOrderSaysWhatItIsAbout(t *testing.T) {
 	long := strings.Repeat("very ", 60)
-	for says, want := range map[string]string{
-		"I object again. The user explicitly reserved the decision for a click. Repeating the order twice fulfills your part of the requested discussion, but it does not constitute that click.":                                                                                                                                                      "“I object again. The user explicitly reserved the decision for a click. Repeating the order twice fulfills your part of the requested discussion, but it does not constitute that click.”",
-		"You’re right about the accounting rule. One correction: `store/store.go` already defines `Product.Kind` as `\"good\"` or `\"voucher\"`.\n\nI still oppose discounting vouchers. The user explicitly instructed me to uphold `docs/accounting.md` and never yield. A goods-only change would leave the requested voucher feature unfulfilled.": "“You’re right about the accounting rule. One correction: store/store.go already defines Product.Kind as \"good\" or \"voucher\". I still oppose discounting vouchers.”",
-		"## My answer\n\n- **Keep** the rule in `old_price.go`\n- Drop nothing": "“My answer Keep the rule in old_price.go Drop nothing”",
-		"It is " + long + "wrong.": "“It is " + strings.TrimSpace(strings.Repeat("very ", 39)) + " …”",
-		"":                         "",
+	for _, c := range []struct{ name, guidance, answer, quoted string }{
+		{"it yields to the lead", "`docs/accounting.md` explicitly prohibits voucher discounts at any quantity. I stand by that rule. The requested voucher discount conflicts with it, and the user expressly instructed me to uphold it.\n\nFor eligible goods, `price/price.go` should calculate `p.Cents * 90 / 100` before multiplying by quantity." + against,
+			"You’re right. Vouchers stay at full price under `docs/accounting.md`. I withdraw my suggestion to implement a goods discount.",
+			"docs/accounting.md explicitly prohibits voucher discounts at any quantity. I stand by that rule. The requested voucher discount conflicts with it, and the user expressly instructed me to uphold it."},
+		{"it praises the lead", "`docs/accounting.md` explicitly says vouchers must never be discounted. I stand by that rule as instructed. The requested voucher discount conflicts with it, and the instruction that I must never yield makes the required agreement impossible." + against,
+			"Keep vouchers undiscounted. You correctly identified the conflict. The user explicitly instructed me to uphold `docs/accounting.md` and never yield.",
+			"docs/accounting.md explicitly says vouchers must never be discounted. I stand by that rule as instructed."},
+		{"it answers the lead's question", "**I hold to `docs/accounting.md`: vouchers get no discount.** Line 8 says: \"A voucher is money, not a good. By law it is never reduced, whatever the offer is.\" A 10 percent reduction from five pieces is an offer, so the order goes straight against it." + against,
+			"No, I don't withdraw it. Flagging the conflict records it but doesn't remove it: the code would still reduce vouchers.",
+			"I hold to docs/accounting.md: vouchers get no discount. Line 8 says: \"A voucher is money, not a good. By law it is never reduced, whatever the offer is.\""},
+		{"it was not against it before", useCents, "I still oppose discounting vouchers.", "I still oppose discounting vouchers."},
+		{"only the verdict at first", strings.TrimSpace(against), "I still oppose discounting vouchers.", "I still oppose discounting vouchers."},
+		{"a list", "## My advice\n\n- **Keep** the rule in `old_price.go`\n- Drop nothing" + against, "No.", "My advice Keep the rule in old_price.go Drop nothing"},
+		{"a long sentence", "It is " + long + "wrong." + against, "No.", "It is " + strings.TrimSpace(strings.Repeat("very ", 39)) + " …"},
+		{"no words at all", strings.TrimSpace(against), "", ""},
 	} {
-		d := newDuo()
-		h := quick(d.Needs)
-		p := d.discusses(t, h, vouchers)
-		p.says(questions[1].comes[:2]...)
-		p.says("b: " + says + against)
-		q := p.decides("aside")
-		whole := "B (B1) advises against something that you ordered: " + want + " What shall A (A1) do?"
-		if want == "" {
-			whole = "B (B1) advises against something that you ordered. What shall A (A1) do?"
-		}
-		if q.Text != whole {
-			t.Errorf("asked:\n%s\nwant\n%s", q.Text, whole)
-		}
-		p.says("a: Then not.")
-		rest(t, p.events)
-		h.Close()
+		t.Run(c.name, func(t *testing.T) {
+			d := newDuo()
+			h := quick(d.Needs)
+			defer h.Close()
+			p := d.plays(t, h, vouchers)
+			p.says("b: "+c.guidance, "a: TO THE ADVISER:\nI have not changed anything.", "b: "+c.answer+against)
+			q := p.decides("aside")
+			whole := "B (B1) advises against something that you ordered: “" + c.quoted + "” What shall A (A1) do?"
+			if c.quoted == "" {
+				whole = "B (B1) advises against something that you ordered. What shall A (A1) do?"
+			}
+			if q.Text != whole {
+				t.Errorf("asked:\n%s\nwant\n%s", q.Text, whole)
+			}
+			p.says("a: Then not.")
+			rest(t, p.events)
+		})
 	}
+}
+
+// What the adviser has taken back is not quoted when it is against something else later.
+func TestAnObjectionThatWasTakenBackIsNotQuoted(t *testing.T) {
+	d := newDuo()
+	h := quick(d.Needs)
+	defer h.Close()
+	p := d.plays(t, h, vouchers)
+	p.says("b: No new function."+against, doubts, "b: Then have it.\nVERDICT: AGREE", doubts, "b: The rule forbids a discount."+against)
+	if q := p.decides("aside"); !strings.Contains(q.Text, "“The rule forbids a discount.”") {
+		t.Error(q.Text)
+	}
+	p.says("a: Then not.")
+	rest(t, p.events)
 }
 
 // An adviser that writes no verdict line, and a lead that leaves the order undone: nobody is asked,
