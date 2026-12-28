@@ -22,11 +22,12 @@ func TestBuildReadsTheTests(t *testing.T) {
 	write("main.go", "package main\n\nfunc total(n int) int { return n }\n\nfunc main() { println(total(1)) }\n")
 	write("main_test.go", "package main\n\nvar two = total(2)\n")
 	var out bytes.Buffer
-	if code := Run(t.Context(), folder, Build(folder), &out); code != 0 {
+	command, _ := Build(folder)
+	if code := Run(t.Context(), folder, command, &out); code != 0 {
 		t.Fatal(code, out.String())
 	}
 	write("main_test.go", "package main\n\nvar two = total(2, 0)\n")
-	if code := Run(t.Context(), folder, Build(folder), &out); code == 0 || !Started(code, out.String()) || !strings.Contains(out.String(), "main_test.go:3") {
+	if code := Run(t.Context(), folder, command, &out); code == 0 || !Started(code, out.String()) || !strings.Contains(out.String(), "main_test.go:3") {
 		t.Fatal(code, out.String())
 	}
 	if left, _ := os.ReadDir(folder); len(left) != 3 {

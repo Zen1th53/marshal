@@ -105,7 +105,7 @@ func (h *Head) compile(ctx context.Context, k kept, id, commit string) (code int
 		from = append([]string{k.folder().In(k.Sub)}, from...)
 	}
 	check.Borrow(f.Work, from...)
-	command, read := check.Compiler(f.Work)
+	command, read := check.Build(f.Work)
 	if command == "" {
 		return 0, "", nil
 	}

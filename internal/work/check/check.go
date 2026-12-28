@@ -16,15 +16,10 @@ func Guess(folder string) string {
 	return ""
 }
 
-// Build is the command that reads all code of the project in a folder with its compiler, tests
-// included, and leaves nothing behind. It is empty where Marshal knows none.
-func Build(folder string) string {
-	command, _ := Compiler(folder)
-	return command
-}
-
-// Compiler is Build and the languages that its command reads.
-func Compiler(folder string) (command string, reads []string) {
+// Build is the command that reads all code of the project in a folder with its compilers, tests
+// included, and leaves nothing behind, and the languages that it reads. Both are empty where Marshal
+// knows none.
+func Build(folder string) (command string, reads []string) {
 	there := func(name string) bool { _, err := os.Stat(filepath.Join(folder, name)); return err == nil }
 	var all []string
 	if there("go.mod") {

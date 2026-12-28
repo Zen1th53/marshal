@@ -60,6 +60,13 @@ func TestARequestInTheWorkersOwnFolderIsItsOwnToMake(t *testing.T) {
 			t.Errorf("left out without a word: %q", run.Why)
 		}
 		invented(t, run)
+		c := priceCard
+		c.join, c.why = run.Join, run.Why
+		h, _, _, last := c.connect(t) // the card makes no use of the new function
+		runs, err := h.SavedRuns()
+		if err != nil || last.Kind != Finished || runs[0].Connected == nil || !strings.HasPrefix(runs[0].Why, run.Why) || !strings.HasSuffix(runs[0].Why, "still builds with this connection.") {
+			t.Errorf("connected, and the missing edit is forgotten: %v %+v %v", last, runs, err)
+		}
 	})
 }
 
