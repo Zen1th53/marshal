@@ -20,6 +20,10 @@ const (
 	planKey  = "tasks"
 )
 
+// ErrNotYet is in the answer to an Accept that merged nothing because the user has to choose
+// something first or press once more. Nothing went wrong then.
+var ErrNotYet = errors.New("Nothing was merged yet.")
+
 // ErrConnectingAgain is in the answer to an Accept that merged nothing because the user's
 // branch had changed: the connection is made again by itself, and nothing went wrong.
 var ErrConnectingAgain = errors.New("The connection is made again.")

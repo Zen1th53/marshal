@@ -212,7 +212,7 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 			return "", err
 		}
 		if k.ConnectBranch == nil {
-			return "", errors.New("Choose whether to connect the branch before merging.")
+			return "", notYet(connectFirst)
 		}
 		if *k.ConnectBranch {
 			if k.Joined == "" {
@@ -262,6 +262,7 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 type foundAtMerge struct{ text, with string }
 
 func (f *foundAtMerge) Error() string { return f.text }
+func (f *foundAtMerge) Unwrap() error { return ErrNotYet }
 
 func (k kept) foundNow(shown TreeFindings, base string) *foundAtMerge {
 	why, with := "The work was checked once more", ""
@@ -288,7 +289,7 @@ func (k kept) foundNow(shown TreeFindings, base string) *foundAtMerge {
 	return &foundAtMerge{text, with}
 }
 
-// connectFirst answers an Accept of work with findings that also waits to be connected.
+// connectFirst answers an Accept of work that waits to be connected.
 const connectFirst = "Nothing was merged yet. Choose whether to connect the branch before merging. Press Connect the branch or Keep separate, then Accept."
 
 // waitsToConnect puts the findings back on the card while it asks whether to connect the branch.

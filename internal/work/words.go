@@ -141,7 +141,8 @@ type Happening struct {
 	What         string // "plan", "build", "review", "design", "check", "join", "merge" or "decline"
 	Title        string // the name of the task; empty when there is none
 	// Text is how it is: "started", "finished", "stopped", "failed: " and a sentence,
-	// "has to wait: " and a sentence for a merge whose connection is made again first, or
+	// "has to wait: " and a sentence for a merge that needs another choice of the user first
+	// or whose connection is made again, or
 	// "ended before it was done, because Marshal was closed." A worker that the user is
 	// asked about first begins with "waits for Start or Not now.", and then "started" or
 	// "was not started, because you chose Not now." follows.

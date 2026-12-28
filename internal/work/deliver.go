@@ -79,6 +79,12 @@ func (h *Head) startDelivery() error {
 	return nil
 }
 
+// notYet is an ErrNotYet that tells the user what to choose.
+type notYet string
+
+func (n notYet) Error() string { return string(n) }
+func (n notYet) Unwrap() error { return ErrNotYet }
+
 // connectingAgain is an ErrConnectingAgain that tells the user what goes on.
 type connectingAgain string
 
@@ -105,7 +111,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	notice := about{what: "merge", run: run, chat: chat, terms: Terms{conversation: conversation}}
 	defer func() {
 		switch {
-		case errors.Is(err, ErrConnectingAgain):
+		case errors.Is(err, ErrConnectingAgain), errors.Is(err, ErrNotYet):
 			h.happened(notice, "has to wait: "+err.Error())
 		case err != nil:
 			h.happened(notice, "failed: "+err.Error())
@@ -172,7 +178,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 			}); err != nil {
 				return Delivery{}, "", err
 			}
-			return Delivery{}, "", errors.New(connectFirst + " What the check found is still on the card.")
+			return Delivery{}, "", notYet(connectFirst + " What the check found is still on the card.")
 		}
 		if k.Owner == "" {
 			if k.Scope, err = h.resolve(ctx, k.Task); err != nil {
