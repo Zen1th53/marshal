@@ -26,3 +26,12 @@ func TestTheTerminalShowsWhatAConnectionBroke(t *testing.T) {
 		t.Error("words of an engine that connected nothing")
 	}
 }
+
+// An engine that could not connect the branch says why, and it did not connect it.
+func TestTheTerminalNamesTheEngineThatDidNotConnect(t *testing.T) {
+	k := work.Run{State: work.RunFinished, Why: "The branch is not connected: The parent still needs a call or registration.",
+		Connected: &work.Connected{Failed: "The parent still needs a call or registration.", Said: "The new signature would break web/web.go."}}
+	if why := toTerminalRun(k).Why; !strings.Contains(why, "The engine that was to connect it says:\nThe new signature would break web/web.go.") || strings.Contains(why, "that connected it") {
+		t.Error(why)
+	}
+}

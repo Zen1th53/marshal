@@ -265,16 +265,20 @@ func TestConnectedAlreadyByTheLead(t *testing.T) {
 	}
 }
 
-// Connecting gives a function another argument, and callers in other folders no longer compile. The
-// engine says so. Before Accept the card in both windows says it, also after a restart, and the news
-// does not tell the user to accept. The compiler is played.
-func TestConnectionThatDoesNotBuildIsTold(t *testing.T) {
+// What connecting does in connectedAndBroken: the new code of price, and what the compiler says.
+const (
+	wrapsPrice = "package price\n\nimport \"example.org/shop/price/gift_wrap_fee\"\n\nfunc Total(n, count, wrapped int) int { return n*count + gift_wrap_fee.Fee(wrapped) }\n"
+	wrapsBreak = "web/web.go:38:33: not enough arguments in call to price.Total"
+)
+
+// connectedAndBroken is a project with old breaks of the tree in which a branch is connected, and
+// does not build any more. The compiler is played.
+func connectedAndBroken(t *testing.T) (*wood, web.Run) {
+	t.Helper()
 	const (
-		price  = "package price\n\nfunc Total(n, count int) int { return n * count }\n"
-		wraps  = "package price\n\nimport \"example.org/shop/price/gift_wrap_fee\"\n\nfunc Total(n, count, wrapped int) int { return n*count + gift_wrap_fee.Fee(wrapped) }\n"
-		card   = `{"address":"price","does":"Works out what a customer pays.","children":["gift_wrap_fee"]}`
-		said   = "`go build ./...` fails in `web/web.go` at lines 38 and 52, which pass two arguments."
-		broken = "web/web.go:38:33: not enough arguments in call to price.Total"
+		price = "package price\n\nfunc Total(n, count int) int { return n * count }\n"
+		card  = `{"address":"price","does":"Works out what a customer pays.","children":["gift_wrap_fee"]}`
+		said  = "`go build ./...` fails in `web/web.go` at lines 38 and 52, which pass two arguments."
 	)
 	w := plant(t, map[string]string{
 		"go.mod":         "module example.org/shop\n\ngo 1.24\n",
@@ -284,7 +288,7 @@ func TestConnectionThatDoesNotBuildIsTold(t *testing.T) {
 		"store/store.go": "package store\n\nimport \"example.org/shop/web\"\n\nvar Serve = web.Serve\n",
 	})
 	// It fails where Total takes the new argument, and builds everything else.
-	compiler := "#!/bin/sh\nwhile read -r line; do case \"$line\" in *'wrapped int'*) echo '" + broken + "'; exit 1;; esac; done < price/price.go\n"
+	compiler := "#!/bin/sh\nwhile read -r line; do case \"$line\" in *'wrapped int'*) echo '" + wrapsBreak + "'; exit 1;; esac; done < price/price.go\n"
 	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "go"), []byte(compiler), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -294,19 +298,26 @@ func TestConnectionThatDoesNotBuildIsTold(t *testing.T) {
 		"  edit: refunds/index.js\n    | export const refunds = []\n", writes("price/gift_wrap_fee/fee.go", "package gift_wrap_fee\n\nfunc Fee(wrapped int) int { return 200 * wrapped }"),
 		"  say: Refunds are there.\n", "  say\n    | The fee is there.\n    |\n    | Join: price/price.go add gift_wrap_fee.Fee(wrapped) to the total returned by Total, with the wrapped count passed in as a new argument\n",
 		"when it begins: Connect the branch at", "when it begins: The project built before this connection\n  say: "+said+"\n\nwhen it begins: Connect the branch at price/gift_wrap_fee\n"+
-			writes("price/node.json", card)+"  wait: 200ms\n"+writes("price/price.go", wraps)+"  say: "+said+"\n\nwhen it begins: Connect the branch at")
+			writes("price/node.json", card)+"  wait: 200ms\n"+writes("price/price.go", wrapsPrice)+"  say: "+said+"\n\nwhen it begins: Connect the branch at")
 	w.click(w.study(), "choose", map[string]any{"choice": "Grow new features as new branches"})
 	w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow })
 	w.ordersRefunds()
 	w.connect("Give refunds")
-	k := w.isConnected("Give refunds")
+	return w, w.isConnected("Give refunds")
+}
+
+// Connecting gives a function another argument, and callers in other folders no longer compile. The
+// engine says so. Before Accept the card in both windows says it, also after a restart, and the news
+// does not tell the user to accept. The compiler is played.
+func TestConnectionThatDoesNotBuildIsTold(t *testing.T) {
+	w, k := connectedAndBroken(t)
 	told := func(when string) {
 		t.Helper()
 		k = w.run("the connected work", "Give refunds", connected)
-		if !strings.Contains(k.Why, "does not build with this connection: "+broken) || !strings.Contains(k.Connected, "which pass two arguments") {
+		if !strings.Contains(k.Why, "does not build with this connection: "+wrapsBreak) || !strings.Contains(k.Connected, "which pass two arguments") {
 			t.Errorf("%s the page says %q and %q", when, k.Why, k.Connected)
 		}
-		if on := w.onGlass(k).Why; !strings.Contains(on, "does not build with this connection: "+broken) || !strings.Contains(on, "which pass two arguments") {
+		if on := w.onGlass(k).Why; !strings.Contains(on, "does not build with this connection: "+wrapsBreak) || !strings.Contains(on, "which pass two arguments") {
 			t.Errorf("%s the terminal says %q", when, on)
 		}
 		w.p.shows("the words of the engine "+when, func(f frame) bool {
@@ -322,7 +333,7 @@ func TestConnectionThatDoesNotBuildIsTold(t *testing.T) {
 	}
 	w.restart()
 	told("after a restart")
-	if why := w.accept(k); why != "" || w.read("price/price.go") != wraps { // the user decides
+	if why := w.accept(k); why != "" || w.read("price/price.go") != wrapsPrice { // the user decides
 		t.Errorf("it cannot be accepted: %q", why)
 	}
 }
