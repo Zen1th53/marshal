@@ -103,7 +103,7 @@ func (r *root) planTree(id string, turn conversation.Turn, order string) error {
 
 func messageOf(id string, turn conversation.Turn) conversation.Message {
 	return conversation.Message{Conversation: id, Text: turn.Text, Files: turn.Files,
-		Engine: turn.Engine, Model: turn.Model, Effort: turn.Effort, PermissionMode: turn.PermissionMode, Second: turn.Second, Who: turn.Who, Sources: []string{turn.ID}}
+		Engine: turn.Engine, Model: turn.Model, Effort: turn.Effort, PermissionMode: turn.PermissionMode, Second: turn.Second, Who: turn.Who, Discuss: turn.Discuss, Sources: []string{turn.ID}}
 }
 
 // leaderOf is who answered a message, or else who draws the map.

@@ -164,6 +164,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			}
 			return r.work.Resume(run)
 		},
+		SendAgain: r.work.SendAgain,
 		PauseAll: func(on bool) int {
 			if on {
 				return r.work.PauseAll()
@@ -330,7 +331,7 @@ func toWebRun(k work.Run) web.Run {
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Added: k.Added, Removed: k.Removed,
 		Review: toWebReview(k.Review), ReviewWhy: k.ReviewWhy, Check: toWebCheck(k.Check), Files: k.Files, Mode: web.WorkMode(k.Mode),
 		Empty: k.Empty, Next: k.Newer, Conflict: k.Conflict, Follow: k.Follow, Brought: k.Brought, Waits: k.Waits, Talk: k.Talk, Limit: toWebLimit(k.Limit), AccountGone: k.AccountGone, AtLimit: k.Wants == work.WantsLimit, CutOff: k.Wants == work.WantsCut,
-		InTheWay: k.InTheWay, Paused: k.Paused, Reopens: k.Reopens, Reviewing: k.Reviewing,
+		InTheWay: k.InTheWay, Paused: k.Paused, Reopens: k.Reopens, Reviewing: k.Reviewing, Still: k.Still,
 		Dropped: convert(k.Dropped, func(d work.Dropped) web.WorkDropped { return web.WorkDropped(d) }),
 	}
 }

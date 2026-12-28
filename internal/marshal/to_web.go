@@ -100,9 +100,7 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			Add: func(m web.Message) error { return r.queue(r.fromPage(fromWebMessage(m))) },
 			List: func(id string) ([]web.Queued, error) {
 				all, err := r.waitingIn(id)
-				return convert(all, func(w conversation.Waiting) web.Queued {
-					return web.Queued{ID: w.ID, Text: w.Text, Files: convert(w.Files, toWebFile), Held: w.Held, About: w.AboutName, Who: toWebWho[w.Who]}
-				}), err
+				return convert(all, toWebQueued), err
 			},
 			Edit:    r.editWaiting,
 			Move:    r.conversation.MoveWaiting,
@@ -252,8 +250,12 @@ func fromWebMessage(m web.Message) conversation.Message {
 		Conversation: m.Conversation, Text: m.Text, About: m.About, AboutName: m.AboutName,
 		Files:  convert(m.Files, func(f web.File) conversation.File { return conversation.File{Path: f.Path, Name: f.Name} }),
 		Engine: fromWebEngineID(m.Engine), Model: m.Model, Effort: m.Effort, PermissionMode: m.Mode,
-		Second: fromWebSecond(m.Second), Who: fromWebWho[m.Who],
+		Second: fromWebSecond(m.Second), Who: fromWebWho[m.Who], Discuss: m.Discuss,
 	}
+}
+
+func toWebQueued(w conversation.Waiting) web.Queued {
+	return web.Queued{ID: w.ID, Text: w.Text, Files: convert(w.Files, toWebFile), Held: w.Held, About: w.AboutName, Who: toWebWho[w.Who], Discuss: w.Discuss}
 }
 
 func toWebFile(f conversation.File) web.File { return web.File{Path: f.Path, Name: f.Name} }
@@ -368,7 +370,7 @@ func toWebEvent(e conversation.Event) web.Event {
 		Kind: toWebKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On, Mode: e.PermissionMode,
 		Activity: toWebActivity(e.Activity), Question: toWebQuestion(e.Question),
 		Facts: toWebFacts(e.Facts), Stopped: e.Stopped, EndedByMarshal: e.EndedByMarshal, Turn: e.Turn, Steps: convert(e.Steps, toWebStep), Quiet: web.Quiet(e.Quiet),
-		SignIn: toWebSignIn(e.SignIn), Missing: e.Missing || e.Useless || e.AccountGone, Limited: e.Limited, Second: e.Voice == conversation.SeatSecond,
+		SignIn: toWebSignIn(e.SignIn), Missing: e.Missing || e.Useless || e.AccountGone, Limited: e.Limited, Held: e.Held, Second: e.Voice == conversation.SeatSecond,
 	}
 	switch {
 	case e.Kind == conversation.Withdrawn:
@@ -419,7 +421,7 @@ func toWebQuestion(q conversation.Question) web.Question {
 }
 
 func toWebFacts(f conversation.Facts) web.Facts {
-	return web.Facts{Engine: f.Engine, Model: f.Model, TokensIn: f.TokensIn, TokensOut: f.TokensOut, Duration: f.Duration, Sent: f.Sent,
+	return web.Facts{Engine: f.Engine, Model: f.Model, TokensIn: f.TokensIn, TokensOut: f.TokensOut, Duration: f.Duration, Worked: f.Worked, Sent: f.Sent,
 		ContextUsed: f.ContextUsed, ContextSize: f.ContextSize}
 }
 
@@ -430,7 +432,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
 		Reply: toWebReply(t.Notes, t.Reply),
 		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts), CutOff: t.CutOff, EndedByMarshal: t.EndedByMarshal,
-		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless || t.AccountGone, Limited: t.Limited, Steps: convert(t.Steps, toWebStep), After: t.After, Withheld: t.Withheld,
+		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless || t.AccountGone, Limited: t.Limited, Held: t.Held, Steps: convert(t.Steps, toWebStep), After: t.After, Withheld: t.Withheld,
 	}
 	if t.Second != nil {
 		out.Who = toWebWho[t.Who]
@@ -438,7 +440,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 	if by, s := t.Second, t.SecondReply; by != nil && s != nil {
 		out.Second = &web.Turn{Engine: toWebEngineID(by.Engine), Model: by.Model, Effort: by.Effort,
 			Reply: toWebReply(s.Notes, s.Reply), State: toWebTurnState[s.State], Failure: s.Failure, Button: toWebButton(s.Button), SignIn: toWebSignIn(s.SignIn),
-			Missing: s.Missing || s.Useless || s.AccountGone, Limited: s.Limited, Steps: convert(s.Steps, toWebStep), Facts: toWebFacts(s.Facts), CutOff: s.CutOff, EndedByMarshal: s.EndedByMarshal}
+			Missing: s.Missing || s.Useless || s.AccountGone, Limited: s.Limited, Held: s.Held, Steps: convert(s.Steps, toWebStep), Facts: toWebFacts(s.Facts), CutOff: s.CutOff, EndedByMarshal: s.EndedByMarshal}
 	}
 	return out
 }
