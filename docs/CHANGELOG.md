@@ -1,5 +1,26 @@
 # Changelog
 
+## Next
+
+Changed:
+
+- When the lead and its adviser both leave undone what you ordered, you are asked with the two buttons whatever the adviser said of it. The question quotes the first objection to your order.
+- At its second look the adviser is also shown what a command of the lead changed. Where Marshal could not compare the folder it says so, and no longer that nothing changed.
+- What an accepted work is called is the same everywhere: the line in the conversation, **Activity** and **Logs** say that it was accepted into your branch, and no longer merged.
+- The map of the code follows the imports of a script by the settings of its own folder, finds names of one letter too, and reads a large project faster. The index of an earlier version is built again by itself, once.
+
+Fixed:
+
+- An order that was already worked on before the project was kept as a tree can be given again: it is asked about like any new one and grows its branch. Before, the same order did nothing of that after a **Decline**.
+- In the terminal an order that you give while Marshal is still looking for the engines begins as soon as one is there. Before, it was refused and had to be clicked again. **Quit** counts a worker that has just begun once, and not twice.
+- A second model that you choose on the Web for a new conversation is also there when you begin one in the terminal.
+- When you answer a worker with **No** in the terminal, the step that it leaves out is shown as declined on the Web too, and no longer as failed.
+- Declined work no longer offers **Accept** in the terminal.
+- A click on a model, right before a message is sent, no longer opens a second engine on a slow disk, and is not taken for the conversation after it.
+- On the Web the buttons of finished work are off until its worker has really ended. Before, a click in that moment was refused.
+- **Forget it** also takes the words that an edit had left on the disk when the computer or Marshal was cut off in the middle of saving. What is left of other cut-off saves goes at the next start.
+- Quotations of a forgotten memory and the earlier turns it came from are held back from the engines in more cases.
+
 ## 1.1.2
 
 The second model of a conversation advises the first before the work and looks at the result after it. Repairs what the first days with 1.1.1 showed.
