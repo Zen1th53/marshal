@@ -348,6 +348,7 @@ var (
 		conversation.TriesAgain:    web.TriesAgain,
 		conversation.CommandQuiet:  web.CommandQuiet,
 		conversation.StepsTold:     web.StepsTold,
+		conversation.Exchanged:     web.Exchanged,
 	}
 	toWebActivityState = map[conversation.ActivityState]string{
 		conversation.ActivityStarted: web.ActivityStarted,
@@ -374,6 +375,8 @@ func toWebEvent(e conversation.Event) web.Event {
 		out.Question.Withdrawn = true
 	case e.Kind == conversation.AddedToTurn && e.Added != nil:
 		out.Added = toWebAdded(*e.Added)
+	case e.Kind == conversation.Exchanged && e.Exchange != nil:
+		out.Exchange = toWebExchange(*e.Exchange)
 	case e.Kind == conversation.ContextFilled:
 		out.Facts.ContextUsed, out.Facts.ContextSize = e.Context.Used, e.Context.Size
 	case e.Kind == conversation.Failed && e.Button != nil:
@@ -451,8 +454,18 @@ func toWebAdded(a conversation.Added) *web.AddedWords {
 // quietWords says that a command may wait for somebody.
 func quietWords(command string) string { return "It has printed nothing for a while: " + command }
 
+// toWebExchange passes the words for kinds and results on as they are: both branches write
+// them alike.
+func toWebExchange(x conversation.Exchange) web.Exchange {
+	return web.Exchange{Number: x.Number, Kind: web.ExchangeKind(x.Kind), Result: web.ExchangeResult(x.Result), CutShort: x.CutShort, Why: x.Why}
+}
+
 func toWebPart(p conversation.Part) web.Part {
 	out := web.Part{Text: p.Text, Thought: p.Thought}
+	if p.Exchange != nil {
+		x := toWebExchange(*p.Exchange)
+		out.Exchange = &x
+	}
 	if p.Activity != nil {
 		a := toWebActivity(*p.Activity)
 		out.Activity = &a

@@ -126,9 +126,7 @@ func (r *root) plansTree(t *talk) bool {
 				text = c.Turns[len(c.Turns)-1].Text
 			}
 			b.mu.Lock()
-			at := slices.IndexFunc(b.wants, func(w planWant) bool {
-				return (w.Conversation == "" || w.Conversation == t.conversation) && (w.Text == "" || w.Text == text)
-			})
+			at := slices.IndexFunc(b.wants, func(w planWant) bool { return w.is(t.conversation, text) })
 			if plans = at >= 0; plans {
 				b.wants = slices.Delete(b.wants, at, at+1)
 			}
@@ -151,6 +149,11 @@ func (r *root) plansTree(t *talk) bool {
 type planWant struct {
 	Conversation string // empty for a new one
 	Text         string // empty for the next message there
+}
+
+// is reports whether a message is the one that is meant.
+func (w planWant) is(conversation, text string) bool {
+	return (w.Conversation == "" || w.Conversation == conversation) && (w.Text == "" || w.Text == text)
 }
 
 // expectPlan lets the message with these words go to the plan of the first tree.

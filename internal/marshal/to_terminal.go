@@ -330,6 +330,7 @@ var (
 		conversation.StepsTold:     terminal.ToDo,
 		conversation.TriesAgain:    terminal.Retry,
 		conversation.CommandQuiet:  terminal.Quiet,
+		conversation.Exchanged:     terminal.Exchanged,
 	}
 	toTerminalPlace = map[leads]terminal.SaidPage{toSettings: terminal.SaidSettings, toBranches: terminal.SaidBranch}
 	toTerminalNews  = map[conversation.NewsKind]terminal.NewsKind{
@@ -359,6 +360,10 @@ func toTerminalEvent(e conversation.Event) terminal.Event {
 	case conversation.ActivityStep:
 		out.StepID, out.Title, out.State, out.Output = e.Activity.ID, e.Activity.Title, toTerminalActivity(e.Activity), e.Activity.Output
 		out.Took, out.Change = e.Activity.Took, e.Activity.Change
+	case conversation.Exchanged:
+		if e.Exchange != nil {
+			out.Exchange = toTerminalExchange(*e.Exchange)
+		}
 	case conversation.StepsTold:
 		out.Steps = convert(e.Steps, toTerminalStep)
 	case conversation.CommandQuiet:
@@ -444,8 +449,17 @@ func toTerminalActivity(a conversation.Activity) terminal.ActivityState {
 	return toTerminalState[a.State]
 }
 
+func toTerminalExchange(x conversation.Exchange) terminal.Exchange {
+	return terminal.Exchange{Number: x.Number, Kind: terminal.ExchangeKind(x.Kind), Result: terminal.ExchangeResult(x.Result),
+		CutShort: x.CutShort, Why: x.Why}
+}
+
 func toTerminalPiece(p conversation.Part) terminal.PastPiece {
 	out := terminal.PastPiece{Text: p.Text, Thought: p.Thought}
+	if p.Exchange != nil {
+		x := toTerminalExchange(*p.Exchange)
+		out.Exchange = &x
+	}
 	if p.Activity != nil {
 		out.Activity = &terminal.PastActivity{Title: p.Activity.Title, State: toTerminalActivity(*p.Activity), Output: p.Activity.Output, Change: p.Activity.Change, Took: p.Activity.Took}
 	}
