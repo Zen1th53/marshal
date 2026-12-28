@@ -294,3 +294,42 @@ func TestTheTerminalHasAClickBeforeTheWorker(t *testing.T) {
 	}
 	<-heard
 }
+
+// Another program holds Git's lock while a new branch is committed. For a moment that is waited out.
+// When it takes longer the user is told, and the next order of the same commits the branch first, so
+// that the worker finds it.
+func TestGitIsBusyWhileABranchGrows(t *testing.T) {
+	for name, moment := range map[string]bool{"for a moment": true, "for long": false} {
+		t.Run(name, func(t *testing.T) {
+			w := reportShop(t)
+			w.playing("when: customers\n", "when: stamp\n"+writes("price/stamp/stamp.go", "package stamp\n\n// Fee is what a stamp costs.\nfunc Fee() int { return 85 }")+"  say: The stamp is there.\n\nwhen: customers\n")
+			lock := filepath.Join(w.folder, ".git", "index.lock")
+			order := func() {
+				w.p.do("work", "build", map[string]any{"text": "Grow the branch price/stamp: a Go function Fee that gives the cents of a stamp."})
+			}
+			order()
+			job, question, _ := w.p.card()
+			if err := os.WriteFile(lock, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if moment {
+				time.AfterFunc(300*time.Millisecond, func() { _ = os.Remove(lock) })
+			}
+			w.p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": "grow"})
+			if !moment {
+				w.p.until("why it was not begun", func(f frame) bool { return strings.Contains(f.raw, "but in no commit yet. Git could not") })
+				if err := os.Remove(lock); err != nil {
+					t.Fatal(err)
+				}
+				order()
+			}
+			w.run("the stamp", "stamp", finished)
+			if card := w.says("show", "HEAD:price/node.json"); !strings.Contains(card, "stamp") {
+				t.Errorf("the worker did not find its branch: %s", card)
+			}
+			if left := w.says("status", "--porcelain"); left != "" {
+				t.Errorf("not committed: %s", left)
+			}
+		})
+	}
+}

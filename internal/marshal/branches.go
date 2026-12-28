@@ -524,10 +524,28 @@ func (r *root) commitTree(ctx context.Context) error {
 	if there, err := r.keptTree(treeCommit, &files); err != nil || !there {
 		return err
 	}
-	if err := r.work.CommitTree(ctx, files.Made, files.Changed); err != nil {
+	err := r.work.CommitTree(ctx, files.Made, files.Changed)
+	for range 6 { // an editor or an engine that looks at the status holds Git's lock for a moment
+		if err == nil || ctx.Err() != nil {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+		err = r.work.CommitTree(ctx, files.Made, files.Changed)
+	}
+	if err != nil {
 		return errors.New("The new files of the tree are there, but in no commit yet. " + sentence(err.Error()))
 	}
 	return r.dropTree(treeCommit)
+}
+
+// commitLeft commits before an order what could not be committed when it was made. The branch is
+// there then, so nobody is asked whether it shall grow, and grow is not called again.
+func (r *root) commitLeft(ctx context.Context) error {
+	if left, err := r.keptTree(treeCommit, &uncommitted{}); err != nil || !left {
+		return err
+	}
+	_, err := delivers(r, func() (bool, error) { return true, r.commitTree(context.WithoutCancel(ctx)) })
+	return err
 }
 
 // sendFirst sends the request of a new project once more, now that its tree is there, in

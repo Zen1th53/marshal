@@ -89,7 +89,16 @@ func (r *root) asking(ctx context.Context, start func(ctx context.Context) <-cha
 		}
 		return "", false
 	}
-	go func() { begun <- start(context.WithValue(ctx, askerKey{}, ask)) }()
+	go func() {
+		if err := r.commitLeft(ctx); err != nil {
+			failed := make(chan work.Event, 1)
+			failed <- work.Event{Kind: work.Failed, Text: err.Error()}
+			close(failed)
+			begun <- failed
+			return
+		}
+		begun <- start(context.WithValue(ctx, askerKey{}, ask))
+	}()
 	out := make(chan work.Event)
 	go func() {
 		defer close(out)

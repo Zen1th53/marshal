@@ -68,7 +68,7 @@ If you have uncommitted changes in files that the worker changed too, Marshal sa
 
 In a project that is [built as a tree](tree.md#work-in-a-tree), a result that breaks the tree is sent back once to be fixed. If it still breaks a rule, you see where, and choose **Accept**, **Fix again** or **Decline**.
 
-In the terminal the same work is under **Actions → Functions**, with some other names: **Send it back with a word**, **Go on in its own session**, **Let fresh eyes look at it** (the review), **Accept into \<branch\>** for **Accept**.
+In the terminal the same work is under **Actions → Functions**, with some other names: **Send it back with a word**, **Go on in its own session**, **Let fresh eyes look at it** (the review). **Accept into \<branch\>** and **Decline** are named alike.
 
 There is no Undo button after you accept a merge; use Git if you want to revert a merged commit.
 

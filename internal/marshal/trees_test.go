@@ -110,7 +110,7 @@ func (w *wood) says(args ...string) string {
 	cmd := exec.Command(w.git, args...)
 	cmd.Dir = w.folder
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0") // a status asked meanwhile would keep Marshal from committing
-	var warned strings.Builder // no part of the answer
+	var warned strings.Builder                             // no part of the answer
 	cmd.Stderr = &warned
 	out, err := cmd.Output()
 	if err != nil {
