@@ -60,7 +60,7 @@ func (r *root) alsoNeeds(k work.Run) work.Run {
 	}
 	if len(files) > 0 {
 		otherwise := "a part of this work may do nothing"
-		if k.Connected == nil && k.Builds != nil && k.Builds.State == work.CheckFailed {
+		if wouldNotBuild(k) {
 			otherwise = "the project does not build with this work"
 		}
 		k.Why = strings.TrimSpace(k.Why + " The worker also asks for a change in " + strings.Join(files, " and ") + ", which belongs to another branch. Marshal does not make it by itself: order it too, or " + otherwise + ". What is to change stands at the end of the report.")

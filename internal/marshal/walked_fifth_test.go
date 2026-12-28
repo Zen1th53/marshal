@@ -146,6 +146,9 @@ func TestWorkThatBreaksTheBuildIsToldBeforeAccept(t *testing.T) {
 		t.Fatalf("asked %q, begun in %q", asked, head)
 	}
 	k := w.run("the work", "A signfee", finished)
+	if !k.Unbuilt {
+		t.Error("the page is not told that Accept breaks the build")
+	}
 	for window, why := range map[string]string{"page": k.Why, "terminal": w.onGlass(k).Why} {
 		if !strings.Contains(why, "The project does not build with this work: "+broken) || !strings.Contains(why, "or the project does not build with this work") || strings.Contains(why, "may do nothing") {
 			t.Errorf("the %s says %q", window, why)

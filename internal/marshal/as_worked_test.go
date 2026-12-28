@@ -232,6 +232,10 @@ func TestWhatAlsoNeedsAChangeIsSaidTruly(t *testing.T) {
 	if why := w.r.alsoNeeds(k).Why; !strings.Contains(why, "or the project does not build with this work") {
 		t.Error(why)
 	}
+	k.Connected = &work.Connected{Failed: "The engine ended."}
+	if why := w.r.alsoNeeds(k).Why; !strings.Contains(why, "or the project does not build with this work") {
+		t.Error("after a connection that failed: ", why)
+	}
 	k.Connected = &work.Connected{Built: work.CheckPassed, Also: []string{"web/web.go"}}
 	if why := w.r.alsoNeeds(k).Why; why != "" {
 		t.Error("asked for what is done: ", why)
