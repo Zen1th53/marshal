@@ -404,3 +404,21 @@ func TestWhyTheAdviserWasNotReached(t *testing.T) {
 	_, p = restarted(t, keptOf([]web.Event{exchanged(1, web.ExchangeGuidance, ""), words("Round once.", true), short}))
 	p.reads("the short guidance", true, "note: 1 · Guidance for the lead", "text: Round once.", "note: Its time was over, so this is only a beginning.")
 }
+
+// While the adviser looks at finished work the message is not offered again, however long it
+// says nothing: the work would be done twice.
+func TestFinishedWorkIsNotSentAgain(t *testing.T) {
+	t.Parallel()
+	o, p := discussing(t)
+	o.say(exchanged(1, web.ExchangeGuidance, ""), exchanged(1, web.ExchangeGuidance, web.ResultNothingToAdd), exchanged(2, web.ExchangeToAdviser, ""),
+		web.Event{Kind: web.ActivityStep, Activity: web.Activity{ID: "c", Title: "Change shop/total.go", State: web.ActivityDone}}, exchanged(2, web.ExchangeToAdviser, web.ResultWentOn),
+		exchanged(3, web.ExchangeLook, ""), web.Event{Kind: web.Progress, Second: true, Text: "Waiting for the first word…", SilentFor: time.Minute})
+	f := p.shows("thread.turns.0.second.does", "Waiting for the first word")
+	if again := at(f, "conversation.facts.turn.retryAt"); again != nil {
+		t.Errorf("it is offered from %v on", again)
+	}
+	p.says(p.press(fields{"action": "resend", "turn": at(f, "conversation.facts.turn.id")}), "refused")
+	o.say(finished(false), finished(true))
+	o.end()
+	p.shows("console.run", "ready")
+}

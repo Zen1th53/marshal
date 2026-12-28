@@ -96,6 +96,9 @@ func (r *turn) retryAt() time.Time {
 	}
 	since := r.silent()
 	if rests := r.resting(); rests == r {
+		if slices.ContainsFunc(r.blocks, func(b *block) bool { return b.kind == "tool_use" }) {
+			return time.Time{} // what the lead has done already would be done twice
+		}
 		since = r.second.silent()
 	} else if r.second != nil && rests == nil {
 		other := r.second.silent()
