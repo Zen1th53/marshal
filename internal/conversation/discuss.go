@@ -651,6 +651,14 @@ func (h *Head) stillPermitted(live *running) bool {
 	return true
 }
 
+// heldPiece is a piece of text that was told: how long it was, what of it was shown, and what
+// was held before it.
+type heldPiece struct {
+	before pair.Hold
+	told   int
+	shown  string
+}
+
 // holding takes the marker lines out of what an engine says. The steps of the lead count too:
 // what it said to its adviser before one does not hold any more.
 func holding(in <-chan Event, hold *pair.Hold) <-chan Event {
@@ -661,19 +669,48 @@ func holding(in <-chan Event, hold *pair.Hold) <-chan Event {
 	go func() {
 		defer close(out)
 		began := map[string]bool{}
+		var said []heldPiece // of the message that comes
+		flush := func() {
+			text := hold.Flush()
+			if n := len(said); n > 0 {
+				said[n-1].shown += text
+			}
+			give(out, text)
+		}
 		for ev := range in {
 			switch ev.Kind {
 			case TextPiece:
-				if ev.Text = hold.Add(ev.Text); ev.Text == "" {
+				one := heldPiece{before: *hold, told: len(ev.Text)}
+				ev.Text = hold.Add(ev.Text)
+				one.shown = ev.Text
+				if said = append(said, one); ev.Text == "" {
+					continue
+				}
+			case WrittenAnew: // what was held or taken out of it does not count either
+				from, left := len(said), len(ev.Text)
+				for from > 0 && left > 0 {
+					from--
+					left -= said[from].told
+				}
+				if left != 0 || from == len(said) {
+					continue // it is not what was told last, so it stays
+				}
+				shown := ""
+				for _, one := range said[from:] {
+					shown += one.shown
+				}
+				*hold, said, ev.Text = said[from].before, said[:from], shown
+				if shown == "" {
 					continue
 				}
 			case Progress, TriesAgain, CommandQuiet, ContextFilled, StepsTold, ModeChanged, Note:
 			case Thinking:
 				if ev.On {
-					give(out, hold.Flush())
+					flush()
 				}
 			default:
-				give(out, hold.Flush())
+				flush()
+				said = nil
 				step := cmp.Or(ev.Activity.ID, ev.Activity.Title)
 				if ev.Kind == ActivityStep && !began[step] {
 					began[step] = true
