@@ -738,6 +738,9 @@ func (c *Chat) drawPresses(t *talk, drawn []map[string]any) {
 	if below {
 		silent, at = r.second, last["second"].(map[string]any)
 	}
+	if silent.held { // Marshal kept the message back, so there is no reply to go on with
+		return
+	}
 	is := func(one, other Voice) bool {
 		return one.Engine == silent.engine && (one.Model == silent.model || one.Engine != other.Engine)
 	}

@@ -531,6 +531,9 @@ func TestAMessageThatMarshalHeldBack(t *testing.T) {
 		if got := p.shows(of+".advice", why); at(got, of+".limited") != true {
 			t.Errorf("%s: it is offered as a fault to report", name)
 		}
+		if got := p.shows(of+".advice", why); at(got, of+".alone") != nil {
+			t.Errorf("%s: there is nothing to go on with, and it is offered: %v", name, at(got, of+".alone"))
+		}
 	}
 	held := web.Event{Kind: web.Failed, Text: why, Held: true}
 	o, p := discussing(t)
