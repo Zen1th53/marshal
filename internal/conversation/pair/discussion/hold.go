@@ -46,7 +46,7 @@ type Hold struct {
 
 	result Result
 	asked  bool
-	words  strings.Builder
+	words  []byte
 }
 
 // NewHold is for a round of the lead or of the adviser.
@@ -68,13 +68,13 @@ func (h *Hold) Verdict() Result {
 
 // Asked is what the lead says to its adviser, and whether it does.
 func (h *Hold) Asked() (words string, asked bool) {
-	return strings.TrimSpace(h.words.String()), h.asked
+	return strings.TrimSpace(string(h.words)), h.asked
 }
 
 // Step says that the lead went on with its work, so that what it said before does not count.
 func (h *Hold) Step() {
 	h.asked = false
-	h.words.Reset()
+	h.words = nil
 }
 
 // Add takes the next piece and returns what is to be shown now.
@@ -169,13 +169,13 @@ func (h *Hold) close() string {
 func (h *Hold) speaks() {
 	if !h.asked {
 		h.asked = true
-		h.words.Reset()
+		h.words = nil
 	}
 }
 
 func (h *Hold) show(text string) string {
 	if h.asked {
-		h.words.WriteString(text)
+		h.words = append(h.words, text...)
 	}
 	return text
 }

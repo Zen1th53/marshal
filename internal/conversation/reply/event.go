@@ -21,12 +21,13 @@ const (
 	StepsTold
 	TriesAgain
 	CommandQuiet
+	Anew
 )
 
 // Event is one event of the engine's stream.
 type Event struct {
 	Kind        Kind
-	Text        string // Text: the piece; Thinking: its text; Failed: the sentence; Progress: the line; Note: the sentence; TriesAgain: why
+	Text        string // Text: the piece; Thinking: its text; Failed: the sentence; Progress: the line; Note: the sentence; TriesAgain: why; Anew: the end of the reply that is taken back
 	On          bool   // Thinking
 	Activity    Activity
 	Question    Question

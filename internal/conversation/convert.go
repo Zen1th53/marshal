@@ -18,14 +18,14 @@ var (
 		Asked: reply.Asked, Withdrawn: reply.Withdrawn, Finished: reply.Finished, Failed: reply.Failed,
 		Progress: reply.Progress, ContextFilled: reply.ContextFilled, Note: reply.Note,
 		ModeChanged: reply.ModeChanged, AddedToTurn: reply.Added,
-		StepsTold: reply.StepsTold, TriesAgain: reply.TriesAgain, CommandQuiet: reply.CommandQuiet,
+		StepsTold: reply.StepsTold, TriesAgain: reply.TriesAgain, CommandQuiet: reply.CommandQuiet, WrittenAnew: reply.Anew,
 	}
 	fromReplyKind = map[reply.Kind]EventKind{
 		reply.Text: TextPiece, reply.Thinking: Thinking, reply.ActivityStep: ActivityStep,
 		reply.Asked: Asked, reply.Finished: Finished, reply.Failed: Failed,
 		reply.Progress: Progress, reply.ContextFilled: ContextFilled, reply.Note: Note,
 		reply.ModeChanged: ModeChanged, reply.Added: AddedToTurn,
-		reply.StepsTold: StepsTold, reply.TriesAgain: TriesAgain, reply.CommandQuiet: CommandQuiet,
+		reply.StepsTold: StepsTold, reply.TriesAgain: TriesAgain, reply.CommandQuiet: CommandQuiet, reply.Anew: WrittenAnew,
 	}
 	toReplyState = map[ActivityState]reply.State{
 		ActivityStarted: reply.Started, ActivityDone: reply.Done, ActivityFailed: reply.Broken,

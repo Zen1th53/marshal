@@ -150,6 +150,9 @@ const (
 	// so it may wait for an input that nobody can give: Quiet. It holds until
 	// something new comes of that activity, and it is not saved.
 	CommandQuiet EventKind = "quiet"
+	// WrittenAnew says that the engine has given up the end of its reply so far and writes it
+	// anew. Text is that end, as it was told: it is taken away, also behind a thought.
+	WrittenAnew EventKind = "anew"
 	// VoiceStarted and VoiceEnded stand around the reply of one of two models: Voice says
 	// which, and Facts names it. They come only where two are chosen, for each that is
 	// asked. VoiceEnded has the facts line, Stopped as in Finished, or in Text why it
