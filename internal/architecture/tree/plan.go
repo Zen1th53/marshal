@@ -100,5 +100,6 @@ func oneLine(s string) bool {
 var folderName = regexp.MustCompile("^[a-z][a-z0-9_]*$")
 
 // NameFits reports whether a new folder may have this name: it has to be a name in
-// every language that a starter is written for.
+// every language that a starter is written for. A name that the user or an order gives may
+// have hyphens as well; see Grow.
 func NameFits(name string) bool { return folderName.MatchString(name) && !token.IsKeyword(name) }
