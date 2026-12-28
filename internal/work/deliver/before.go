@@ -23,16 +23,15 @@ func Tips(ctx context.Context, git Git, top string) (map[string]string, bool) {
 // Writes are the files of the user's branch that a merge of two commits would write or
 // take away. There are none when it would be refused for a conflict. It is false when git
 // cannot tell.
-func Writes(ctx context.Context, git Git, top, ours, theirs string) ([]string, bool) {
+func Writes(ctx context.Context, git Git, put Put, top, ours, theirs string) ([]string, bool) {
 	if Has(ctx, git, top, theirs, ours) {
 		return nil, true
 	}
-	out, _, code := git(ctx, top, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
+	tree, _, _, code := together(ctx, git, put, top, ours, theirs)
 	if code != 0 {
 		return nil, code == 1
 	}
-	tree, _, _ := strings.Cut(strings.TrimRight(out, "\n"), "\x00")
-	out, _, code = git(ctx, top, "diff-tree", "-r", "-z", "--name-only", "--no-renames", ours, tree)
+	out, _, code := git(ctx, top, "diff-tree", "-r", "-z", "--name-only", "--no-renames", ours, tree)
 	return split(out), code == 0
 }
 

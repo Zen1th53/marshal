@@ -113,7 +113,12 @@ func TestTasksOneByOne(t *testing.T) {
 		t.Error(err)
 	}
 	b.DropTask(two.ID)
-	if tasks, _ := b.Tasks(); len(tasks) != 2 || tasks[1] != three || b.DropTask(two.ID) == nil {
+	tasks, _ := b.Tasks()
+	if len(tasks) != 2 || !tasks[1].Said.After(three.Said) { // none of its old words is left, so it is as new as they are
+		t.Fatalf("%+v", tasks)
+	}
+	three.Said = tasks[1].Said
+	if tasks[1] != three || b.DropTask(two.ID) == nil {
 		t.Errorf("%+v", tasks)
 	}
 }

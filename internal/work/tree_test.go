@@ -255,6 +255,10 @@ func connectionGit(t *testing.T, files ...string) func(context.Context, string, 
 			if args[1] == "applied" && args[3] == "combined" {
 				return "joined", "", 0
 			}
+		case "show": // no card is in it
+			if args[1] == "applied:src/node.json" {
+				return "", "", 128
+			}
 		case "diff-tree":
 			if args[len(args)-2] == "combined" && args[len(args)-1] == "joined" {
 				var out string
@@ -301,7 +305,7 @@ func TestCombinedTreeBeforeDelivery(t *testing.T) {
 			return "", "", 1
 		}
 	}
-	_, err := deliver.Merge(t.Context(), git, n.Folder, "work", "main", "Join", "worker", func(base, result string) (string, error) { return h.checkedTree(t.Context(), &k, base, result, true) })
+	_, err := deliver.Merge(t.Context(), git, nil, n.Folder, "work", "main", "Join", "worker", func(base, result string) (string, error) { return h.checkedTree(t.Context(), &k, base, result, true) })
 	if !errors.Is(err, outside) || len(k.Join) != 2 || k.Join[0] != "card" || k.Join[1] != "entry" {
 		t.Fatal(err)
 	}

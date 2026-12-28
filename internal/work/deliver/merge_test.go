@@ -56,7 +56,7 @@ func TestMergeChecksBothBranches(t *testing.T) {
 				}
 				return "", "", 0
 			}
-			_, err := Merge(t.Context(), git, folder, "topic", "main", "Work", "reviewed", func(_, made string) (string, error) { return made, nil })
+			_, err := Merge(t.Context(), git, nil, folder, "topic", "main", "Work", "reviewed", func(_, made string) (string, error) { return made, nil })
 			if (err == nil) != (change == "") || updated != (change == "" || change == "after") {
 				t.Fatal(change, err, updated)
 			}

@@ -256,7 +256,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 				release()
 			}
 		}()
-		return deliver.Merge(ctx, deliver.Git(h.workers.Git), k.Top, k.Branch, dest, titleFor(k), source, func(base, result string) (string, error) {
+		return deliver.Merge(ctx, deliver.Git(h.workers.Git), putFiles, k.Top, k.Branch, dest, titleFor(k), source, func(base, result string) (string, error) {
 			return h.checkedTree(ctx, &k, base, result, true)
 		}, func(c deliver.Checkout) error {
 			// Readers must not try to finish a checkout while Git is applying it.

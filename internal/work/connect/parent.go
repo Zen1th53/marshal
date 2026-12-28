@@ -74,6 +74,20 @@ func onlyAdds(ctx context.Context, git Git, top, file, child, before, after stri
 	return !slices.Contains(children[0], child) && slices.Equal(want, children[1]) && reflect.DeepEqual(cards[0], cards[1])
 }
 
+// namesGone reports whether a card names a branch that was there before and is not there after.
+func namesGone(ctx context.Context, git Git, top, file, before, after string) bool {
+	text, _, code := git(ctx, top, "show", after+":"+file)
+	var listing struct{ Children []string }
+	if code != 0 || json.Unmarshal([]byte(text), &listing) != nil {
+		return false
+	}
+	there := func(commit, child string) bool {
+		_, _, code := git(ctx, top, "show", commit+":"+path.Join(path.Dir(file), child, "node.json"))
+		return code == 0
+	}
+	return slices.ContainsFunc(listing.Children, func(child string) bool { return there(before, child) && !there(after, child) })
+}
+
 // broughtUpToDate reports whether the card of the father says something else only in its sentence and
 // in the name of this branch. Its first card has to name the branch.
 func broughtUpToDate(before, after, folder string) bool {

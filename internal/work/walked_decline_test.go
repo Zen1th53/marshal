@@ -5,6 +5,7 @@ package work
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -155,4 +156,36 @@ func TestDeclineLeavesAFolderThatIsInUse(t *testing.T) {
 			t.Errorf("committed %q, says %q", *committed, run.Folder)
 		}
 	})
+}
+
+// price/gift was connected while price/coupon was there, so the first card of price named both. Then the
+// work in price/coupon was declined and its folder went, and Accept would have brought the name into main.
+func TestAConnectionMadeBeforeADeclineDoesNotNameTheDeadBranch(t *testing.T) {
+	const both, one = `{"address":"price","does":"Works out what a customer pays.","children":["coupon","gift"]}`, `{"address":"price","does":"Works out what a customer pays.","children":["gift"]}`
+	c := giftFee
+	c.project = maps.Clone(c.project)
+	delete(c.project, "price/node.json")
+	without := maps.Clone(c.project)
+	c.project["price/coupon/node.json"], c.project["price/coupon/doc.go"] = `{"address":"price/coupon","does":"A coupon.","children":[]}`, "package coupon\n"
+	naming := with(giftFee.turns[0], map[string]string{"price/node.json": both})
+	c = c.after(naming, naming, with(giftFee.turns[0], map[string]string{"price/node.json": one}))
+	h, r, _, last := c.connect(t)
+	if last.Kind != Finished {
+		t.Fatal(last)
+	}
+	if made, _ := h.load("run"); r.files[made.Joined]["price/node.json"] != both {
+		t.Fatal("the first connection does not name both")
+	}
+	r.files["dropped"], r.refs["main"] = without, "dropped"
+	_, _, err := h.Decide(t.Context(), "run", card(t, h).Decision, true, "", nil)
+	if !errors.Is(err, ErrConnectingAgain) || r.refs["main"] != "dropped" {
+		t.Fatalf("the name of a branch that is gone is taken in: %v\n%s", err, r.files[r.refs["main"]]["price/node.json"])
+	}
+	h.wait.Wait()
+	if _, _, err := h.Decide(t.Context(), "run", card(t, h).Decision, true, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.files[r.refs["main"]]["price/node.json"]; got != one {
+		t.Errorf("in main now: %s", got)
+	}
 }

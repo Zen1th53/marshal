@@ -83,7 +83,7 @@ func TestDeliveryStopsAtEachRefusal(t *testing.T) {
 				}
 				return "", "", 1
 			}
-			_, err := Merge(t.Context(), git, folder, "topic", "main", "Title", "source", func(_, result string) (string, error) { return result, nil }, func(c Checkout) error {
+			_, err := Merge(t.Context(), git, nil, folder, "topic", "main", "Title", "source", func(_, result string) (string, error) { return result, nil }, func(c Checkout) error {
 				if c.Result != "result" || c.Base != "base" || c.Folder != folder {
 					t.Fatal(c)
 				}
