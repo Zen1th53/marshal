@@ -21,6 +21,9 @@ type TreeHead struct {
 	Digest, Reference string
 }
 
+// root reports whether the work is in the root of the tree itself. Its folder can have any name.
+func (t TreeHead) root() bool { return t.Head == "." || t.Folder == "." }
+
 // TreeBreak describes one violation and how the worker can repair it.
 type TreeBreak struct {
 	File      string
@@ -93,8 +96,8 @@ func (h *Head) workerInstruction(b TreeHead, files []string) string {
 		scope = fmt.Sprintf("Your branch starts at %s. Folder: %s. Card: %s. Ordered files: %s.", b.Head, b.Folder, card, strings.Join(files, ", "))
 	}
 	own := ""
-	if b.Folder == "." {
-		own = " A file that is directly in the project's folder is yours: edit it yourself instead of asking for it, because nobody else does."
+	if b.root() {
+		own = " A file that is directly in your folder is yours: edit it yourself instead of asking for it, because nobody else does."
 	}
 	return scope + own + "\nRun the tree check and report what you could not verify. Request only connections still needed after your edits. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, write Join: none needed."
 }

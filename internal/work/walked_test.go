@@ -368,6 +368,12 @@ func TestARepairDoesNotAskToWithdrawTheConnection(t *testing.T) {
 			t.Error("not sent back", len(sent))
 		}
 	})
+	t.Run("where the tree starts in a folder", func(t *testing.T) {
+		sent, run := worked(t, ".", "src", nil, "Built.\nJoin: src/main.go register the receipt", "Still open.\nJoin: src/main.go register the receipt")
+		if len(sent) != 2 || !strings.Contains(sent[0], "is yours") || !strings.Contains(sent[1], "src/main.go register the receipt") || !strings.Contains(run.Why, "src/main.go register the receipt") {
+			t.Error("dropped without a word", len(sent), run.Why)
+		}
+	})
 	t.Run("and still asked for", func(t *testing.T) {
 		_, run := worked(t, ".", ".", rootCard, registers)
 		if !strings.Contains(run.Why, "main.go Register web.ReceiptHandler") {

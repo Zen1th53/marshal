@@ -299,3 +299,17 @@ func TestGoDataIsConnectedWithoutACall(t *testing.T) {
 		}
 	}
 }
+
+func TestWordsOfARequestAreNotFunctions(t *testing.T) {
+	const page = "import { placeOrder } from './order/index.js'\nplaceOrder(name)\n"
+	for request, there := range map[string]bool{
+		"main.js Import placeOrder and call it (once) with the name, e.g. on submit, i.e. at the end.": true,
+		"main.js call placeOrder(name)":     true,
+		"main.js call order.cancel(name)":   false,
+		"main.js import and call dropOrder": false,
+	} {
+		if inPlace("main.js", page, request) != there {
+			t.Error(!there, request)
+		}
+	}
+}

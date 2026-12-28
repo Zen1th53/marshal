@@ -37,7 +37,8 @@ func withoutComments(file, text string) string {
 }
 
 var fileName = regexp.MustCompile(`[\w$@.-]*/[\w$@./-]*|\b[\w-]+\.(?:json|html|css|md|go|rs|py|rb|java|cpp|c|swift|[cm]?[jt]sx?)\b`)
-var codeName = regexp.MustCompile(`([A-Za-z_$][\w$]*)\s*\(|\w\.([A-Za-z_$][\w$]*)|\b([a-z]+[A-Z][\w$]*)`)
+var shorthand = regexp.MustCompile(`(?i)\b(?:e\.g|i\.e)\b`)
+var codeName = regexp.MustCompile(`([A-Za-z_$][\w$]*)\(|\w\.([A-Za-z_$][\w$]*)|\b([a-z]+[A-Z][\w$]*)`)
 
 // inPlace reports whether every function that the request writes as code stands in the file.
 func inPlace(file, text, request string) bool {
@@ -46,7 +47,7 @@ func inPlace(file, text, request string) bool {
 	for _, name := range identifier.FindAllString(shortText.ReplaceAllString(text, ";"), -1) {
 		code[name] = true
 	}
-	for _, found := range codeName.FindAllStringSubmatch(fileName.ReplaceAllString(request, " "), -1) {
+	for _, found := range codeName.FindAllStringSubmatch(fileName.ReplaceAllString(shorthand.ReplaceAllString(request, " "), " "), -1) {
 		if name := found[1] + found[2] + found[3]; !code[name] {
 			return false
 		}

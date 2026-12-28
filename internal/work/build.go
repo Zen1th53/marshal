@@ -424,11 +424,11 @@ const connectionsStay = "The connections that you asked for before still count. 
 // ownRequests are the edits that the worker of the root asks for in files of its own folder.
 // A connection is made in the folder above, and the root has none.
 func (k kept) ownRequests(report string) (own []string) {
-	if k.Scope.Folder != "." {
+	if !k.Scope.root() {
 		return nil
 	}
 	for _, request := range joins(nil, report) {
-		if path.Dir(connect.File(request)) == "." {
+		if path.Dir(connect.File(request)) == path.Clean(k.Scope.Folder) {
 			own = append(own, request)
 		}
 	}
@@ -535,7 +535,7 @@ func (k *kept) keepReport(report string) {
 	k.Join = joins(asked, report)
 	// Sent back for something else, a worker can take its requests back while nothing uses its work.
 	first, _, again := strings.Cut(report, afterRepair)
-	if again && len(k.Join) == 0 && k.Scope.Folder != "." && !connect.InUse(k.folder().In(k.Sub), k.Scope.Folder) {
+	if again && len(k.Join) == 0 && !k.Scope.root() && !connect.InUse(k.folder().In(k.Sub), k.Scope.Folder) {
 		k.Join = joins(asked, first)
 	}
 }
