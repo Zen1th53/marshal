@@ -72,7 +72,7 @@ func TestNobodyFellSilentInADiscussion(t *testing.T) {
 		turn   func() ([]Event, []Past)
 		button string
 	}{
-		"held back after a Forget":  {heldInGuidance, goOnSecond},
+		"held back after a Forget": {heldInGuidance, goOnSecond},
 		"the adviser at its limit": {limitAtGuidance, goOnLead},
 	} {
 		t.Run(name, func(t *testing.T) {

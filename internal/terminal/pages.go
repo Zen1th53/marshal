@@ -312,7 +312,7 @@ func (w *window) show(conversation string, past []Past) {
 	w.lend(past)
 	w.allowed = allowed{}
 	w.permissionFrom(past)
-	w.second, w.who, w.modes, w.heard = w.secondOf(past), Both, nil, nil
+	w.second, w.who, w.discuss, w.modes, w.heard = w.secondOf(past), Both, false, nil, nil
 	w.untold = false
 	w.put(conversation, past)
 	w.look(w.main)
@@ -588,7 +588,7 @@ func (w *window) actOn(id string) {
 		w.choosePermission(i)
 	case whoAnswers:
 		if i < len(answers.All) && w.paired() {
-			w.who, w.choosing = answers.All[i], false
+			w.who, w.discuss, w.choosing = answers.All[i].Who, answers.All[i].Discuss, false
 		}
 	case stopOne:
 		w.stopOne(i == 1)

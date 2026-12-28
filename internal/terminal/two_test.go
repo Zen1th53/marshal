@@ -775,8 +775,9 @@ func TestLiveColumns(t *testing.T) {
 	if text := draw("open", 120); !strings.Contains(text, "[ only Large ] [ only Swift ]") {
 		t.Fatal(text)
 	}
-	w.happened(device.Event{Kind: device.Right}, true)
-	w.happened(device.Event{Kind: device.Enter}, true)
+	for _, key := range []device.Kind{device.Right, device.Right, device.Enter} { // past the discussion
+		w.happened(device.Event{Kind: key}, true)
+	}
 	if w.who != OnlyLead || w.choosing {
 		t.Fatal("recipient was not selected")
 	}

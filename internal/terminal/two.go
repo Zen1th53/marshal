@@ -415,7 +415,7 @@ func (w *window) takePair(lead, second Choice) {
 	}
 	w.choosing = false
 	if w.second = second; !w.paired() {
-		w.who = Both
+		w.who, w.discuss = Both, false
 	}
 	w.pairs++
 	w.moved = w.now()
@@ -699,5 +699,5 @@ func (w *window) effortOfSecond(i int) {
 
 // recipientsForDraft keeps painting, cursor movement and pointer placement on the same grid.
 func (w *window) recipientsForDraft() screen.Writing {
-	return screen.Writing{Who: w.whoButtons(), WhoNow: w.who.At(), Opener: screen.Button{ID: recipients}, Choosing: w.choosing, Highlight: w.highlight}
+	return screen.Writing{Who: w.whoButtons(), WhoNow: answers.At(w.who, w.discuss), Opener: screen.Button{ID: recipients}, Choosing: w.choosing, Highlight: w.highlight}
 }

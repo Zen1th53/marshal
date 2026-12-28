@@ -359,6 +359,9 @@ type Message struct {
 	// name. Without an engine in it only one model is chosen.
 	Second Choice
 	To     Who // which of the two are to answer
+	// Discuss, with To Both and a Second: the two are to discuss this message before the
+	// lead changes anything. It is asked for with each message of its own.
+	Discuss bool
 }
 
 // Next is what the next message goes to, in the fields that it will have itself, except that

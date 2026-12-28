@@ -112,7 +112,9 @@ func (w *window) sendDraft(plan bool) {
 		return
 	}
 	m := Message{PlanTree: plan, Text: w.written(), Files: w.files, To: w.who}
+	m.Discuss = w.discuss && w.who == Both && w.paired()
 	if w.treeMessage(&m) {
+		w.discuss = w.discuss && w.written() != "" // taken, so the click is spent
 		return
 	}
 	w.choosing = false
@@ -120,7 +122,9 @@ func (w *window) sendDraft(plan bool) {
 	if w.covers() {
 		w.page = nil
 	}
+	spent := !w.busy // else the message goes back into the box, with what was asked for it
 	w.sendMessage(m)
+	w.discuss = w.discuss && !spent
 }
 
 func (w *window) sendMessage(m Message) {

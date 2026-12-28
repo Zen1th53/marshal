@@ -223,7 +223,7 @@ func TestSizesOfTwo(t *testing.T) {
 								}
 								return false
 							}
-							for _, id := range []string{recipients, "to.0", "to.1", "to.2", screen.Send, "stop"} {
+							for _, id := range []string{recipients, "to.0", "to.1", "to.2", "to.3", screen.Send, "stop"} {
 								if !find(id) {
 									t.Errorf("%dx%d has no %s:\n%s", cols, rows, id, frameWords(w))
 								}
