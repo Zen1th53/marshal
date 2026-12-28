@@ -30,6 +30,11 @@ type Needs struct {
 	AcceptedBreaks func(context.Context, TreeChange, TreeFindings) error
 	// FollowTree refreshes the map after delivery, including merges ordered in chat.
 	FollowTree func(context.Context) error
+	// DropBranch takes the folder of a branch that was grown for work out of the project, and its name
+	// out of the card above it. It does so only while the folder holds nothing but what was made when it
+	// grew; else, and for a branch that was not grown so, all three are empty. The files are named from
+	// the project's folder, and Head commits them. Without it a declined branch leaves its folder there.
+	DropBranch func(context.Context, TreeHead) (gone, changed []string, err error)
 	Engine     Engine
 	Store      Store
 	// Folder is the absolute path of the project's folder.
@@ -602,6 +607,7 @@ type Run struct {
 	Dropped []Dropped
 	Reopens bool   // its own session can be opened again; see ReworkOrder.Same
 	Follow  string // one sentence about what was to follow by itself: a review or a merge
+	Folder  string // after a decline: one sentence about what became of the folder of a new branch, or empty; Why has it too
 	Brought bool   // no worker made it: the user brought in the branch
 
 	Reviewing bool   // a review of it runs now

@@ -273,6 +273,9 @@ func (h *Head) runs(look bool) ([]Run, error) {
 				k.Why = strings.TrimSpace(k.Why + " " + triedWords(all, k.ID))
 			}
 		}
+		if k.State == RunDeclined {
+			k.Why = strings.TrimSpace(k.Why + " " + k.Folder)
+		}
 		k.Wants = wanted(all, k)
 		if len(k.Breaks) > 0 && k.Wants == WantsWord {
 			k.Repair = &RepairChoice{Accept: "Accept", Fix: "Fix again", Decline: "Decline"}

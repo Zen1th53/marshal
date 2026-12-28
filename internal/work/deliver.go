@@ -405,6 +405,11 @@ func (h *Head) decline(ctx context.Context, run string, chat bool, decision stri
 			}
 		}
 	}
+	if err == nil {
+		if said := h.dropFolder(context.WithoutCancel(ctx), k); said != "" {
+			_ = h.change(run, func(k *kept) { k.Folder = said }) // else only the sentence is missing
+		}
+	}
 	h.happened(about{what: "decline", run: run, title: k.Task.Title, chat: chat}, "finished")
 	if err != nil {
 		err = errors.New("The work was put aside, but an earlier version could not be updated.")
