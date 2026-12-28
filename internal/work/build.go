@@ -530,12 +530,16 @@ func (k *kept) keepReport(report string) {
 	if k.Scope.Folder == "" {
 		return
 	}
+	first, second, again := strings.Cut(report, afterRepair)
+	k.Join = asksAnew(k.Join, first)
+	if !again {
+		return
+	}
 	asked := k.Join
-	k.Join = joins(asked, report)
+	k.Join = asksAnew(asked, second)
 	// Sent back for something else, a worker can take its requests back while nothing uses its work.
-	first, _, again := strings.Cut(report, afterRepair)
-	if again && len(k.Join) == 0 && !k.Scope.root() && !connect.InUse(k.folder().In(k.Sub), k.Scope.Folder) {
-		k.Join = joins(asked, first)
+	if len(k.Join) == 0 && !k.Scope.root() && !connect.InUse(k.folder().In(k.Sub), k.Scope.Folder) {
+		k.Join = asked
 	}
 }
 

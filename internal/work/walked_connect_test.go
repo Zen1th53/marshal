@@ -107,3 +107,64 @@ func TestAFolderInUseIsConnectedByItsCard(t *testing.T) {
 		})
 	}
 }
+
+var feeOfWrapping = map[string]string{
+	"price/gift_wrap/node.json": `{"address":"price/gift_wrap","does":"Calculates the gift wrapping fee at 200 cents per piece.","children":[],"imports":[]}`,
+	"price/gift_wrap/fee.go":    "package gift_wrap\n\n// Fee returns the cost of wrapping pieces in cents.\nfunc Fee(pieces int) int { return 200 * pieces }\n",
+}
+
+const (
+	cardAsked   = "price/node.json Create the parent card and list gift_wrap as a child."
+	lastAsked   = "price/price.go Add wrapped pieces as the last argument to Total and add gift_wrap.Fee(wrapped) to the taxed total."
+	strictAsked = "price/price.go Change Total to exactly func Total(p store.Product, n int, wrapped int) int and add gift_wrap.Fee(wrapped) to the taxed total. No variadic argument or second function."
+)
+
+// The engine could not do what was asked, and said why. The card had only Marshal's own sentence.
+func TestTheReasonOfTheEngineIsKeptWhenNothingWasConnected(t *testing.T) {
+	c := attempt{folder: "price/gift_wrap", order: "Under price add a new folder gift_wrap.", project: oldShop, worker: feeOfWrapping, join: []string{cardAsked, strictAsked},
+		turns: []map[string]string{{"price/node.json": `{"address":"price","does":"Calculates the price of products with tax and gift wrapping.","children":["gift_wrap"],"imports":[]}`}},
+		says:  "Created `price/node.json` and listed `gift_wrap` as a child.\n\n**The code connection is blocked by conflicting requirements.** The exact three-argument `Total` signature would break existing two-argument calls in `price/price_test.go` and `web/web.go`. Neither file is authorized for changes, and the request prohibits a variadic argument or second function.\n\n**Missing connection:** Please authorize changes to `price/price_test.go` and `web/web.go` so I can pass `0` for wrapped pieces and implement the exact requested signature."}
+	h, _, _, last := c.connect(t)
+	runs, err := h.SavedRuns()
+	if err != nil || last.Kind != Failed || runs[0].Connected == nil || runs[0].Connected.Failed != last.Text || !strings.Contains(runs[0].Why, last.Text) {
+		t.Fatal(last, runs, err)
+	}
+	if said := runs[0].Connected.Said; !strings.Contains(said, "would break existing two-argument calls in price/price_test.go and web/web.go") {
+		t.Errorf("the engine's reason is lost: %q", said)
+	}
+}
+
+// Sent back for another connection, the worker asked for it, and the card listed both.
+func TestALaterRequestTakesThePlaceOfTheEarlierOne(t *testing.T) {
+	project := with(oldShop, feeOfWrapping)
+	const first = "Added Fee in price/gift_wrap/fee.go to charge 200 cents per wrapped piece.\n\nJoin: " + cardAsked + "\nJoin: " + lastAsked + "\nJoin: price/price_test.go Update Total calls and test the wrapping fee.\nJoin: web/web.go Pass zero wrapped pieces to the existing Total call."
+	again := func(t *testing.T, note, report string) []string {
+		h, sent := playedWorker(t, project, "price/gift_wrap", "price/gift_wrap", nil, first, report)
+		run := built(t, h, "price/gift_wrap")
+		if len(run.Join) != 2 || run.Join[1] != lastAsked {
+			t.Fatalf("%q", run.Join)
+		}
+		var last Event
+		for last = range h.Rework(t.Context(), ReworkOrder{Run: run.ID, Note: note}) {
+		}
+		runs, err := h.SavedRuns()
+		if err != nil || last.Kind != Finished || len(runs) != 2 || runs[0].From != run.ID {
+			t.Fatal(last, runs, err)
+		}
+		if !strings.Contains((*sent)[1], "takes the place") {
+			t.Error("the worker is not told what a new request does")
+		}
+		return runs[0].Join
+	}
+	const note = "Do not change your code. Ask for this connection instead: price/price.go gets exactly the signature func Total(p store.Product, n int, wrapped int) int, not variadic."
+	if got := again(t, note, "No files changed.\n\nJoin: "+strictAsked); len(got) != 2 || got[0] != cardAsked || got[1] != strictAsked {
+		t.Errorf("%q", got)
+	}
+	if got := again(t, "Give the fee a better comment.", "Done."); len(got) != 2 || got[1] != lastAsked {
+		t.Errorf("a request that still counts is gone: %q", got)
+	}
+	const both = "price/price.go export gift_wrap.Fee as Wrapping"
+	if got := again(t, note, "No files changed.\n\nJoin: "+strictAsked+"\nJoin: "+both); len(got) != 3 || got[1] != strictAsked || got[2] != both {
+		t.Errorf("two requests of one report: %q", got)
+	}
+}

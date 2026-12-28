@@ -90,9 +90,13 @@ func (h *Head) beginJoin(ctx context.Context, k kept, repair string) (*job, erro
 		id := j.id
 		if joined == "" {
 			id = ""
+			said := ""
+			if k.Connected != nil {
+				said = k.Connected.Said
+			}
 			k.Connected = nil
 			if last.Kind == Failed {
-				k.Connected = &Connected{Failed: last.Text}
+				k.Connected = &Connected{Failed: last.Text, Said: said}
 			}
 		}
 		if err := h.setJoin(k, id, joined); err != nil {
@@ -329,10 +333,12 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	if err == nil && joined == "" {
 		err = check()
 	}
+	said = shortened(plain.Text(strings.TrimSpace(afterReport(said)), h.named(f.Path, k.Sub)))
 	if err != nil {
+		k.Connected = &Connected{Said: said} // it can say why it did not do what was asked
 		return fail(err)
 	}
-	k.Connected.Said = shortened(plain.Text(strings.TrimSpace(afterReport(said)), h.named(f.Path, k.Sub)))
+	k.Connected.Said = said
 	if k.joinUnclear != "" {
 		j.tell(Event{Kind: TextPiece, Text: "\n" + k.joinUnclear})
 	}

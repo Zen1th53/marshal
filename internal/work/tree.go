@@ -99,7 +99,17 @@ func (h *Head) workerInstruction(b TreeHead, files []string) string {
 	if b.root() {
 		in = "directly " + in
 	}
-	return scope + " A file that is " + in + " is yours: edit it yourself instead of asking for it, because nobody else does." + "\nRun the tree check and report what you could not verify. Request only connections still needed after your edits. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, write Join: none needed."
+	return scope + " A file that is " + in + " is yours: edit it yourself instead of asking for it, because nobody else does." + "\nRun the tree check and report what you could not verify. Request only connections still needed after your edits. A new request takes the place of all earlier ones for the same file, so name everything that is still to be done there. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, write Join: none needed."
+}
+
+// asksAnew takes the requests of a later report. What it asks of a file counts instead of what was
+// asked of that file before.
+func asksAnew(before []string, report string) []string {
+	var files []string
+	for _, request := range joins(nil, report) {
+		files = append(files, connect.File(request))
+	}
+	return joins(slices.DeleteFunc(slices.Clone(before), func(request string) bool { return slices.Contains(files, connect.File(request)) }), report)
 }
 
 func joins(requests []string, report string) []string {

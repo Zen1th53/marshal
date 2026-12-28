@@ -614,8 +614,8 @@ type Run struct {
 // Connected is what the last try to connect a branch came to. Show it before an Accept: a
 // connection is made by an engine, which can say itself what it left open.
 type Connected struct {
-	Failed string     // why nothing was connected; the rest is empty then
-	Said   string     // what the engine that connected it wrote at the end, as plain text
+	Failed string     // why nothing was connected; of the rest only Said can be there then
+	Said   string     // what the engine that was to connect it wrote at the end, as plain text; after a failure mostly its reason
 	Same   bool       // the project had the connection already, so nothing was changed
 	Built  CheckState // whether the whole project with the connection still builds
 	Why    string     // one sentence about Built; empty when it builds
