@@ -582,7 +582,7 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 			words = j.repair()
 			j.repair = nil
 			if words != "" && ctx.Err() == nil {
-				text.WriteString("\n\nAfter repair:\n")
+				text.WriteString(afterRepair)
 				j.mu.Lock()
 				j.shut = false
 				j.mu.Unlock()
@@ -598,6 +598,9 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 		m = Message{Text: words + instruction + "\n\n" + h.replyLanguage(spoken).Remind()}
 	}
 }
+
+// afterRepair stands between what an engine wrote first and what it wrote when it was sent back.
+const afterRepair = "\n\nAfter repair:\n"
 
 // limitOf is a limit with the name of the engine that it is of.
 func limitOf(l *Limit, engine string) *Limit {

@@ -530,6 +530,7 @@ type Run struct {
 	Unclear     string        // what the tree check could not establish
 	CanUndoJoin bool          `json:"-"` // the window can offer to choose again
 	Connection  *Connection   // pending choice for Join, nil once answered
+	Connected   *Connected    // what the last try to connect came to, nil before one
 	Join        []string      // requests for the joiner, separate from the worker's changes
 	ID          string
 	Task        Task
@@ -608,6 +609,17 @@ type Run struct {
 	Silent   bool      // longer without a sign of life than Rules.Silent
 	Talk     bool      // it waits for the user's words after each answer; see Head.Talk
 	Paused   bool      // the user has paused it; Waits says so too. See Head.Pause
+}
+
+// Connected is what the last try to connect a branch came to. Show it before an Accept: a
+// connection is made by an engine, which can say itself what it left open.
+type Connected struct {
+	Failed string     // why nothing was connected; the rest is empty then
+	Said   string     // what the engine that connected it wrote at the end, as plain text
+	Same   bool       // the project had the connection already, so nothing was changed
+	Built  CheckState // whether the whole project with the connection still builds
+	Why    string     // one sentence about Built; empty when it builds
+	Output string     // what the compiler printed when it does not
 }
 
 // CheckState is how the tests ended.

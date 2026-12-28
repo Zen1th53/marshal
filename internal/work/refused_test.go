@@ -193,6 +193,7 @@ type attempt struct {
 	project, worker map[string]string
 	join            []string
 	turns           []map[string]string
+	says            string                                                          // what the engine writes at the end of each turn
 	obeys           func(message string, edits map[string]string) map[string]string // nil: writes in any case
 }
 
@@ -220,14 +221,17 @@ func (c attempt) connect(t *testing.T) (h *Head, r *history, sent []string, last
 				}
 			}
 			sent = append(sent, m.Text)
-			ch := make(chan Event, 1)
+			ch := make(chan Event, 2)
+			if c.says != "" {
+				ch <- Event{Kind: TextPiece, Text: c.says}
+			}
 			ch <- Event{Kind: Finished}
 			close(ch)
 			return ch
 		}}
 	h = connected(n)
 	t.Cleanup(h.Close)
-	h.workers.Git = r.git(t)
+	h.workers.Git, h.runTests = r.git(t), compiles
 	k := kept{Run: Run{ID: "run", Task: Task{Title: c.order}, Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Join: c.join}, Top: n.Folder, Owner: "run", Scope: TreeHead{Head: c.folder, Folder: c.folder}, Choice: EngineChoice{Engine: "played"}}
 	if err := h.save(k); err != nil {
 		t.Fatal(err)

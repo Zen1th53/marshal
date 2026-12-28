@@ -249,6 +249,9 @@ func (h *Head) runs(look bool) ([]Run, error) {
 		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State == RunFinished && k.Newer == "" && !k.Empty && len(k.Breaks) == 0 {
 			k.Connection = &Connection{Question: "Connect the branch?", Connect: "Connect the branch", Separate: "Keep separate"}
 		}
+		if c := k.Connected; c != nil && k.State == RunFinished && k.Newer == "" && !k.connecting {
+			k.Why = strings.TrimSpace(k.Why + " " + c.words())
+		}
 		k.Ordered = k.Choice
 		if k.Newer == "" && (k.State == RunFinished || k.State == RunStopped || k.State == RunFailed) {
 			if k.ComparisonFailed {

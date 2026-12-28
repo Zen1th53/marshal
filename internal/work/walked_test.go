@@ -3,7 +3,18 @@
 package work
 
 import (
+	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	"io/fs"
 	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -135,4 +146,153 @@ func TestWhatIsNotConnectedIsStillRefused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The page showed that Marshal builds the connection anew, and then the same question again.
+func TestAConnectionThatWasNotMadeKeepsItsReason(t *testing.T) {
+	reason := func(h *Head) string {
+		runs, err := h.SavedRuns()
+		if err != nil || runs[0].Connection == nil {
+			t.Fatal("not offered again", runs, err)
+		}
+		return runs[0].Why
+	}
+	t.Run("after the click", func(t *testing.T) {
+		h, _, _, last := secondBadge.after(map[string]string{"site/label.ts": noteGone}).connect(t)
+		if why := reason(h); !strings.Contains(why, last.Text) || last.Text == "" {
+			t.Errorf("%q does not say %q", why, last.Text)
+		}
+	})
+	t.Run("built anew after Accept", func(t *testing.T) {
+		c := secondBadge
+		both := maps.Clone(c.project)
+		c.project = maps.Clone(c.project)
+		c.project["site/label.ts"] = badgeScript.project["site/label.ts"]
+		c.turns = []map[string]string{{"site/label.ts": strings.Replace(strings.Replace(badgeScript.project["site/label.ts"], "name + \"", "badge(name, n) + \"", 1), "import", "import { badge } from \"./badge_site_typescript\";\nimport", 1)}, {"site/label.ts": noteGone}}
+		h, r, _, last := c.connect(t)
+		if last.Kind != Finished {
+			t.Fatal(last)
+		}
+		r.files["stock"], r.refs["main"] = both, "stock" // the first branch is accepted meanwhile
+		runs, _ := h.SavedRuns()
+		if _, _, err := h.Decide(t.Context(), "run", runs[0].Decision, true, "", nil); err == nil || !strings.Contains(err.Error(), "rebuilding") {
+			t.Fatal(err)
+		}
+		h.wait.Wait()
+		if why := reason(h); !strings.Contains(why, "stock_note_site") {
+			t.Errorf("no reason: %q", why)
+		}
+	})
+}
+
+// compiles stands for the compiler: it reads a Go module, tests included, and prints what is wrong.
+func compiles(_ context.Context, folder, _ string, out io.Writer) int {
+	files := map[string][]*ast.File{}
+	set := token.NewFileSet()
+	_ = filepath.WalkDir(folder, func(at string, d fs.DirEntry, err error) error {
+		if err == nil && path.Ext(at) == ".go" {
+			name, _ := filepath.Rel(folder, at)
+			data, _ := os.ReadFile(at)
+			if f, err := parser.ParseFile(set, filepath.ToSlash(name), data, 0); err == nil {
+				files[path.Dir(filepath.ToSlash(name))] = append(files[path.Dir(filepath.ToSlash(name))], f)
+			}
+		}
+		return err
+	})
+	code, read := 0, map[string]*types.Package{}
+	var load modules
+	load = func(name string) (*types.Package, error) {
+		at := strings.TrimPrefix(name, "example.invalid/shop/")
+		if read[at] == nil {
+			c := types.Config{Importer: load, Error: func(err error) {
+				code = 1
+				_, _ = io.WriteString(out, "vet: "+err.Error()+"\n")
+			}}
+			read[at], _ = c.Check(name, set, files[at], nil)
+		}
+		return read[at], nil
+	}
+	for _, at := range slices.Sorted(maps.Keys(files)) {
+		_, _ = load("example.invalid/shop/" + at)
+	}
+	return code
+}
+
+type modules func(string) (*types.Package, error)
+
+func (m modules) Import(name string) (*types.Package, error) { return m(name) }
+
+// The branch adds a fee, and the one who connects it gives Total one more argument.
+var giftWrap = attempt{
+	folder: "price/gift_wrap_fee",
+	order:  "Grow a branch in price for a gift wrap fee of 200 cents for each wrapped piece.",
+	project: map[string]string{"go.mod": "module example.invalid/shop\n\ngo 1.24\n", "node.json": `{"address":"","does":"Runs a small shop.","children":["price","store","web"]}`,
+		"price/node.json": `{"address":"price","does":"Prices with tax.","children":["gift_wrap_fee"]}`, "web/node.json": `{"address":"web","children":[]}`, "store/node.json": `{"address":"store","children":[]}`,
+		"store/store.go":      "package store\n\ntype Product struct {\n\tName  string\n\tCents int\n}\n",
+		"price/price.go":      "package price\n\nimport \"example.invalid/shop/store\"\n\nconst Tax = 12\n\n// Total is the price of n pieces with tax, in cents.\nfunc Total(p store.Product, n int) int {\n\treturn p.Cents * n * (100 + Tax) / 100\n}\n",
+		"price/price_test.go": "package price\n\nimport \"example.invalid/shop/store\"\n\nvar tea = Total(store.Product{Name: \"tea\", Cents: 100}, 2)\n",
+		"web/web.go":          "package web\n\nimport (\n\t\"example.invalid/shop/price\"\n\t\"example.invalid/shop/store\"\n)\n\nfunc Cost(p store.Product) int { return price.Total(p, 1) }\n"},
+	worker: map[string]string{"price/gift_wrap_fee/node.json": `{"address":"price/gift_wrap_fee","does":"Gives the fee for wrapped pieces.","children":[]}`,
+		"price/gift_wrap_fee/gift_wrap_fee.go": "package gift_wrap_fee\n\nfunc Fee(wrapped int) int { return 200 * wrapped }\n"},
+	join: []string{"price/price.go import gift_wrap_fee and add gift_wrap_fee.Fee(wrapped) to the total after tax", "price/node.json list gift_wrap_fee as a child"},
+	says: "`price/gift_wrap_fee` is now connected to `price`, but the `Total` signature change breaks the build.\n\n- `go build ./...` fails in `web/web.go`, which passes two arguments.",
+}
+
+const (
+	thirdArgument = "package price\n\nimport (\n\t\"example.invalid/shop/price/gift_wrap_fee\"\n\t\"example.invalid/shop/store\"\n)\n\nconst Tax = 12\n\n// Total is the price of n pieces with tax, in cents, plus the gift wrap fee.\nfunc Total(p store.Product, n, wrapped int) int {\n\treturn p.Cents*n*(100+Tax)/100 + gift_wrap_fee.Fee(wrapped)\n}\n"
+	besideTotal   = "package price\n\nimport (\n\t\"example.invalid/shop/price/gift_wrap_fee\"\n\t\"example.invalid/shop/store\"\n)\n\nconst Tax = 12\n\n// Total is the price of n pieces with tax, in cents.\nfunc Total(p store.Product, n int) int {\n\treturn p.Cents * n * (100 + Tax) / 100\n}\n\n// Wrapped is Total with the gift wrap fee.\nfunc Wrapped(p store.Product, n, wrapped int) int {\n\treturn Total(p, n) + gift_wrap_fee.Fee(wrapped)\n}\n"
+)
+
+func TestAConnectionThatBreaksItsCallersIsShownBeforeAccept(t *testing.T) {
+	shown := func(t *testing.T, c attempt) (*Head, Run, []string) {
+		t.Helper()
+		h, _, sent, last := c.connect(t)
+		runs, err := h.SavedRuns()
+		if err != nil || last.Kind != Finished || runs[0].Connected == nil {
+			t.Fatal(last, runs, err)
+		}
+		return h, runs[0], sent
+	}
+	t.Run("and stays broken", func(t *testing.T) {
+		h, run, sent := shown(t, giftWrap.after(map[string]string{"price/price.go": thirdArgument}))
+		if len(sent) != 2 || !strings.Contains(sent[1], "web/web.go") || !strings.Contains(sent[1], "price/price_test.go") {
+			t.Error("not sent back once with what broke", len(sent))
+		}
+		if c := run.Connected; c.Built != CheckFailed || !strings.Contains(c.Output, "web/web.go") || !strings.Contains(c.Said, "go build ./... fails in web/web.go") {
+			t.Errorf("%+v", c)
+		}
+		if !strings.Contains(run.Why, "does not build with this connection: price/price_test.go:5") || len(run.Breaks) != 0 {
+			t.Error(run.Why, run.Breaks)
+		}
+		if _, _, err := h.Decide(t.Context(), run.ID, run.Decision, true, "", nil); err != nil {
+			t.Error("the user may still accept it: ", err)
+		}
+	})
+	t.Run("and is repaired", func(t *testing.T) {
+		_, run, sent := shown(t, giftWrap.after(map[string]string{"price/price.go": thirdArgument}, map[string]string{"price/price.go": besideTotal}))
+		if len(sent) != 2 || run.Connected.Built != CheckPassed || run.Why != "" {
+			t.Errorf("%d %+v %s", len(sent), run.Connected, run.Why)
+		}
+	})
+	t.Run("but was broken before", func(t *testing.T) {
+		c := giftWrap.after(map[string]string{"price/price.go": besideTotal})
+		c.project = maps.Clone(c.project)
+		c.project["web/web.go"] = "package web\n\nvar Lost = nothing\n"
+		_, run, sent := shown(t, c)
+		if len(sent) != 1 || run.Connected.Built != CheckNotRun || run.Connected.Why != brokenBefore {
+			t.Errorf("%d %+v", len(sent), run.Connected)
+		}
+	})
+	t.Run("where nothing can be compiled", func(t *testing.T) {
+		_, run, _ := shown(t, secondBadge.after(map[string]string{"site/label.ts": bothLabels}))
+		if run.Connected.Built != CheckNotRun || run.Connected.Why != notBuilt || run.Why != "" {
+			t.Errorf("%+v %s", run.Connected, run.Why)
+		}
+	})
+	t.Run("where nothing had to change", func(t *testing.T) {
+		_, run, _ := shown(t, written("order", "export function placeOrder(name, items) { return { id: 1 } }\n", "src/main.js Import placeOrder from ./order/index.js and call it."))
+		if !run.Connected.Same || !strings.Contains(run.Why, "nothing had to be changed") {
+			t.Errorf("%+v %s", run.Connected, run.Why)
+		}
+	})
 }
