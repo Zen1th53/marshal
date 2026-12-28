@@ -205,7 +205,9 @@ func (w *window) takeSecond(k *talk, t *turn, e Event) {
 	w.take(b, b.turn, e)
 }
 
-// fellSilent says which of the two gave no reply, and offers to go on with the other.
+// fellSilent says which of the two gave no reply, and offers to go on with the other. In a
+// discussion nothing is said: the lines of the exchange and of the failure tell what
+// happened, and the other one has not answered in its place. The offer stands under them.
 func (w *window) fellSilent(k *talk, t *turn, s silence) {
 	if t.by == nil || !w.paired() {
 		return
@@ -215,9 +217,14 @@ func (w *window) fellSilent(k *talk, t *turn, s silence) {
 	if t.by.second {
 		other = w.present()
 	}
-	e := w.say(k, screen.Entry{Kind: screen.Facts, Text: s.text()})
-	s.key = e.Key
-	w.silent = append(w.silent, s)
+	var e *screen.Entry
+	if t.openAt != 0 { // an exchange has been drawn in this turn
+		e = k.entry(w.lastKey)
+	} else {
+		e = w.say(k, screen.Entry{Kind: screen.Facts, Text: s.text()})
+		s.key = e.Key
+		w.silent = append(w.silent, s)
+	}
 	if b := w.main.beside; b != nil && b.trouble && w.main.trouble {
 		w.dropOffers() // neither of them has answered
 		return
