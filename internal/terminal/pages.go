@@ -312,7 +312,7 @@ func (w *window) show(conversation string, past []Past) {
 	w.lend(past)
 	w.allowed = allowed{}
 	w.permissionFrom(past)
-	w.second, w.who, w.modes, w.heard = w.secondOf(past), Both, nil, nil
+	w.second, w.who, w.discuss, w.modes, w.heard = w.secondOf(past), Both, false, nil, nil
 	w.untold = false
 	w.put(conversation, past)
 	w.look(w.main)
@@ -357,7 +357,8 @@ func (w *window) put(conversation string, past []Past) {
 		later := slices.ContainsFunc(past[i+1:], func(p Past) bool { return p.FromUser })
 		named := m.By.EngineID != "" || m.BySecond
 		if named {
-			t.by = w.headOf(m.By, m.BySecond)
+			h := w.answeredBy(*w.headOf(m.By, m.BySecond), cmp.Or(m.Answered, m.Facts.Model))
+			t.by = &h
 			w.addHead(k, *t.by, at)
 			if m.Failure == "" && !m.CutOff && !m.EndedByMarshal {
 				m.Facts = t.by.facts(m.Facts)
@@ -402,6 +403,7 @@ func (w *window) put(conversation string, past []Past) {
 				at = nil
 			}
 			w.fail(k, m.Failure, m.Button, at)
+			t.held, t.excused = m.Held, m.Limited || m.SignIn != nil
 			if !later {
 				w.fellSilent(k, t, w.silenceBefore(t, past))
 				if silent++; silent == 2 {
@@ -587,7 +589,7 @@ func (w *window) actOn(id string) {
 		w.choosePermission(i)
 	case whoAnswers:
 		if i < len(answers.All) && w.paired() {
-			w.who, w.choosing = answers.All[i], false
+			w.who, w.discuss, w.choosing = answers.All[i].Who, answers.All[i].Discuss, false
 		}
 	case stopOne:
 		w.stopOne(i == 1)

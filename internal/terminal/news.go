@@ -327,7 +327,7 @@ func (w *window) giveBack(past []Past) {
 	w.draft.Set(k.last.Text)
 	w.files = k.last.Files
 	if w.paired() {
-		w.who = k.last.To
+		w.who, w.discuss = k.last.To, k.last.Discuss
 	}
 	w.allowed.unsent = k.last.Permission != "" // it goes with that message again
 	w.unsent = k.last.Engine != ""             // and so does the model

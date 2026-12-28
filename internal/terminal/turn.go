@@ -48,6 +48,8 @@ type talk struct {
 
 // turn is a reply that is coming.
 type turn struct {
+	held     bool   // Marshal kept the message back, so no engine was asked
+	excused  bool   // the failure says why there is no reply: a limit or a sign-in
 	id       string // shared by both replies, including when only the second answers
 	cut      bool   // Marshal ended before the reply was complete
 	cancel   context.CancelFunc
@@ -112,7 +114,9 @@ func (w *window) sendDraft(plan bool) {
 		return
 	}
 	m := Message{PlanTree: plan, Text: w.written(), Files: w.files, To: w.who}
+	m.Discuss = w.discuss && w.who == Both && w.paired()
 	if w.treeMessage(&m) {
+		w.discuss = w.discuss && w.written() != "" // taken, so the click is spent
 		return
 	}
 	w.choosing = false
@@ -120,7 +124,9 @@ func (w *window) sendDraft(plan bool) {
 	if w.covers() {
 		w.page = nil
 	}
+	spent := !w.busy // else the message goes back into the box, with what was asked for it
 	w.sendMessage(m)
+	w.discuss = w.discuss && !spent
 }
 
 func (w *window) sendMessage(m Message) {
@@ -439,6 +445,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	switch e.Kind {
 	case Exchanged:
 		t.thinking = false
+		w.headAnswered(k, t, e.Facts.Model) // told at the end of a round of the adviser
 		w.exchange(k, t, e.Exchange)
 	case TextPiece:
 		t.writing, t.thinking = true, false
@@ -467,6 +474,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		w.closeExchange(k, t)
 		t.ended, t.halted, t.itself = true, e.Stopped, !t.stopped && !e.Stopped
 		if t.by != nil {
+			w.headAnswered(k, t, e.Facts.Model)
 			e.Facts = t.by.facts(e.Facts)
 			w.moved = w.now() // its moving line goes, and buttons come
 		}
@@ -485,7 +493,9 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	case Failed:
 		w.keepToDo(k, t)
 		w.closeExchange(k, t)
-		t.ended, t.itself = true, !t.stopped && !t.ending
+		t.ended, t.itself, t.held = true, !t.stopped && !t.ending, e.Held
+		w.headAnswered(k, t, e.Facts.Model)
+		t.excused = e.Limited || e.SignIn != nil
 		switch {
 		case t.stopped:
 		case t.ending:

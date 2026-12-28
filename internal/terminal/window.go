@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal/actions"
+	"github.com/Zen1th53/marshal/internal/terminal/answers"
 	"github.com/Zen1th53/marshal/internal/terminal/attention"
 	"github.com/Zen1th53/marshal/internal/terminal/device"
 	"github.com/Zen1th53/marshal/internal/terminal/editor"
@@ -163,6 +164,7 @@ type window struct {
 
 	choosing  bool // the recipient choices are open
 	highlight int  // keyboard position among them
+	discuss   bool // the two are to discuss the message in the box first
 }
 
 func newWindow(n Needs, d *device.Device) *window {
@@ -408,10 +410,10 @@ func (w *window) happened(e device.Event, open bool) {
 	if w.choosing && w.paired() {
 		switch e.Kind {
 		case device.Up, device.Left:
-			w.highlight = (w.highlight + 2) % 3
+			w.highlight = (w.highlight + len(answers.All) - 1) % len(answers.All)
 			return
 		case device.Down, device.Right:
-			w.highlight = (w.highlight + 1) % 3
+			w.highlight = (w.highlight + 1) % len(answers.All)
 			return
 		case device.Enter:
 			w.act(numbered(whoAnswers, w.highlight))
@@ -565,7 +567,7 @@ func (w *window) act(id string) {
 	case recipients:
 		if w.paired() {
 			w.closePage()
-			w.choosing, w.highlight = !w.choosing, w.who.At()
+			w.choosing, w.highlight = !w.choosing, answers.At(w.who, w.discuss)
 		}
 	case actions.Quit:
 		w.quit()

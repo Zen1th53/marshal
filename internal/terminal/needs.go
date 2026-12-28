@@ -359,6 +359,9 @@ type Message struct {
 	// name. Without an engine in it only one model is chosen.
 	Second Choice
 	To     Who // which of the two are to answer
+	// Discuss, with To Both and a Second: the two are to discuss this message before the
+	// lead changes anything. It is asked for with each message of its own.
+	Discuss bool
 }
 
 // Next is what the next message goes to, in the fields that it will have itself, except that
@@ -490,6 +493,9 @@ type Event struct {
 	Permission     string       // ID of the permission mode the engine is in now
 	Files          []File
 	Exchange       Exchange // of Exchanged
+	// Held, with Failed: Marshal itself kept the message back, such as after a memory was
+	// forgotten. The engine was not asked.
+	Held bool
 }
 
 // ToDoStep is one line of the engine's own list. A State of 0 is not begun yet.
@@ -559,6 +565,9 @@ type Past struct {
 	After    []string     // quiet lines after the entire turn, supplied once
 	Notes    []string     // of a reply: the sentences of its Note events
 	Stopped  bool         // the user stopped this reply
+	Held     bool         // with Failure: as in Event
+	Limited  bool         // with Failure: as in Event
+	Answered string       // of a reply, failed or not: the model that answered, "" when not told
 	// EndedByMarshal, with Stopped: it was not the user, Marshal itself ended. It stays
 	// after the user has decided about a CutOff.
 	EndedByMarshal bool
