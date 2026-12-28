@@ -103,7 +103,7 @@ func (t *talk) run(stop context.Context) {
 		case pair.Look, pair.SecondLook:
 			t.finishes()
 			t.askAdviser(kind)
-		case pair.Repair:
+		case pair.Repair, pair.Addition:
 			t.turn.State, t.turn.CutOff, t.turn.EndedByMarshal = TurnStopped, true, true // until it is over
 			t.askLead(stop, kind)
 		case pair.Stand, pair.Work, pair.LastWord:
@@ -158,7 +158,7 @@ func (t *talk) next(stop context.Context) pair.Kind {
 
 var exchangeKinds = map[pair.Kind]ExchangeKind{
 	pair.Guidance: ExchangeGuidance, pair.Stand: ExchangeToAdviser, pair.Work: ExchangeToAdviser, pair.Answer: ExchangeAnswer, pair.LastWord: ExchangeToAdviser,
-	pair.Look: ExchangeLook, pair.Repair: ExchangeRepair, pair.SecondLook: ExchangeSecondLook,
+	pair.Look: ExchangeLook, pair.Repair: ExchangeRepair, pair.Addition: ExchangeToAdviser, pair.SecondLook: ExchangeSecondLook,
 }
 
 // begins notes that a round begins. Until it is over it is saved as one that was stopped.
@@ -182,7 +182,10 @@ func (t *talk) begins(kind pair.Kind, from Seat) {
 
 // was notes what became of the round that is open.
 func (t *talk) was(kind pair.Kind, result pair.Result) {
-	if t.open.Result = ExchangeResult(result); result == pair.Against {
+	switch t.open.Result = ExchangeResult(result); result {
+	case pair.Adds:
+		t.open.Result = ExchangeAgreed
+	case pair.Against:
 		switch t.open.Result = ExchangeObjected; kind {
 		case pair.Guidance:
 			t.open.Result, t.open.Why = ExchangeGuided, "The adviser advises against something that you ordered."
@@ -279,7 +282,7 @@ func (t *talk) goesOn(e *Exchange, next pair.Kind) bool {
 	case e.Kind == ExchangeGuidance && e.Result == ExchangeNothing:
 		return false
 	}
-	return next == pair.Stand || next == pair.Work || next == pair.LastWord || next == pair.Way || next == pair.Order || next == pair.Repair
+	return next == pair.Stand || next == pair.Work || next == pair.LastWord || next == pair.Way || next == pair.Order || next == pair.Repair || next == pair.Addition
 }
 
 // mayHear reports whether the other one may be told the words of the round that is over.
@@ -385,6 +388,8 @@ func fits(kind pair.Kind, verdict pair.Result, said string) pair.Result {
 		return pair.Objected
 	case verdict == pair.Against:
 		return verdict
+	case verdict == pair.Adds && kind != pair.Look && kind != pair.Guidance: // it goes on without that, or nowhere
+		return pair.Agreed
 	case kind != pair.Guidance:
 		return verdict
 	case said == "":
@@ -450,7 +455,7 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 		live.round.words = t.words.Text
 	}
 	switch {
-	case kind == pair.LastWord || kind == pair.Repair:
+	case kind == pair.LastWord || kind == pair.Repair || kind == pair.Addition:
 		w.Cannot = t.owed == nil
 		live.round.text = pair.Tell(kind, w)
 	case kind == pair.Stand && len(t.state.Rounds) == 1:
@@ -491,9 +496,11 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 		case kind == pair.Stand: // all of it is for the adviser
 			became, t.words = pair.Asked, pair.Words{Text: cmp.Or(words, lastWords(parts))}
 		}
-		if kind == pair.Repair {
+		switch kind {
+		case pair.Repair:
 			t.words = pair.Words{Text: textOf(parts), Changes: changes(parts)}
-		} else {
+		case pair.Addition:
+		default:
 			t.looksAt(became == pair.Asked)
 		}
 	}

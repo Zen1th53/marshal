@@ -9,7 +9,7 @@ import (
 // "a+" is a round of the lead in which files were changed.
 func play(written string, change func(n int, s *State)) string {
 	results := map[string]Result{"guides": Guided, "nothing": Nothing, "answers": Answered, "agrees": Agreed,
-		"objects": Objected, "says": Said, "gone": NotReached, "stopped": Stopped, "asks": Asked, "works": WentOn, "against": Against}
+		"objects": Objected, "says": Said, "gone": NotReached, "stopped": Stopped, "asks": Asked, "works": WentOn, "against": Against, "adds": Adds}
 	var s State
 	var steps []string
 	for n, word := range append(strings.Fields(written), "") {
@@ -43,6 +43,7 @@ func TestTheCourseOfADiscussion(t *testing.T) {
 		"no verdict is no objection":                {"says works+ says", "guidance work look over"},
 		"nothing to add at the look":                {"guides works+ nothing", "guidance work look over"},
 		"work, an objection, repaired":              {"guides works+ objects works agrees", "guidance work look repair second-look over"},
+		"agreed, with one thing more":               {"guides works+ adds works", "guidance work look addition over"},
 		"still an objection":                        {"guides works+ objects works objects", "guidance work look repair second-look over"},
 		"the lead asks and the adviser yields":      {"guides asks agrees works+ agrees", "guidance work answer work look over"},
 		"twice, and the adviser yields":             {"guides asks objects asks agrees works", "guidance work answer work answer last-word over"},
@@ -180,6 +181,7 @@ func TestTheVerdictIsReadAndNotShown(t *testing.T) {
 		{"My VERDICT: AGREE", "My VERDICT: AGREE", Said},
 		{"VERDICT: AGREE, but rename x", "VERDICT: AGREE, but rename x", Agreed},
 		{"VERDICT: OBJECTION.", "", Objected},
+		{"Name it.\nVERDICT: AGREE AND ADD (it is right, and one small thing that you name shall still be done or said)", "Name it.", Adds},
 		{"It is forbidden.\nVERDICT: AGAINST THE ORDER", "It is forbidden.", Against},
 		{"It is forbidden.\nVERDICT: AGAINST THE ORDER (only if something that the user clearly ordered should not be done at all)", "It is forbidden.", Against},
 		{"No.\n**VERDICT: AGAINST THE ORDER (you still think, or you both do, that something the user clearly ordered should not be done at all)**", "No.", Against},

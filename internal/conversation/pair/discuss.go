@@ -24,6 +24,7 @@ const (
 	LastWord   = discussion.LastWord
 	Look       = discussion.Look
 	Repair     = discussion.Repair
+	Addition   = discussion.Addition
 	SecondLook = discussion.SecondLook
 	Over       = discussion.Over
 
@@ -31,6 +32,7 @@ const (
 	Nothing    = discussion.Nothing
 	Answered   = discussion.Answered
 	Agreed     = discussion.Agreed
+	Adds       = discussion.Adds
 	Objected   = discussion.Objected
 	Against    = discussion.Against
 	Said       = discussion.Said

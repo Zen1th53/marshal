@@ -15,6 +15,7 @@ const (
 	LastWord   Kind = "last-word"   // the lead works, and nothing it says to the adviser counts any more
 	Look       Kind = "look"        // the adviser looks at what was done
 	Repair     Kind = "repair"      // the lead answers the objection
+	Addition   Kind = "addition"    // the lead does what the adviser that agrees still wants
 	SecondLook Kind = "second-look" // the adviser looks at the points it raised
 	Over       Kind = "over"
 )
@@ -27,6 +28,7 @@ const (
 	Nothing    Result = "nothing-to-add"
 	Answered   Result = "answered"
 	Agreed     Result = "agreed"
+	Adds       Result = "adds" // it agrees and wants one small thing more
 	Objected   Result = "objected"
 	Against    Result = "against"    // it is against what the user ordered, or that was not done
 	Said       Result = "no-verdict" // it said something without a verdict, which is no agreement
@@ -109,6 +111,8 @@ func Next(s State) Kind {
 			return Order
 		case last.Result == Objected || last.Result == Against && !s.Aside:
 			return Repair
+		case last.Result == Adds: // nobody looks at that again
+			return Addition
 		}
 	case Repair:
 		if !s.Gone {

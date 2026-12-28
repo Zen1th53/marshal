@@ -22,7 +22,8 @@ var verdicts = []struct {
 	result Result
 }{
 	{"AGAINST THE ORDER", Against}, {"ORDER NOT DONE", Against},
-	{"NOTHING TO ADD", Nothing}, {"GUIDANCE", Guided}, {"ANSWERED", Answered}, {"AGREED", Agreed}, {"AGREE", Agreed},
+	{"NOTHING TO ADD", Nothing}, {"GUIDANCE", Guided}, {"ANSWERED", Answered},
+	{"AGREE AND ADD", Adds}, {"AGREED", Agreed}, {"AGREE", Agreed},
 	{"OBJECTION", Objected}, {"OBJECTED", Objected}, {"OBJECTS", Objected}, {"OBJECT", Objected},
 }
 
@@ -31,6 +32,7 @@ var explained = []string{
 	"", "(IT ONLY ASKED SOMETHING)", "(ONLY IF SOMETHING THAT THE USER CLEARLY ORDERED SHOULD NOT BE DONE AT ALL)",
 	"(YOU STILL THINK, OR YOU BOTH DO, THAT SOMETHING THE USER CLEARLY ORDERED SHOULD NOT BE DONE AT ALL)",
 	"(SOMETHING THE USER CLEARLY ORDERED WAS LEFT OUT ON PURPOSE)",
+	"(IT IS RIGHT, AND ONE SMALL THING THAT YOU NAME SHALL STILL BE DONE OR SAID)",
 }
 
 // Hold takes the marker lines out of a text while it is written, and reads them. Capitals,

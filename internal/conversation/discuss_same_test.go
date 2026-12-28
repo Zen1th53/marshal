@@ -151,6 +151,7 @@ Is this what the user asked, is it right, and is something missing? Say in one o
 The user's order stands above your advice. If something that the user clearly ordered was not done, never agree, also when you think that this was right: the user decides about it.
 The last line of your reply is exactly one of these:
 VERDICT: AGREE
+VERDICT: AGREE AND ADD (it is right, and one small thing that you name shall still be done or said)
 VERDICT: OBJECT
 VERDICT: ORDER NOT DONE (something the user clearly ordered was left out on purpose)
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.

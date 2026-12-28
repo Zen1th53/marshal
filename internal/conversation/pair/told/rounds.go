@@ -125,6 +125,7 @@ Is this what the user asked, is it right, and is something missing? Say in one o
 ` + w.decided() + `The user's order stands above your advice. If something that the user clearly ordered was not done, never agree, also when you think that this was right: the user decides about it.
 The last line of your reply is exactly one of these:
 VERDICT: AGREE
+VERDICT: AGREE AND ADD (it is right, and one small thing that you name shall still be done or said)
 VERDICT: OBJECT
 VERDICT: ORDER NOT DONE (something the user clearly ordered was left out on purpose)
 ` + language
@@ -139,6 +140,11 @@ Do it now and nothing beyond it. End with what you changed.
 		return `Your adviser has looked at your work and objects:
 ` + w.advice() + `
 The user's order stands above it. Check each point. Repair what is right. Where you think it is wrong, change nothing and say why in a sentence. Do nothing beyond these points. End with what you changed.
+` + language
+	case "addition":
+		return `Your adviser has looked at your work, agrees and adds:
+` + w.advice() + `
+The user's order stands above it. If it is right and belongs to what the user asked, do it now; otherwise leave it and say why in a sentence. Do nothing beyond it and do not repeat your report.
 ` + language
 	case "second-look":
 		return w.Lead + ` answers your objection:
