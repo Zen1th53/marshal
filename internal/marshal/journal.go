@@ -379,7 +379,7 @@ func (r *root) noteMerge(run, conversation string, merged bool, d work.Delivery,
 		} else if err := r.conversation.Remark(conversation, here); err != nil { // the merge is there all the same
 			r.note("conversation", "The line about a merge could not be saved in its conversation.")
 		}
-	} else if errors.Is(err, work.ErrConnectingAgain) { // the normal course after another Accept
+	} else if errors.Is(err, work.ErrConnectingAgain) || errors.Is(err, work.ErrNotYet) { // the normal course: made again after another Accept, or the user has to choose first
 		r.noteHere("merge", "Merge has to wait.", "Merge"+named(r.titleOf(run))+" has to wait: "+err.Error())
 	} else if err != nil {
 		r.noteHere("merge", "Merge failed.", "Merge"+named(r.titleOf(run))+" failed: "+err.Error()) // it names files

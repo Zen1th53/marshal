@@ -113,6 +113,18 @@ func TestAnAcceptThatMergesNothingSaysSo(t *testing.T) {
 			t.Errorf("the card in the %s says %q", window, why)
 		}
 	}
+	// It is no failed merge in Activity and Logs either.
+	lines, err := w.r.needsOfWeb().Logs.LastLines(50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := ""
+	for _, l := range lines {
+		said += l.Text + "\n"
+	}
+	if !strings.Contains(said, "has to wait: Nothing was merged yet.") || strings.Contains(said, "failed") {
+		t.Errorf("Logs say %s", said)
+	}
 	if why := w.connects(k, false); why != "" {
 		t.Fatal(why)
 	}
