@@ -29,7 +29,7 @@ func (w *window) closeExchange(k *talk, t *turn) {
 	if text := t.open.below(); text != "" {
 		w.say(k, screen.Entry{Kind: screen.Facts, Text: text})
 	}
-	t.open, t.over = Exchange{}, true
+	t.open, t.over, t.closedAt = Exchange{}, true, w.lastKey
 }
 
 // awaits is what one of the two says while it is the other's turn, "" when it is its own.

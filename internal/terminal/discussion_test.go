@@ -331,7 +331,7 @@ func TestTheSecondIsAnAdviser(t *testing.T) {
 // line of a result stands between them.
 func TestWordsAfterAnExchange(t *testing.T) {
 	w, tt := column(t)
-	for _, e := range append(discussed()[3:6], Event{Kind: TextPiece, Text: "I dig."}) {
+	for _, e := range append(discussed()[3:6], Event{Kind: Thinking, On: true}, Event{Kind: TextPiece, Text: "I dig."}) {
 		w.take(w.main, tt, e)
 	}
 	if got := said(w, false); got != "2 · To the adviser\nWhich drain?\nI dig." {

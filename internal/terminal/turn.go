@@ -69,6 +69,7 @@ type turn struct {
 	open     Exchange  // the exchange whose words are coming; see discussion.go
 	openAt   int       // and the key of its line
 	over     bool      // its last exchange has ended and nothing has come since
+	closedAt int       // the last key when it ended: what is said later does not join its words
 
 	restingSince time.Time
 	rested       time.Duration
@@ -430,7 +431,6 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		}
 	}
 	t.writing = false
-	ended := t.over // an exchange has ended, so what is said now is something else
 	switch e.Kind {
 	case TextPiece, Thinking, Activity, Question:
 		t.over = false
@@ -441,7 +441,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		w.exchange(k, t, e.Exchange)
 	case TextPiece:
 		t.writing, t.thinking = true, false
-		if last := len(k.entries) - 1; last >= 0 && k.entries[last].Kind == screen.Reply && t.began && !ended {
+		if last := len(k.entries) - 1; last >= 0 && k.entries[last].Kind == screen.Reply && t.began && k.entries[last].Key > t.closedAt {
 			k.entries[last].Text += e.Text
 			k.entries[last].Rev++
 		} else if strings.TrimSpace(e.Text) != "" {
