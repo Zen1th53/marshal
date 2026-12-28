@@ -203,7 +203,7 @@ func open(folder, p string) (*os.File, error) {
 		}
 		info, err := root.Lstat(filepath.FromSlash(p[:i]))
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("%s does not exist", p)
+			return nil, missing(p)
 		}
 		if err != nil {
 			return nil, err
@@ -217,6 +217,14 @@ func open(folder, p string) (*os.File, error) {
 	}
 	return root.Open(filepath.FromSlash(p))
 }
+
+// missing is a file that is not there. It reads as a sentence for the user, and
+// errors.Is still knows it as fs.ErrNotExist.
+type missing string
+
+func (p missing) Error() string { return string(p) + " does not exist" }
+
+func (p missing) Unwrap() error { return fs.ErrNotExist }
 
 // list names candidates, sorted. Links and folders may still be among them.
 func list(ctx context.Context, folder string) ([]string, error) {
