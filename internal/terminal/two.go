@@ -117,6 +117,7 @@ func (k *talk) join(b *talk) {
 	}
 	k.facts, k.buttons = merged(k.facts, b.facts), merged(k.buttons, b.buttons)
 	k.signIns, k.heads = merged(k.signIns, b.signIns), merged(k.heads, b.heads)
+	k.exchanges = merged(k.exchanges, b.exchanges)
 	k.beside = nil
 }
 

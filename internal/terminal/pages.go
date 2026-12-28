@@ -366,6 +366,10 @@ func (w *window) put(conversation string, past []Past) {
 		first := len(k.entries)
 		for _, p := range m.Pieces {
 			switch {
+			case p.Exchange != nil:
+				w.exchange(k, t, *p.Exchange)
+			case p.Note != "":
+				w.add(k, screen.Entry{Kind: screen.Facts, Text: p.Note})
 			case p.Activity != nil:
 				w.step(k, t, "", *p.Activity)
 			case p.Question != nil:
@@ -378,8 +382,13 @@ func (w *window) put(conversation string, past []Past) {
 			case strings.TrimSpace(p.Text) != "":
 				t.no = false
 				w.add(k, screen.Entry{Kind: screen.Reply, Text: p.Text})
+				// The lead writes to the adviser in one piece; what follows is something else.
+				if t.open.Kind == KindToAdviser {
+					w.closeExchange(k, t)
+				}
 			}
 		}
+		w.closeExchange(k, t)
 		t.todo = m.Steps
 		w.keepToDo(k, t)
 		m.Stopped = m.Stopped && !m.CutOff && !m.EndedByMarshal

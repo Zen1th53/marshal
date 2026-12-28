@@ -181,6 +181,10 @@ type Needs struct {
 // each event of the second has Event.Second, each model that was asked ends with its own
 // Finished or Failed, in any order, and the channel is closed after both. The end of the
 // context of Send, and StopReply, stop both. ReplyEnded is told when both have ended.
+//
+// The two can also discuss inside a turn: they speak one after the other, each several
+// times, in the same stream. Each model still ends once, when the discussion is over, and
+// an Exchanged event tells who is about to say what; see Exchange.
 type Two struct {
 	// Choose keeps with a conversation which two models answer from the next message on.
 	// Without an engine in second there is only one; it is told so too, that every window
@@ -387,6 +391,45 @@ const (
 	Retry                                  // Text is one plain sentence: why the engine tries again by itself
 	Quiet                                  // Title and Took: this command runs and has printed nothing for so long
 	Helpers                                // Steps: the helpers that the engine gave work to, whole each time; none takes them away
+	Exchanged                              // Exchange: told before its words, and with the same Number and a Result after them
+)
+
+// Exchange is one thing that one of the two models says to the other inside a turn. It
+// belongs to the column of the one who says it, and stands before the words.
+type Exchange struct {
+	Number int // within the turn, from 1, over both columns
+	Kind   ExchangeKind
+	Result ExchangeResult // 0 while it is under way
+}
+
+// ExchangeKind is what an exchange is.
+type ExchangeKind int
+
+const (
+	KindGuidance     ExchangeKind = iota + 1 // the adviser, before the lead begins
+	KindToAdviser                            // the lead objects or asks and does not work yet
+	KindAnswer                               // the adviser answers that
+	KindLook                                 // the adviser looks at what was done
+	KindRepair                               // the lead goes through an objection
+	KindSecondLook                           // the adviser looks once more
+	KindToolQuestion                         // the lead asks the adviser in the middle of its work
+)
+
+// ExchangeResult is how an exchange ended. Silence is not agreement, so each way of
+// saying nothing is told apart.
+type ExchangeResult int
+
+const (
+	ResultGiven      ExchangeResult = iota + 1 // guidance was given
+	ResultNothing                              // there was nothing to add
+	ResultAnswered                             // a question was answered
+	ResultAgreed                               // the adviser agrees
+	ResultObjected                             // the adviser objects
+	ResultUnclear                              // it said something without a verdict
+	ResultNotReached                           // it could not be reached
+	ResultStopped                              // it was stopped
+	ResultAsked                                // the lead asked the adviser
+	ResultWentOn                               // the lead went on without an answer
 )
 
 // ActivityState is how far the use of a tool is.
@@ -441,6 +484,7 @@ type Event struct {
 	Limited        bool         // with Failed of a conversation: a used-up limit is the reason, so there is nothing to report
 	Permission     string       // ID of the permission mode the engine is in now
 	Files          []File
+	Exchange       Exchange // of Exchanged
 }
 
 // ToDoStep is one line of the engine's own list. A State of 0 is not begun yet.
@@ -553,6 +597,9 @@ type PastPiece struct {
 	Question *PastQuestion
 	Added    *Message // what the user said while the reply was coming; only its Text and Files count
 	Thought  string   // what the engine thought
+	Note     string   // one plain sentence that stands at this place of the reply
+	// Exchange stands before the words it belongs to, with its Result when it has ended.
+	Exchange *Exchange
 }
 
 // PastQuestion is a question that was asked, with the words of the answer, ""
