@@ -162,6 +162,13 @@ func TestAConnectionThatWasNotMadeKeepsItsReason(t *testing.T) {
 		if why := reason(h); !strings.Contains(why, last.Text) || last.Text == "" {
 			t.Errorf("%q does not say %q", why, last.Text)
 		}
+		runs, _ := h.SavedRuns()
+		if err := h.AnswerJoin("run", runs[0].Decision, false); err != nil {
+			t.Fatal(err)
+		}
+		if runs, _ = h.SavedRuns(); runs[0].Why != "" || runs[0].Connected != nil {
+			t.Error("kept separate, and still says: ", runs[0].Why)
+		}
 	})
 	t.Run("built anew after Accept", func(t *testing.T) {
 		c := secondBadge

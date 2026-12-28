@@ -269,6 +269,7 @@ func (h *Head) AnswerJoin(run, decision string, connect bool) error {
 		}
 		k.ConnectBranch = &connect
 		if !connect {
+			k.Connected = nil
 			k.Breaks, k.WorkerBreaks = k.WorkerBreaks, nil
 		}
 		return nil
