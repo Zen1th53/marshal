@@ -405,10 +405,11 @@ func (t *talk) askAdviser(kind pair.Kind) {
 	}
 	if !looks {
 		t.advised = append(t.advised, said)
-		if became != pair.Against {
+		switch became {
+		case pair.Against:
+			t.against = cmp.Or(t.against, said)
+		case pair.Agreed, pair.Objected: // it has taken back that the order is not to be done
 			t.against = ""
-		} else if t.against == "" {
-			t.against = said
 		}
 	}
 	if became == pair.NotReached {
