@@ -565,6 +565,7 @@ type Line struct {
 type Delivery struct {
 	Branch string `json:"branch"`
 	Into   string `json:"into"` // empty after a decline
+	Note   string `json:"note"` // after a decline: what became of the folder of a new branch, or empty
 }
 
 // TreeCheck keeps the first new finding beside the decision on a run.

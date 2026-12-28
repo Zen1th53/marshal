@@ -906,6 +906,8 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 	case TriesAgain:
 		r.dropProgress()
 		r.blocks = append(r.blocks, &block{id: "progress", kind: "retry", state: "running", text: event.Text})
+	case WrittenAnew:
+		r.takeBack(event.Text)
 	case CommandQuiet:
 		r.isQuiet(event.Quiet)
 	case StepsTold:
@@ -1016,6 +1018,22 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			state = "interrupted"
 		}
 		c.finish(t, r, state)
+	}
+}
+
+// takeBack takes the end of what the engine has said away, because it writes it anew.
+func (r *turn) takeBack(text string) {
+	for n := len(r.blocks) - 1; n >= 0; n-- {
+		switch b := r.blocks[n]; b.kind {
+		case "text":
+			if b.text = strings.TrimSuffix(b.text, text); b.text == "" {
+				r.blocks = slices.Delete(r.blocks, n, n+1)
+			}
+			return
+		case "thought", "progress", "retry":
+		default:
+			return
+		}
 	}
 }
 

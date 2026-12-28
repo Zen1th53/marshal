@@ -208,6 +208,7 @@ const (
 	ExchangeLook       = pair.ExchangeLook
 	ExchangeRepair     = pair.ExchangeRepair
 	ExchangeSecondLook = pair.ExchangeSecondLook
+	ExchangeDirect     = pair.ExchangeDirect
 
 	ResultGiven        = pair.ResultGiven
 	ResultNothingToAdd = pair.ResultNothingToAdd
@@ -357,6 +358,9 @@ const (
 	// CommandQuiet says that a running command has printed nothing for a while: Quiet.
 	// It stands with that command until something new comes of it.
 	CommandQuiet EventKind = "quiet"
+	// WrittenAnew says that the engine has given up the end of its reply so far and writes it
+	// anew: Text, which is taken away, also behind a thought.
+	WrittenAnew EventKind = "anew"
 	// Exchanged tells that an Exchange between the two models begins and, once more with the
 	// same Number, how it ended: Exchange. What the model says in it comes between the two.
 	// Both replies end only when the whole discussion is over.

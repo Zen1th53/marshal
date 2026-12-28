@@ -81,6 +81,7 @@ const (
 	ExchangeLook       = sections.ExchangeLook
 	ExchangeRepair     = sections.ExchangeRepair
 	ExchangeSecondLook = sections.ExchangeSecondLook
+	ExchangeDirect     = sections.ExchangeDirect
 
 	ResultGiven        = sections.ResultGiven
 	ResultNothingToAdd = sections.ResultNothingToAdd
@@ -114,6 +115,7 @@ const (
 	StepsTold        = sections.StepsTold
 	TriesAgain       = sections.TriesAgain
 	CommandQuiet     = sections.CommandQuiet
+	WrittenAnew      = sections.WrittenAnew
 	Exchanged        = sections.Exchanged
 )
 

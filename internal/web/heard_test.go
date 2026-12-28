@@ -181,5 +181,10 @@ func TestDeclineNamesNoBranch(t *testing.T) {
 	if got := b.says(`slot.textContent`, "“Page” was declined.", "Your own files stay as they were.", "Built before"); strings.Contains(got, "marshal/page") {
 		t.Error(got)
 	}
+	// The folder of a branch that was new for it is gone too, so the files are not as they were.
+	b.run(`work.runs[0].id = "r2"; work.version = 2; show({work}); replies.decline = {status: "done", delivery: {branch: "marshal/page-9f", note: "The folder price/coupon is gone from your branch main too."}}; press(slot, "Decline")`)
+	if got := b.says(`slot.textContent`, "The folder price/coupon is gone", "Built before"); strings.Contains(got, "Your own files stay as they were.") {
+		t.Error(got)
+	}
 	b.calm()
 }
