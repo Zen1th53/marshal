@@ -35,7 +35,7 @@ func (h *Head) besides() (map[string]beside, error) {
 func (h *Head) AddTask(t Task) (Task, error) {
 	t.Title, t.Do, t.Done = oneLine(t.Title, 200), strings.TrimSpace(t.Do), strings.TrimSpace(t.Done)
 	if t.Title == "" {
-		t.Title = oneLine(t.Do, 72)
+		t.Title = TitleOf(t)
 	}
 	if t.Title == "" {
 		return t, errors.New("This task has no text yet.")

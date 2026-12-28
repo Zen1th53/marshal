@@ -461,3 +461,23 @@ func TestAFirstCommitIsNews(t *testing.T) {
 		t.Error("nobody is told")
 	}
 }
+
+// What the lead queues without a name is called as its work is, and the work that was done for a
+// task still counts for it.
+func TestAQueuedOrderIsNamedByItsFirstSentence(t *testing.T) {
+	h := connected(shop(t))
+	defer h.Close()
+	task, err := h.AddTask(Task{Head: "orders", Do: "Implement basket only. Shop interfaces: Go 1.22, standard library. Goods has names and prices."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Title != "Implement basket only." {
+		t.Errorf("it is called %q", task.Title)
+	}
+	if err := h.save(kept{Run: Run{ID: "run", Task: task, State: RunAccepted}}); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := h.TaskList(); err != nil || len(list) != 1 || list[0].State != TaskDone {
+		t.Errorf("%+v %v", list, err)
+	}
+}
