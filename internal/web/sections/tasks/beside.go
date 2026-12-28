@@ -30,6 +30,8 @@ func (p *Page) beside(action string, q request) (answer any, known bool) {
 		return then(n.ChangeTask(task))
 	case action == "talk" && n.Talk != nil:
 		return then(n.Talk(q.ID, q.On))
+	case action == "sendagain" && n.SendAgain != nil:
+		return p.sendAgain(q.ID), true
 	case action == "pause" && n.Pause != nil:
 		return then(n.Pause(q.ID, q.On))
 	case action == "pauseall" && n.PauseAll != nil:

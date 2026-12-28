@@ -43,8 +43,9 @@ type Page struct {
 	version        int  // grows with every reading
 	looking        bool // whether own is being read by itself
 	busy           map[string]bool
-	refused        map[string]*refusal // by run, why its work could not be taken in
-	counted        map[string]count    // by run, what an Accept takes in with its connection
+	refused        map[string]*refusal  // by run, why its work could not be taken in
+	resent         map[string]time.Time // by run, the Still for which its work was sent again
+	counted        map[string]count     // by run, what an Accept takes in with its connection
 	own            []OwnChanges
 	reviews        []OwnReview
 	usual          map[string]With // by kind, what works when nothing was chosen, as it was read last
@@ -59,7 +60,7 @@ type Page struct {
 
 // New makes the page. leads names the engine that is used when none was chosen.
 func New(needs Needs, leads func() With) *Page {
-	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]*refusal{},
+	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, resent: map[string]time.Time{}, refused: map[string]*refusal{},
 		talk: func() string { return "" }, modes: func() map[string]Modes { return nil }, moved: func() bool { return false }, following: map[string]bool{}}
 }
 
@@ -211,6 +212,11 @@ func (p *Page) read() {
 			delete(p.refused, r.ID)
 		}
 	}
+	for id, since := range p.resent {
+		if !slices.ContainsFunc(runs, func(r Run) bool { return r.ID == id && r.Still.Equal(since) }) {
+			delete(p.resent, id)
+		}
+	}
 	p.queued, p.counted = queued, counted
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
 	p.goal, p.check, p.command, p.shown, p.reviews, p.stand = goal, check, command, talk, reviews, words
@@ -284,11 +290,12 @@ func (p *Page) start(j *job, open func(context.Context) <-chan Event) {
 			p.next++
 			j.take(e, "ask-"+strconv.Itoa(p.next))
 			// Its run says whether it has begun: a build can ask for that first.
+			moves := e.Kind != "" && e.Kind != Progress && !p.still(j).IsZero() // it did stand still
 			fresh := !named && j.run != "" || e.Kind == Asked && j.kind == "build" && len(j.steps) == 0
 			p.mu.Unlock()
 			p.changed()
-			if fresh {
-				named = true
+			if fresh || moves {
+				named = named || fresh
 				p.Again()
 			}
 		}
@@ -399,6 +406,8 @@ func (p *Page) Frame() any {
 		}
 		if why := p.waits(j); why != "" {
 			row["waits"] = why
+		} else if since := p.still(j); !since.IsZero() {
+			row["still"] = since
 		}
 		jobs = append(jobs, row)
 	}
@@ -480,7 +489,7 @@ func (p *Page) Frame() any {
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
 			"accept": n.Accept != nil, "decline": n.Decline != nil, "settle": n.Settle != nil && n.Accept != nil, "prepare": n.Prepare != nil, "prepareAs": n.PrepareAs != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
 			"fixtree": n.FixTree != nil, "goon": n.GoOn != nil, "goonafter": n.GoOnAfter != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
-			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil, "pause": n.Pause != nil, "pauseall": n.PauseAll != nil, "reopen": n.Reopen != nil,
+			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil, "pause": n.Pause != nil, "sendagain": n.SendAgain != nil, "pauseall": n.PauseAll != nil, "reopen": n.Reopen != nil,
 			"notes": n.SaveNotes != nil, "forget": n.ForgetGoal != nil, "design": n.Design != nil, "reviewplan": n.ReviewPlan != nil,
 			"leftovers": n.Leftovers != nil && n.RemoveLeftovers != nil, "bring": n.Branches != nil && n.Bring != nil},
 	}

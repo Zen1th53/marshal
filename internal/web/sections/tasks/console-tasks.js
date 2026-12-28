@@ -308,6 +308,8 @@ export function mountConsoleView(slot, board) {
       const running = job.state === "running", q = job.question, acts = [];
       if (offline && running) return {mark: "none", name: job.title || kinds[job.kind], result: "Status unknown"};
       for (const c of q?.choices || []) acts.push({text: c.label, run: b => send(b, "answer", {id: job.id, question: q.id, choice: c.id})});
+      const still = running && !q && Date.parse(job.still);
+      if (still && can("sendagain")) acts.push({text: "Stop and send again", first: true, run: b => send(b, "sendagain", {id: job.run})});
       if (running && job.tell && can("tell")) acts.push({text: "Tell it something", quiet: true, run: () => write({id: job.id, action: "tell", hint: "The worker reads it while it works", go: "Send"})});
       const run = (state.runs || []).find(r => r.id === job.run);
       if (running && job.kind === "build" && run && can("talk")) acts.push({text: run.talk ? "Let it end by itself" : "Let it wait for my words", quiet: true, run: b => send(b, "talk", {id: run.id, on: !run.talk})});
@@ -327,11 +329,12 @@ export function mountConsoleView(slot, board) {
       const steps = job.steps || [], doing = steps.filter(s => s.state === "started").at(-1), todo = job.todo || [], done = todo.filter(s => s.state === "done").length;
       const quiet = running && !q && job.heard ? (at - Math.max(Date.parse(job.started), Date.parse(job.heard))) / 1000 : 0, sign = {waits: "○ ", started: "● ", done: "✓ ", failed: "▲ ", declined: "– "};
       const activity = job.progress || words(todo.length && done + " of " + todo.length, job.thinking ? "Thinking" : todo.find(s => s.state === "started")?.title || (doing ? consoleAsk.title(doing.title) : job.writing ? "Writing" : "Working"));
-      const mark = q ? "you" : waits ? "wait" : running ? job.kind === "review" ? "look" : "run" : ends[job.state]?.[1] || "none";
+      const mark = q ? "you" : waits || still ? "wait" : running ? job.kind === "review" ? "look" : "run" : ends[job.state]?.[1] || "none";
       return {mark, name: job.title || kinds[job.kind], result: paused ? "Paused" : waits ? q ? "Not started" : "Waits" : running ? now[job.kind] || "Working" : words(kinds[job.kind], ends[job.state]?.[0].toLowerCase()),
-        asked: q && consoleAsk.read(q.text, q.plan), reason: q?.reason, why: words(job.fixing, q ? consoleAsk.read(q.text, q.plan).lead : waits || job.failure || job.why || (quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : "")), acts, link: web,
+        asked: q && consoleAsk.read(q.text, q.plan), reason: q?.reason, why: words(job.fixing, q ? consoleAsk.read(q.text, q.plan).lead : waits || job.failure || job.why || (still ? "Nothing comes from the worker." + (can("sendagain") ? " “Stop and send again” ends this answer, and it goes on with what it knows." : "") : quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : "")), acts, link: web,
         live: running && q ? ["Waits for your answer", span((at - Date.parse(q.since || job.started)) / 1000)]
           : waits && !paused ? ["Waiting", span((at - Date.parse(run?.queued || job.started)) / 1000)]
+          : still ? ["Stands still", span((at - still) / 1000)]
           : running && !waits && [activity, span((at - Date.parse(job.started)) / 1000)],
         engine: job.engine, who: words(engineName(job.engine), modelName(job.model), levelName(job.effort), job.mode, job.kind === "build" && !waits && waited(run)),
         more: [job.order && job.order !== job.title && part("What was asked", make("p", "", job.order)), todo.length && part("What it wants to do", list("ct-steps", todo.map(s => (sign[s.state] || "") + s.title))), job.helpers?.length && part("Its helpers", list("ct-steps", job.helpers.map(s => (sign[s.state] || "") + consoleAsk.title(s.title)))), steps.length && part("Steps", stepList(steps, sign)), job.design && part("The design", reading(job.design)), job.run && triesOf(job.run), ...wrote(job)].filter(Boolean)};
