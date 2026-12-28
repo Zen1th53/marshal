@@ -104,7 +104,7 @@ func (h *Head) reserve(k *kept, engine string, rules Rules) (string, error) {
 			return "", err
 		}
 		if owner == "" {
-			return "Waits until the work on this branch is merged or put aside.", nil
+			return "Waits until the work on this branch is accepted or declined.", nil
 		}
 	}
 	h.mu.Lock()
@@ -147,11 +147,11 @@ func (h *Head) beforeRun(run string) (why, never string) {
 	case runs[i].State == RunAccepted:
 		return "", ""
 	case runs[i].State == RunDeclined:
-		return "", "It did not start, because the work on “" + runs[i].Task.Title + "” was put aside."
+		return "", "It did not start, because the work on “" + runs[i].Task.Title + "” was declined."
 	case runs[i].State == RunFinished && runs[i].Empty && !runs[i].Reviewing:
 		return "", "It did not start, because the work on “" + runs[i].Task.Title + "” changed nothing, so there is nothing to merge."
 	}
-	why = "Waits until the work on “" + runs[i].Task.Title + "” is merged."
+	why = "Waits until the work on “" + runs[i].Task.Title + "” is accepted."
 	if runs[i].State != Running && !runs[i].Reviewing { // then it waits for the user
 		why = strings.TrimSpace(why + " " + runs[i].Follow)
 	}
@@ -186,7 +186,7 @@ func (h *Head) before(task string) string {
 	if len(names) == 0 {
 		return ""
 	}
-	return "Waits until the work on " + strings.Join(names, " and ") + " is merged."
+	return "Waits until the work on " + strings.Join(names, " and ") + " is accepted."
 }
 
 // beat is how often a worker is looked after, and minute what the rules count in.

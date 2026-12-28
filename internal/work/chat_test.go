@@ -176,7 +176,7 @@ func TestChatOrders(t *testing.T) {
 	runs, _ := b.SavedRuns()
 	acceptReady(t, b.Head, runs[0].ID)
 	until(t, "the merge", func() bool { runs, _ := b.Runs(); return len(runs) == 1 && runs[0].State == RunAccepted })
-	if got, bad := tool("work_wait", `{}`); bad || !strings.Contains(got, "merged into trunk") {
+	if got, bad := tool("work_wait", `{}`); bad || !strings.Contains(got, "accepted into trunk") {
 		t.Error(got)
 	}
 	if got, bad := tool("work_task", `{"do":"add","title":"Later","files":["a.txt"]}`); bad {
@@ -185,7 +185,7 @@ func TestChatOrders(t *testing.T) {
 	if got, _ := tool("work_status", `{}`); !strings.Contains(got, "Later (open)") || !strings.Contains(got, "Make chat.txt") {
 		t.Error(got)
 	}
-	if b.ToolTitle("work_merge") == "" || b.ToolTitle("other") != "" {
+	if b.ToolTitle("work_merge") != "Ask to accept the work" || b.ToolTitle("work_put_aside") != "Decline the work" || b.ToolTitle("other") != "" {
 		t.Error("titles")
 	}
 	until(t, "the word of the merge", func() bool { return len(happened) >= 5 })
@@ -294,7 +294,12 @@ func TestOrdersAboutNamedWork(t *testing.T) {
 	if c := w.run(one.ID).Check; c.State != CheckPassed || tested != "make test" || w.run(two.ID).Check != nil {
 		t.Errorf("%+v with %q", c, tested)
 	}
-	has("work_put_aside", named(two.ID), "kept on the branch "+two.Branch)
+	has("work_put_aside", named(two.ID), "The work was declined and is kept on the branch "+two.Branch+".")
+	after := w.start(BuildOrder{Task: Task{Title: "After"}, AfterRun: long})
+	has("work_stop", named(after), "being stopped")
+	until(t, "the stop", func() bool { return w.run(after).State != Running })
+	has("work_put_aside", named(after), "The work was declined. Nothing of it had begun.")
+	has("work_status", `{}`, "declined")
 	has("work_merge", named(one.ID), "Accept in Tasks")
 	acceptReady(t, w.Head, one.ID)
 	select {

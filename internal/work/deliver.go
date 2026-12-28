@@ -160,7 +160,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		return Delivery{}, "", staleDecision
 	}
 	if k.Newer != "" || k.Reviewing {
-		return Delivery{}, "", errors.New("The work has a newer version or a review in progress. Check the list before merging.")
+		return Delivery{}, "", errors.New("The work has a newer version or a review in progress. Check the list before accepting.")
 	}
 	if k.MergeChat {
 		notice.chat = true
@@ -191,7 +191,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 				return Delivery{}, "", err
 			}
 			if owner == "" {
-				return Delivery{}, "", errors.New("Another worker has this branch. Merge or put aside its work first.")
+				return Delivery{}, "", errors.New("Another worker has this branch. Accept or decline its work first.")
 			}
 		}
 	} else {
@@ -199,7 +199,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	}
 	expected := k.ReviewTip
 	if k.Review != nil && k.ReviewJoin != k.Joined {
-		return Delivery{}, "", errors.New("The connection changed after review. Review the work again before merging.")
+		return Delivery{}, "", errors.New("The connection changed after review. Review the work again before accepting it.")
 	}
 	if k.ConnectBranch != nil && *k.ConnectBranch {
 		if !held || k.Joined == "" || k.Commit == "" || k.Scope.Folder == "" || len(k.Join) == 0 {
@@ -378,7 +378,7 @@ func (h *Head) decline(ctx context.Context, run string, chat bool, decision stri
 			return Delivery{}, staleDecision
 		}
 		if saved.ID == run && saved.Newer != "" {
-			return Delivery{}, errors.New("This work has a newer version. Check the list before putting it aside.")
+			return Delivery{}, errors.New("This work has a newer version. Check the list before declining it.")
 		}
 	}
 	err = h.change(run, func(k *kept) {
@@ -412,7 +412,7 @@ func (h *Head) decline(ctx context.Context, run string, chat bool, decision stri
 	}
 	h.happened(about{what: "decline", run: run, title: k.Task.Title, chat: chat}, "finished")
 	if err != nil {
-		err = errors.New("The work was put aside, but an earlier version could not be updated.")
+		err = errors.New("The work was declined, but an earlier version could not be updated.")
 	}
 	return Delivery{Branch: k.Branch}, err
 }
@@ -469,12 +469,12 @@ func (h *Head) finishPending(ctx context.Context, k *kept) {
 func (h *Head) updateMap(ctx context.Context, notice about, k kept) {
 	if len(k.Breaks) > 0 && k.PendingTree != nil && h.needs.AcceptedBreaks != nil {
 		if e := h.needs.AcceptedBreaks(ctx, *k.PendingTree, k.Breaks); e != nil {
-			h.happened(notice, "The work was merged, but the map could not record the accepted rule breaks.")
+			h.happened(notice, "The work was accepted, but the map could not record the accepted rule breaks.")
 		}
 	}
 	if h.needs.FollowTree != nil {
 		if refresh := h.needs.FollowTree(ctx); refresh != nil {
-			h.happened(notice, "The branch was merged, but the map could not be refreshed.")
+			h.happened(notice, "The work was accepted, but the map could not be refreshed.")
 		}
 	}
 }

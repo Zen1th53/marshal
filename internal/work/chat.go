@@ -196,9 +196,9 @@ func (h *Head) toolsWith(engines []Named) []tools.Tool {
 			About: "Runs the project's tests on finished work, or on the user's branch after a merge."},
 		{Name: "work_changes", Title: "Look at the changes", Reads: true, Run: h.toolChanges, Arguments: []tools.Argument{run},
 			About: "Shows which files and lines finished work has changed."},
-		{Name: "work_merge", Title: "Ask to merge the work", Run: h.toolMerge, Arguments: []tools.Argument{run},
+		{Name: "work_merge", Title: "Ask to accept the work", Run: h.toolMerge, Arguments: []tools.Argument{run},
 			About: "Shows where the user can accept finished work. Only a click on Accept merges it. Only when the user ordered it."},
-		{Name: "work_put_aside", Title: "Put the work aside", Run: h.toolDecline, Arguments: []tools.Argument{run},
+		{Name: "work_put_aside", Title: "Decline the work", Run: h.toolDecline, Arguments: []tools.Argument{run},
 			About: "Leaves finished work out of the user's branch; its own branch stays. Only when the user ordered it."},
 		{Name: "work_pause", Title: "Pause a worker", Run: h.toolPause, Arguments: []tools.Argument{run,
 			{Name: "all", Kind: tools.Yes, About: "All workers."},
@@ -415,7 +415,7 @@ func (h *Head) toolBuild(ctx context.Context, c tools.Call) (string, error) {
 		case TaskRunning:
 			return "", errors.New("A worker is at this task already.")
 		case TaskDone:
-			return "", errors.New("This task is merged already. For more work on it use work_again.")
+			return "", errors.New("This task is accepted already. For more work on it use work_again.")
 		}
 		if list[at].Claimed {
 			return "", errors.New("You have claimed this task yourself. Release it first with work_task when a worker shall do it.")
@@ -536,9 +536,9 @@ func (h *Head) toolDecline(ctx context.Context, c tools.Call) (string, error) {
 		return "", err
 	}
 	if d.Branch == "" {
-		return "The work is put aside. Nothing of it had begun.", nil
+		return "The work was declined. Nothing of it had begun.", nil
 	}
-	return "The work is put aside and kept on the branch " + d.Branch + ".", nil
+	return "The work was declined and is kept on the branch " + d.Branch + ".", nil
 }
 
 func (h *Head) toolStop(_ context.Context, c tools.Call) (string, error) {

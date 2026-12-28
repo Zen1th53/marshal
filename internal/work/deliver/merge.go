@@ -15,7 +15,7 @@ import (
 var Unverified = errors.New("Git updated the destination but could not verify it. Check the branch before trying again.")
 
 // SourceChanged requires a new decision for the new commit.
-var SourceChanged = errors.New("The source branch has changed. Review the new changes before merging.")
+var SourceChanged = errors.New("The source branch has changed. Review the new changes before accepting.")
 
 // Checkout records the exact transition before Git updates an open checkout.
 type Checkout struct{ Folder, Base, Result string }
