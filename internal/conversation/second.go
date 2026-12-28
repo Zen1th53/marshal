@@ -170,15 +170,15 @@ type asking struct {
 // what stands before is about its own reading. A plan is its advice too. Where nothing comes
 // after a step all of it counts, but not when it was still reading as its time was over.
 func (r *asking) toLead(parts []Part, late bool) string {
-	from := afterSteps(parts)
 	if plan, _ := r.plan.Load().(string); plan != "" {
-		for n, p := range parts[:from] {
+		for n, p := range parts {
 			if at := strings.Index(p.Text, plan); at >= 0 {
 				return textOf(append([]Part{{Text: p.Text[at:]}}, parts[n+1:]...))
 			}
 		}
+		return textOf(parts) // rather too much than without the advice
 	}
-	said := textOf(parts[from:])
+	said := textOf(parts[afterSteps(parts):])
 	if late {
 		return said
 	}
@@ -437,7 +437,8 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 				if ev.Question.Plan != "" { // its advice stands there
 					planned = true
 					if r != nil {
-						r.plan.Store(strings.TrimSpace(ev.Question.Plan))
+						shown := pair.NewHold(false) // as it stands in the reply, without a verdict
+						r.plan.Store(strings.TrimSpace(shown.Add(ev.Question.Plan) + shown.Flush()))
 					}
 					out <- Event{Kind: TextPiece, Text: "\n\n" + ev.Question.Plan + "\n\n"}
 				}

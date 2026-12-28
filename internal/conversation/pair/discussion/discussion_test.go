@@ -19,7 +19,7 @@ func play(written string, change func(n int, s *State)) string {
 		step := Next(s)
 		if step == Way || step == Order {
 			steps = append(steps, string(step))
-			s.Decided = true
+			s.Decided, s.Settled = s.Decided || step == Way, s.Settled || step == Order
 			step = Next(s)
 		}
 		steps = append(steps, string(step))
@@ -98,6 +98,7 @@ func TestTheCourseWhereTheAdviceIsAgainstTheOrder(t *testing.T) {
 		"asked before, and still not done":    {"against asks against works+ against works agrees", false, false, "guidance work answer order last-word look repair second-look over"},
 		"let go before, and rightly not done": {"against asks against works+ against", true, false, "guidance work answer order last-word look over"},
 		"the adviser yields":                  {"against asks agrees works+ agrees", false, false, "guidance work answer work look over"},
+		"the user chose a way before":         {"guides asks objects asks objects works+ against works agrees", false, false, "guidance work answer work answer way last-word look order repair second-look over"},
 		"in a discussion that was asked for":  {"against asks against works+ agrees", false, true, "guidance stand answer order last-word look over"},
 	} {
 		got := play(c.written, func(_ int, s *State) { s.Discuss, s.Aside = c.discuss, c.aside })

@@ -54,6 +54,9 @@ type State struct {
 	Gone bool
 	// Decided says that the user chose whose way it is.
 	Decided bool
+	// Settled says that the user was asked about their order and has answered. That is another
+	// question than whose way it is.
+	Settled bool
 	// Aside says that the user let go of what they ordered.
 	Aside bool
 	// Discuss says that the user asked for a discussion: the lead begins only after an answer
@@ -90,7 +93,7 @@ func Next(s State) Kind {
 		switch {
 		case s.Gone:
 			return LastWord
-		case last.Result == Against && !s.Decided: // it is about the user's order, so nobody else decides
+		case last.Result == Against && !s.Settled: // it is about the user's order, so nobody else decides
 			return Order
 		case last.Result == Against:
 			return LastWord
@@ -107,7 +110,7 @@ func Next(s State) Kind {
 	case Look:
 		switch {
 		case s.Gone:
-		case last.Result == Against && !s.Decided:
+		case last.Result == Against && !s.Settled:
 			return Order
 		case last.Result == Objected || last.Result == Against && !s.Aside:
 			return Repair

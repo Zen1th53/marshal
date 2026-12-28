@@ -102,6 +102,19 @@ func TestTheLeadIsNotToldWhatTheAdviserIsAboutToRead(t *testing.T) {
 			s.step("Leave the plan mode")
 			s.reply("I wait.\nVERDICT: GUIDANCE")
 		}, "--- advice ---\n1. Keep Cents.\n\nI wait.\n--- end", reads},
+		"a plan at the end": {func(s *seat) {
+			s.says <- Event{Kind: TextPiece, Text: reads}
+			s.step("Read price/price.go")
+			s.says <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Is the plan right?", Plan: "1. Keep Cents.", Choices: []Choice{{ID: "no", No: true}}}}
+			s.reply("VERDICT: GUIDANCE")
+		}, "--- advice ---\n1. Keep Cents.\n--- end", reads},
+		"a plan with a verdict in it": {func(s *seat) {
+			s.says <- Event{Kind: TextPiece, Text: reads}
+			s.step("Read price/price.go")
+			s.says <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Is the plan right?", Plan: "1. Keep Cents.\n\nVERDICT: GUIDANCE\n", Choices: []Choice{{ID: "no", No: true}}}}
+			s.step("Leave the plan mode")
+			s.reply("I wait.")
+		}, "--- advice ---\n1. Keep Cents.\n\nI wait.\n--- end", reads},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newDuo()

@@ -170,3 +170,22 @@ func TestStopAndCrashWhileTheUserDecidesAboutTheirOrder(t *testing.T) {
 		h.Close()
 	}
 }
+
+// Whose way it is and whether an order is done are two things: who chose the first was not asked
+// about the second.
+func TestTheUserIsAskedAboutTheirOrderAlsoAfterTheyChoseAWay(t *testing.T) {
+	d := newDuo()
+	h := quick(d.Needs)
+	defer h.Close()
+	p := d.plays(t, h, vouchers)
+	p.says("b: "+useCents, doubts, objects, doubts, objects)
+	p.decides("adviser")
+	p.works("price/price_test.go", leftOut)
+	p.says("b: " + standsBy + notDone)
+	if q := p.decides("order"); labels(q) != "Do what I ordered / Leave it as it is" {
+		t.Errorf("%+v", q)
+	}
+	contains(t, p.works("price/price.go", "Done."), "The user has decided: do what they ordered")
+	p.says(agrees)
+	rest(t, p.events)
+}

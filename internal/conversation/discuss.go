@@ -441,9 +441,11 @@ func (t *talk) asksUser(kind pair.Kind) {
 	live.saved.lead(*turn)
 	t.words.Way, t.words.Adds = q.Answer, q.Words
 	if kind == pair.Order {
-		t.order, t.state.Aside = q.Answer, q.Answer == pair.LeftAside
+		t.order, t.state.Settled, t.state.Aside = q.Answer, q.Answer != "", q.Answer == pair.LeftAside
+	} else {
+		t.state.Decided = q.Answer != ""
 	}
-	if t.state.Decided = q.Answer != ""; !t.state.Decided {
+	if q.Answer == "" {
 		t.owed = nil
 		return
 	}
