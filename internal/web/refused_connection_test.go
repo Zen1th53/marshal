@@ -96,3 +96,34 @@ func TestAMadeConnectionIsCalledOne(t *testing.T) {
 		}
 	}
 }
+
+// Another try is under way after a refusal: what the earlier engine wrote is not said of this one,
+// and it is there again if this try leaves it as it was.
+func TestAnEarlierTryIsNotHeardWhileAnotherConnects(t *testing.T) {
+	t.Parallel()
+	refused := refusedGiftWrap()
+	refused.Report = "The fee is in price/gift_wrap."
+	connecting := refused
+	connecting.Why, connecting.Join, connecting.JoinID, connecting.Joining, connecting.CanUndoJoin = "", "", "", true, true
+	var run kept[web.Run]
+	run.set(connecting)
+	_, p := openWith(t, one(&run))
+	p.shows("places.work.runs.0.joining", true)
+	p.tell(fields{"action": "resume", "target": "kept-1"})
+	c, draw := drawn(t, p)
+	draw()
+	for where, got := range map[string]string{
+		"the card":                tasksOf(t, p).says(`slot.textContent`, "Connecting the branch"),
+		"the opened run":          opened(t, p),
+		"beside the conversation": c.says(`document.querySelector("#console-waits")?.textContent || ""`),
+	} {
+		if strings.Contains(got, "would break existing two-argument calls") {
+			t.Errorf("%s: %s", where, got)
+		}
+	}
+	run.set(refused)
+	p.shows("places.work.runs.0.joining", false)
+	if got := opened(t, p); !strings.Contains(got, toConnect) {
+		t.Errorf("the words are gone: %s", got)
+	}
+}

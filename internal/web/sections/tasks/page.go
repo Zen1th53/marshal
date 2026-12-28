@@ -415,7 +415,7 @@ func (p *Page) Frame() any {
 		if p.waitsForWord(r) {
 			row["sentBack"], row["repaired"] = r.sentBack(), r.afterRepair() != ""
 		}
-		if r.Connected != "" {
+		if r.Connected != "" && !r.Joining { // until then they are of an earlier try
 			row["connected"], row["unconnected"] = r.Connected, r.unconnected()
 		}
 		if r.Tree != nil {
@@ -542,6 +542,9 @@ func (p *Page) Read(ask func(string) string) any {
 	p.mu.Unlock()
 	if at < 0 {
 		return refused(errors.New("This run is not here any more."))
+	}
+	if run.Joining {
+		run.Connected = ""
 	}
 	out := map[string]any{"status": "done", "run": run, "unconnected": run.unconnected()}
 	if p.needs.Diff != nil {
