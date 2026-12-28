@@ -1,7 +1,6 @@
 package connect
 
 import (
-	"context"
 	"encoding/json"
 	"path"
 	"regexp"
@@ -22,11 +21,15 @@ const Now = "The requests can describe an older version of a file. Read each fil
 // uses counts what a source file does with a branch. An import, a comment, a text or a type
 // alone uses nothing.
 func uses(file, text, folder string) map[string]int {
+	return usesOf(file, text, fromParent(file, folder))
+}
+
+func usesOf(file, text string, leads leading) map[string]int {
 	if path.Ext(file) == ".go" {
-		found, _ := goUses(file, text, folder)
+		found, _ := goUses(file, text, leads)
 		return found
 	}
-	return handedOn(withoutComments(file, text), folder)
+	return handedOn(withoutComments(file, text), leads)
 }
 
 func withoutComments(file, text string) string {
@@ -93,21 +96,4 @@ func lost(file, before, after, folder string, card []byte, requests []string) st
 		}
 	}
 	return ""
-}
-
-// parentUses reports whether a source file of the parent uses the branch in this commit.
-func parentUses(ctx context.Context, git Git, top, sub, folder, commit string) bool {
-	names, _, code := git(ctx, top, "ls-tree", "-z", "--name-only", commit, "./"+strings.TrimPrefix(sub+path.Dir(folder)+"/", "./"))
-	if code != 0 {
-		return false
-	}
-	for _, file := range strings.Split(names, "\x00") {
-		if !source(file) {
-			continue
-		}
-		if text, _, code := git(ctx, top, "show", commit+":"+file); code == 0 && len(uses(file, text, folder)) > 0 {
-			return true
-		}
-	}
-	return false
 }

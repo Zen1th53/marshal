@@ -2,6 +2,8 @@ package work
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -13,12 +15,23 @@ const (
 	buildOrder = "The project built before this connection and does not build with it. Files that are not named in the requests use what you changed. Leave what they call as it was, and add the use of the branch so that no other file has to change. If that cannot be done, say so at the end.\n"
 
 	notBuilt     = "Marshal did not check whether the project still builds, because it knows no command for that here."
+	partlyBuilt  = "Marshal did not check whether the %s code still builds, because it knows no command for that here. Only the %s code was compiled, and it still builds."
+	notCompared  = "Marshal could not read which files this connection changes, so it does not say whether the project still builds."
 	neverStarted = "Marshal could not check whether the project still builds: the command for that did not start or took too long."
 	brokenBefore = "The project did not build before this connection either, so Marshal cannot tell whether the connection broke something."
 )
 
-// words is one sentence for the card. A result that was not compiled must not look like one that was.
-func (c Connected) words() string {
+// words is for the card. A result that was not compiled must not look like one that was. into is the
+// branch of the user that the work goes to.
+func (c Connected) words(into string) string {
+	if c.Again {
+		made := "made the connection again"
+		if c.Failed != "" {
+			made = "tried to make the connection again"
+		}
+		c.Again = false
+		return strings.TrimSpace("Your branch " + into + " changed after this branch was connected, so Marshal " + made + ". Your Accept has merged nothing yet. " + c.words(into))
+	}
 	switch {
 	case c.Failed != "":
 		return "The branch is not connected: " + c.Failed
@@ -38,12 +51,21 @@ func (h *Head) builds(ctx context.Context, j *job, k kept, before, after string)
 		c.Same, c.Why = true, ""
 		return c
 	}
-	code, output, known := h.compile(ctx, k, j.id+"-build", after)
-	if !known {
+	code, output, read := h.compile(ctx, k, j.id+"-build", after)
+	if code == 0 && len(read) == 0 {
 		return c
 	}
 	switch {
 	case code == 0:
+		touched, err := h.touched(ctx, k, after)
+		if err != nil {
+			c.Why = notCompared
+			return c
+		}
+		if left := check.Unread(touched, read); len(left) > 0 {
+			c.Why = fmt.Sprintf(partlyBuilt, strings.Join(left, " and "), strings.Join(read, " and "))
+			return c
+		}
 		c.Built, c.Why = CheckPassed, ""
 		return c
 	case !check.Started(code, output):
@@ -62,8 +84,17 @@ func (h *Head) builds(ctx context.Context, j *job, k kept, before, after string)
 	return c
 }
 
-// compile runs the compiler on a fresh copy of a commit.
-func (h *Head) compile(ctx context.Context, k kept, id, commit string) (code int, output string, known bool) {
+// touched are the files that the work and its connection change together.
+func (h *Head) touched(ctx context.Context, k kept, after string) (files []string, err error) {
+	out, _, code := h.workers.Git(ctx, k.Top, "diff-tree", "-r", "-z", "--no-renames", "--name-only", k.JoinBase, after)
+	if code != 0 {
+		return nil, errors.New("Git could not compare the connection.")
+	}
+	return strings.Split(out, "\x00"), nil
+}
+
+// compile runs the compilers on a fresh copy of a commit. read has the languages that they read.
+func (h *Head) compile(ctx context.Context, k kept, id, commit string) (code int, output string, read []string) {
 	whole := context.WithoutCancel(ctx)
 	h.folders.Lock()
 	f, err := h.workers.Show(whole, workers.Place{Top: k.Top, Sub: k.Sub}, id, commit)
@@ -76,16 +107,16 @@ func (h *Head) compile(ctx context.Context, k kept, id, commit string) (code int
 		}
 	}()
 	if err != nil {
-		return -1, "", true
+		return -1, "", nil
 	}
 	from := []string{filepath.Join(k.Top, filepath.FromSlash(k.Sub))}
 	if k.Path != "" { // a worker may have needed something new
 		from = append([]string{k.folder().In(k.Sub)}, from...)
 	}
 	check.Borrow(f.Work, from...)
-	command := check.Build(f.Work)
+	command, read := check.Build(f.Work)
 	if command == "" {
-		return 0, "", false
+		return 0, "", nil
 	}
 	running, cancel := context.WithTimeout(ctx, 5*minute)
 	defer cancel()
@@ -96,7 +127,7 @@ func (h *Head) compile(ctx context.Context, k kept, id, commit string) (code int
 	if running.Err() != nil {
 		code = -1
 	}
-	return code, strings.TrimSpace(strings.ReplaceAll(out.end(), f.Work+string(filepath.Separator), "")), true
+	return code, strings.TrimSpace(strings.ReplaceAll(out.end(), f.Work+string(filepath.Separator), "")), read
 }
 
 // firstError is the first line of a compiler that names a place.

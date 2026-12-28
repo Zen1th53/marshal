@@ -15,7 +15,12 @@ type Git func(context.Context, string, ...string) (string, string, int)
 // Rule applies to both the worker's requests and the edits made for them.
 const Rule = "A connection may change only files named in the request. It may add or update node.json in the parent folder and edit existing source files in that parent. Connecting a new branch means listing it in its parent's card and adding the smallest call or registration the parent needs to use it. A branch that only offers data, such as a list, is used by handing that data on, for example in an export. List a child by the name of its folder, without the path. A card alone does not make the code run. Name each file that needs to change."
 
-var refused = errors.New("Marshal could not verify the connection. Check that only the requested files changed and try again.")
+var refused = errors.New("Marshal could not verify the connection. Connect the branch again or keep it separate.")
+
+// unasked is a change that no request covers.
+func unasked(file string) error {
+	return errors.New("The connection also changed " + file + " in a way that was not requested, so nothing of it was taken. Connect the branch again, keep it separate or send the work back.")
+}
 
 func permits(folder, file, status string) bool {
 	if !fs.ValidPath(file) || file == "." || file == folder {
@@ -84,7 +89,7 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 	parent := path.Dir(folder)
 	parentCard := path.Join(parent, "node.json")
 	_, card := allowed[parentCard]
-	chooses := choosesCaller(folder, requests)
+	chooses := choosesCaller(folder, requests) && !inUseAt(ctx, git, top, sub, folder, before)
 	// A request can ask for what the project has: its parent was written with the call, or named the
 	// branch when it was grown.
 	inPlaceNow := func(file string, asked []string) bool {
@@ -118,7 +123,7 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 			continue
 		}
 		if !ok || !named || !permits(folder, file, fields[0]) {
-			return refused
+			return unasked(fields[1])
 		}
 		if path.Dir(file) == parent && source(file) {
 			old, now := show(before, file), show(after, file)
@@ -136,7 +141,7 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 		delete(allowed, file)
 		fields = fields[2:]
 	}
-	if card && !call && !parentUses(ctx, git, top, sub, folder, after) {
+	if card && !call && !inUseAt(ctx, git, top, sub, folder, after) {
 		return errors.New("The parent still needs a call or registration. Send the work back or keep it separate.")
 	}
 	if (card || call) && !listsChild([]byte(show(after, parentCard)), folder) {
@@ -155,7 +160,8 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 
 const CommitTitle = "Connect the branch"
 
-// Save makes an immutable child of the worker commit without moving a branch.
+// Save makes an immutable child of the worker commit without moving a branch. A card that says the
+// same in another layout stays as it was.
 func Save(ctx context.Context, git Git, path, worker string) (string, error) {
 	failed := errors.New("Git could not save the connection. Try connecting the branch again.")
 	if _, _, code := git(ctx, path, "add", "--all"); code != 0 {
@@ -164,6 +170,14 @@ func Save(ctx context.Context, git Git, path, worker string) (string, error) {
 	tree, _, code := git(ctx, path, "write-tree")
 	if code != 0 {
 		return "", failed
+	}
+	if cards := rewritten(ctx, git, path, worker, strings.TrimSpace(tree)); len(cards) > 0 {
+		if _, _, code := git(ctx, path, append([]string{"reset", "-q", worker, "--"}, cards...)...); code != 0 {
+			return "", failed
+		}
+		if tree, _, code = git(ctx, path, "write-tree"); code != 0 {
+			return "", failed
+		}
 	}
 	return commit(ctx, git, path, tree, worker)
 }

@@ -280,7 +280,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		})
 		if saved == nil && errors.Is(err, connect.Conflict) && h.needs.Engine.OpenFor != nil && retry.ConnectBranch == nil {
 			// The new job checks this version again after delivery releases the project lock.
-			if _, startErr := h.beginJoin(ctx, retry, ""); startErr == nil {
+			if _, startErr := h.beginJoin(ctx, retry, "", true); startErr == nil {
 				err = errors.New("The connection no longer fits. Marshal is rebuilding it. Check the new result before choosing Accept.")
 			}
 		}

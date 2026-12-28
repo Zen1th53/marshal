@@ -3,7 +3,6 @@ package connect
 import (
 	"context"
 	"encoding/json"
-	"io/fs"
 	"os"
 	"path"
 	"reflect"
@@ -73,6 +72,32 @@ func onlyAdds(ctx context.Context, git Git, top, file, child, before, after stri
 	slices.Sort(want)
 	slices.Sort(children[1])
 	return !slices.Contains(children[0], child) && slices.Equal(want, children[1]) && reflect.DeepEqual(cards[0], cards[1])
+}
+
+// rewritten are the cards that say the same in both commits and are only laid out differently.
+func rewritten(ctx context.Context, git Git, top, before, after string) (cards []string) {
+	out, _, code := git(ctx, top, "diff-tree", "-r", "-z", "--no-renames", "--name-status", before, after)
+	if code != 0 {
+		return nil // Check says so
+	}
+	says := func(commit, file string) (card map[string]any, ok bool) {
+		text, _, code := git(ctx, top, "show", commit+":"+file)
+		ok = code == 0 && json.Unmarshal([]byte(text), &card) == nil
+		return card, ok
+	}
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		file := fields[i+1]
+		if fields[i] != "M" || path.Base(file) != "node.json" {
+			continue
+		}
+		old, read := says(before, file)
+		now, reads := says(after, file)
+		if read && reads && reflect.DeepEqual(old, now) {
+			cards = append(cards, ":(literal)"+file)
+		}
+	}
+	return cards
 }
 
 // Above tells the one who connects that a first card for the parent has to be named in the card
@@ -207,10 +232,13 @@ func choosesCaller(folder string, requests []string) bool {
 }
 
 // Choose tells the one who connects to find the calling file, when the requests name
-// none. It is empty when they do, or when a file there uses the branch already.
+// none and nothing uses the branch yet. It is empty when they name one.
 func Choose(project, folder string, requests []string) string {
-	if !choosesCaller(folder, requests) || InUse(project, folder) {
+	if !choosesCaller(folder, requests) {
 		return ""
+	}
+	if InUse(project, folder) {
+		return "The project uses " + path.Base(folder) + " already, so only its card is missing. Add no call for it."
 	}
 	where := path.Dir(folder) + "/"
 	if where == "./" {
@@ -218,26 +246,6 @@ func Choose(project, folder string, requests []string) string {
 	}
 	return "No file is named that uses the branch. Choose the one existing source file directly in " + where + " that should use " + path.Base(folder) +
 		", and add the smallest call or registration there. That one file counts as named in the request."
-}
-
-// InUse reports whether a source file of the parent uses the branch already.
-func InUse(project, folder string) bool {
-	root, err := os.OpenRoot(project)
-	if err != nil {
-		return false
-	}
-	defer root.Close()
-	files, err := fs.ReadDir(root.FS(), path.Dir(folder))
-	if err != nil {
-		return false
-	}
-	return slices.ContainsFunc(files, func(f fs.DirEntry) bool {
-		if !f.Type().IsRegular() || !source(f.Name()) {
-			return false
-		}
-		text, err := root.ReadFile(path.Join(path.Dir(folder), f.Name()))
-		return err == nil && len(uses(f.Name(), string(text), folder)) > 0
-	})
 }
 
 func request(file, edit string) (string, error) {

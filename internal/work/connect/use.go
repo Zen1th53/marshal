@@ -14,11 +14,11 @@ import (
 // Check for a new use in the parent: a call, a child function passed to a registry, or data that
 // the parent hands on. An import or a comment alone does not wire anything.
 func usesChild(file, before, after, folder string) bool {
-	old, ok := goUses(file, before, folder)
+	old, ok := goUses(file, before, fromParent(file, folder))
 	if !ok {
 		return false
 	}
-	next, _ := goUses(file, after, folder)
+	next, _ := goUses(file, after, fromParent(file, folder))
 	for name, count := range next {
 		if count > old[name] {
 			return true
@@ -28,7 +28,7 @@ func usesChild(file, before, after, folder string) bool {
 }
 
 // goUses counts the names of the branch that stand in the code of a Go file.
-func goUses(file, text, folder string) (map[string]int, bool) {
+func goUses(file, text string, leads leading) (map[string]int, bool) {
 	f, err := parser.ParseFile(token.NewFileSet(), file, text, 0)
 	if err != nil {
 		return nil, false
@@ -36,7 +36,7 @@ func goUses(file, text, folder string) (map[string]int, bool) {
 	names := map[string]bool{}
 	for _, imp := range f.Imports {
 		p, err := strconv.Unquote(imp.Path.Value)
-		if err != nil || p != folder && !strings.HasSuffix(p, "/"+folder) {
+		if err != nil || !leads(p) {
 			continue
 		}
 		name := path.Base(p)
@@ -107,7 +107,34 @@ var pythonFrom = regexp.MustCompile(`(?m)^\s*from\s+([\w.]+)\s+import\s+(\([^)]*
 var pythonImport = regexp.MustCompile(`(?m)^\s*import\s+([\w.]+)\s+as\s+(\w+)`)
 var importedName = regexp.MustCompile(`([\w$]+)(?:\s*(?:\bas\b|:)\s*([\w$]+))?`)
 
-// fromBranch tells whether an import path leads into the branch.
+// leading tells whether an import path of one file leads into the branch.
+type leading func(from string) bool
+
+// fromParent is for a file of the parent.
+func fromParent(file, folder string) leading {
+	if path.Ext(file) == ".go" {
+		return func(from string) bool { return from == folder || strings.HasSuffix(from, "/"+folder) }
+	}
+	return func(from string) bool { return fromBranch(from, folder) }
+}
+
+// fromAnywhere is for any other file. Only a path that surely leads there counts.
+func fromAnywhere(file, folder, module string) leading {
+	switch path.Ext(file) {
+	case ".go":
+		return func(from string) bool { return module != "" && from == module+"/"+folder }
+	case ".py":
+		return func(from string) bool {
+			from = strings.ReplaceAll(from, ".", "/")
+			return from == folder || strings.HasPrefix(from, folder+"/")
+		}
+	}
+	return func(from string) bool {
+		target := path.Join(path.Dir(file), from)
+		return strings.HasPrefix(from, ".") && (target == folder || strings.HasPrefix(target, folder+"/"))
+	}
+}
+
 func fromBranch(from, folder string) bool {
 	if strings.HasPrefix(from, "./") || strings.HasPrefix(from, "../") {
 		// A relative path starts at the parent. A sibling can have a child of the same name.
@@ -118,9 +145,9 @@ func fromBranch(from, folder string) bool {
 }
 
 // imported gives the names that this file imports from the branch.
-func imported(text, folder string) (names []string) {
+func imported(text string, leads leading) (names []string) {
 	take := func(from, list string) {
-		if !fromBranch(from, folder) {
+		if !leads(from) {
 			return
 		}
 		for _, name := range importedName.FindAllStringSubmatch(list, -1) {
@@ -149,7 +176,7 @@ func imported(text, folder string) (names []string) {
 // takenFrom matches a name that this file imports from the branch, or the name of the branch itself.
 func takenFrom(text, folder string) *regexp.Regexp {
 	names := []string{"(?i:" + regexp.QuoteMeta(path.Base(folder)) + ")"}
-	for _, name := range imported(text, folder) {
+	for _, name := range imported(text, func(from string) bool { return fromBranch(from, folder) }) {
 		names = append(names, regexp.QuoteMeta(name))
 	}
 	return regexp.MustCompile(`(?:^|[^\w$])(?:` + strings.Join(names, "|") + `)(?:$|[^\w$])`)
@@ -166,14 +193,14 @@ var identifier = regexp.MustCompile(`[\w$]+`)
 
 // handedOn counts where the names that a file imports from the branch stand in its code. The
 // imports themselves, texts, fields and keys of the same name are left out.
-func handedOn(text, folder string) map[string]int {
+func handedOn(text string, leads leading) map[string]int {
 	uses := map[string]int{}
 	for _, found := range scriptExport.FindAllStringSubmatch(text, -1) {
-		if fromBranch(found[2], folder) && !strings.HasPrefix(found[1], "type ") {
+		if leads(found[2]) && !strings.HasPrefix(found[1], "type ") {
 			uses["export from"]++
 		}
 	}
-	names := imported(onlyTypes.ReplaceAllString(text, ""), folder)
+	names := imported(onlyTypes.ReplaceAllString(text, ""), leads)
 	for _, re := range []*regexp.Regexp{scriptExport, scriptImport, scriptRequire, pythonFrom, pythonImport, longText, shortText} {
 		text = re.ReplaceAllString(text, ";")
 	}
@@ -198,7 +225,7 @@ func addedCall(file, before, after, folder string) bool {
 	var handed [2]map[string]int
 	for i, text := range []string{before, after} {
 		text = withoutComments(file, text)
-		handed[i] = handedOn(text, folder)
+		handed[i] = handedOn(text, fromParent(file, folder))
 		child := takenFrom(text, folder)
 		for _, re := range []*regexp.Regexp{scriptImport, scriptRequire, pythonFrom, pythonImport} {
 			text = re.ReplaceAllString(text, ";") // an import alone uses nothing

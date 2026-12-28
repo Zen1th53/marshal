@@ -307,12 +307,37 @@ func TestAConnectionThatBreaksItsCallersIsShownBeforeAccept(t *testing.T) {
 // worked plays a worker with two replies: its work, and what it makes of being sent back.
 func worked(t *testing.T, head, folder string, found TreeFindings, replies ...string) (sent []string, run Run) {
 	t.Helper()
+	return workedIn(t, map[string]string{"main.go": "package main\n\nfunc main() {}\n", "src/main.go": "package main\n\nfunc main() {}\n", "src/node.json": `{"address":"","children":["orders"]}`}, head, folder, found, replies...)
+}
+
+func workedIn(t *testing.T, project map[string]string, head, folder string, found TreeFindings, replies ...string) (sent []string, run Run) {
+	t.Helper()
+	h, told := playedWorker(t, project, head, folder, found, replies...)
+	run = built(t, h, head)
+	return *told, run
+}
+
+func built(t *testing.T, h *Head, head string) Run {
+	t.Helper()
+	var last Event
+	for last = range h.Build(t.Context(), BuildOrder{Task: Task{Head: head, Title: `Grow a new branch "receipt" under the root.`}, Engine: EngineChoice{Engine: "test"}}) {
+	}
+	runs, err := h.SavedRuns()
+	if err != nil || len(runs) != 1 || last.Kind != Finished {
+		t.Fatal(last, err)
+	}
+	return runs[0]
+}
+
+func playedWorker(t *testing.T, project map[string]string, head, folder string, found TreeFindings, replies ...string) (*Head, *[]string) {
+	t.Helper()
+	sent := new([]string)
 	n := shop(t)
 	n.Resolve = func(context.Context, Task) (TreeHead, error) {
 		return TreeHead{Head: head, Folder: folder, Revision: 1, Digest: "digest", Reference: "place"}, nil
 	}
 	n.CheckTree = func(context.Context, TreeChange) (string, error) {
-		if len(sent) < 2 && len(found) > 0 {
+		if len(*sent) < 2 && len(found) > 0 {
 			return "", found
 		}
 		return "", nil
@@ -321,10 +346,10 @@ func worked(t *testing.T, head, folder string, found TreeFindings, replies ...st
 	n.Engine.Close = func(Session) {}
 	n.Engine.Send = func(_ context.Context, _ Session, m Message) <-chan Event {
 		ch := make(chan Event, 2)
-		ch <- Event{Kind: TextPiece, Text: replies[min(len(sent), len(replies)-1)]}
+		ch <- Event{Kind: TextPiece, Text: replies[min(len(*sent), len(replies)-1)]}
 		ch <- Event{Kind: Finished}
 		close(ch)
-		sent = append(sent, m.Text)
+		*sent = append(*sent, m.Text)
 		return ch
 	}
 	h := connected(n)
@@ -333,20 +358,13 @@ func worked(t *testing.T, head, folder string, found TreeFindings, replies ...st
 	fake := workerGit(t, n.Folder, &branch)
 	h.workers.Git = func(ctx context.Context, dir string, a ...string) (string, string, int) {
 		if a[0] == "worktree" && a[1] == "add" {
-			write(t, a[len(a)-2], "main.go", "package main\n\nfunc main() {}\n")
-			write(t, a[len(a)-2], "src/main.go", "package main\n\nfunc main() {}\n")
-			write(t, a[len(a)-2], "src/node.json", `{"address":"","children":["orders"]}`)
+			for name, text := range project {
+				write(t, a[len(a)-2], name, text)
+			}
 		}
 		return fake(ctx, dir, a...)
 	}
-	var last Event
-	for last = range h.Build(t.Context(), BuildOrder{Task: Task{Head: head, Title: `Grow a new branch "receipt" under the root.`}, Engine: EngineChoice{Engine: "test"}}) {
-	}
-	runs, err := h.SavedRuns()
-	if err != nil || len(runs) != 1 || last.Kind != Finished {
-		t.Fatal(last, err)
-	}
-	return sent, runs[0]
+	return h, sent
 }
 
 var rootCard = TreeFindings{{File: "node.json", Line: 1, Rule: "— The card of the root does not name its child receipt.", Fix: "Each tree folder needs a card that matches its contents. Correct the card's address, one-line description and child list. Keep package lists on branch heads or the root."}}

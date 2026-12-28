@@ -81,6 +81,14 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 			})
 			r.index[dir] = files
 			return "", "", 0
+		case "reset": // the entries of these files as they are in the commit
+			files := maps.Clone(r.index[dir])
+			for _, file := range a[4:] {
+				file = strings.TrimPrefix(file, ":(literal)")
+				files[file] = r.files[a[2]][file]
+			}
+			r.index[dir] = files
+			return "", "", 0
 		case "write-tree":
 			return keep(r.index[dir]), "", 0
 		case "commit-tree":
@@ -111,6 +119,8 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 				was, there := before[name]
 				switch {
 				case there && was == after[name]:
+				case slices.Contains(a, "--name-only"):
+					out += name + "\x00"
 				case a[0] == "diff":
 					out += "1\t0\t" + name + "\n"
 				case there:
@@ -127,12 +137,16 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 				return "", "", 128
 			}
 			return text, "", 0
-		case "ls-tree":
+		case "grep":
+			commit, word := a[len(a)-3], a[len(a)-4]
 			var out string
-			for _, name := range slices.Sorted(maps.Keys(r.files[a[len(a)-2]])) {
-				if path.Dir(name) == path.Dir(last+"x") {
-					out += name + "\x00"
+			for _, name := range slices.Sorted(maps.Keys(r.files[commit])) {
+				if strings.Contains(r.files[commit][name], word) {
+					out += commit + ":" + name + "\x00"
 				}
+			}
+			if out == "" {
+				return "", "", 1
 			}
 			return out, "", 0
 		case "update-ref":
@@ -192,6 +206,7 @@ type attempt struct {
 	order           string
 	project, worker map[string]string
 	join            []string
+	why             string // what the card said before
 	turns           []map[string]string
 	says            string                                                          // what the engine writes at the end of each turn
 	obeys           func(message string, edits map[string]string) map[string]string // nil: writes in any case
@@ -232,7 +247,7 @@ func (c attempt) connect(t *testing.T) (h *Head, r *history, sent []string, last
 	h = connected(n)
 	t.Cleanup(h.Close)
 	h.workers.Git, h.runTests = r.git(t), compiles
-	k := kept{Run: Run{ID: "run", Task: Task{Title: c.order}, Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Join: c.join}, Top: n.Folder, Owner: "run", Scope: TreeHead{Head: c.folder, Folder: c.folder}, Choice: EngineChoice{Engine: "played"}}
+	k := kept{Run: Run{ID: "run", Task: Task{Title: c.order}, Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Join: c.join, Why: c.why}, Top: n.Folder, Owner: "run", Scope: TreeHead{Head: c.folder, Folder: c.folder}, Choice: EngineChoice{Engine: "played"}}
 	if err := h.save(k); err != nil {
 		t.Fatal(err)
 	}
