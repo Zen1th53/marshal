@@ -2,6 +2,7 @@ package lookup
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 )
@@ -57,5 +58,20 @@ func TestFirstQuestion(t *testing.T) {
 	}
 	if now := ask(); !strings.Contains(now, "a.go:3-3") {
 		t.Error(now)
+	}
+}
+
+func TestWrapperCall(t *testing.T) {
+	x := At(t.TempDir(), Needs{
+		Files: func(context.Context) ([]File, error) { return []File{{Path: "wrapper.py"}}, nil },
+		Read:  func(p string) ([]byte, error) { return os.ReadFile("testdata/" + p) },
+	})
+	defer x.Close()
+	if _, err := x.Refresh(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	a, err := x.Uses(t.Context(), "f", Page{})
+	if err != nil || len(a.Places) != 1 || a.Places[0].File != "wrapper.py" || a.Places[0].From != 2 {
+		t.Fatal(a, err)
 	}
 }
