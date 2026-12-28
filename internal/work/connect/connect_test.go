@@ -49,6 +49,9 @@ func TestDiscountMustBeUsed(t *testing.T) {
 			if args[1] == "joined:price/node.json" {
 				return card, "", 0
 			}
+			if args[1] == "worker:price/node.json" {
+				return "", "", 128
+			}
 			if args[1] == "worker:price/price.go" {
 				return original, "", 0
 			}
@@ -140,7 +143,7 @@ func TestScriptConnectionNeedsRegistration(t *testing.T) {
 			return "M\x00app.js\x00", "", 0
 		case "show":
 			switch args[1] {
-			case "after:node.json":
+			case "before:node.json", "after:node.json":
 				return `{"children":["basket"]}`, "", 0
 			case "before:app.js":
 				return "start()", "", 0
@@ -190,10 +193,10 @@ func TestConnectionChoosesTheCaller(t *testing.T) {
 	if err := check(); err != nil {
 		t.Error(err)
 	}
-	if told := Choose("price/discount", requests); !strings.Contains(told, "price") {
+	if told := Choose("", "price/discount", requests); !strings.Contains(told, "price") {
 		t.Error(told)
 	}
-	if Choose("price/discount", append(requests, "price/total.go call discount")) != "" {
+	if Choose("", "price/discount", append(requests, "price/total.go call discount")) != "" {
 		t.Error("the file was named already")
 	}
 	code = "package price"
@@ -237,7 +240,7 @@ func TestScriptConnectionUsesAnImportedName(t *testing.T) {
 		{"a field", "src/goods", "src/main.js", "export {}", "import { list } from './goods/index.js'\nexport const all = [shop.list]", false},
 		{"only a type", "src/goods", "src/main.ts", "export {}", "import type { Good } from './goods/index.js'\nexport const all = [] as Good[]", false},
 		{"another list handed on", "src/goods", "src/main.js", "export {}", "export { goods } from './basket/index.js'", false},
-		{"handed on before", "src/goods", "src/main.js", "export { goods } from './goods/index.js'", "// more\nexport { goods } from './goods/index.js'", false},
+		{"handed on before", "src/goods", "src/main.js", "export { goods } from './goods/index.js'", "// more\nexport { goods } from './goods/index.js'", true},
 		{"a list of its own", "src/goods", "src/main.js", "export {}", "const goods = []\nexport { goods }", false},
 		{"import alone", "site/discount", "site/label.js", "f(3)", "import {off} from './discount/index.js'\nf(3)", false},
 		{"require alone", "site/discount", "site/label.js", "f(3)", "const { off } = require('./discount')\nf(3)", false},
@@ -293,6 +296,20 @@ func TestGoDataIsConnectedWithoutACall(t *testing.T) {
 		}
 		if err := Check(t.Context(), git, ".", "", "goods", "before", "after", []string{"shop.go offer the list"}); (err == nil) != connected {
 			t.Error(code, err)
+		}
+	}
+}
+
+func TestWordsOfARequestAreNotFunctions(t *testing.T) {
+	const page = "import { placeOrder } from './order/index.js'\nplaceOrder(name)\n"
+	for request, there := range map[string]bool{
+		"main.js Import placeOrder and call it (once) with the name, e.g. on submit, i.e. at the end.": true,
+		"main.js call placeOrder(name)":     true,
+		"main.js call order.cancel(name)":   false,
+		"main.js import and call dropOrder": false,
+	} {
+		if inPlace("main.js", page, request) != there {
+			t.Error(!there, request)
 		}
 	}
 }

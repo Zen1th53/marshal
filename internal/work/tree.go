@@ -21,6 +21,9 @@ type TreeHead struct {
 	Digest, Reference string
 }
 
+// root reports whether the work is in the root of the tree itself. Its folder can have any name.
+func (t TreeHead) root() bool { return t.Head == "." || t.Folder == "." }
+
 // TreeBreak describes one violation and how the worker can repair it.
 type TreeBreak struct {
 	File      string
@@ -45,7 +48,7 @@ func (f TreeFindings) Error() string {
 
 func (j *job) repairOrder(findings TreeFindings) string {
 	j.step("repair", "Sent back to be fixed: "+findings[0].String(), ActivityDone)
-	return "Fix these tree violations in your work. Use Join: none needed to withdraw earlier requests.\n" + findings.Error()
+	return "Fix these tree violations in your work.\n" + findings.Error()
 }
 
 // TreeChange compares two immutable snapshots in Repository. At delivery
@@ -92,7 +95,11 @@ func (h *Head) workerInstruction(b TreeHead, files []string) string {
 	} else {
 		scope = fmt.Sprintf("Your branch starts at %s. Folder: %s. Card: %s. Ordered files: %s.", b.Head, b.Folder, card, strings.Join(files, ", "))
 	}
-	return scope + "\nRun the tree check and report what you could not verify. Request only connections still needed after your edits. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, write Join: none needed."
+	own := ""
+	if b.root() {
+		own = " A file that is directly in your folder is yours: edit it yourself instead of asking for it, because nobody else does."
+	}
+	return scope + own + "\nRun the tree check and report what you could not verify. Request only connections still needed after your edits. Report each needed connection edit on a separate line beginning with Join: followed by the exact project-relative file path, a space and the change. Enclose paths containing spaces or root files without an extension in backticks. If no connection is needed, write Join: none needed."
 }
 
 func joins(requests []string, report string) []string {
@@ -265,6 +272,7 @@ func (h *Head) AnswerJoin(run, decision string, connect bool) error {
 		}
 		k.ConnectBranch = &connect
 		if !connect {
+			k.Connected = nil
 			k.Breaks, k.WorkerBreaks = k.WorkerBreaks, nil
 		}
 		return nil

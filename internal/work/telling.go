@@ -109,6 +109,9 @@ func (h *Head) toldRuns(look bool) ([]Run, error) {
 			r.Task.Title, r.Task.Do, r.Task.Done, r.leftOut = earlierWork, "", "", true
 		}
 		texts := []string{r.Report, r.Why, r.Unclear, r.ReviewWhy, r.Note, r.Waits}
+		if c := r.Connected; c != nil {
+			texts = append(texts, c.Failed, c.Said, c.Output)
+		}
 		ours := r.Follow == acceptInTasks || r.Follow == mergeOrderEnded
 		if !ours {
 			texts = append(texts, r.Follow)
@@ -118,6 +121,7 @@ func (h *Head) toldRuns(look bool) ([]Run, error) {
 		}
 		if !h.mayTell(r.began, texts...) {
 			r.Report, r.Why, r.Unclear, r.ReviewWhy, r.Note, r.Waits, r.leftOut = "", "", "", "", "", "", true
+			r.Connected = nil
 			if !ours {
 				r.Follow = ""
 			}

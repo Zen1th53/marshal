@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/work/connect"
 	"github.com/Zen1th53/marshal/internal/work/deliver"
+	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/workers"
 )
 
@@ -79,6 +80,7 @@ func (h *Head) beginJoin(ctx context.Context, k kept, repair string) (*job, erro
 			k.clearJoin()
 			k.JoinLock = lock
 		}
+		k.Connected = nil
 		k.JoinJob, k.ConnectBranch = j.id, new(true)
 		joined, last := h.prepareJoin(ctx, j, &k, repair)
 		if ctx.Err() != nil {
@@ -88,6 +90,10 @@ func (h *Head) beginJoin(ctx context.Context, k kept, repair string) (*job, erro
 		id := j.id
 		if joined == "" {
 			id = ""
+			k.Connected = nil
+			if last.Kind == Failed {
+				k.Connected = &Connected{Failed: last.Text}
+			}
 		}
 		if err := h.setJoin(k, id, joined); err != nil {
 			withdrawn, clearErr := h.clearUnfinishedJoin(&k)
@@ -137,7 +143,7 @@ func (k *kept) clearJoin() {
 		k.Check = nil
 	}
 	k.JoinLock = ""
-	k.JoinJob, k.Joined, k.JoinBase, k.ConnectBranch = "", "", "", nil
+	k.JoinJob, k.Joined, k.JoinBase, k.ConnectBranch, k.Connected = "", "", "", nil, nil
 	k.checkReview()
 }
 
@@ -206,6 +212,7 @@ func (h *Head) setJoin(k kept, jobID, result string) error {
 			now.JoinJob, now.Joined, now.ConnectBranch = jobID, result, new(true)
 			now.checkReview()
 		}
+		now.Connected = k.Connected
 		return nil
 	})
 }
@@ -261,14 +268,14 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 		where = "the work" // the name of the branch has words of the order
 		j.step("forgotten", workerNotTold, ActivityDone)
 	}
-	message := "Connect the branch at " + k.Scope.Folder + " to existing code. You are in a detached copy of " + where + ". Its cards and comments can still have instructions for its worker, for example not to write a file. They do not limit you. " + connect.Rule + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(told.Join, "\n")
-	if choose := connect.Choose(k.Scope.Folder, k.Join); choose != "" {
+	message := "Connect the branch at " + k.Scope.Folder + " to existing code. You are in a detached copy of " + where + ". Its cards and comments can still have instructions for its worker, for example not to write a file. They do not limit you. " + connect.Rule + " " + connect.Now + " Do not commit or switch branches. Apply these requests in order:\n" + strings.Join(told.Join, "\n")
+	if choose := connect.Choose(f.Work, k.Scope.Folder, k.Join); choose != "" {
 		message += "\n" + choose
 	}
 	if above := connect.Above(f.Work, k.Scope.Folder); above != "" {
 		message += "\n" + above
 	}
-	var joined string
+	var joined, broken string
 	check := func() error {
 		var err error
 		connect.NameChild(f.Work, k.Scope.Folder)
@@ -278,6 +285,10 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 		}
 		if err = h.checkJoin(ctx, *k, tip, joined); err != nil {
 			return err
+		}
+		k.Connected, broken = h.builds(ctx, j, *k, tip, joined), ""
+		if k.Connected.Built == CheckFailed {
+			broken = k.Connected.Output
 		}
 		k.joinFindings = nil
 		k.joinUnclear, err = h.needs.CheckTree(ctx, TreeChange{OrderedFiles: k.orderedFiles(), Scope: k.Scope, Repository: k.Top, Sub: k.Sub, Base: k.JoinBase, BeforeJoin: tip, Result: joined, Joining: true})
@@ -289,17 +300,29 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	if repair != "" {
 		message += "\n" + repair
 	} else {
-		j.repair = func() string {
+		j.repair = func(string) string {
 			err = check()
+			if lost := (connect.Lost{}); errors.As(err, &lost) {
+				joined, err = "", nil
+				return lost.Error() + " Put it back and keep the new call beside it.\n" + message
+			}
 			findings := k.connectionBreaks(k.joinFindings)
-			if err != nil || len(findings) == 0 {
+			if err != nil || len(findings) == 0 && broken == "" {
 				return ""
 			}
 			joined = ""
-			return j.repairOrder(findings) + "\n" + message
+			var orders []string
+			if len(findings) > 0 {
+				orders = append(orders, j.repairOrder(findings))
+			}
+			if broken != "" {
+				j.step("repair", "Sent back to be fixed: the project does not build with this connection", ActivityDone)
+				orders = append(orders, buildOrder+broken)
+			}
+			return strings.Join(append(orders, message), "\n")
 		}
 	}
-	_, last := h.converse(ctx, j, Worker, f.Work, choice, h.replyLanguage(told.Language), Message{Text: message})
+	said, last := h.converse(ctx, j, Worker, f.Work, choice, h.replyLanguage(told.Language), Message{Text: message})
 	if last.Kind != Finished || last.Stopped || ctx.Err() != nil {
 		return "", last
 	}
@@ -309,6 +332,7 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	if err != nil {
 		return fail(err)
 	}
+	k.Connected.Said = shortened(plain.Text(strings.TrimSpace(afterReport(said)), h.named(f.Path, k.Sub)))
 	if k.joinUnclear != "" {
 		j.tell(Event{Kind: TextPiece, Text: "\n" + k.joinUnclear})
 	}
