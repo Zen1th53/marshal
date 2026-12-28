@@ -22,7 +22,7 @@ import (
 
 // version changes when files are read differently; an index of another version
 // is built again.
-const version = 1
+const version = 2
 
 // batch is how many changed files one transaction holds. A cancelled run goes on
 // from the last one.

@@ -219,9 +219,7 @@ func parseOther(text string, out *parsed) {
 				defined = "" // the definition itself; a second one on the line is a use
 				continue
 			}
-			if len(w) > 1 {
-				u.add(w, n+1)
-			}
+			u.add(w, n+1)
 		}
 	}
 	out.entries = append(out.entries, u.entries()...)

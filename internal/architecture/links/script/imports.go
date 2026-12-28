@@ -102,7 +102,7 @@ func (r *resolver) targets(file, spec string) ([]string, bool) {
 	}
 	if strings.HasPrefix(spec, "#") {
 		if own != nil {
-			entries, _ := places(own.Imports, spec)
+			entries, _ := places(own.Imports, spec, conditions{})
 			for _, p := range entries {
 				target := ""
 				if relative(p) {
@@ -143,12 +143,12 @@ func (r *resolver) targets(file, spec string) ([]string, bool) {
 		if inner != "" {
 			key = "./" + inner
 		}
-		entries, ok := places(r.packages[d].Exports, key)
+		entries, ok := places(r.packages[d].Exports, key, conditions{})
 		if !ok && inner == "" {
 			entries = r.packages[d].entries()
 		}
 		if len(entries) == 0 {
-			to := r.inPackage(d, inner)
+			to := r.inPackage(d, inner, conditions{})
 			if to == path.Join(d, "package.json") {
 				to = ""
 			}

@@ -16,9 +16,14 @@ var usual = []struct {
 	in    []string
 }{{"@/", []string{"src", "", "app"}}, {"~/", []string{"src", "", "app"}}, {"$lib/", []string{"src/lib"}}}
 
+type conditions struct {
+	kind                        string
+	strict, incomplete, bundler bool
+}
+
 // resolve finds the code file that a name stands for. "" is something else than the
 // project's code. known is false when it should be code of the project, but is not found.
-func (r *resolver) resolve(file, spec string) (to string, known bool) {
+func (r *resolver) resolve(file, spec, kind string) (to string, known bool) {
 	spec = spec[strings.LastIndex(spec, "!")+1:] // a loader before the name
 	spec, _, _ = strings.Cut(spec, "?")
 	first, _, _ := strings.Cut(spec, "/")
@@ -37,21 +42,20 @@ func (r *resolver) resolve(file, spec string) (to string, known bool) {
 	if first == "" { // from the root of the web page
 		return code(r.probe(path.Join(scope, spec))), true
 	}
+	mode := conditions{kind: kind}
 	aliased := false
-	for d := dir; ; d = path.Dir(d) {
-		for _, c := range r.settings[d] {
-			to, matched := r.byConfig(c, spec)
-			if to != "" {
-				return code(to), true
-			}
-			aliased = aliased || matched
+	if c := r.nearest(dir); c != nil {
+		mode.incomplete = c.incomplete
+		mode.bundler = c.resolution == "bundler"
+		mode.strict = mode.bundler || c.resolution == "node16" || c.resolution == "nodenext" || c.incomplete
+		to, matched := r.byConfig(c, spec)
+		if to != "" {
+			return code(to), true
 		}
-		if d == "." {
-			break
-		}
+		aliased = matched
 	}
 	if own != nil && strings.HasPrefix(spec, "#") {
-		if all, found := places(own.Imports, spec); found {
+		if all, found := places(own.Imports, spec, mode); found {
 			var in []string
 			for _, p := range all {
 				if !relative(p) {
@@ -64,6 +68,9 @@ func (r *resolver) resolve(file, spec string) (to string, known bool) {
 	}
 	for _, u := range usual {
 		if rest, ok := strings.CutPrefix(spec, u.begin); ok {
+			if mode.incomplete {
+				return "", false
+			}
 			var in []string
 			for _, folder := range u.in {
 				in = append(in, path.Join(scope, folder, rest))
@@ -82,9 +89,13 @@ func (r *resolver) resolve(file, spec string) (to string, known bool) {
 	case builtIn[name]:
 		return "", true
 	case len(at) == 1:
-		return r.inPackage(at[0], inner), true
+		to := r.inPackage(at[0], inner, mode)
+		return to, to != "" || isAsset(spec)
 	case len(at) > 1:
 		return "", false
+	}
+	if own != nil && (own.Dependencies[name] != "" || own.Dev[name] != "" || own.Peer[name] != "" || own.Optional[name] != "") {
+		return "", true
 	}
 	return "", !aliased || isAsset(spec)
 }
@@ -115,6 +126,21 @@ func code(p string) string {
 		return p
 	}
 	return ""
+}
+
+// Only the nearest default config and its explicit parents supply aliases.
+// Named build configs still participate in the all-targets boundary check.
+func (r *resolver) nearest(dir string) *config {
+	for ; ; dir = path.Dir(dir) {
+		for _, c := range r.settings[dir] {
+			if c.defaultConfig {
+				return c
+			}
+		}
+		if dir == "." {
+			return nil
+		}
+	}
 }
 
 // byConfig resolves a name with a config. matched reports that one of the names in
@@ -152,14 +178,22 @@ func (r *resolver) byConfig(c *config, spec string) (to string, matched bool) {
 	return "", best != "" && best != "*"
 }
 
-// inPackage finds a file of a package that lies in this project. When its entry is
-// built and not among the files, the package as a whole is meant: its package.json.
-func (r *resolver) inPackage(dir, inner string) string {
+// Respect explicit subpaths and modern exports. For legacy entry points
+// keep the source and package fallbacks when build output is absent.
+func (r *resolver) inPackage(dir, inner string, mode conditions) string {
 	m, key := r.packages[dir], "."
 	if inner != "" {
 		key = "./" + inner
 	}
-	at, _ := places(m.Exports, key)
+	at, _ := places(m.Exports, key, mode)
+	if (mode.strict || inner != "") && len(m.Exports) > 0 {
+		for _, entry := range at {
+			if to := r.file(path.Join(dir, entry)); to != "" {
+				return code(to)
+			}
+		}
+		return ""
+	}
 	if inner == "" {
 		at = append(append(at, m.entries()...), "src/index", "index", "src/main")
 	} else {
@@ -198,20 +232,20 @@ func (r *resolver) probe(p string) string {
 }
 
 var (
-	added = []string{".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue", ".svelte", ".d.ts", ".json"}
+	added = []string{".ts", ".tsx", ".d.ts", ".js", ".jsx", ".vue", ".svelte", ".json"}
 	// made maps the ending of a file that a compiler makes to what it is made from.
-	made = map[string][]string{".js": {".ts", ".tsx"}, ".jsx": {".tsx"}, ".mjs": {".mts"}, ".cjs": {".cts"}}
+	made = map[string][]string{".js": {".ts", ".tsx", ".d.ts"}, ".jsx": {".tsx", ".ts", ".d.ts"}, ".mjs": {".mts", ".d.mts"}, ".cjs": {".cts", ".d.cts"}}
 )
 
 func (r *resolver) file(p string) string {
-	if r.files[p] {
-		return p
-	}
 	ext := path.Ext(p)
 	for _, from := range made[ext] {
 		if q := strings.TrimSuffix(p, ext) + from; r.files[q] {
 			return q
 		}
+	}
+	if r.files[p] {
+		return p
 	}
 	for _, ending := range added {
 		if r.files[p+ending] {
