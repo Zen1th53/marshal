@@ -39,7 +39,11 @@ func Merge(base, ours, theirs string) (string, bool) {
 		return "", false
 	}
 	both := card{Address: address, Does: does, Children: list(was.Children, mine.Children, other.Children)}
-	if mine.Imports != nil || other.Imports != nil {
+	has := mine.Imports != nil
+	if has == (was.Imports != nil) {
+		has = other.Imports != nil // only the other side can have changed that
+	}
+	if has {
 		imports := list(names(was.Imports), names(mine.Imports), names(other.Imports))
 		both.Imports = &imports
 	}
