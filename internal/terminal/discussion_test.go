@@ -89,7 +89,9 @@ func said(w *window, second bool) string {
 			lines = append(lines, e.Text)
 		}
 	}
-	return strings.Join(lines, "\n")
+	// The column ends with its line of facts, which is not looked at here.
+	got, _, _ := strings.Cut(strings.Join(lines, "\n"), "\nEngine ")
+	return got
 }
 
 const (
@@ -129,12 +131,31 @@ func TestExchangesAreDrawn(t *testing.T) {
 	restarted.show("c9", saved())
 	for name, w := range map[string]*window{"live": w, "after a restart": restarted} {
 		for second, want := range map[bool]string{false: leadSaid, true: adviserSaid} {
-			got := said(w, second)
-			if at := strings.Index(got, "\nEngine "); at >= 0 {
-				got = got[:at]
-			}
-			if got != want {
+			if got := said(w, second); got != want {
 				t.Errorf("%s, the adviser's column %t:\n%s\nwant:\n%s", name, second, got, want)
+			}
+		}
+	}
+}
+
+// A line of Marshal stands at its place in the adviser's column too.
+func TestNoteInEitherColumn(t *testing.T) {
+	w, tt := column(t)
+	for _, second := range []bool{true, false} {
+		for _, e := range []Event{{Kind: TextPiece, Text: "Before."}, {Kind: Note, Text: "A line of Marshal."}, {Kind: TextPiece, Text: "After."}} {
+			e.Second = second
+			w.take(w.main, tt, e)
+		}
+	}
+	restarted, _ := column(t)
+	restarted.main.turn = nil
+	pieces := []PastPiece{{Text: "Before."}, {Note: "A line of Marshal."}, {Text: "After."}}
+	restarted.show("c9", []Past{{FromUser: true, Text: "Dig.", Second: swift},
+		{By: Choice{EngineID: "one", ModelID: "large"}, Pieces: pieces}, {By: swift, BySecond: true, Pieces: pieces}})
+	for name, w := range map[string]*window{"live": w, "after a restart": restarted} {
+		for _, second := range []bool{false, true} {
+			if got := said(w, second); got != "Before.\nA line of Marshal.\nAfter." {
+				t.Errorf("%s, the adviser's column %t:\n%s", name, second, got)
 			}
 		}
 	}
