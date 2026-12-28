@@ -1142,7 +1142,10 @@ type DiffLine struct {
 
 // Delivery says where the work is now. Into is "" when it was not merged. It can
 // be set together with an error: then the work is merged and something else failed.
-type Delivery struct{ Branch, Into string }
+type Delivery struct {
+	Branch, Into string
+	Note         string // after a decline: what became of the folder of a new branch, or empty
+}
 
 // Memory is what Marshal remembers of this project, and what waits for the user's
 // yes or no. Without Search there is no page of the memories.

@@ -298,7 +298,10 @@ func (w *window) breakButtons(r Run, button func(string, func())) {
 	w.fixButtons(r, button, w.closePage)
 	if work.Decline != nil {
 		button("Decline", w.treeAction(r, func() error {
-			_, err := work.Decline(w.ctx, r.ID, r.Decision)
+			d, err := work.Decline(w.ctx, r.ID, r.Decision)
+			if d.Note != "" {
+				w.post(func() { w.notice = d.Note })
+			}
 			return err
 		}))
 	}

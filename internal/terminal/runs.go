@@ -247,8 +247,8 @@ func (w *window) openRun(id string, back func()) {
 				if r.decidableBreak() {
 					label = "Decline"
 				}
-				rows = append(rows, push(label, decide(r.Decision, decline, func(Delivery) string {
-					return "The work is put aside. It is not lost: it stays under All workers."
+				rows = append(rows, push(label, decide(r.Decision, decline, func(d Delivery) string {
+					return cmp.Or(d.Note, "The work is put aside. It is not lost: it stays under All workers.")
 				})))
 			}
 		}
