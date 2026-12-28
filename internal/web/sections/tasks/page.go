@@ -901,14 +901,14 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 		why := &refusal{text: strings.ReplaceAll(err.Error(), "\n", " ")}
 		var stands *InTheWay
 		if errors.As(err, &stands) {
-			why.files, why.own = stands.Files, stands.Text == err.Error()
+			why.files, why.own = stands.Files, onlyOwn(err)
 		}
 		p.refused[run] = why
 	}
 	p.mu.Unlock()
 	p.Again()
 	p.changed()
-	if own := (*InTheWay)(nil); errors.As(err, &own) && own.Text == err.Error() && p.needs.Settle != nil {
+	if err != nil && onlyOwn(err) && p.needs.Settle != nil {
 		// The card names the files, and has the presses that help.
 		return refused(errors.New("Nothing was merged. Choose on its card what becomes of your own changes."))
 	}
@@ -916,6 +916,13 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 		return refused(err)
 	}
 	return map[string]any{"status": "done", "delivery": delivery}
+}
+
+// onlyOwn reports whether an Accept was refused for the user's uncommitted files and nothing
+// else. InTheWay alone does not say so: it can carry any other reason while such files are
+// there. The words are those of the refusal itself; anything else is told whole.
+func onlyOwn(err error) bool {
+	return strings.HasPrefix(err.Error(), "Nothing was merged because there are uncommitted changes in ") && strings.HasSuffix(err.Error(), " before accepting this work.")
 }
 
 // refusal is why the work of a run could not be taken in. It is told until that is settled,

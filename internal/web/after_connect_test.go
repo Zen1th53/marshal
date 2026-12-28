@@ -278,3 +278,18 @@ func TestAFailedConnectionIsToldOnce(t *testing.T) {
 		}
 	}
 }
+
+// Another reason for a refusal is told whole, also while files of the user stand in the way.
+func TestAnotherRefusalBesideOwnChangesIsTold(t *testing.T) {
+	t.Parallel()
+	const reason = "The work changed since this choice was shown. Check src/basket/index.js and choose again."
+	needs := ownInTheWay()
+	needs.Work.Accept = func(context.Context, string, string, string) (web.Delivery, error) {
+		return web.Delivery{}, &web.WorkInTheWay{Files: []string{"src/basket/index.js"}, Text: reason}
+	}
+	_, p := openWith(t, needs)
+	p.shows("places.work.runs.0.inWay", true)
+	p.says(p.do("work", "accept", fields{"id": "r1", "decision": "one"}), "refused", reason)
+	p.shows("places.work.runs.0.refused", reason)
+	tasksOf(t, p).says(`slot.textContent`, reason)
+}
