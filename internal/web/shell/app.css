@@ -290,8 +290,10 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 .console-column:has(.ct-list > li) > .told-brief .told-words > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .console-column:has(.ct-list > li) > .told-brief .told-words > ul { display: none; }
 @media (max-width: 719px) {
-  .console-column:has(.ct-list > li) > #console-told .return-note:has(.told-all) { flex-wrap: wrap; justify-content: flex-end; }
-  .console-column:has(.ct-list > li) > #console-told .return-note:has(.told-all) .told-words { flex-basis: 100%; }
+  /* Its buttons stand under each other beside the words: a question below needs the height. */
+  .console-column:has(.ct-list > li) > .told-brief > .return-note:not([hidden]):last-child { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 10px; }
+  .console-column:has(.ct-list > li) > .told-brief .told-words { grid-row: 1 / span 3; }
+  .console-column:has(.ct-list > li) > .told-brief .told-words > span { -webkit-line-clamp: 3; }
 }
 /* A notice of one sentence is short here. All of them are whole, and scroll. */
 #console-notice .told-words { max-height: 30dvh; overflow-y: auto; scrollbar-width: thin; }

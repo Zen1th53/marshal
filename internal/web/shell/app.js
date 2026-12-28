@@ -1465,7 +1465,7 @@
     var told = f && f.told || [], newest = told.at(-1);
     if (!told.length) allTold = false;
     if (!f || !changed("console-told", [told, allTold])) return;
-    var more = told.length > 1 || !!newest && (newest.lines.length > 0 || newest.text.length > (matchMedia("(max-width:719px)").matches ? 60 : 160));
+    var more = told.length > 1 || !!newest && (newest.lines.length > 0 || newest.text.length > (matchMedia("(max-width:719px)").matches ? 80 : 160));
     $("console-told").classList.toggle("told-brief", more && !allTold);
     $("console-told").replaceChildren(...told.map(function (one) {
       var box = el("div", "return-note"), words = el("div", "told-words"), shut = el("button", "", "Dismiss");
