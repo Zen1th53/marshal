@@ -347,6 +347,7 @@ const (
 	ToDo         = "todo"     // Steps: the whole list anew
 	Helpers      = "helpers"  // Steps: the whole list anew
 	ModeIs       = "mode"     // Mode: the permission mode that the engine works in
+	Answered     = "answered" // Question.ID was answered in another window with Answer
 )
 
 // Event is one event of a job. Job is set on every one; for a build it is the
@@ -358,7 +359,10 @@ type Event struct {
 	On       bool
 	Activity Activity
 	Question Question
-	Stopped  bool
+	// Answer is with Answered: the ID of the choice. Empty: the answer before did not arrive, and
+	// the question is open again.
+	Answer  string
+	Stopped bool
 	// EndedByMarshal is with Stopped: Marshal was closed, the user did not stop it. Text
 	// may say so in one sentence.
 	EndedByMarshal bool

@@ -158,6 +158,7 @@ const (
 	WorkToDo         = tasks.ToDo
 	WorkHelpers      = tasks.Helpers
 	WorkModeIs       = tasks.ModeIs
+	WorkAnswered     = tasks.Answered
 	CheckPassed      = tasks.CheckPassed
 	CheckFailed      = tasks.CheckFailed
 	CheckNotRun      = tasks.CheckNotRun

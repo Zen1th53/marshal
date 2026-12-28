@@ -55,9 +55,12 @@ type job struct {
 	mode     string    // the permission mode that the engine works in
 	askedAt  time.Time // when question came
 	settled  string    // the ID of the question that was answered last
-	refused  []string  // the steps that were under way then
-	review   *Review   // what it found, when that was told
-	why      string    // why it was stopped, when the user did not do it
+	other    string    // the ID of the question whose answer was told from another window
+
+	refused map[string][]string // by question that got a No: the steps that were under way then
+	gone    map[string]Question // questions that the look saw closed before their answer was told
+	review  *Review             // what it found, when that was told
+	why     string              // why it was stopped, when the user did not do it
 }
 
 // take adds one event. The page's mu is held.
@@ -77,6 +80,10 @@ func (j *job) take(e Event, card string) {
 		}
 		return
 	}
+	if e.Kind == Answered {
+		j.answered(e.Question.ID, e.Answer)
+		return
+	}
 	if e.Kind == ModeIs {
 		j.mode = e.Mode.Name
 		return
@@ -84,7 +91,7 @@ func (j *job) take(e Event, card string) {
 	j.heard = time.Now()
 	if e.Kind == ActivityStep && e.Activity.State == "failed" {
 		// What the user refused did not go wrong.
-		if j.no || slices.Contains(j.refused, e.Activity.key()) {
+		if j.no || j.declined(e.Activity.key()) {
 			e.Activity.State = "declined"
 		}
 	} else if e.Kind == ActivityStep || e.Kind == TextPiece || e.Kind == Asked {
@@ -140,6 +147,45 @@ func (j *job) take(e Event, card string) {
 	}
 }
 
+// answered takes the answer that was given in another window, as a press here does. The look
+// at what runs may have closed the question already. An empty choice says that the answer did
+// not arrive.
+func (j *job) answered(question, choice string) {
+	if choice == "" {
+		j.unsaid(question)
+		if j.settled == question {
+			j.settled = "" // Jobs tells it again
+		}
+		if j.other == question {
+			j.other = ""
+		}
+		return
+	}
+	q, open := j.gone[question]
+	if j.question != nil && j.question.ID == question {
+		q, open = *j.question, true
+		j.question, j.settled = nil, question
+	}
+	if !open {
+		return // the press here that is told back, or a question that was never seen
+	}
+	delete(j.gone, question)
+	j.other = question
+	if at := slices.IndexFunc(q.Choices, func(c Choice) bool { return c.ID == choice }); at >= 0 {
+		j.say(question, q.Choices[at].refuses())
+	}
+}
+
+// overtaken closes the question that the look no longer finds, and keeps its choices for the
+// answer that may still be told.
+func (j *job) overtaken() {
+	if j.gone == nil {
+		j.gone = map[string]Question{}
+	}
+	j.gone[j.question.ID] = *j.question
+	j.question = nil
+}
+
 func (j *job) ask(q Question, card string) {
 	j.question, j.card, j.askedAt = &q, card, time.Now()
 	if q.At.IsZero() {
@@ -154,19 +200,42 @@ func (a Activity) key() string {
 	return a.Title
 }
 
-// say keeps whether the user refused what was asked. A step that was refused stays
-// so, whatever the user says to a later question.
-func (j *job) say(no bool) {
+// say keeps what was answered to a question. A step that was refused stays so, whatever
+// the user says to another question.
+func (j *job) say(question string, no bool) {
 	j.no = no
+	if !no {
+		delete(j.refused, question)
+		return
+	}
+	if j.refused == nil {
+		j.refused = map[string][]string{}
+	}
+	steps := j.refused[question]
 	for _, s := range j.steps {
-		if no && s.State == "started" {
-			j.refused = append(j.refused, s.key())
+		if s.State == "started" {
+			steps = append(steps, s.key())
 		}
+	}
+	j.refused[question] = steps
+}
+
+// unsaid takes back a No to this question: the answer did not arrive.
+func (j *job) unsaid(question string) {
+	if _, no := j.refused[question]; no {
+		delete(j.refused, question)
+		j.no = false
 	}
 }
 
-// unsaid takes that back: the answer did not arrive.
-func (j *job) unsaid() { j.no, j.refused = false, nil }
+func (j *job) declined(step string) bool {
+	for _, steps := range j.refused {
+		if slices.Contains(steps, step) {
+			return true
+		}
+	}
+	return false
+}
 
 // after adds what an earlier sign of the same step has told and this one does not.
 func (a Activity) after(s Activity) Activity {
@@ -231,7 +300,7 @@ func (j *job) end(state string) {
 			j.steps[i].State = "done"
 			if state != "done" {
 				j.steps[i].State = "failed"
-				if slices.Contains(j.refused, j.steps[i].key()) {
+				if j.declined(j.steps[i].key()) {
 					j.steps[i].State = "declined"
 				}
 			}
