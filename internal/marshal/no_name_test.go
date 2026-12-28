@@ -51,12 +51,11 @@ func TestOrderWithoutANameInGit(t *testing.T) {
 	p.until("the sentence on the page", rawHas("Nothing was started, "+noName))
 
 	click := func() {
-		g.click("[ Functions ]")
-		g.click("  Build ")
-		g.sees("What is to be built?")
+		g.pressesTo("[ Functions ]", "  Build ")
+		g.pressesTo("  Build ", "What is to be built?")
 		_, _ = io.WriteString(g.keys, "Write a page")
 		g.sees("Write a page")
-		g.click("[ Give it to a worker ]")
+		g.pressesAway("[ Give it to a worker ]")
 	}
 	click()
 	g.sees("Nothing was started, because Git does not know your name")
@@ -76,14 +75,10 @@ func TestOrderWithoutANameInGit(t *testing.T) {
 	if who := o.says("log", "-1", "--format=%an <%ae> %cn <%ce>", runs[0].Branch); who != "Ann <ann@example.org> Ann <ann@example.org>\n" {
 		t.Errorf("the commit is by %s", who)
 	}
-	g.click("[ Back to the conversation ]")
+	g.pressesAway("[ Back to the conversation ]")
 	click()
 	g.waits("the worker of the terminal", func() bool { return len(r.work.Jobs()) == 1 })
-	g.click("[ Quit ]")
-	g.click("[ Stop everything and quit ]")
-	if err := next(t, over); err != nil {
-		t.Fatal(err)
-	}
+	g.quits(over)
 }
 
 // Work that is finished is not merged without a name either, and the user's own files that are

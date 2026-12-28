@@ -55,7 +55,7 @@ func TestANoInTheTerminalIsNoFailureOnThePage(t *testing.T) {
 				}
 				g.sees("Change fence.txt?")
 				p.card()
-				g.click("[ " + press + " ]")
+				g.pressesAway("[ " + press + " ]")
 				soonTrue(t, "the end of the step on the page", func() bool {
 					now := p.steps()["Change fence.txt"]
 					return now != "" && now != "started" && now != "running" && strings.Contains(p.get("/api/board"), "I left the fence.")

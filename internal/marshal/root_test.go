@@ -776,7 +776,7 @@ func next[A any](t *testing.T, from <-chan A) A {
 	select {
 	case a := <-from:
 		return a
-	case <-time.After(10 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("it never came")
 		panic("not reached")
 	}

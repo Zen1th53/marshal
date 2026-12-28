@@ -206,6 +206,17 @@ func (g *glass) pressesAway(text string) {
 	g.presses(text, "the end of "+text, func() bool { _, _, is := g.find(text); return !is })
 }
 
+// quits leaves while something is at work, and waits for the end of the program.
+func (g *glass) quits(over <-chan error) {
+	g.t.Helper()
+	const stop = "[ Stop everything and quit ]"
+	g.pressesTo("[ Quit ]", stop)
+	g.presses(stop, "the end", func() bool { _, _, is := g.find(stop); return !is || len(over) > 0 })
+	if err := next(g.t, over); err != nil {
+		g.t.Fatal(err)
+	}
+}
+
 // inTerminal runs the whole program in a repository, with its terminal window and the played
 // engine, until the user leaves.
 func inTerminal(t *testing.T, folder, state string) (g *glass, r *root, over <-chan error) {
@@ -276,19 +287,14 @@ func TestClosingWhileAWorkerRuns(t *testing.T) {
 				g.sees("1 at work")
 			}
 
-			g.click("[ Quit ]")
-			g.sees(sentence)
+			g.pressesTo("[ Quit ]", sentence)
 			g.sees("1 piece of work is still being done.")
-			g.click("[ Stay ]")
+			g.pressesAway("[ Stay ]")
 			g.loses(sentence)
 			if len(r.work.Jobs()) != 1 {
 				t.Fatal("the work did not go on")
 			}
-			g.click("[ Quit ]")
-			g.click("[ Stop everything and quit ]")
-			if err := next(t, over); err != nil {
-				t.Fatal(err)
-			}
+			g.quits(over)
 
 			again, p := playedIn(t, filepath.Join(t.TempDir(), "walk.play"), folder, state)
 			defer again.close()

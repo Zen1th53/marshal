@@ -54,8 +54,7 @@ func TestTheTerminalPaintsWhatAConnectionBroke(t *testing.T) {
 	if _, _, is := g.find("does not build with this connection"); !is {
 		t.Errorf("not on the card:\n%s", g.shown())
 	}
-	g.click("[ A result waits for you ]")
-	g.sees("[ Accept into main ]")
+	g.pressesTo("[ A result waits for you ]", "[ Accept into main ]")
 	if _, _, is := g.find("does not build with this connection"); !is {
 		t.Errorf("not on the page of the work:\n%s", g.shown())
 	}

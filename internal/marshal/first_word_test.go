@@ -350,6 +350,7 @@ func TestFirstWordInTheTerminal(t *testing.T) {
 // its models, so that the other one leads.
 type turning struct {
 	*playedEngine
+	waits chan struct{} // closed when the engine that leads at the start is open
 	asked atomic.Bool
 }
 
@@ -362,9 +363,12 @@ func (e *turning) Engines() []engines.Engine {
 	return []engines.Engine{first, {Name: "codex", Title: "Codex", Found: true, Leads: out}}
 }
 
-func (e *turning) ModelsOf(_ context.Context, engine, _ string) (engines.Models, *engines.Failure) {
+func (e *turning) ModelsOf(ctx context.Context, engine, _ string) (engines.Models, *engines.Failure) {
 	if engine == "claude" {
-		time.Sleep(500 * time.Millisecond)
+		select {
+		case <-e.waits:
+		case <-ctx.Done():
+		}
 		e.asked.Store(true)
 		return engines.Models{}, &engines.Failure{Text: "Nobody is signed in."}
 	}
@@ -376,7 +380,7 @@ func (e *turning) ModelsOf(_ context.Context, engine, _ string) (engines.Models,
 func TestTheEngineThatLeadsNowWaits(t *testing.T) {
 	for _, chosen := range []bool{false, true} {
 		alone(t)
-		e := &turning{playedEngine: &playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}}
+		e := &turning{playedEngine: &playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}, waits: make(chan struct{})}
 		r := beginWith(t, e, t.TempDir(), t.TempDir())
 		r.beside.Go(r.openEarly)
 		if o := next(t, e.opened); o.Engine != "claude" {
@@ -387,12 +391,17 @@ func TestTheEngineThatLeadsNowWaits(t *testing.T) {
 			if o := next(t, e.opened); o.Engine != "claude" || o.Model != "haiku" {
 				t.Fatalf("not the chosen one: %+v", o)
 			}
+			close(e.waits)
+			soonTrue(t, "the answer that nobody is signed in", e.asked.Load)
 			time.Sleep(time.Second)
 			if len(e.opened) > 0 {
 				t.Errorf("the choice was undone: %+v", <-e.opened)
 			}
-		} else if o := next(t, e.opened); o.Engine != "codex" {
-			t.Errorf("not the one that leads now: %+v", o)
+		} else {
+			close(e.waits)
+			if o := next(t, e.opened); o.Engine != "codex" {
+				t.Errorf("not the one that leads now: %+v", o)
+			}
 		}
 		r.close()
 	}

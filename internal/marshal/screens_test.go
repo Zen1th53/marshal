@@ -58,7 +58,11 @@ func (g *glass) writes(text, send string) {
 	g.t.Helper()
 	_, _ = io.WriteString(g.keys, text)
 	g.sees(text)
-	g.click(send)
+	if send == "[ Send ]" { // it always stands there, and always counts
+		g.click(send)
+		return
+	}
+	g.pressesAway(send)
 }
 
 // The chosen account went away. The terminal window asks at the message and answers it after one
@@ -78,20 +82,19 @@ func TestGoneAccountInTheTerminalWindow(t *testing.T) {
 	if strings.Contains(g.shown(), "You said") {
 		t.Fatal("it was answered with another account before the question")
 	}
-	g.click(other)
-	g.sees("You said: Hello there")
+	g.pressesTo(other, "You said: Hello there")
 
-	g.click("[ Actions ]")
-	g.click("  Functions")
-	g.click("  Build ")
-	g.sees("What is to be built?")
+	g.pressesTo("[ Actions ]", "  Functions")
+	g.pressesTo("  Functions", "  Build ")
+	g.pressesTo("  Build ", "What is to be built?")
 	g.writes("Hello worker", "[ Give it to a worker ]")
 	g.sees("! " + goneLine)
-	g.click("[ Actions ]")
-	g.click("  Functions")
-	g.click("  All workers")
-	g.click("│   Hello worker")
-	g.click("[ Go on with Played Played Large high, account a…@example.org")
+	const goOn = "[ Go on with Played Played Large high, account a…@example.org"
+	g.pressesTo("[ Actions ]", "  Functions")
+	g.pressesTo("  Functions", "  All workers")
+	g.pressesTo("  All workers", "│   Hello worker")
+	g.pressesTo("│   Hello worker", goOn)
+	g.pressesAway(goOn)
 	soonTrue(t, "the worker with the other account", func() bool {
 		all, _ := r.work.Runs()
 		return slices.ContainsFunc(all, func(k work.Run) bool { return !k.AccountGone && k.State == work.RunFinished })

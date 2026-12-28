@@ -641,6 +641,5 @@ func TestLostAccountCallsFromTheTopBar(t *testing.T) {
 		all, _ := r.work.Runs()
 		return len(all) == 1 && all[0].AccountGone
 	})
-	g.click("[ A worker needs another account ]")
-	g.sees(", account ")
+	g.pressesTo("[ A worker needs another account ]", ", account ")
 }
