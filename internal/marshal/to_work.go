@@ -109,6 +109,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 	if r.mapped != nil {
 		needs.BranchProtocol, needs.CanCheckTree = r.ownBranch, r.hasAcceptedMap
 		needs.Resolve, needs.OpenWorker, needs.CheckTree, needs.FollowTree, needs.AcceptedBreaks = r.resolve, r.openInBranch, r.checkTree, r.followTree, r.keepBreaks
+		needs.DropBranch = r.dropBranch
 	}
 	if state != "" {
 		needs.WorkersFolder = filepath.Join(state, "worktrees")

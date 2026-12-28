@@ -92,7 +92,11 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		Decline: func(ctx context.Context, run, decision string) (terminal.Delivery, error) {
 			d, err := r.decline(ctx, run, decision)
-			return toTerminalDelivery(d), err
+			out := toTerminalDelivery(d)
+			if err == nil {
+				out.Note = r.savedRun(run).Folder
+			}
+			return out, err
 		},
 		Usual: func(what string) terminal.Choice {
 			if what != "build" { // the setting speaks of workers

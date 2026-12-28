@@ -84,7 +84,11 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		},
 		Decline: func(ctx context.Context, run, decision string) (web.Delivery, error) {
 			d, err := r.decline(ctx, run, decision)
-			return toWebDelivery(d), err
+			out := toWebDelivery(d)
+			if err == nil {
+				out.Note = r.savedRun(run).Folder
+			}
+			return out, err
 		},
 		GoOn: func(ctx context.Context, run, note string, with web.WorkWith) <-chan web.WorkEvent {
 			return relay(r.rework(ctx, work.ReworkOrder{Run: run, Note: note, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode), Account: with.Account, Solve: r.conflicts(run)}), toWebWorkEvent)

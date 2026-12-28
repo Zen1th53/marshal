@@ -75,6 +75,7 @@ const (
 	treeBegun  = "begun"      // begunTree
 	treeGrows  = "grows"      // growing
 	treeCommit = "commit"     // uncommitted
+	treeGrown  = "grown/"     // before the address of a branch that a click has grown
 	checkKind  = "tree-check" // keptCheck, by the run or by the commit
 	placeKind  = "tree-place" // the words of a chosen place, by its reference
 )
@@ -653,8 +654,23 @@ func (r *root) grow(ctx context.Context, address, does string) (architecture.Tre
 	if err := r.commitMade(ctx, made.Made, made.Changed, plainly(err)); err != nil {
 		return architecture.TreeHead{}, err
 	}
+	if err := r.keepTree(treeGrown+address, true); err != nil { // else its folder stays when its work is declined
+		r.note("map", "Marshal could not remember that a branch is new.")
+	}
 	r.lookAtTree(nil)
 	return made.TreeHead, nil
+}
+
+// dropBranch takes the folder of a branch away that a click has grown here, after its work was
+// declined. Work commits what is gone. One that has more in it than was made for it stays.
+func (r *root) dropBranch(ctx context.Context, at work.TreeHead) (gone, changed []string, err error) {
+	var grown bool
+	if _, err := r.keptTree(treeGrown+at.Head, &grown); err != nil || !grown {
+		return nil, nil, err
+	}
+	gone, changed, err = r.mapped.RemoveBranch(ctx, at.Head)
+	r.beside.Go(func() { r.lookAtTree(nil) })
+	return gone, changed, plainly(err)
 }
 
 // treeHead is architecture's TreeHead, also when the tree has no map yet.

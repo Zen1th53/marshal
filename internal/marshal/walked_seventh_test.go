@@ -278,6 +278,50 @@ func TestTheUserDecidesAboutAnOrderPutAside(t *testing.T) {
 	}
 }
 
+// Work in a new branch was declined, and the untouched folder stayed in the project. The folder and
+// its line in the card above go too now, and both windows say so. The user's own files stay.
+func TestDeclineTakesTheNewFolderAway(t *testing.T) {
+	for _, window := range []string{"page", "terminal"} {
+		t.Run(window, func(t *testing.T) {
+			w := reportShop(t)
+			w.playing("when: customers\n", "when: coupon\n"+writes("price/coupon/coupon.go", "package coupon\n\n// Off takes a coupon off.\nfunc Off(cents int) int { return cents - 500 }\n")+"  say: The coupon is there.\n\nwhen: customers\n")
+			if asked, head := w.ordersIn("Grow the branch price/coupon: a Go function that takes the cents of a coupon off."); len(asked) != 1 || head != "price/coupon" {
+				t.Fatalf("asked %q, begun in %q", asked, head)
+			}
+			k := w.run("the work", "coupon", finished)
+			if !w.has("price/coupon/node.json") || !strings.Contains(w.read("price/node.json"), "coupon") {
+				t.Fatal("no branch was grown")
+			}
+			const gone = "The folder price/coupon, which was new for this work, is gone from your branch main too"
+			note := ""
+			if window == "page" {
+				said := w.p.ask("/api/do", map[string]any{"section": "work", "action": "decline", "id": k.ID, "decision": k.Decision})
+				if said["status"] != "done" {
+					t.Fatalf("not declined: %v", said)
+				}
+				of, _ := said["delivery"].(map[string]any)
+				note, _ = of["note"].(string)
+			} else {
+				needs := w.r.needsOfTerminal(nil).Work
+				d, err := needs.Decline(t.Context(), k.ID, versionIn(t, needs, k.ID))
+				if err != nil {
+					t.Fatal(err)
+				}
+				note = d.Note
+			}
+			if !strings.Contains(note, gone) {
+				t.Errorf("it says %q", note)
+			}
+			if w.has("price/coupon/node.json") || strings.Contains(w.read("price/node.json"), "coupon") || !w.has("price/price.go") {
+				t.Error("the folder or its line is still there, or more is gone")
+			}
+			if left := w.says("status", "--porcelain"); left != "" {
+				t.Errorf("not committed: %s", left)
+			}
+		})
+	}
+}
+
 // Words that may go to no other model are told so to both windows, which then offer no button.
 func TestRefusedWordsAreKnownInBothWindows(t *testing.T) {
 	x := conversation.Exchange{Number: 1, Kind: conversation.ExchangeDirect, Refused: true}
