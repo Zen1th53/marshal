@@ -88,6 +88,7 @@
   /* The page on which a conversation begins stands in the middle, and below that button when it is long. */
   #console-shell[data-sections="sheet"][data-start]::before, #console-shell[data-sections="sheet"][data-start]::after { content:""; flex:1 0 0; }
   #console-shell[data-sections="sheet"][data-start]::before { min-height:44px; }
+  #console-shell[data-sections="sheet"][data-start]::after { flex:1 9999 var(--tree-room,0px); }
 }
 #console-shell #console-nav[data-mode="sheet"] .cn-opener {
   position:absolute; z-index:24; left:0; top:0; box-sizing:border-box; width:44px; height:44px; background:var(--bg); border-radius:var(--radius); padding:0;

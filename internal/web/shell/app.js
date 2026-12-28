@@ -553,8 +553,12 @@
       return;
     }
     const send = (b, action, fields) => pressPlace(b, "tree", action, fields);
-    if (!chatTree) chatTree = treeModule.mountTree($("console-tree"), false, send,
-      () => goSection("architecture"), () => $("console-composer").querySelector(".cc-input")?.focus());
+    if (!chatTree) {
+      chatTree = treeModule.mountTree($("console-tree"), false, send,
+        () => goSection("architecture"), () => $("console-composer").querySelector(".cc-input")?.focus());
+      if (typeof ResizeObserver === "function") new ResizeObserver(() =>
+        $("console-shell").style.setProperty("--tree-room", $("console-tree").offsetHeight + "px")).observe($("console-tree"));
+    }
     const conversation = f?.conversation?.kept, turn = f?.thread?.turns?.at(-1)?.kept;
     chatTree.update(state, f?.folder, state?.CanPlan && conversation && turn ? {conversation, turn} : null, {talking: waitsPage.talking, under: waitsPage.card || workAsks(f)});
     const slot = $("console-map").querySelector(".tree-slot");

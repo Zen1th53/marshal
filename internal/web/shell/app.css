@@ -203,7 +203,9 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 /* The first screen: the question, the box and three ways to begin, in the middle. */
 /* When much waits here, that scrolls: the box is always in sight. */
 #console-shell[data-start] #console-chat { flex:0 1 auto; margin-top:auto; }
-#console-shell[data-start]::after { content:""; margin-top:auto; }
+/* What the tree offers comes when the page is already read. It takes its room above the box:
+   as much is left free below, so the box stays under the pointer. Without room that gives way. */
+#console-shell[data-start]::after { content:""; margin-top:auto; flex:0 9999 var(--tree-room,0px); }
 #console-shell[data-start] #console-lead { padding-bottom:0; }
 /* A line of its own under the headline does not touch it. */
 #console-shell[data-start] #console-lead:has(~ .return-note:not([hidden]), ~ #console-told > *) { padding-bottom:14px; }
