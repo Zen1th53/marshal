@@ -261,9 +261,6 @@ func TestAConnectionThatBreaksItsCallersIsShownBeforeAccept(t *testing.T) {
 		if c := run.Connected; c.Built != CheckFailed || !strings.Contains(c.Output, "web/web.go") || !strings.Contains(c.Said, "go build ./... fails in web/web.go") {
 			t.Errorf("%+v", c)
 		}
-		if told := run.Connected.Told(); !strings.Contains(told, "web/web.go:8") || !strings.Contains(told, "signature change breaks the build") {
-			t.Error(told)
-		}
 		if !strings.Contains(run.Why, "does not build with this connection: price/price_test.go:5") || len(run.Breaks) != 0 {
 			t.Error(run.Why, run.Breaks)
 		}
@@ -273,7 +270,7 @@ func TestAConnectionThatBreaksItsCallersIsShownBeforeAccept(t *testing.T) {
 	})
 	t.Run("and is repaired", func(t *testing.T) {
 		_, run, sent := shown(t, giftWrap.after(map[string]string{"price/price.go": thirdArgument}, map[string]string{"price/price.go": besideTotal}))
-		if len(sent) != 2 || run.Connected.Built != CheckPassed || run.Why != "" {
+		if len(sent) != 2 || run.Connected.Built != CheckPassed || run.Why != "The project still builds with this connection." {
 			t.Errorf("%d %+v %s", len(sent), run.Connected, run.Why)
 		}
 	})
@@ -288,7 +285,7 @@ func TestAConnectionThatBreaksItsCallersIsShownBeforeAccept(t *testing.T) {
 	})
 	t.Run("where nothing can be compiled", func(t *testing.T) {
 		_, run, _ := shown(t, secondBadge.after(map[string]string{"site/label.ts": bothLabels}))
-		if run.Connected.Built != CheckNotRun || run.Connected.Why != notBuilt || run.Why != "" {
+		if run.Connected.Built != CheckNotRun || run.Connected.Why != notBuilt || run.Why != notBuilt {
 			t.Errorf("%+v %s", run.Connected, run.Why)
 		}
 	})

@@ -17,35 +17,17 @@ const (
 	brokenBefore = "The project did not build before this connection either, so Marshal cannot tell whether the connection broke something."
 )
 
+// words is one sentence for the card. A result that was not compiled must not look like one that was.
 func (c Connected) words() string {
 	switch {
 	case c.Failed != "":
 		return "The branch is not connected: " + c.Failed
-	case c.Built == CheckFailed:
-		return c.Why
 	case c.Same:
 		return "The project has this connection already, so nothing had to be changed for it."
+	case c.Built == CheckPassed:
+		return "The project still builds with this connection."
 	}
-	return ""
-}
-
-// Told is what a window shows of a connected result before an Accept: whether the project still
-// builds, and what the engine that connected it wrote. Run.Why says already when it does not build.
-func (c *Connected) Told() string {
-	if c == nil || c.Failed != "" {
-		return ""
-	}
-	told := c.Why
-	switch c.Built {
-	case CheckPassed:
-		told = "The project still builds with this connection."
-	case CheckFailed:
-		told = "The compiler does not take the project with this connection:\n" + c.Output
-	}
-	if c.Said != "" {
-		told += "\nThe engine that connected it says:\n" + c.Said
-	}
-	return strings.TrimSpace(told)
+	return c.Why
 }
 
 // builds compiles the project as it is with the connection. What was broken before is not the
@@ -53,7 +35,8 @@ func (c *Connected) Told() string {
 func (h *Head) builds(ctx context.Context, j *job, k kept, before, after string) *Connected {
 	c := &Connected{Built: CheckNotRun, Why: notBuilt}
 	if changed, _, code := h.workers.Git(ctx, k.Top, "diff-tree", "-r", "-z", "--no-renames", "--name-status", before, after); code == 0 && changed == "" {
-		c.Same = true
+		c.Same, c.Why = true, ""
+		return c
 	}
 	code, output, known := h.compile(ctx, k, j.id+"-build", after)
 	if !known {
