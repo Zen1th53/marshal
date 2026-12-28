@@ -418,16 +418,25 @@ func (p *Project) under(v treeView, root string, at wanted, feature, why string)
 }
 
 // toMake is the new branch that a feature asks for in so many words: "a new folder currencies
-// under src", "a new branch under price". It is false when the folder is there already, or
-// when the place that is named is not.
+// under src", "a new branch under price", "price/gift-wrap: a fee". It is false when the folder
+// is there already, or when the place that is named is not.
 func (p *Project) toMake(v treeView, feature string) (wanted, bool, error) {
 	name, under := point.Asked(feature)
+	heading := point.Heading(feature)
+	if heading != "" {
+		under, name = path.Split(heading) // under keeps its slash, so that it is never a language
+	}
 	if name == "" && under == "" {
 		return wanted{}, false, nil
 	}
 	root, err := p.treeRoot()
 	if err != nil {
 		return wanted{}, false, err
+	}
+	if heading != "" {
+		if _, there := p.placeNamed(v, root, heading); there { // however it is written
+			return wanted{}, false, nil
+		}
 	}
 	at := wanted{folder: root, name: name}
 	if under != "" && !slices.Contains(slices.Collect(maps.Values(sourceLanguages)), under) {
@@ -513,6 +522,9 @@ func (p *Project) fitting(ctx context.Context, v treeView, feature string, code 
 	}
 	var named []string
 	name, _ := point.Asked(feature) // here it is a folder that is there
+	if heading := point.Heading(feature); heading != "" {
+		name = heading
+	}
 	for _, word := range append(point.Mentioned(feature), name) {
 		if folder, there := p.placeNamed(v, root, word); word != "" && there && folder != root {
 			for id, c := range v.cards {
