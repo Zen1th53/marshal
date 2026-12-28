@@ -16,7 +16,7 @@ const waited = run => {
 const kinds = {plan: "Plan", build: "Build", join: "Connection", review: "Review", design: "Design", check: "Tests"};
 const now = {plan: "Making the plan", build: "Building", join: "Connecting the branch", review: "Reviewing", design: "Writing the design", check: "Running the tests"};
 const tests = {passed: "Tests passed", failed: "Tests failed", "not run": "Tests did not run"};
-const ends = {running: ["Building", "run"], finished: ["Ready for you", "you"], accepted: ["Accepted", "ok"], declined: ["Declined", "stop"], stopped: ["Stopped", "stop"], failed: ["Not finished", "back"], done: ["Done", "ok"]};
+const ends = {running: ["Building", "run"], finished: ["Ready for you", "you"], accepted: ["Accepted", "ok"], declined: ["Declined", "stop"], stopped: ["Stopped", "stop"], failed: ["Not finished", "back"], left: ["Left for later", "stop"], done: ["Done", "ok"]};
 const connector = unconnected => unconnected ? "The engine that was to connect it says" : "The engine that connected it says";
 const linesShown = 2000, silent = 180;
 const tokens = n => n >= 1e6 ? Number((n / 1e6).toFixed(1)) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
@@ -311,12 +311,12 @@ export function mountConsoleView(slot, board) {
       if (running && job.tell && can("tell")) acts.push({text: "Tell it something", quiet: true, run: () => write({id: job.id, action: "tell", hint: "The worker reads it while it works", go: "Send"})});
       const run = (state.runs || []).find(r => r.id === job.run);
       if (running && job.kind === "build" && run && can("talk")) acts.push({text: run.talk ? "Let it end by itself" : "Let it wait for my words", quiet: true, run: b => send(b, "talk", {id: run.id, on: !run.talk})});
-      if (!running && ["failed", "stopped"].includes(job.state) && !offline) {
+      if (!running && ["failed", "stopped", "left"].includes(job.state) && !offline) {
         let retry = job.retry;
         if (job.kind === "review") retry = job.task === "+plan" ? "reviewplan" : job.own ? "reviewown" : "review";
         if (job.kind === "check") retry = "check";
         const id = job.own || retry === "build" ? job.task : job.run;
-        if (retry && can(retry)) acts.push({text: "Try again", run: b => send(b, retry, {id, text: job.order, ...chosen()})});
+        if (retry && can(retry)) acts.push({text: job.state === "left" ? "Order it again" : "Try again", quiet: job.state === "left", run: b => send(b, retry, {id, text: job.order, ...chosen()})});
       }
       // It has not started: it is not allowed yet, or has no free place.
       const waits = running && job.waits, paused = waits && run?.paused;
@@ -355,6 +355,9 @@ export function mountConsoleView(slot, board) {
       const limit = run.state === "failed" && goes && run.limit, until = Date.parse(limit?.until), holds = limit && !(until <= at);
       if (holds || (run.accountGone && goes)) acts.push(...alternatives(run, limit || {engine: run.engine, accounts: run.accounts}, until, busy));
       if (!broken && ["stopped", "failed"].includes(run.state) && goes && !(run.cut && !run.branch) && !(holds && until) && !run.accountGone) acts.push({text: "Go on" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, ...chosen()})});
+      // Accept can be offered: before that the connection may be what is missing.
+      const eligible = !run.joining && (!run.tree?.Refused || broken) && (!run.join || run.canUndoJoin);
+      const unbuilt = run.unbuilt && !past && eligible && "If you accept this as it is, " + (run.into || "your branch") + " does not build any more.";
       const connection = !past && ["finished", "failed"].includes(run.state) && !run.held && !run.cut;
       if (connection && run.canUndoJoin) {
         acts.push({text: "Choose again", off: busy, run: b => send(b, "undojoin", {id: run.id, decision: run.decision})});
@@ -363,13 +366,12 @@ export function mountConsoleView(slot, board) {
           run: b => send(b, "joinbranch", {id: run.id, decision: run.decision, question: run.joinID, on})});
       }
       // The user's own files are in the way: either press settles that and accepts.
-      const eligible = !run.joining && (!run.tree?.Refused || broken) && (!run.join || run.canUndoJoin);
       const settles = () => { if (eligible && run.inWay && run.myFiles?.length && can("settle")) for (const [words, aside] of [["Commit my changes, then accept", false], ["Put my changes aside, then accept", true]]) acts.push({text: words, off: busy, files: run.myFiles, run: b => deliver(b, "settle", run, {on: aside, files: run.myFiles})}); };
       if (broken || run.state === "finished" && !past) {
-        if (eligible && can("accept") && !run.empty) acts.push({text: busy ? "Working…" : broken ? "Accept" : run.into ? "Accept into " + run.into : "Accept", first: !repairs && !run.inWay, off: busy, run: b => deliver(b, "accept", run)});
+        if (eligible && can("accept") && !run.empty) acts.push({text: busy ? "Working…" : broken ? "Accept" : run.into ? "Accept into " + run.into : "Accept", first: !repairs && !run.inWay && !unbuilt, off: busy, run: b => deliver(b, "accept", run)});
         settles();
         if (broken && can("fixtree")) acts.push({text: "Fix again", note: true, off: busy, run: b => send(b, "fixtree", {id: run.id, decision: run.decision, text: b.parentNode.querySelector("input").value})});
-        if (!broken && goes) acts.push({text: "Send it back" + other, off: busy, run: () => write({id: "run:" + run.id, action: "goon", fields: () => ({...chosen(), id: run.id, findings: !!run.findings}), hint: run.findings ? "What the reviewer found goes with it. You can add words." : "What should be different?", empty: !!run.findings, go: "Send it back"})});
+        if (!broken && goes) acts.push({text: "Send it back" + other, first: !!unbuilt && !repairs, off: busy, run: () => write({id: "run:" + run.id, action: "goon", fields: () => ({...chosen(), id: run.id, findings: !!run.findings}), hint: run.findings ? "What the reviewer found goes with it. You can add words." : "What should be different?", empty: !!run.findings, go: "Send it back"})});
         if (can("decline")) acts.push({text: "Decline", off: busy, run: b => deliver(b, "decline", run)});
       } else if (["stopped", "failed"].includes(run.state) && eligible && run.branch && !run.empty && !past && can("accept")) {
         acts.push({text: "Accept what is there", quiet: true, off: busy, run: b => deliver(b, "accept", run)});
@@ -387,7 +389,7 @@ export function mountConsoleView(slot, board) {
       const next = run.next && (state.runs || []).find(r => r.id === run.next);
       // Said before the press on Accept, and after a start: what is there now would refuse it.
       const blocked = run.myFiles?.length > 0 && !past && can("accept") && ["finished", "stopped", "failed"].includes(run.state) && "It cannot be taken in as it is: you have changes of your own in " + run.myFiles.join(", ") + " that are in no commit. " + (can("settle") ? "Choose what becomes of them, then it is accepted." : "Commit them or put them aside, then accept this work.");
-      const why = run.joining ? "Connecting the branch…" : run.tree?.Refused ? words(run.state === "accepted" && "Accepted tree break", run.breaks?.join("\n"), run.state === "finished" && whyOf(run), blocked, run.refused) : past ? words(next ? "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”." : "A worker goes on with it.", whyOf(run)) : run.refused ? words(blocked, "It could not be taken in: " + run.refused + (repairs || run.refused.includes("No worker") ? "" : " No worker can settle this. Settle it, then accept the work again.")) : words(blocked, clash && "It could not be taken in: there are other changes at the same places in " + run.conflict.join(", ") + ".", whyOf(run) || run.waits, mixed && "It was brought together with other changes at the same places in " + mixed.conflict.join(", ") + ". Read its changes before you accept it.", next && "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”" + ({stopped: ", but that was stopped. This one counts again.", failed: ", but that failed. This one counts again.", declined: ", but that was declined. This one counts again."}[next.state] || "."), run.follow, run.reviewWhy && "The review did not come to its end: " + run.reviewWhy);
+      const why = run.joining ? "Connecting the branch…" : run.tree?.Refused ? words(unbuilt, run.state === "accepted" && "Accepted tree break", run.breaks?.join("\n"), run.state === "finished" && whyOf(run), blocked, run.refused) : past ? words(next ? "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”." : "A worker goes on with it.", whyOf(run)) : run.refused ? words(unbuilt, blocked, "It could not be taken in: " + run.refused + (repairs || unbuilt || run.refused.includes("No worker") ? "" : " No worker can settle this. Settle it, then accept the work again.")) : words(unbuilt, blocked, clash && "It could not be taken in: there are other changes at the same places in " + run.conflict.join(", ") + ".", whyOf(run) || run.waits, mixed && "It was brought together with other changes at the same places in " + mixed.conflict.join(", ") + ". Read its changes before you accept it.", next && "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”" + ({stopped: ", but that was stopped. This one counts again.", failed: ", but that failed. This one counts again.", declined: ", but that was declined. This one counts again."}[next.state] || "."), run.follow, run.reviewWhy && "The review did not come to its end: " + run.reviewWhy);
       const web = run.button?.title && /^https?:\/\//.test(run.button.address || "") && run.button;
       const duration = (Date.parse(run.ended) - Date.parse(run.started)) / 1000;
       const wait = waited(run);

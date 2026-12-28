@@ -65,6 +65,8 @@ function result(words, w, repairNote) {
   const {run, can} = w, actions = [];
   if (!run) return actions;
   if (run.dropped) words.append(make("span", "", "Rewrites or removes your lines in " + plural(run.dropped, "file") + "."));
+  const unbuilt = run.unbuilt && !run.joining && (!run.join || run.canUndoJoin); // else the connection may be what is missing
+  if (unbuilt) words.append(make("b", "cw-body", "If you accept this as it is, " + (run.into || "your branch") + " does not build any more."));
   const add = (label, action, fields) => actions.push({label, action, fields});
   const goes = can.goon && (!run.next || run.cut || run.held);
   const tree = run.tree;
@@ -153,8 +155,10 @@ function result(words, w, repairNote) {
   }
   if (can.decline) add("Decline", "decline");
   if (can.review && !run.reviewing) add(run.reviewed ? "Review again" : "Review", "review");
-  // What can be accepted as it stands is offered first, as in Tasks.
-  const accept = (broken || finished) && !run.conflict?.length && !run.inWay ? actions.findIndex(a => a.action === "accept") : -1;
+  // What can be accepted as it stands is offered first, as in Tasks. Work that would leave the
+  // branch not building is not.
+  if (unbuilt) for (const a of actions) a.plain = ["accept", "settle", "decline", "review"].includes(a.action);
+  const accept = (broken || finished) && !unbuilt && !run.conflict?.length && !run.inWay ? actions.findIndex(a => a.action === "accept") : -1;
   if (accept > 0) actions.unshift(...actions.splice(accept, 1));
   return actions;
 }
@@ -180,7 +184,7 @@ export function mountWaits(slot, open, choose) {
     title.textContent = [asks && plural(asks, "question waits", "questions wait") + (away ? " in another place" : " for your answer"), rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     // The heading of the page says the same already.
     title.hidden = !(asks && rest) && /(in another place|in other places|for your answer|for your word)\.$/.test(lead);
-    const decision = waits.some(w => w.run?.tree || w.run?.join || w.run?.sentBack || w.run?.connected || w.run?.state === "finished" && w.run.why);
+    const decision = waits.some(w => w.run?.tree || w.run?.join || w.run?.sentBack || w.run?.connected || w.run?.unbuilt || w.run?.state === "finished" && w.run.why);
     const first = card || tree;
     const compact = !decision && phone.matches && talking && !first && asks > 0 && waits.length > 1;
     const folds = talking && (first || !decision && phone.matches && !asks);
@@ -228,7 +232,7 @@ export function mountWaits(slot, open, choose) {
               issue.scrollIntoView?.({block: "nearest"});
             }
           });
-        }, i ? "cv-act" : "cv-act first", {"aria-label": label + called});
+        }, i || c.plain ? "cv-act" : "cv-act first", {"aria-label": label + called});
         button.disabled = !!w.run?.busy;
         return button;
       }) : [];

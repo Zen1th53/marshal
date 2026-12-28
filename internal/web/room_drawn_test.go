@@ -47,6 +47,12 @@ type room struct {
 	Slid  int    // how far that can be scrolled
 	Half  int    // lines of the notices that are cut through
 	Card  string // the words of what waits and what ended last in Tasks
+
+	Told    string // the line that says what went wrong with a press
+	Buttons int    // those of the rows in Tasks
+	Covered int    // of these, how many cannot be pressed after the page was scrolled to them
+	Lies    int    // how far that line lies over what scrolls, in pixels
+	Rolls   int    // how far that can be scrolled; -1 when it is not there
 }
 
 // Reads the page as a user sees it: a part counts only where it is on the screen and
@@ -109,7 +115,13 @@ const measureRoom = `(async () => {
     for (let x = r.left + 2; x < r.right - 2; x += 4) for (let y = r.top + 6; y < r.bottom - 6; y += 6) points.push(document.elementFromPoint(x, y));
     const choices = [...document.querySelectorAll(".pl-choices button")].map(b => b.getBoundingClientRect()).filter(b => b.width);
     const areas = [...document.querySelectorAll(".ca-group")], right = n => n.getBoundingClientRect().right;
-    await fetch("/measure", {method: "POST", body: JSON.stringify({Aside: Math.round(Math.abs((() => { const w = document.querySelector(".tree-breaks:not(:empty)"); if (!w) return 0; const r = document.createRange(); r.selectNodeContents(w); return r.getBoundingClientRect().left - all.getBoundingClientRect().left; })())), Areas: areas.length, Over: areas.filter(g => right(g.querySelector("text")) > right(g.querySelector("rect"))).length, Title: title.textContent, Clear: points.length > 0 && points.every(n => n && (title.contains(n) || n.contains(title))), Cut: choices.filter(b => b.right > innerWidth).length, Card: [...document.querySelectorAll('.ct-lane[aria-label="Ended last"], .ct-lane[aria-label="Waits for you"]')].map(n => n.innerText).join("\n")})});
+    for (const a of document.getAnimations()) if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish(); // the place still slides in
+    const told = one("#command-failure"), rows = [...document.querySelectorAll(".ct-lane .ct-actions button")].filter(b => b.getBoundingClientRect().height && !b.disabled);
+    let scrolls = one(".ct-lane");
+    while (scrolls && !(["auto", "scroll"].includes(getComputedStyle(scrolls).overflowY))) scrolls = scrolls.parentElement;
+    const lies = told.hidden || !scrolls ? 0 : Math.max(0, Math.round(Math.min(scrolls.getBoundingClientRect().bottom, innerHeight) - told.getBoundingClientRect().top));
+    const covered = rows.filter(b => { b.scrollIntoView({block: "nearest", behavior: "instant"}); const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !at || !b.contains(at); }).length;
+    await fetch("/measure", {method: "POST", body: JSON.stringify({Rolls: scrolls ? scrolls.scrollHeight - scrolls.clientHeight : -1, Told: told.hidden ? "" : told.textContent, Buttons: rows.length, Covered: covered, Lies: lies, Aside: Math.round(Math.abs((() => { const w = document.querySelector(".tree-breaks:not(:empty)"); if (!w) return 0; const r = document.createRange(); r.selectNodeContents(w); return r.getBoundingClientRect().left - all.getBoundingClientRect().left; })())), Areas: areas.length, Over: areas.filter(g => right(g.querySelector("text")) > right(g.querySelector("rect"))).length, Title: title.textContent, Clear: points.length > 0 && points.every(n => n && (title.contains(n) || n.contains(title))), Cut: choices.filter(b => b.right > innerWidth).length, Card: [...document.querySelectorAll('.ct-lane[aria-label="Ended last"], .ct-lane[aria-label="Waits for you"]')].map(n => n.innerText).join("\n")})});
     one('.ct-lane[aria-label="Ended last"], .ct-lane[aria-label="Waits for you"]')?.scrollIntoView();
     return;
   }
@@ -130,14 +142,24 @@ func drawnIn(t *testing.T, name string, needs web.Needs, kept string, phone bool
 // also presses a button there, and "end" is the end of the page with the conversation.
 func drawnAt(t *testing.T, name string, needs web.Needs, kept, place string, phone bool, step func()) room {
 	t.Helper()
-	program := os.Getenv("MARSHAL_PICTURE")
-	if program == "" {
-		t.Skip("MARSHAL_PICTURE names no browser")
-	}
+	needsBrowser(t)
 	w, p := openWith(t, needs)
 	if kept != "" {
 		p.tell(fields{"action": "resume", "target": kept})
 	}
+	return drawnPage(t, name, w, place, phone, step)
+}
+
+func needsBrowser(t *testing.T) {
+	t.Helper()
+	if os.Getenv("MARSHAL_PICTURE") == "" {
+		t.Skip("MARSHAL_PICTURE names no browser")
+	}
+}
+
+// drawnPage is drawnAt for a window that is open.
+func drawnPage(t *testing.T, name string, w *web.Window, place string, phone bool, step func()) room {
+	t.Helper()
 	link, err := w.Link()
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +182,7 @@ func drawnAt(t *testing.T, name string, needs web.Needs, kept, place string, pho
 			if err != nil {
 				return err
 			}
-			page = bytes.Replace(page, []byte("</head>"), []byte(`<script src="/measure.js" defer></script></head>`), 1)
+			page = bytes.Replace(page, []byte("</head>"), []byte(`<script>localStorage.setItem("marshal-board-theme", "dark")</script><script src="/measure.js" defer></script></head>`), 1)
 			r.Body = io.NopCloser(bytes.NewReader(page))
 			r.ContentLength = int64(len(page))
 			r.Header.Set("Content-Length", strconv.Itoa(len(page)))
@@ -201,7 +223,7 @@ func drawnAt(t *testing.T, name string, needs web.Needs, kept, place string, pho
 	if os.Getenv("MARSHAL_PICTURES") == "" {
 		out = filepath.Join(t.TempDir(), name+".png")
 	}
-	if err := exec.Command(program, out, address, width, height, "9000").Run(); err != nil {
+	if err := exec.Command(os.Getenv("MARSHAL_PICTURE"), out, address, width, height, "9000").Run(); err != nil {
 		t.Logf("the picture: %v", err)
 	}
 	select {

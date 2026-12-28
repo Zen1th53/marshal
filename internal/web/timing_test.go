@@ -204,6 +204,7 @@ func TestLongWaitForFirstWord(t *testing.T) {
 	b.says(line, "Claude Code has not answered for", "The engine or the network may be slow.")
 	play <- web.Event{Kind: web.TextPiece, Text: "Here it is."}
 	p.shows("thread.turns.0.does", "Working")
+	b.run(`Date.now = () => now`) // the word came now
 	draw()
 	b.says(line, "Working")
 	b.calm()

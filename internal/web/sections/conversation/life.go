@@ -24,6 +24,16 @@ func (r *turn) tells(e Event) bool {
 	return false
 }
 
+// signs reports whether an event ends the silence of the engine.
+func (r *turn) signs(e Event) bool {
+	return r.tells(e) || r.heard && (e.Kind == Thinking || e.Kind == Answered)
+}
+
+// busy reports whether something goes on that needs no word: a thought or a step.
+func (r *turn) busy() bool {
+	return r.thinking || slices.ContainsFunc(r.blocks, func(b *block) bool { return b.kind == "tool_use" && b.state == "running" })
+}
+
 // does is what really happens in a running reply now, in the words that stand beside its
 // clock. It needs mu.
 func (r *turn) does() string {
@@ -65,13 +75,16 @@ func inLine(b *block) bool {
 
 func waitsForLimit(line string) bool { return strings.HasPrefix(line, "Waiting for the limit") }
 
-// silent returns the start of the current wait for the engine's first word.
+// silent returns the start of the current wait for a word of the engine: its first one, or the
+// next one in the middle of a reply.
 func (r *turn) silent() time.Time {
-	if !r.goes() || r.heard || r.stopping {
+	switch {
+	case !r.goes() || r.stopping || r.heard && r.busy():
 		return time.Time{}
-	}
-	if !r.silentSince.IsZero() {
+	case !r.silentSince.IsZero():
 		return r.silentSince
+	case r.heard:
+		return r.sign
 	}
 	return r.started
 }

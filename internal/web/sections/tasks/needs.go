@@ -359,11 +359,14 @@ type Event struct {
 	// EndedByMarshal is with Stopped: Marshal was closed, the user did not stop it. Text
 	// may say so in one sentence.
 	EndedByMarshal bool
-	Button         Button
-	Steps          []Step
-	Mode           Mode
-	Review         *Review // with Finished: what a review has found
-	Design         string  // with Finished of a design: the whole of it; it may be empty
+	// Left is with Failed: the user said not now, in whatever window, and nothing was started.
+	// Text says so. That is no failure.
+	Left   bool
+	Button Button
+	Steps  []Step
+	Mode   Mode
+	Review *Review // with Finished: what a review has found
+	Design string  // with Finished of a design: the whole of it; it may be empty
 }
 
 // Activity is one use of a tool. State is "started", "done" or "failed".
@@ -430,12 +433,15 @@ type Run struct {
 	// that left open, so it is shown before an Accept. Empty after the connection was taken back.
 	Connected string `json:"connected,omitempty"`
 
-	ID      string    `json:"id"`
-	Task    Task      `json:"task"`
-	Engine  string    `json:"engine"`
-	Model   string    `json:"model"`
-	State   string    `json:"state"`
-	Why     string    `json:"why"` // one sentence for a run that failed or was cut off
+	ID     string `json:"id"`
+	Task   Task   `json:"task"`
+	Engine string `json:"engine"`
+	Model  string `json:"model"`
+	State  string `json:"state"`
+	Why    string `json:"why"` // one sentence for a run that failed or was cut off
+	// Unbuilt says that the user's branch builds now and would not after an Accept of this work, as
+	// it stands with its connection. Why says what does not build. False is also: not known.
+	Unbuilt bool      `json:"unbuilt"`
 	Button  Button    `json:"button"`
 	Started time.Time `json:"started"` // when work began, or the request time while waiting
 	Ended   time.Time `json:"ended"`
