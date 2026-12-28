@@ -56,7 +56,7 @@ func TestNoChoiceOfModels(t *testing.T) {
 // The terminal names the engine that is open at once, and another of its models can be chosen
 // while the lists are still being read. The engine is set to it before the message.
 func TestFirstModelInTheTerminal(t *testing.T) {
-	r, e := slowly(t, t.TempDir(), t.TempDir())
+	r, e := watched(t, t.TempDir(), t.TempDir())
 	defer r.close()
 	needs, began := r.needsOfTerminal(nil), time.Now()
 	named := time.Duration(0)
@@ -81,21 +81,20 @@ func TestFirstModelInTheTerminal(t *testing.T) {
 		t.Errorf("no model could be chosen before %v", took)
 	}
 	needs.GetReady(t.Context(), terminal.Next{Lead: terminal.Choice{EngineID: "played", ModelID: "small"}})
-	time.Sleep(playedChange + soon)
-	began = time.Now()
-	var first time.Duration
+	waits := e.expect(t, "opened", "large", "").session
+	e.expect(t, "changed", "small", waits)
+	read, came := r.modelsRead(), false
 	for ev := range needs.Send(t.Context(), terminal.Message{Text: "Now", Engine: "played", Model: "small"}) {
 		if ev.Kind == terminal.Failed {
 			t.Fatal(ev.Text)
 		}
-		if ev.Kind == terminal.TextPiece && first == 0 {
-			first = time.Since(began)
-		}
+		came = came || ev.Kind == terminal.TextPiece
 	}
-	if first == 0 || first > playedWord+soon {
-		t.Errorf("the first word came after %v", first)
+	e.expect(t, "sent", "small", waits)
+	if !came {
+		t.Error("no first word")
 	}
-	if r.modelsRead() {
+	if read {
 		t.Fatal("the models were read before the message, so this shows nothing")
 	}
 	if all := e.chats(r.opened.Folder); all[0].Model != "" {

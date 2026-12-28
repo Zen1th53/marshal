@@ -24,7 +24,6 @@ import (
 const (
 	playedStart  = 600 * time.Millisecond
 	playedChange = 700 * time.Millisecond
-	playedWord   = 300 * time.Millisecond // from the message to its first word
 )
 
 const slowPlay = `speed: 1ms
@@ -48,12 +47,13 @@ otherwise
   say: Here it is.
 `
 
-// slowly opens Marshal with the slow played engine, as its start does, without a page.
-func slowly(t *testing.T, folder, state string) (*root, *openings) {
+// watched opens Marshal with the slow played engine, as its start does, without a page, and with
+// the steps of the engine written down.
+func watched(t *testing.T, folder, state string) (*root, *modelWatch) {
 	t.Helper()
-	e := slowEngine(t)
+	e := &modelWatch{t, slowEngine(t), make(chan modelStep, 16)}
 	r := beginWith(t, e, folder, state)
-	r.beside.Go(r.openEarly) // as in root.show
+	r.beside.Go(r.openEarly)
 	return r, e
 }
 
@@ -84,28 +84,7 @@ func (o *openings) chats(folder string) (all []engines.Order) {
 	return all
 }
 
-// opens waits until so many were opened, and for the rest of the last start.
-func (o *openings) opens(t *testing.T, folder string, n int) {
-	t.Helper()
-	for end := time.Now().Add(8 * time.Second); len(o.chats(folder)) < n; time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatalf("not %d sessions: %+v", n, o.chats(folder))
-		}
-	}
-	time.Sleep(playedStart + soon)
-}
-
-// firstWord sends a message and holds that its first word is on the page in time, without a
-// new start of the engine and without a word of one.
-func (p *page) firstWord(f frame, text string, turns int) frame {
-	p.t.Helper()
-	f, took := p.replyTime(f, text, turns)
-	if took > playedWord+soon {
-		p.t.Errorf("%q: the first word came after %v", text, took)
-	}
-	return f
-}
-
+// replyTime sends a message and holds that its first word comes without a word of a new start.
 func (p *page) replyTime(f frame, text string, turns int) (frame, time.Duration) {
 	p.t.Helper()
 	began := time.Now()
@@ -205,9 +184,7 @@ func (e *modelWatch) expect(t *testing.T, action, model string, session engines.
 // The waiting engine follows a model that is not the usual one, without a new start, and keeps
 // it when a setting is changed before the message. The next new conversation begins with it too.
 func TestFirstWordOfAnotherModel(t *testing.T) {
-	e := &modelWatch{t, slowEngine(t), make(chan modelStep, 16)}
-	r := beginWith(t, e, t.TempDir(), t.TempDir())
-	r.beside.Go(r.openEarly)
+	r, e := watched(t, t.TempDir(), t.TempDir())
 	defer r.close()
 	p := visit(t, r)
 	f := p.until("the models", usesModel("large"))
@@ -244,17 +221,17 @@ func TestFirstWordOfAnotherModel(t *testing.T) {
 	e.expect(t, "sent", "third", third)
 }
 
-// A message two seconds after Marshal started finds the engine open, though the models are
-// still being read, which takes several seconds.
+// A message soon after Marshal started finds the engine open, though the models are still being
+// read, which takes several seconds.
 func TestFirstWordTwoSecondsAfterTheStart(t *testing.T) {
-	r, e := slowly(t, t.TempDir(), t.TempDir())
+	r, e := watched(t, t.TempDir(), t.TempDir())
 	defer r.close()
-	began := time.Now()
 	p := visit(t, r)
 	f := p.until("the usual model", usesModel("large"))
-	time.Sleep(time.Until(began.Add(2 * time.Second)))
-	p.firstWord(f, "one", 1)
-	if r.modelsRead() {
+	waits := e.expect(t, "opened", "large", "").session
+	read := r.modelsRead()
+	p.sentAtOnce(e, f, "one", 1, waits, "large")
+	if read {
 		t.Fatal("the models were read before the message, so this shows nothing")
 	}
 	if all := e.chats(r.opened.Folder); len(all) == 0 || all[0].Model != "" {
@@ -265,13 +242,15 @@ func TestFirstWordTwoSecondsAfterTheStart(t *testing.T) {
 // Another model can be chosen by its name while the levels of the models are being read, and
 // its engine waits for the message too.
 func TestAnotherModelWhileTheModelsAreRead(t *testing.T) {
-	r, _ := slowly(t, t.TempDir(), t.TempDir())
+	r, e := watched(t, t.TempDir(), t.TempDir())
 	defer r.close()
 	p := visit(t, r)
 	f := p.pickModel(p.until("the names of the models", rawHas("Played Eighth")), "small")
-	time.Sleep(playedChange + soon)
-	p.firstWord(f, "one", 1)
-	if r.modelsRead() {
+	waits := e.expect(t, "opened", "large", "").session
+	e.expect(t, "changed", "small", waits)
+	read := r.modelsRead()
+	p.sentAtOnce(e, f, "one", 1, waits, "small")
+	if read {
 		t.Fatal("the models were read before the message, so this shows nothing")
 	}
 	soonTrue(t, "the levels of the models", func() bool { return r.modelsRead() })
@@ -281,22 +260,16 @@ func TestAnotherModelWhileTheModelsAreRead(t *testing.T) {
 // own session of it. Send starts nothing and changes nothing then, however slow the computer is.
 func TestFirstWordOfAReopenedConversation(t *testing.T) {
 	folder, state := t.TempDir(), t.TempDir()
-	begin := func() (*root, *modelWatch) {
-		e := &modelWatch{t, slowEngine(t), make(chan modelStep, 16)}
-		r := beginWith(t, e, folder, state)
-		r.beside.Go(r.openEarly)
-		return r, e
-	}
-	r, e := begin()
+	r, e := watched(t, folder, state)
 	p := visit(t, r)
 	f := p.until("the models", usesModel("large"))
 	waits := e.expect(t, "opened", "large", "").session
 	f = p.pickModel(f, "small")
 	e.expect(t, "changed", "small", waits)
-	p.sentAtOnce(e, f, "one", 1, waits)
+	p.sentAtOnce(e, f, "one", 1, waits, "small")
 	r.close()
 
-	r, e = begin()
+	r, e = watched(t, folder, state)
 	defer r.close()
 	p = visit(t, r)
 	f = p.until("the models", usesModel("small"))
@@ -304,7 +277,7 @@ func TestFirstWordOfAReopenedConversation(t *testing.T) {
 	p.conversation(f, "resume", p.conversation(f, "sessions", "").Sessions[0].ID)
 	f = p.until("the conversation", func(f frame) bool { return len(f.Thread.Turns) == 1 && usesModel("small")(f) })
 	waits = e.expect(t, "opened", "small", "").session
-	p.sentAtOnce(e, f, "two", 2, waits)
+	p.sentAtOnce(e, f, "two", 2, waits, "small")
 	resumed := 0
 	for _, o := range e.chats(r.opened.Folder) {
 		if o.Resume != "" {
@@ -318,11 +291,11 @@ func TestFirstWordOfAReopenedConversation(t *testing.T) {
 
 // sentAtOnce sends a message and holds that the engine has nothing to do before it but to take it,
 // in the session that waits. How long the disk needs to save the message first is not measured.
-func (p *page) sentAtOnce(e *modelWatch, f frame, text string, turns int, waits engines.Session) {
+func (p *page) sentAtOnce(e *modelWatch, f frame, text string, turns int, waits engines.Session, model string) {
 	p.t.Helper()
 	began := time.Now()
-	f, took := p.replyTime(f, text, turns)
-	sent := e.expect(p.t, "sent", "small", waits)
+	_, took := p.replyTime(f, text, turns)
+	sent := e.expect(p.t, "sent", model, waits)
 	p.t.Logf("the engine was asked after %v, the first word came %v later", sent.at.Sub(began), took-sent.at.Sub(began))
 }
 
@@ -330,12 +303,6 @@ func (p *page) sentAtOnce(e *modelWatch, f frame, text string, turns int, waits 
 // nothing and changes nothing, however slow the computer is.
 func TestFirstWordInTheTerminal(t *testing.T) {
 	folder, state := t.TempDir(), t.TempDir()
-	begin := func() (*root, *modelWatch) {
-		e := &modelWatch{t, slowEngine(t), make(chan modelStep, 16)}
-		r := beginWith(t, e, folder, state)
-		r.beside.Go(r.openEarly)
-		return r, e
-	}
 	small := terminal.Next{Lead: terminal.Choice{EngineID: "played", ModelID: "small"}}
 	say := func(needs terminal.Needs, e *modelWatch, waits engines.Session) (id string) {
 		t.Helper()
@@ -359,7 +326,7 @@ func TestFirstWordInTheTerminal(t *testing.T) {
 		return id
 	}
 
-	r, e := begin()
+	r, e := watched(t, folder, state)
 	needs := r.needsOfTerminal(nil)
 	waits := e.expect(t, "opened", "large", "").session
 	needs.GetReady(t.Context(), small)
@@ -367,7 +334,7 @@ func TestFirstWordInTheTerminal(t *testing.T) {
 	small.Conversation = say(needs, e, waits)
 	r.close()
 
-	r, e = begin()
+	r, e = watched(t, folder, state)
 	defer r.close()
 	needs = r.needsOfTerminal(nil)
 	e.expect(t, "opened", "small", "")
@@ -435,23 +402,23 @@ func TestTheEngineThatLeadsNowWaits(t *testing.T) {
 // nobody chose. That is no other choice than the engine that was opened before anybody chose:
 // the first word comes without a new start.
 func TestFirstWordWhenTheTerminalNamesTheUsual(t *testing.T) {
-	r, e := slowly(t, t.TempDir(), t.TempDir())
+	r, e := watched(t, t.TempDir(), t.TempDir())
 	defer r.close()
 	window := r.needsOfTerminal(nil)
 	soonTrue(t, "the models", r.modelsRead)
-	e.opens(t, r.opened.Folder, 1)
-	began, first := time.Now(), time.Duration(0)
+	waits := e.expect(t, "opened", "large", "").session
+	came := false
 	for ev := range window.Send(t.Context(), terminal.Message{Text: "one", Engine: "played", Model: "large", Effort: "high"}) {
-		if ev.Kind == terminal.TextPiece && ev.Text != "" && first == 0 {
-			first = time.Since(began)
+		if ev.Kind == terminal.TextPiece && ev.Text != "" && !came {
+			came = true
 			if all := e.chats(r.opened.Folder); len(all) != 1 || all[0].Model != "" {
 				t.Errorf("not the engine that waited: %+v", all)
 			}
 		}
 	}
-	t.Logf("the first word came after %v", first)
-	if first == 0 || first > playedWord+soon {
-		t.Errorf("the first word came after %v", first)
+	e.expect(t, "sent", "large", waits)
+	if !came {
+		t.Error("no first word")
 	}
 }
 
