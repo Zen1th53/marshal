@@ -533,6 +533,7 @@ type Run struct {
 	Unclear     string        // what the tree check could not establish
 	CanUndoJoin bool          `json:"-"` // the window can offer to choose again
 	Connection  *Connection   // pending choice for Join, nil once answered
+	Builds      *Built        // whether the user's branch still builds with the work alone, nil when not compiled; Why begins with its sentence when it does not, and Connected says it of a connection
 	Connected   *Connected    // what the last try to connect came to, nil before one
 	Join        []string      // requests for the joiner, separate from the worker's changes
 	ID          string

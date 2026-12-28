@@ -152,7 +152,7 @@ func (k *kept) clearJoin() {
 		k.Check = nil
 	}
 	k.JoinLock = ""
-	k.JoinJob, k.Joined, k.JoinBase, k.ConnectBranch, k.Connected = "", "", "", nil, nil
+	k.JoinJob, k.Joined, k.JoinBase, k.JoinBuiltOn, k.ConnectBranch, k.Connected = "", "", "", "", nil, nil
 	k.checkReview()
 }
 
@@ -217,7 +217,7 @@ func (h *Head) setJoin(k kept, jobID, result string) error {
 				now.Breaks, now.Unclear = k.joinFindings, k.joinUnclear
 			}
 			now.JoinLock = k.JoinLock
-			now.JoinBase = k.JoinBase
+			now.JoinBase, now.JoinBuiltOn = k.JoinBase, ""
 			now.JoinJob, now.Joined, now.ConnectBranch = jobID, result, new(true)
 			now.checkReview()
 		}

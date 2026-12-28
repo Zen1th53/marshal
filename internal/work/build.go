@@ -399,6 +399,11 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	last = k.finishRequests(last)
 	well := last.Kind == Finished && !last.Stopped
+	if well && !k.Empty && k.Commit != "" && k.buildable() { // before it is shown and can be merged
+		j.step("build", "Checks that your branch still builds with this work", ActivityStarted)
+		k.Builds, k.BuiltOn = h.wouldBuild(ctx, k, k.ID)
+		j.step("build", "Checks that your branch still builds with this work", ActivityDone)
+	}
 	if well && last.Text == "" {
 		last.Text = droppedWords(k.Dropped, k.Into)
 		if k.ComparisonFailed {

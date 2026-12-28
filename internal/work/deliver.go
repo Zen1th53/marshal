@@ -106,6 +106,10 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	if err != nil {
 		return Delivery{}, "", err
 	}
+	compiledOn, err := h.tellUnbuilt(ctx, run, decision)
+	if err != nil {
+		return Delivery{}, "", err
+	}
 	unlock, err := h.lockWork()
 	if err != nil {
 		return Delivery{}, "", err
@@ -218,6 +222,11 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	dest, err := deliver.Into(ctx, deliver.Git(h.workers.Git), k.Top, k.Into)
 	if err != nil {
 		return Delivery{}, "", err
+	}
+	if compiledOn != "" {
+		if tip, err := deliver.Tip(ctx, deliver.Git(h.workers.Git), k.Top, dest); err != nil || tip != compiledOn {
+			return Delivery{}, "", staleDecision // it moved while the compiler ran
+		}
 	}
 	merge := func() (string, error) {
 		var release func()

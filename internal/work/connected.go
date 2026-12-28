@@ -88,7 +88,7 @@ func (h *Head) outcome(ctx context.Context, k kept, main func() compiled, now co
 	}
 	switch was := main(); {
 	case was.code == 0:
-		return CheckFailed, "The project does not build with this " + with + ": " + firstError(now.output), now.output
+		return CheckFailed, "The project does not build with this " + with + ": " + strings.TrimSuffix(firstError(now.output), ".") + ".", now.output
 	case check.Started(was.code, was.output):
 		return CheckNotRun, strings.Replace(brokenBefore, "connection", with, -1), ""
 	}

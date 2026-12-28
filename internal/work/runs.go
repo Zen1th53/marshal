@@ -39,6 +39,8 @@ type kept struct {
 	JoinBase        string       // destination used for the detached connection
 	JoinJob, Joined string       // choice generation and detached commit
 	ConnectBranch   *bool        // nil while a connection is undecided
+	BuiltOn         string       // the commit of the user's branch that Run.Builds is about
+	JoinBuiltOn     string       // as BuiltOn for the connection, when it is not JoinBase
 	Scope           TreeHead
 	Owner           string // first run of the reservation, empty until admitted
 	Run
@@ -207,7 +209,7 @@ func (h *Head) everyRun() ([]kept, error) {
 // decision includes the review and replacement the user saw, but not transient
 // progress or the local file list, which travels separately with the click.
 func (k kept) decision() string {
-	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin, k.ConnectBranch, k.JoinJob, k.Joined, k.Scope, k.PendingSource, k.LocalBranch, k.Check, k.WorkerBreaks, k.Breaks, k.Unclear, k.Join})
+	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin, k.ConnectBranch, k.JoinJob, k.Joined, k.Scope, k.PendingSource, k.LocalBranch, k.Check, k.WorkerBreaks, k.Breaks, k.Unclear, k.Join, k.unbuilt()})
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
@@ -249,6 +251,7 @@ func (h *Head) runs(look bool) ([]Run, error) {
 		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State == RunFinished && k.Newer == "" && !k.Empty && len(k.Breaks) == 0 {
 			k.Connection = &Connection{Question: "Connect the branch?", Connect: "Connect the branch", Separate: "Keep separate"}
 		}
+		k.Why = k.whyUnbuilt()
 		if c := k.Connected; c != nil && k.State == RunFinished && k.Newer == "" && !k.connecting {
 			k.Why = strings.TrimSpace(k.Why + " " + c.words(k.Into))
 		}

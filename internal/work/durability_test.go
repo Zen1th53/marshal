@@ -17,7 +17,12 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/leftover"
 )
 
-func connected(n Needs) *Head { h := New(); h.Connect(n); return h }
+func connected(n Needs) *Head {
+	h := New()
+	h.runTests = compiles // no test starts a real compiler
+	h.Connect(n)
+	return h
+}
 
 func TestSimultaneousEditorsAndDecisions(t *testing.T) {
 	n := Needs{Store: memory(), Folder: t.TempDir(), WorkersFolder: t.TempDir()}

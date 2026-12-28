@@ -49,6 +49,7 @@ func TestDeclineReadsUnderLockAndAcceptIsIdempotent(t *testing.T) {
 	if _, err := h.Decline(t.Context(), k.ID); err == nil {
 		t.Fatal("declined accepted work")
 	}
+	h.needs.Store.Load = load // Accept also reads before the lock, to compile without it, and again under it
 	if d, err := h.Accept(t.Context(), k.ID); err != nil || d.Into != "main" || d.Branch != "topic" {
 		t.Fatal(d, err)
 	}
