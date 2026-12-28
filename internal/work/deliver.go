@@ -290,7 +290,8 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		if saved == nil && errors.Is(err, connect.Conflict) && h.needs.Engine.OpenFor != nil && retry.ConnectBranch == nil {
 			// The new job checks this version again after delivery releases the project lock.
 			if _, startErr := h.beginJoin(ctx, retry, "", true); startErr == nil {
-				err = errors.New("The connection no longer fits. Marshal is rebuilding it. Check the new result before choosing Accept.")
+				// Windows and lists keep this sentence, so it has to be true after the job has ended too.
+				err = errors.New("The connection no longer fits. Your branch " + dest + " changed after it was made, so nothing was merged. Marshal started to make the connection again. The card of this work says how that ended, and you can choose Accept there.")
 			}
 		}
 		return Delivery{}, "", err
