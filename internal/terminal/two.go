@@ -37,6 +37,9 @@ type head struct {
 	choice Choice
 	name   string // engine and model
 	second bool
+	// answered is the model that the facts of the reply name, "" while they name none. It
+	// can be another one than the chosen one.
+	answered string
 }
 
 func (h head) text() string {
@@ -56,6 +59,41 @@ func (h head) facts(f Facts) Facts {
 func (w *window) headOf(c Choice, second bool) *head {
 	n := w.nameParts(c)
 	return &head{choice: c, name: cmp.Or(inWords(n.Engine, n.Model), "The other model"), second: second}
+}
+
+// answeredBy names a reply by the model that has answered.
+func (w *window) answeredBy(h head, model string) head {
+	if model == "" {
+		return h
+	}
+	h.answered = model
+	n := w.nameParts(h.choice)
+	_, model = w.named(h.choice.EngineID, w.stoodFor(Facts{Engine: h.choice.EngineID, Model: model}))
+	h.name = inWords(n.Engine, model)
+	return h
+}
+
+// headAnswered names the reply that is coming in a talk by the model that has answered,
+// over each of its parts.
+func (w *window) headAnswered(k *talk, t *turn, model string) {
+	if t.by == nil || model == "" {
+		return
+	}
+	h := w.answeredBy(*t.by, model)
+	t.by = &h
+	for i := len(k.entries) - 1; i >= 0; i-- {
+		e := &k.entries[i]
+		if e.Kind == screen.You && e.Note == "" { // an earlier turn
+			return
+		}
+		if old, ok := k.heads[e.Key]; ok && old.second == h.second {
+			k.heads[e.Key] = h
+			if text := h.text(); text != e.Text {
+				e.Text = text
+				e.Rev++
+			}
+		}
+	}
 }
 
 // nameParts are the names of a choice, also of one that is not in the list of engines now.
@@ -79,8 +117,8 @@ func (w *window) renameHead(k *talk, e *screen.Entry) {
 	if !ok {
 		return
 	}
-	h = *w.headOf(h.choice, h.second)
-	if t := k.turn; t != nil && t.by != nil && t.by.choice == h.choice {
+	h = w.answeredBy(*w.headOf(h.choice, h.second), h.answered)
+	if t := k.turn; t != nil && t.by != nil && t.by.choice == h.choice && t.by.answered == h.answered {
 		t.by = &h
 	}
 	if text := h.text(); text != e.Text {

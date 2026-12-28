@@ -467,6 +467,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		w.closeExchange(k, t)
 		t.ended, t.halted, t.itself = true, e.Stopped, !t.stopped && !e.Stopped
 		if t.by != nil {
+			w.headAnswered(k, t, e.Facts.Model)
 			e.Facts = t.by.facts(e.Facts)
 			w.moved = w.now() // its moving line goes, and buttons come
 		}
@@ -486,6 +487,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		w.keepToDo(k, t)
 		w.closeExchange(k, t)
 		t.ended, t.itself = true, !t.stopped && !t.ending
+		w.headAnswered(k, t, e.Facts.Model)
 		switch {
 		case t.stopped:
 		case t.ending:

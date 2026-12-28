@@ -65,7 +65,7 @@ func (w *window) silenceBefore(t *turn, past []Past) silence {
 			break
 		}
 		if p.BySecond != t.by.second && p.Failure == "" && !p.Stopped && !p.CutOff && !p.EndedByMarshal && p.says() {
-			s.after = w.headOf(p.By, p.BySecond).name + " has answered."
+			s.after = w.answeredBy(*w.headOf(p.By, p.BySecond), p.Facts.Model).name + " has answered."
 		}
 	}
 	return s
