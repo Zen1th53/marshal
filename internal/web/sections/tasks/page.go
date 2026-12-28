@@ -406,7 +406,7 @@ func (p *Page) Frame() any {
 		row := map[string]any{"id": r.ID, "decision": r.Decision, "joining": r.Joining, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
-			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refusedAs(r), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
+			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refusedAs(r), "unsettled": p.refused[r.ID] != nil, "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
 		if since, ok := p.queued[r.ID]; ok {
@@ -894,6 +894,10 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 		return refused(errors.New("This is being done already."))
 	}
 	p.busy[run] = true
+	var before Run
+	if at := slices.IndexFunc(p.runs, func(r Run) bool { return r.ID == run }); at >= 0 {
+		before = p.runs[at]
+	}
 	p.mu.Unlock()
 	p.changed()
 	delivery, err := how(p.ctx, run)
@@ -901,22 +905,24 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 	delete(p.busy, run)
 	delete(p.refused, run)
 	if err != nil {
-		why := &refusal{text: strings.ReplaceAll(err.Error(), "\n", " ")}
+		why := &refusal{text: strings.ReplaceAll(err.Error(), "\n", " "), before: before}
 		var stands *InTheWay
 		if errors.As(err, &stands) {
 			why.files, why.own = stands.Files, onlyOwn(err)
 		}
 		p.refused[run] = why
 	}
+	version := p.version
 	p.mu.Unlock()
 	p.Again()
 	p.changed()
 	if err != nil && onlyOwn(err) && p.needs.Settle != nil {
 		// The card names the files, and has the presses that help.
-		return refused(errors.New("Nothing was merged. Choose on its card what becomes of your own changes."))
+		err = errors.New("Nothing was merged. Choose on its card what becomes of your own changes.")
 	}
 	if err != nil {
-		return refused(err)
+		// A page that has a later version, in which the run is not "unsettled", stops saying why.
+		return map[string]any{"status": "refused", "text": err.Error(), "version": version}
 	}
 	return map[string]any{"status": "done", "delivery": delivery}
 }
@@ -936,6 +942,7 @@ type refusal struct {
 	decision        string   // the version of the work that was refused
 	read            bool     // the run has been read since
 	own             bool     // it says only that the files stand in the way
+	before          Run      // the run as it stood when that was pressed
 }
 
 func (w *refusal) words() string {
@@ -959,6 +966,10 @@ func (p *Page) refusedAs(r Run) string {
 // refusal stays: nobody tells when that is over.
 func (w *refusal) settled(r Run) bool {
 	if !w.read {
+		// Marshal can have connected the branch anew before anybody looked.
+		if b := w.before; b.ID != "" && !r.Joining && (b.CanUndoJoin != r.CanUndoJoin || b.JoinID != r.JoinID || b.Connected != r.Connected) {
+			return true
+		}
 		w.read, w.conflict, w.decision = true, r.Conflict, r.Decision
 		if len(w.files) == 0 {
 			w.files = r.InTheWay

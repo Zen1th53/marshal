@@ -1168,6 +1168,7 @@
       const onCard = (action === "joinbranch" || action === "undojoin") && $("console-waits").contains(button);
       if ((place === "tree" || onCard) && r.d?.text) return r.d;
       if (!r.d?.state) feedback("bad", r.d?.text || "Marshal is not answering.");
+      if (place === "work" && r.d?.version >= 0) refusedWork = {id: fields.id, version: r.d.version};
       return r.d?.state ? r.d : null;
     }, function () { feedback("bad", "Marshal is not answering."); return null; }).finally(function () { if (button) button.disabled = false; });
   }
@@ -1564,6 +1565,7 @@
     if (byItself && pressing) { frameWaits = true; return; }
     window.consoleNames?.learnModels(Object.values(f.settings?.engines || {}).flatMap(e => e.model?.options || []), f.conversation?.facts?.model?.options || []);
     displayed = f;
+    forgetSettled(f.places?.work);
     renderConsole(f);
     updateConsoleAttention(f);
   }
@@ -1607,9 +1609,19 @@
   // Why something failed stands in a line of its own. Progress messages and
   // frame refreshes leave it in place.
   function showFailure(text) {
+    refusedWork = null;
     var line = $("command-failure");
     if (line.textContent !== text) line.textContent = text;
     line.hidden = !text;
+  }
+
+  // Why work could not be taken in is told until that is over, as on its card: Marshal can have
+  // connected the branch anew meanwhile. A frame of before the refusal does not know of it yet.
+  var refusedWork = null;
+  function forgetSettled(work) {
+    if (!refusedWork || !(work?.version > refusedWork.version)) return;
+    var run = (work.runs || []).find(function (r) { return r.id === refusedWork.id; });
+    if (!run?.unsettled && !run?.joining) forgetFailure();
   }
 
   // Why a press did not work is no news after the next one that does, or in
