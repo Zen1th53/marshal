@@ -70,6 +70,7 @@ type turn struct {
 	openAt   int       // and the key of its line
 	over     bool      // its last exchange has ended and nothing has come since
 	closedAt int       // the last key when it ended: what is said later does not join its words
+	handed   time.Time // of the main turn: when the last exchange began or ended
 
 	restingSince time.Time
 	rested       time.Duration

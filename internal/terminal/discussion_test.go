@@ -26,7 +26,7 @@ func discussed() []Event {
 		says(true, 1, ExchangeGuidance, ResultGiven, "Mind the drain."),
 		says(false, 2, ExchangeToAdviser, ResultAsked, "Which drain?"),
 		says(true, 3, ExchangeAnswer, ResultAgreed, "The old one."),
-		says(false, 4, ExchangeGoesOn, ResultWentOn, "I dug the bed."),
+		says(false, 4, ExchangeToAdviser, ResultWentOn, "I dug the bed."),
 		says(true, 5, ExchangeLook, ResultObjected, "The drain is covered."),
 		says(false, 6, ExchangeRepair, ResultWentOn, "I uncovered it."),
 		says(true, 7, ExchangeSecondLook, ResultAgreed, "Now it is right."),
@@ -41,7 +41,7 @@ func saved() []Past {
 	return []Past{
 		{FromUser: true, Text: "Dig a bed.", Choice: Choice{EngineID: "one", ModelID: "large"}, Second: swift},
 		{By: Choice{EngineID: "one", ModelID: "large"}, Facts: Facts{TokensOut: 11}, Pieces: slices.Concat(
-			was(2, ExchangeToAdviser, ResultAsked, "Which drain?"), was(4, ExchangeGoesOn, ResultWentOn, "I dug the bed."),
+			was(2, ExchangeToAdviser, ResultAsked, "Which drain?"), was(4, ExchangeToAdviser, ResultWentOn, "I dug the bed."),
 			was(6, ExchangeRepair, ResultWentOn, "I uncovered it."))},
 		{By: swift, BySecond: true, Facts: Facts{TokensOut: 14}, Pieces: slices.Concat(
 			was(1, ExchangeGuidance, ResultGiven, "Mind the drain."), was(3, ExchangeAnswer, ResultAgreed, "The old one."),
@@ -223,7 +223,7 @@ func TestActOnAnOpenObjection(t *testing.T) {
 		"an objection at the look":           {open, "The drain is covered."},
 		"two that do not agree":              {twice, "It is still covered."},
 		"agreed at the second look":          {agreed, ""},
-		"repaired and not looked at":         {repaired, ""},
+		"repaired and not looked at again":   {repaired, "The drain is covered."},
 		"an objection before the work":       {before, ""},
 		"a reply of the adviser on its own":  {alone, "Dig by the fence."},
 		"an earlier turn without discussion": {slices.Concat(open, alone), "Dig by the fence."},
@@ -335,6 +335,89 @@ func TestWordsAfterAnExchange(t *testing.T) {
 		w.take(w.main, tt, e)
 	}
 	if got := said(w, false); got != "2 · To the adviser\nWhich drain?\nI dig." {
+		t.Fatalf("%s", got)
+	}
+}
+
+// Each of the two ends once, however often it has spoken, and no end comes before the
+// discussion is over.
+func TestOneEndForEach(t *testing.T) {
+	w, tt := column(t)
+	ends := func() (lead, second int, broke bool) {
+		for _, e := range w.main.all() {
+			switch {
+			case strings.Contains(e.Text, "11 tokens out"):
+				lead++
+			case strings.Contains(e.Text, "14 tokens out"):
+				second++
+			case strings.Contains(e.Text, "fell silent") || strings.Contains(e.Text, "broke off"):
+				broke = true
+			}
+		}
+		return
+	}
+	for _, e := range discussed() {
+		w.take(w.main, tt, e)
+		if lead, second, _ := ends(); lead+second != 0 || tt.ended || w.main.beside.turn.ended {
+			t.Fatalf("an end in the middle of the discussion, at %+v", e)
+		}
+	}
+	for range 2 { // one that is told again changes nothing
+		w.take(w.main, tt, Event{Kind: Finished, Facts: Facts{TokensOut: 11}})
+		w.take(w.main, tt, Event{Kind: Finished, Second: true, Facts: Facts{TokensOut: 14}})
+	}
+	w.end(w.main, tt)
+	if lead, second, broke := ends(); lead != 1 || second != 1 || broke {
+		t.Fatalf("%d and %d ends, broke off: %t", lead, second, broke)
+	}
+}
+
+// The wait for a first word is counted for the one that speaks, from when its turn began.
+func TestTheLongWaitIsOfTheOneThatSpeaks(t *testing.T) {
+	w, tt := column(t)
+	now := time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local)
+	w.now, tt.since, tt.id = func() time.Time { return now }, now, "t1"
+	at := func(after time.Duration, want bool, what string) {
+		t.Helper()
+		now = now.Add(after)
+		if w.longWait() != want {
+			t.Errorf("%s: offered %t", what, !want)
+		}
+	}
+	take := func(second bool, kind ExchangeKind, n int, result ExchangeResult) {
+		w.take(w.main, tt, Event{Kind: Exchanged, Second: second, Exchange: Exchange{Number: n, Kind: kind, Result: result}})
+	}
+	take(true, ExchangeGuidance, 1, "")
+	at(19*time.Second, false, "the adviser begins")
+	at(time.Second, true, "the adviser says nothing for long")
+	take(true, ExchangeGuidance, 1, ResultNothingToAdd)
+	take(false, ExchangeToAdviser, 2, "")
+	at(5*time.Second, false, "the lead has just begun")
+	at(15*time.Second, true, "the lead says nothing for long")
+	w.take(w.main, tt, Event{Kind: TextPiece, Text: "Which drain?"})
+	at(time.Minute, false, "the lead has written")
+	take(false, ExchangeToAdviser, 2, ResultAsked)
+	take(true, ExchangeAnswer, 3, "")
+	w.take(w.main, tt, Event{Kind: TextPiece, Second: true, Text: "The old one."})
+	take(true, ExchangeAnswer, 3, ResultAgreed)
+	take(false, ExchangeToAdviser, 4, "")
+	at(20*time.Second, true, "the lead is silent after it has written before")
+	// Once it has done something, sending the message again would do it twice.
+	w.take(w.main, tt, Event{Kind: Activity, Title: "Dig", State: ActivityDone})
+	take(false, ExchangeToAdviser, 4, ResultWentOn)
+	take(true, ExchangeLook, 5, "")
+	at(time.Minute, false, "a silent look after work")
+}
+
+// The line over the words of an exchange tells what it is known to be, live as after a
+// restart, and the line below says why when the adviser says why.
+func TestWhyAnAdviserWasNotReached(t *testing.T) {
+	w, tt := column(t)
+	x := Exchange{Number: 1, Kind: ExchangeGuidance}
+	w.take(w.main, tt, Event{Kind: Exchanged, Second: true, Exchange: x})
+	x.Result, x.Why = ResultNotReached, "It is signed out"
+	w.take(w.main, tt, Event{Kind: Exchanged, Second: true, Exchange: x})
+	if got := said(w, true); got != "1 · Guidance for the lead\nIt is signed out. The adviser was not reached. The lead goes on without it." {
 		t.Fatalf("%s", got)
 	}
 }

@@ -1,6 +1,11 @@
 package terminal
 
-import "github.com/Zen1th53/marshal/internal/terminal/screen"
+import (
+	"slices"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/terminal/screen"
+)
 
 // The two models can discuss inside a turn. Each thing one of them says to the other has
 // a small line above its words that names it, and one below them that says how it ended.
@@ -8,8 +13,14 @@ import "github.com/Zen1th53/marshal/internal/terminal/screen"
 // exchange takes what is told of an exchange: that it begins or, with the same number
 // again, how it ended. After a restart it comes once, with its result, before its words.
 func (w *window) exchange(k *talk, t *turn, x Exchange) {
-	if t.open.Number == x.Number {
+	w.handsOver()
+	if t.open.Number != 0 && t.open.Number == x.Number {
 		t.open, k.exchanges[t.openAt] = x, x
+		// The end can name it better than the beginning did.
+		if e := k.entry(t.openAt); e != nil && e.Text != x.above() {
+			e.Text = x.above()
+			e.Rev++
+		}
 		w.closeExchange(k, t)
 		return
 	}
@@ -51,7 +62,7 @@ func (w *window) awaits(k *talk) string {
 
 // advice is what the button under a reply of the adviser passes on, "" for no button. In
 // a turn in which the two have discussed that is only an objection that is still open:
-// the last thing either of them said is a look of the adviser, and it objects.
+// the last thing the adviser said is a look, and it objects.
 // Any other reply of the adviser is passed on whole.
 func (w *window) advice(key int) string {
 	all := w.main.all()
@@ -60,7 +71,7 @@ func (w *window) advice(key int) string {
 	for i, e := range all {
 		if e.Kind == screen.You && e.Note == "" { // a turn begins
 			last, from = Exchange{}, 0
-		} else if x, ok := w.main.exchangeAt(e.Key); ok && x.Number > last.Number {
+		} else if x, ok := w.main.exchangeAt(e.Key); ok && x.Kind.ofAdviser() && x.Number > last.Number {
 			last, from = x, i
 		}
 	}
@@ -81,6 +92,32 @@ func (w *window) advice(key int) string {
 	return replyText(all[from:end])
 }
 
+func (k ExchangeKind) ofAdviser() bool { return k != ExchangeToAdviser && k != ExchangeRepair }
+
+// handsOver notes when the turn went from one of the two to the other.
+func (w *window) handsOver() {
+	if t := w.main.turn; t != nil {
+		t.handed = w.now()
+	}
+}
+
+// longSilent reports, of a turn with a discussion, whether the one whose turn it is has
+// written nothing for long since it began. Once the lead has done something that is no
+// reason to send the message again, for it would be done twice.
+func (w *window) longSilent() bool {
+	k := w.main
+	t := k.turn
+	if slices.ContainsFunc(k.entries, func(e screen.Entry) bool { return e.Kind == screen.Step && e.Key > t.you }) {
+		return false
+	}
+	speaks := k
+	if w.awaits(k) != "" {
+		speaks = k.beside
+	}
+	s := speaks.turn
+	return !s.ended && speaks.asking() == nil && s.wrote.Before(t.handed) && w.now().Sub(t.handed) >= longFor
+}
+
 // exchangeAt is the exchange whose line has that key, in either column.
 func (k *talk) exchangeAt(key int) (Exchange, bool) {
 	x, ok := k.exchanges[key]
@@ -94,14 +131,15 @@ func (k *talk) exchangeAt(key int) (Exchange, bool) {
 func (x Exchange) above() string {
 	what := "To the other model"
 	switch x.Kind {
+	case ExchangeToAdviser:
+		what = "The lead goes on" // until it is known that it asks its adviser
+		if x.Result == ResultAsked {
+			what = "To the adviser"
+		}
 	case ExchangeGuidance:
 		what = "Guidance for the lead"
-	case ExchangeToAdviser:
-		what = "To the adviser"
 	case ExchangeAnswer:
 		what = "Answer to the lead"
-	case ExchangeGoesOn:
-		what = "The lead goes on"
 	case ExchangeLook:
 		what = "Look at the result"
 	case ExchangeRepair:
@@ -115,10 +153,34 @@ func (x Exchange) above() string {
 	return what
 }
 
-// below is the line under the words of an exchange that has ended, "" when the line above
-// and the words say it all. An opinion must not read like a check that was passed, and
-// what nobody said must not read like agreement.
+// below is the line under the words of an exchange that has ended, "" when the line above,
+// the words and the end of the reply say it all. An opinion must not read like a check
+// that was passed, and what nobody said must not read like agreement.
 func (x Exchange) below() string {
+	switch x.Kind {
+	case ExchangeToAdviser:
+		return ""
+	case ExchangeRepair:
+		if x.Result == ResultStopped {
+			return "The answer to the objection was not finished."
+		}
+		return ""
+	}
+	says := x.outcome()
+	if x.CutShort && says == "" {
+		says = "Its time was over, so this is only a beginning."
+	}
+	why := strings.TrimSpace(x.Why)
+	if why == "" {
+		return says
+	}
+	if !strings.ContainsAny(why[len(why)-1:], ".!?") {
+		why += "."
+	}
+	return strings.TrimSpace(why + " " + says)
+}
+
+func (x Exchange) outcome() string {
 	looks := x.Kind == ExchangeLook || x.Kind == ExchangeSecondLook
 	switch x.Result {
 	case ResultNothingToAdd:
@@ -141,11 +203,8 @@ func (x Exchange) below() string {
 		}
 		return "The adviser was not reached. The lead goes on without it."
 	case ResultStopped:
-		switch {
-		case looks:
+		if looks {
 			return "The look was not finished."
-		case x.Kind == ExchangeRepair:
-			return "The answer to the objection was not finished."
 		}
 		return "This was not finished."
 	}

@@ -401,20 +401,22 @@ type Exchange struct {
 	Number int // within the turn, from 1, over both columns
 	Kind   ExchangeKind
 	Result ExchangeResult // empty while it goes on
+	// CutShort says that the time for it was over, so its words are only a beginning. Why
+	// is a plain sentence: why the adviser was not reached, or its words not passed on.
+	CutShort bool
+	Why      string
 }
 
 // ExchangeKind is what an Exchange is.
 type ExchangeKind string
 
-// The kinds. The second gives the guidance and the answer and looks at the result; the
-// rest is the lead.
+// The kinds. The lead speaks in ToAdviser and Repair, the adviser in the others.
 const (
-	ExchangeGuidance   ExchangeKind = "guidance" // before the lead begins
-	ExchangeToAdviser  ExchangeKind = "to-adviser"
+	ExchangeGuidance   ExchangeKind = "guidance"   // before the lead begins
+	ExchangeToAdviser  ExchangeKind = "to-adviser" // the lead works, or says what it has against the advice; the Result tells which
 	ExchangeAnswer     ExchangeKind = "answer"
-	ExchangeGoesOn     ExchangeKind = "goes-on" // the lead, after what was said about the work
-	ExchangeLook       ExchangeKind = "look"    // at the result
-	ExchangeRepair     ExchangeKind = "repair"  // or why not
+	ExchangeLook       ExchangeKind = "look"   // at the result
+	ExchangeRepair     ExchangeKind = "repair" // or why not
 	ExchangeSecondLook ExchangeKind = "second-look"
 )
 
@@ -431,7 +433,7 @@ const (
 	ResultNoVerdict    ExchangeResult = "no-verdict"
 	ResultNotReached   ExchangeResult = "not-reached"
 	ResultStopped      ExchangeResult = "stopped" // also when its time was over
-	ResultAsked        ExchangeResult = "asked-the-adviser"
+	ResultAsked        ExchangeResult = "asked"
 	ResultWentOn       ExchangeResult = "went-on"
 )
 
