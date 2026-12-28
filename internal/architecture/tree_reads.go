@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -62,10 +63,14 @@ func (p *Project) view(of *place) (treeView, error) {
 	return treeView{m, cards}, err
 }
 
-// FindPlace searches the newest map for a path, an address or a feature in words.
+// FindPlace searches the newest map for a path, an address or a feature in words. It finds
+// nothing when the words ask for a new branch and say where: SuggestBranch then has its address.
 func (p *Project) FindPlace(ctx context.Context, query string) (Found, error) {
 	v, err := p.view(nil)
 	if err != nil {
+		return Found{}, err
+	}
+	if _, asked, err := p.toMake(v, query); err != nil || asked {
 		return Found{}, err
 	}
 	return p.find(ctx, v, query, nil)
@@ -84,11 +89,14 @@ func (p *Project) find(ctx context.Context, v treeView, query string, of *place)
 			found = []point.Match{{ID: m.Lines[i].From, Evidence: m.Lines[i].Label}, {ID: m.Lines[i].To, Evidence: m.Lines[i].Label}}
 			break
 		}
-		evidence, err := p.evidence(ctx, v.drawing)
-		if err != nil {
+		at, asked, err := p.toMake(v, query)
+		if err != nil || asked && at.name != "" {
+			return Found{}, err // nothing that is there is meant
+		}
+		if found, err = p.fitting(ctx, v, query, false); err != nil {
 			return Found{}, err
 		}
-		ranked, found = true, point.Find(m, v.cards, query, evidence, sourceLanguages)
+		ranked = true
 	case of != nil && of.Kind == kindBranch:
 		if found = point.Exact(m, v.cards, of.ID); len(found) == 0 {
 			return Found{}, ErrPlaceChanged
@@ -106,6 +114,9 @@ func (p *Project) find(ctx context.Context, v treeView, query string, of *place)
 	}
 	var out Found
 	tied := point.Tied(found)
+	if ranked && len(found) > 0 && found[0].Said { // the code alone is no reason to choose for the user
+		tied = min(len(found), mostChoices)
+	}
 	names := map[string]int{}
 	for i, x := range found {
 		card := v.cards[x.ID]
@@ -325,16 +336,17 @@ func (p *Project) suggest(ctx context.Context, v treeView, feature, part string,
 		if strings.TrimSpace(feature) == "" {
 			return TreeSuggestion{}, errors.New("a place or a few words are needed")
 		}
-		evidence, err := p.evidence(ctx, v.drawing)
+		at, asked, err := p.toMake(v, feature)
 		if err != nil {
 			return TreeSuggestion{}, err
 		}
+		if asked {
+			return p.under(v, root, at, feature, "You named this place.")
+		}
 		// A feature may also be a part ID. Only a click selects that part.
-		matches := point.Find(pointMap(v.drawing), v.cards, feature, evidence, sourceLanguages)
-		if len(matches) > mostChoices { // not all can be offered, so equal ones are told apart by their code
-			if err := p.byCode(ctx, v.drawing, matches, feature); err != nil {
-				return TreeSuggestion{}, err
-			}
+		matches, err := p.fitting(ctx, v, feature, true)
+		if err != nil {
+			return TreeSuggestion{}, err
 		}
 		why = "No branch fits, so it is a new one at the root."
 		bestWords := 0
@@ -362,16 +374,31 @@ func (p *Project) suggest(ctx context.Context, v treeView, feature, part string,
 			return TreeSuggestion{Question: "Where does this belong? I suggest " + choices[0].Label + ".", No: notNow, Choices: choices, Why: why}, nil
 		}
 	}
+	return p.under(v, root, wanted{part: part, folder: root}, feature, why)
+}
+
+// wanted is a branch that is to be made: its name, or "", and where. part is the father on the
+// map, or "" when it has none; then folder is his.
+type wanted struct{ part, folder, name string }
+
+// under suggests a new branch at a place.
+func (p *Project) under(v treeView, root string, at wanted, feature, why string) (TreeSuggestion, error) {
 	s := TreeSuggestion{Father: "the root", Why: why, Yes: "Grow this branch", No: notNow}
-	folder := root
-	if c := v.cards[part]; c != nil {
-		s.fatherID = part
+	folder := at.folder
+	if folder != root {
+		s.Father = path.Base(folder)
+	}
+	if c := v.cards[at.part]; c != nil {
+		s.fatherID = at.part
 		if addressOf(root, c.Folder) != "." && (root == "." || strings.HasPrefix(c.Folder, root+"/")) {
 			folder, s.Father = c.Folder, c.Name
 		}
 	}
-	name := point.ChildName(feature)
-	if !tree.NameFits(name) {
+	name := at.name
+	if name == "" {
+		name = point.ChildName(tree.Sentence(feature), path.Base(folder), sourceLanguages)
+	}
+	if !tree.NameFits(strings.ReplaceAll(name, "-", "_")) {
 		name += "_branch" // a word that a language keeps for itself
 	}
 	child := name
@@ -390,15 +417,122 @@ func (p *Project) suggest(ctx context.Context, v treeView, feature, part string,
 	return s, nil
 }
 
-// byCode puts equal matches in order: first the part whose code has more of the words
-// of the feature.
-func (p *Project) byCode(ctx context.Context, m Map, matches []point.Match, feature string) error {
-	in := map[string]string{} // a file with code to its part
-	var paths []string
-	for _, x := range m.Parts {
-		if !slices.ContainsFunc(matches, func(match point.Match) bool { return match.ID == x.ID }) {
+// toMake is the new branch that a feature asks for in so many words: "a new folder currencies
+// under src", "a new branch under price". It is false when the folder is there already, or
+// when the place that is named is not.
+func (p *Project) toMake(v treeView, feature string) (wanted, bool, error) {
+	name, under := point.Asked(feature)
+	if name == "" && under == "" {
+		return wanted{}, false, nil
+	}
+	root, err := p.treeRoot()
+	if err != nil {
+		return wanted{}, false, err
+	}
+	at := wanted{folder: root, name: name}
+	if under != "" && !slices.Contains(slices.Collect(maps.Values(sourceLanguages)), under) {
+		folder, there := p.placeNamed(v, root, under)
+		if !there {
+			return wanted{}, false, nil
+		}
+		at.folder = folder
+	}
+	at.part = v.partIn(at.folder)
+	if name == "" {
+		return at, at.folder != root, nil // without a name the root alone says nothing
+	}
+	_, err = os.Lstat(filepath.Join(p.folder, filepath.FromSlash(path.Join(at.folder, name))))
+	if err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return wanted{}, false, err
+	}
+	return at, true, nil
+}
+
+// placeNamed is the folder that a word of the user stands for: the root, an address, or the
+// one branch whose folder has that name.
+func (p *Project) placeNamed(v treeView, root, word string) (string, bool) {
+	word = strings.TrimSuffix(strings.TrimPrefix(word, "./"), "/")
+	if word == "root" || word == root || word == path.Base(root) {
+		return root, true
+	}
+	if !fs.ValidPath(word) || word == "." || files.Hidden(word+"/") {
+		return "", false
+	}
+	if root != "." {
+		word = strings.TrimPrefix(word, root+"/")
+	}
+	folder := path.Join(root, word)
+	for _, c := range v.cards { // the map knows how the name is written
+		if strings.EqualFold(c.Folder, folder) {
+			return c.Folder, true
+		}
+	}
+	if info, err := os.Lstat(filepath.Join(p.folder, filepath.FromSlash(folder))); err == nil && info.IsDir() {
+		return folder, true
+	}
+	var found []string
+	for _, c := range v.cards {
+		if c.File != "" && strings.EqualFold(path.Base(c.Folder), word) && !slices.Contains(found, c.Folder) {
+			found = append(found, c.Folder)
+		}
+	}
+	if len(found) != 1 {
+		return "", false
+	}
+	return found[0], true
+}
+
+// partIn is the one part that lies in exactly this folder, or "".
+func (v treeView) partIn(folder string) string {
+	part := ""
+	for id, c := range v.cards {
+		if c.Folder != folder {
 			continue
 		}
+		if c.File != "" {
+			return id
+		}
+		if part != "" {
+			return ""
+		}
+		part = id
+	}
+	return part
+}
+
+// fitting finds the parts for a feature, the best first. What the code of the parts says is
+// read when code is true, or when only descriptions speak for the best one.
+func (p *Project) fitting(ctx context.Context, v treeView, feature string, code bool) ([]point.Match, error) {
+	evidence, err := p.evidence(ctx, v.drawing)
+	if err != nil {
+		return nil, err
+	}
+	root, err := p.treeRoot()
+	if err != nil {
+		return nil, err
+	}
+	var named []string
+	name, _ := point.Asked(feature) // here it is a folder that is there
+	for _, word := range append(point.Mentioned(feature), name) {
+		if folder, there := p.placeNamed(v, root, word); word != "" && there && folder != root {
+			if part := v.partIn(folder); part != "" {
+				named = append(named, part)
+			}
+		}
+	}
+	found := point.Find(pointMap(v.drawing), v.cards, feature, evidence, sourceLanguages, named)
+	if !code && !point.Described(found) {
+		return found, nil
+	}
+	return p.byCode(ctx, v, found, feature)
+}
+
+// byCode adds the parts whose code has the words of the feature, and tells equal ones apart
+// by them.
+func (p *Project) byCode(ctx context.Context, v treeView, matches []point.Match, feature string) ([]point.Match, error) {
+	in := map[string]string{} // a file with code to its part
+	var paths []string
+	for _, x := range v.drawing.Parts {
 		for _, f := range x.Files {
 			if files.Source(f) {
 				in[f] = x.ID
@@ -410,10 +544,9 @@ func (p *Project) byCode(ctx context.Context, m Map, matches []point.Match, feat
 	if err := files.Reader(p.folder)(ctx, paths, func(file string, data []byte, _ string) {
 		said.Read(in[file], string(data))
 	}); err != nil {
-		return err
+		return nil, err
 	}
-	said.Order(matches)
-	return nil
+	return said.Add(matches, v.cards), nil
 }
 
 func (v treeView) has(folder string) bool {
