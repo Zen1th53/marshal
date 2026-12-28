@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.1.2
+
+Lets the two models of a conversation talk with each other, and repairs what the first days with 1.1.1 showed.
+
+Changed:
+
+- With a second model, a message goes out **with the adviser**, where it said **to both**. The two no longer answer side by side at the same time: the adviser first tells the lead what matters, then the lead begins with that in hand. So the lead begins later than before, and there is no separate second answer. For one, choose **only** the second model beside **Send**.
+- The lead can ask its adviser something, or say what it has against the advice, before it begins. When they still do not agree, the work waits for one click: **Go the lead's way** or **Go the adviser's way**.
+- When the lead has changed something or given orders to workers, the adviser looks at the result. If it objects, the lead repairs it or says why not, and the adviser looks once more. It does not see yet what workers make of the orders.
+- The plan of a first tree is made by the lead alone.
+- Both windows show every part of the discussion with its number and how it ended, also after a restart. **Activity** has a line for each.
+- An adviser that cannot be reached, or takes too long, does not stop the work: its column says so, and the lead goes on alone. **Stop** ends one of the two or both, also while one only waits for the other.
+- **Let the lead act on this** passes on only an objection to the result that is still open. Under a reply that the adviser gave you alone it passes on the whole reply.
+
+Fixed:
+
+- An order that begins with “Grow the branch …”, or with the path of a new branch, asks once where the branch grows. Before, the same question could come a second time.
+- Finished work can be accepted after a new branch was ordered in your own branch meanwhile. Before, the first **Accept** was refused with “The work changed since this choice was shown”. When your branch and the work together do break a rule of the tree, the card says that your branch has changed, and **Fix again** brings the new commits to the worker.
+- An **Accept** that merges nothing yet says so on the card, with what it still needs and what was found in the work.
+- A branch in Go counts as connected also when the code above it calls the methods of its type. A type that nothing calls is still no connection.
+- **Connect the branch** keeps the inputs of a function that the worker had already changed, and brings the calls along. When it cannot, the card says what can help.
+- When Marshal makes a connection again by itself, the conversation, **Activity** and **Logs** say that the merge has to wait, and no longer that it failed.
+- A long order is named by its first sentence.
+- What breaks the build stands first on the card on the Web, also when the worker asks for something else.
+- On a phone the title of the first page no longer lies under the menu button.
+
 ## 1.1.1
 
 Repairs what 1.1.0 did wrong, and leaves more to you.

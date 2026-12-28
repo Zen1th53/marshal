@@ -79,7 +79,7 @@ flowchart LR
 | | |
 | --- | --- |
 | **Three engines over ACP** | Claude Code, Codex, and Antigravity connect exclusively over the Agent Client Protocol, with no terminal scraping. |
-| **Two models in one thread** | Pair any ready lead model with a read-only adviser (Claude Code or Codex). Both replies stand side by side in a wide window and stay so, with **Let the lead act on this** and **Swap**. |
+| **Two models in one thread** | Pair any ready lead model with a read-only adviser (Claude Code or Codex). They discuss before the work and after it, side by side in a wide window, and you see all of it. |
 | **One click, two windows** | Work in the terminal window, the local Web window, or both at once on one live state. Every choice is one click, with no Confirm step before sending. |
 | **Isolated workers, clean commits** | Each worker builds in its own Git worktree (`~/.marshal-worktrees`) on a `marshal/...` branch, checked before **Accept**, with coding-tool attribution lines stripped from commit messages. |
 | **Your machine, your branch** | Marshal runs the engines you already installed, sends no usage telemetry, and only pushes when you ask. |
@@ -126,11 +126,6 @@ A worker is checked by its result, not caged while it runs. Each worker builds i
 worktree copy, and only a result you accept reaches your branch. Closing Marshal (**Quit** in
 the terminal or **M → Close Marshal** on the Web) asks once and stops active replies and
 workers; interrupted work is offered again on restart.
-
-<p align="center">
-  <img src="docs/img/two-models.png" alt="Marshal 1.1.0 Web window in dark theme showing a lead model and a read-only adviser streaming side by side in one conversation." width="100%">
-  <br><sub><b>Conversation</b> · Haiku leads and Sonnet advises, both through Claude Code, streaming side by side</sub>
-</p>
 
 ## Architecture from code
 
@@ -186,12 +181,13 @@ you ask.
 ### Two models in one conversation
 
 Pair any ready lead model (Claude Code, Codex, or Antigravity) with a read-only adviser
-(Claude Code or Codex) in the same thread. Pick **to both** or either model beside Send; both
-replies stand side by side in a wide window, also when both are done. Below
-the adviser's reply you can click **Let the lead act on this** or **Swap**. [Two models](docs/two-models.md)
+(Claude Code or Codex) in the same thread. **With the adviser**, the adviser guides the lead
+before the work and looks at the result after it, and you read what they say to each other side by
+side; or send a message to only one of them. When they do not agree, one click decides.
+[Two models](docs/two-models.md)
 
 Marshal's **Auto** workflow and **Security** section are locked (**Soon**) and not enabled in
-1.1.1. Engines can still offer their own permission modes, including Auto.
+1.1.2. Engines can still offer their own permission modes, including Auto.
 
 ## Features
 
@@ -214,7 +210,7 @@ Marshal's **Auto** workflow and **Security** section are locked (**Soon**) and n
 
 ## Scale and accuracy
 
-A wider multi-repository accuracy benchmark has not been run on Marshal 1.1.1 yet. The figures
+A wider multi-repository accuracy benchmark has not been run on Marshal 1.1.2 yet. The figures
 below come from real engines on Linux (`amd64`) on 27 December 2026, with pre-release builds of
 1.1.0. They show what happened in these runs, not a rate to expect. In those
 builds a sideways import was refused; since 1.1.1 it is sent back to be fixed.
@@ -299,12 +295,12 @@ Set these variables before `sh` to customise installation.
 | Variable | Effect | Default |
 | --- | --- | --- |
 | `MARSHAL_INSTALL_DIR` | Folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | Release tag to install, for example `v1.1.1` | Latest release |
+| `MARSHAL_VERSION` | Release tag to install, for example `v1.1.2` | Latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | Leave shell startup files alone and print the `PATH` line instead | Edit the file |
 
 ### Privacy and reports
 
-Marshal 1.1.1 sends **no usage telemetry**. Only optional **problem reports** and **crash
+Marshal 1.1.2 sends **no usage telemetry**. Only optional **problem reports** and **crash
 reports** can leave your computer, and only on release builds after you say yes (source and
 prerelease builds have no default report destination).
 
@@ -327,7 +323,7 @@ prerelease builds have no default report destination).
 - [Getting started](docs/getting-started.md) · [Installing by hand](docs/install.md) · [The two windows](docs/windows.md)
 - [Tree style](docs/tree.md) · [Project map](docs/map.md) · [Memory](docs/memory.md) · [Two models](docs/two-models.md)
 - [Engines and permissions](docs/engines.md) · [Workers](docs/workers.md) · [Settings](docs/settings.md) · [Troubleshooting](docs/troubleshooting.md)
-- [Changelog](docs/CHANGELOG.md) · [Release notes](docs/releases/1.1.1.md) · [Codebase tree rules](TREE.md)
+- [Changelog](docs/CHANGELOG.md) · [Release notes](docs/releases/1.1.2.md) · [Codebase tree rules](TREE.md)
 
 ## Contributing
 

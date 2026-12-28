@@ -1,6 +1,6 @@
 # Marshal documentation
 
-This guide describes Marshal 1.1.1.
+This guide describes Marshal 1.1.2.
 
 Start Marshal in a project folder with `marshal`. Inside the windows, choose actions by clicking.
 
@@ -13,7 +13,7 @@ Start Marshal in a project folder with `marshal`. Inside the windows, choose act
 ## Daily work
 
 - [Engines, models, effort and permission modes](engines.md) — Claude Code, Codex and Antigravity over ACP, thinking levels, and each engine's permission modes.
-- [Two models in one conversation](two-models.md) — one lead model that can make changes and a second model that reads and advises.
+- [Two models in one conversation](two-models.md) — one lead model that can make changes and an adviser that speaks with it before the work and after it.
 - [Working with workers](workers.md) — planning, building on separate Git branches and worktrees, reviewing, running tests, and accepting into your branch.
 - [The map of your project](map.md) — drawing the architecture from code, accepting it, comparing it with the code, and asking about a part.
 - [Building a project as a tree](tree.md) — the plan of a new project, the study of an old one, growing and connecting branches, and how the results of workers are checked.
@@ -23,6 +23,7 @@ Start Marshal in a project folder with `marshal`. Inside the windows, choose act
 ## Help and history
 
 - [Troubleshooting](troubleshooting.md) — missing Node.js, engines without a sign-in, slow answers, usage limits, where state lives, and sending problem reports.
+- [Release notes of 1.1.2](releases/1.1.2.md) — what changed since 1.1.1.
 - [Release notes of 1.1.1](releases/1.1.1.md) — what changed since 1.1.0.
 - [Release notes of 1.1.0](releases/1.1.0.md) — what the new Marshal is.
 - [Changelog](CHANGELOG.md) — the release history.
