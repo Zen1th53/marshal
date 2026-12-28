@@ -71,15 +71,16 @@ func ruleText(root string) string {
 type starter map[string]string
 
 func (s starter) add(dir, language, address, does string) {
-	name := path.Base(address)
+	name := strings.ReplaceAll(path.Base(address), "-", "_") // a folder may have a hyphen, a package may not
 	first := address == ""
+	line := "// Address: " + address
 	if first {
-		name = "main"
+		name, line = "main", "// Address:" // nothing after it, not even a space
 	}
 	put := func(file, text string) { s[path.Join(dir, file)] = text }
 	switch strings.ToLower(language) {
 	case "go":
-		put("doc.go", "// "+does+"\n//\n// Address: "+address+"\npackage "+name+"\n")
+		put("doc.go", "// "+does+"\n//\n"+line+"\npackage "+name+"\n")
 		if first {
 			put("main.go", "package main\n\nfunc main() {}\n")
 		}
@@ -150,8 +151,13 @@ func Crown(ctx context.Context, folder, root, does string, children []string) ([
 // root. The direct one names the child when it has a card, and the packages go into
 // the card at the top of the branch. made are new files, changed the cards.
 func Grow(ctx context.Context, folder string, fathers []Place, b Branch, language string) (made, changed []string, err error) {
-	if len(fathers) == 0 || !NameFits(b.Name) || !oneLine(b.Does) {
-		return nil, nil, errors.New("A new branch needs a father, a folder name and one line on what it does.")
+	if len(fathers) == 0 || !oneLine(b.Does) {
+		return nil, nil, errors.New("A new branch needs a father and one line on what it does.")
+	}
+	if plain := strings.ReplaceAll(b.Name, "-", "_"); !NameFits(plain) {
+		return nil, nil, fmt.Errorf("A new branch cannot be named %s. A name has small letters, digits, _ and -, begins with a letter and is no word of a programming language.", b.Name)
+	} else if plain != b.Name && strings.EqualFold(language, "python") {
+		return nil, nil, fmt.Errorf("Python cannot import a folder named %s. Name the branch %s.", b.Name, plain)
 	}
 	father := fathers[0]
 	dir, address := path.Join(father.Folder, b.Name), path.Join(father.Address, b.Name)

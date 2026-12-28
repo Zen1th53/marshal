@@ -328,11 +328,16 @@ func TestReviseKeepsConnectionsUnlessReplaced(t *testing.T) {
 // piecesShop is a small shop with its map, in which few descriptions use the user's words.
 func piecesShop(t *testing.T) *Project {
 	t.Helper()
+	return shopFrom(t, "testdata/pieces.json")
+}
+
+func shopFrom(t *testing.T, file string) *Project {
+	t.Helper()
 	var shop struct {
 		Files map[string]string
 		Map   json.RawMessage
 	}
-	if err := json.Unmarshal(must(os.ReadFile("testdata/pieces.json")), &shop); err != nil {
+	if err := json.Unmarshal(must(os.ReadFile(file)), &shop); err != nil {
 		t.Fatal(err)
 	}
 	p := holding(t, shop.Files)
