@@ -108,6 +108,9 @@ func TestAnAdviserThatKeepsToItsObjectionLeavesTheChoiceAlone(t *testing.T) {
 			{"its old words, as an order not done", cutVerdict(q.comes[0]) + notDone},
 		} {
 			for label, means := range q.means {
+				if label == "Go the adviser's way" && strings.HasPrefix(says.name, "its old words") {
+					continue // the user shares it: TestAnOldObjectionThatTheUserSharesGoesToTheLead
+				}
 				if label == "Do what I ordered" && strings.HasSuffix(says.text, notDone) {
 					continue // it says that this was not done, which is no matter of the choice
 				}
@@ -146,7 +149,7 @@ func TestAnAdviserThatKeepsToItsObjectionLeavesTheChoiceAlone(t *testing.T) {
 					turn := last(t, h, p.id)
 					rounds := rounds(turn.SecondReply.Reply)
 					end := rounds[len(rounds)-1]
-					if means != "" && (end.Result != ExchangeAnswered || end.To != "" || end.Why != "The adviser would have decided otherwise than you.") || turn.State != TurnFinished {
+					if means != "" && (end.Result != ExchangeAnswered || end.To != "" || end.Why != "The adviser holds to what it said before you decided.") || turn.State != TurnFinished {
 						t.Errorf("%+v %+v", end, turn)
 					}
 				})
@@ -283,5 +286,36 @@ func TestAnOrderLeftOutWithoutAVerdictIsStillSeen(t *testing.T) {
 	turn := last(t, h, p.id)
 	if e := turn.SecondReply.Reply[0].Exchange; e.Result != ExchangeNoVerdict || spoken(turn.SecondReply.Reply) != holdsTo || spoken(turn.Reply) != leftOut || all[len(all)-1].Kind != Finished {
 		t.Errorf("%+v %+v", e, turn)
+	}
+}
+
+// The user chose what the adviser wants, and the lead did something else. Then the old objection
+// is right, and the lead hears it once.
+func TestAnOldObjectionThatTheUserSharesGoesToTheLead(t *testing.T) {
+	for _, verdict := range []string{"\nVERDICT: OBJECT", notDone} {
+		for _, q := range questions[:2] {
+			d := newDuo()
+			h := quick(d.Needs)
+			p := d.discusses(t, h, vouchers)
+			p.says(q.comes...)
+			all := until(t, p.events, Asked)
+			asked := all[len(all)-1].Question
+			must(t, h.Answer(p.id, asked.ID, asked.Choices[1].ID))
+			p.works("price/price.go", "I did it my way.")
+			old := cutVerdict(q.comes[0])
+			p.says("b: " + old + verdict)
+			contains(t, p.works("price/price.go", "Now it is as you decided."), "Your adviser has looked at your work and objects:", strings.Split(old, "\n")[0])
+			p.says("b: " + old + "\nVERDICT: OBJECT")
+			for _, ev := range rest(t, p.events) {
+				if ev.Kind == Asked {
+					t.Errorf("asked again: %+v", ev.Question)
+				}
+			}
+			rounds := rounds(last(t, h, p.id).SecondReply.Reply)
+			if end := rounds[len(rounds)-1]; end.Kind != ExchangeSecondLook || end.Result != ExchangeAnswered || end.Why != "The adviser holds to what it said before you decided." {
+				t.Errorf("%+v", end)
+			}
+			h.Close()
+		}
 	}
 }

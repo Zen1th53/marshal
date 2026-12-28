@@ -154,7 +154,7 @@ That work goes on, its result is not there yet: judge only whether the orders ar
 Is this what the user asked, is it right, and is something missing? Say in one or two sentences what you checked. If you object, name each fault with its file and what would repair it.
 The user's order stands above your advice. If something that the user clearly ordered was not done, never agree, also when you think that this was right: the user decides about it.
 The user has decided with a click, after their message: A (A1) goes your way and not its own.
-Marshal asked the user and told A (A1) so. This is the user's latest order: it ends your discussion and replaces what their message says about it. Following it is right, is no order left out, and needs no agreement between you two. Do not object to that again. If the work itself is wrong, object to that.
+Marshal asked the user and told A (A1) so. This is the user's latest order: it ends your discussion and replaces what their message says about it. Following it is right, is no order left out, and needs no agreement between you two. Do not object to that again. If the work itself is wrong, or is not as they decided, object to that.
 Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: AGREE
@@ -180,7 +180,7 @@ Change round.go
 + in round.go
 Look once more, only at the points you raised. If one stays open, write it so that the user can decide: what is open, what follows from it, what you would do.
 The user has decided with a click, after their message: A (A1) goes your way and not its own.
-Marshal asked the user and told A (A1) so. This is the user's latest order: it ends your discussion and replaces what their message says about it. Following it is right, is no order left out, and needs no agreement between you two. Do not object to that again. If the work itself is wrong, object to that.
+Marshal asked the user and told A (A1) so. This is the user's latest order: it ends your discussion and replaces what their message says about it. Following it is right, is no order left out, and needs no agreement between you two. Do not object to that again. If the work itself is wrong, or is not as they decided, object to that.
 Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: AGREE

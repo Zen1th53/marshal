@@ -188,7 +188,7 @@ func (t *talk) was(kind pair.Kind, result pair.Result) {
 	case pair.Adds:
 		t.open.Result = ExchangeAgreed
 	case pair.OnlyChoice:
-		t.open.Result, t.open.Why = ExchangeAnswered, "The adviser would have decided otherwise than you."
+		t.open.Result, t.open.Why = ExchangeAnswered, "The adviser holds to what it said before you decided."
 	case pair.Against:
 		switch t.open.Result = ExchangeObjected; kind {
 		case pair.Guidance:
@@ -375,6 +375,9 @@ func (t *talk) askAdviser(kind pair.Kind) {
 			became = pair.Said
 		} else if looks && t.repeats(r.hold.Verdict(), said) {
 			became = pair.OnlyChoice
+			if way := t.chose[len(t.chose)-1].Way; kind == pair.Look && (way == pair.AdvisersWay || way == pair.LeftAside) {
+				became = pair.Objected // the user wants the same, so the lead may have done something else
+			}
 		}
 	}
 	if !looks {
@@ -399,7 +402,7 @@ func (t *talk) askAdviser(kind pair.Kind) {
 }
 
 // repeats reports whether an objection at a look is, word for word, one from before the work.
-// Then it is about what the user has decided since, and not about the work. That an order they
+// Then it is about what the user has decided since. That an order they
 // stand by was not done is no such objection.
 func (t *talk) repeats(verdict pair.Result, said string) bool {
 	if len(t.chose) == 0 || said == "" || verdict != pair.Objected && (verdict != pair.Against || t.order == pair.AsOrdered) {

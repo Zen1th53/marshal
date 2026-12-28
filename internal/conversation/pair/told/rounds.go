@@ -214,7 +214,7 @@ func (w Words) decided() string {
 	if said == "" {
 		return ""
 	}
-	return said + "Marshal asked the user and told " + w.Lead + " so. This is the user's latest order: it ends your discussion and replaces what their message says about it. Following it is right, is no order left out, and needs no agreement between you two. Do not object to that again. If the work itself is wrong, object to that.\n"
+	return said + "Marshal asked the user and told " + w.Lead + " so. This is the user's latest order: it ends your discussion and replaces what their message says about it. Following it is right, is no order left out, and needs no agreement between you two. Do not object to that again. If the work itself is wrong, or is not as they decided, object to that.\n"
 }
 
 // onlyChoice is the verdict of an adviser that would still have decided otherwise.
