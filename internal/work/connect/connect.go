@@ -13,13 +13,35 @@ import (
 type Git func(context.Context, string, ...string) (string, string, int)
 
 // Rule applies to both the worker's requests and the edits made for them.
-const Rule = "A connection may change only files named in the request. It may add or update node.json in the parent folder and edit existing source files in that parent. Connecting a new branch means listing it in its parent's card and adding the smallest call or registration the parent needs to use it. A branch that only offers data, such as a list, is used by handing that data on, for example in an export. List a child by the name of its folder, without the path. A card alone does not make the code run. Name each file that needs to change."
+const Rule = "A connection may change only files named in the request, with one exception: when a request asks for other inputs of a function, also change the calls of that function that would not compile any more, in whatever file or test they stand, and nothing else there. It may add or update node.json in the parent folder: list this branch in children there and bring the line does up to date; the rest of that card stays. It may edit existing source files in that parent. Connecting a new branch means listing it in its parent's card and adding the smallest call or registration the parent needs to use it. A branch that only offers data, such as a list, is used by handing that data on, for example in an export. List a child by the name of its folder, without the path. A card alone does not make the code run. Name each file that needs to change."
 
 var refused = errors.New("Marshal could not verify the connection. Connect the branch again or keep it separate.")
 
-// unasked is a change that no request covers.
-func unasked(file string) error {
-	return errors.New("The connection also changed " + file + " in a way that was not requested, so nothing of it was taken. Connect the branch again, keep it separate or send the work back.")
+// Unasked are changes that no request covers. A compiler can still show that a file needs its
+// change; Check takes such files then.
+type Unasked struct {
+	Files  []string
+	Unsure bool // no compiler could say whether they are needed, so another try ends the same way
+}
+
+func (u Unasked) Error() string {
+	files := u.Files
+	if len(files) > 3 {
+		files = append(slices.Clone(files[:3]), "more")
+	}
+	text := "The connection also changed " + List(files) + " in a way that was not requested, so nothing of it was taken. "
+	if u.Unsure {
+		return text + "Marshal could not find out with a compiler whether that change is needed. Keep the branch separate or send the work back."
+	}
+	return text + "Connect the branch again, keep it separate or send the work back."
+}
+
+// List puts names into a sentence.
+func List(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 func permits(folder, file, status string) bool {
@@ -64,9 +86,17 @@ func ParentEdit(folder, request string) bool {
 	return folder != "" && folder != "." && path.Dir(file) == path.Dir(folder) && (path.Base(file) == "node.json" || source(file))
 }
 
+// Asked is what a connection may change.
+type Asked struct {
+	Requests []string // the Join lines
+	Also     []string // files that no request names and that would not build without their change
+	Allowed  []string // files that the user let the engine change when it asked
+}
+
 // Check both the detached result and its application to the current destination.
 // A rename during the merge must not extend the approved set of paths.
-func Check(ctx context.Context, git Git, top, sub, folder, before, after string, requests []string) error {
+func Check(ctx context.Context, git Git, top, sub, folder, before, after string, asked Asked) error {
+	requests := asked.Requests
 	out, _, code := git(ctx, top, "diff-tree", "-r", "-z", "--no-renames", "--name-status", before, after)
 	if code != 0 || len(requests) == 0 {
 		return refused
@@ -90,6 +120,10 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 	parentCard := path.Join(parent, "node.json")
 	_, card := allowed[parentCard]
 	chooses := choosesCaller(folder, requests) && !inUseAt(ctx, git, top, sub, folder, before)
+	// loaded reports whether the file names the branch more often than before, and uses what it offers.
+	loaded := func(file, old, now string) bool {
+		return naming(file, now, folder) > naming(file, old, folder) && usesOffered(file, now, offers(ctx, git, top, sub, folder, after))
+	}
 	// A request can ask for what the project has: its parent was written with the call, or named the
 	// branch when it was grown.
 	inPlaceNow := func(file string, asked []string) bool {
@@ -97,9 +131,11 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 		if file == parentCard {
 			return listsChild([]byte(text), folder) && !slices.ContainsFunc(asked, func(r string) bool { return !asksToList(r, folder) })
 		}
-		return path.Dir(file) == parent && source(file) && len(uses(file, text, folder)) > 0 && !slices.ContainsFunc(asked, func(r string) bool { return !inPlace(file, text, r) })
+		return path.Dir(file) == parent && source(file) && (len(uses(file, text, folder)) > 0 || loaded(file, "", text)) &&
+			!slices.ContainsFunc(asked, func(r string) bool { return !inPlace(file, text, r) })
 	}
 	var call, used bool
+	var others []string
 	var fields []string
 	if out != "" {
 		fields = strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
@@ -113,7 +149,7 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 			return refused
 		}
 		file, ok := strings.CutPrefix(fields[1], sub)
-		asked, named := allowed[file]
+		wanted, named := allowed[file]
 		if ok && chooses && path.Dir(file) == parent && source(file) {
 			named, chooses = true, false // the one file that was left open
 		}
@@ -122,8 +158,22 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 			fields = fields[2:]
 			continue
 		}
+		if ok && !named && file == parentCard && fields[0] != "D" && broughtUpToDate(show(before, file), show(after, file), folder) {
+			fields = fields[2:]
+			continue
+		}
+		if ok && !named && path.Base(file) != "node.json" && permits(folder, file, fields[0]) {
+			if slices.Contains(asked.Allowed, file) {
+			} else if !slices.Contains(asked.Also, file) {
+				others = append(others, file)
+			} else if !keepsCalls(file, show(before, file), show(after, file)) {
+				return Unasked{Files: []string{file}}
+			}
+			fields = fields[2:]
+			continue
+		}
 		if !ok || !named || !permits(folder, file, fields[0]) {
-			return unasked(fields[1])
+			return Unasked{Files: []string{fields[1]}}
 		}
 		if path.Dir(file) == parent && source(file) {
 			old, now := show(before, file), show(after, file)
@@ -134,12 +184,15 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 			if path.Ext(file) == ".go" {
 				used = used || usesChild(file, old, now, folder)
 			} else {
-				used = used || addedCall(file, old, now, folder)
+				used = used || addedCall(file, old, now, folder) || loaded(file, old, now)
 			}
-			used = used || inPlaceNow(file, asked)
+			used = used || inPlaceNow(file, wanted)
 		}
 		delete(allowed, file)
 		fields = fields[2:]
+	}
+	if len(others) > 0 {
+		return Unasked{Files: others}
 	}
 	if card && !call && !inUseAt(ctx, git, top, sub, folder, after) {
 		return errors.New("The parent still needs a call or registration. Send the work back or keep it separate.")
@@ -161,25 +214,54 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 const CommitTitle = "Connect the branch"
 
 // Save makes an immutable child of the worker commit without moving a branch. A card that says the
-// same in another layout stays as it was.
-func Save(ctx context.Context, git Git, path, worker string) (string, error) {
+// same in another layout stays as it was, and so does what a tool left behind, which is named in left.
+func Save(ctx context.Context, git Git, path, sub, worker string, requests []string) (joined string, left []string, err error) {
 	failed := errors.New("Git could not save the connection. Try connecting the branch again.")
 	if _, _, code := git(ctx, path, "add", "--all"); code != 0 {
-		return "", failed
+		return "", nil, failed
 	}
 	tree, _, code := git(ctx, path, "write-tree")
 	if code != 0 {
-		return "", failed
+		return "", nil, failed
 	}
-	if cards := rewritten(ctx, git, path, worker, strings.TrimSpace(tree)); len(cards) > 0 {
-		if _, _, code := git(ctx, path, append([]string{"reset", "-q", worker, "--"}, cards...)...); code != 0 {
-			return "", failed
+	tree = strings.TrimSpace(tree)
+	left = leftovers(ctx, git, path, sub, worker, tree, requests)
+	if stays := append(rewritten(ctx, git, path, worker, tree), left...); len(stays) > 0 {
+		if tree, code = asBefore(ctx, git, path, worker, stays); code != 0 {
+			return "", nil, failed
 		}
-		if tree, _, code = git(ctx, path, "write-tree"); code != 0 {
-			return "", failed
-		}
+	}
+	joined, err = commit(ctx, git, path, tree, worker)
+	return joined, left, err
+}
+
+// Without is a commit like joined, but with the files of back as they are in the worker commit. all
+// are the files that an earlier call may have put back: they are as in joined again.
+func Without(ctx context.Context, git Git, path, worker, joined string, all, back []string) (string, error) {
+	_, code := asBefore(ctx, git, path, joined, all)
+	tree := ""
+	if code == 0 {
+		tree, code = asBefore(ctx, git, path, worker, back)
+	}
+	if code != 0 {
+		return "", errors.New("Git could not compare the connection.")
 	}
 	return commit(ctx, git, path, tree, worker)
+}
+
+// asBefore is the tree of what was added, with these files as they are in a commit.
+func asBefore(ctx context.Context, git Git, path, as string, files []string) (tree string, code int) {
+	for some := range slices.Chunk(files, 500) { // a command can only be so long
+		args := []string{"reset", "-q", as, "--"}
+		for _, file := range some {
+			args = append(args, ":(literal)"+file)
+		}
+		if _, _, code := git(ctx, path, args...); code != 0 {
+			return "", code
+		}
+	}
+	tree, _, code = git(ctx, path, "write-tree")
+	return strings.TrimSpace(tree), code
 }
 
 // Conflict means Git could not combine the prepared connection with the destination.

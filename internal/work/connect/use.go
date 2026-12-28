@@ -33,17 +33,28 @@ func goUses(file, text string, leads leading) (map[string]int, bool) {
 	if err != nil {
 		return nil, false
 	}
-	names := map[string]bool{}
+	names, others := map[string]bool{}, map[string]bool{}
+	unnamed, another := false, false // an import of the branch gives no name; its folder cannot be one
 	for _, imp := range f.Imports {
 		p, err := strconv.Unquote(imp.Path.Value)
-		if err != nil || !leads(p) {
-			continue
+		switch {
+		case err != nil:
+		case imp.Name != nil && leads(p):
+			names[imp.Name.Name] = true
+		case leads(p):
+			names[plainName(path.Base(p))], unnamed = true, true
+			another = another || !token.IsIdentifier(path.Base(p))
+		case imp.Name != nil:
+			others[imp.Name.Name] = true
+		default:
+			others[plainName(path.Base(p))] = true
 		}
-		name := path.Base(p)
-		if imp.Name != nil {
-			name = imp.Name.Name
-		}
-		names[name] = true
+	}
+	is := func(id *ast.Ident) bool { return names[id.Name] || unnamed && names[plainName(id.Name)] }
+	if another && !stands(f, is) {
+		// The package has a name of its own then. Go lets no import stand unused, so it is one that
+		// nothing else in the file explains.
+		is = func(id *ast.Ident) bool { return id.Obj == nil && !others[id.Name] && !others[plainName(id.Name)] }
 	}
 	uses := map[string]int{}
 	unused := map[ast.Expr]bool{} // a value given to nothing but "_", or only a type
@@ -84,13 +95,30 @@ func goUses(file, text string, leads leading) (map[string]int, bool) {
 			}
 			blank(names, n.Values)
 		case *ast.SelectorExpr:
-			if id, ok := n.X.(*ast.Ident); ok && names[id.Name] && !unused[n] {
+			if id, ok := n.X.(*ast.Ident); ok && is(id) && !unused[n] {
 				uses[n.Sel.Name]++
 			}
 		}
 		return true
 	})
 	return uses, true
+}
+
+// plainName is a name as a folder and its package have it in common, such as giftwrap for gift-wrap.
+func plainName(name string) string {
+	return strings.ToLower(strings.NewReplacer("-", "", "_", "", ".", "").Replace(name))
+}
+
+// stands reports whether such a name stands before a point in the code.
+func stands(f *ast.File, is func(*ast.Ident) bool) (found bool) {
+	ast.Inspect(f, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			id, ok := sel.X.(*ast.Ident)
+			found = found || ok && is(id)
+		}
+		return !found
+	})
+	return found
 }
 
 // Outside Go, require a new call, registration or other use in the named parent file.

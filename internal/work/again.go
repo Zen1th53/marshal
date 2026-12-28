@@ -100,7 +100,7 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 	words, _, _ := h.forEngine(k)
 	told := rework.Told{Merged: merged, CutOff: !merged && (k.State == RunStopped || k.State == RunFailed), Report: words.Report, Note: note}
 	if k.needsRepair() {
-		told.Refusal = cmp.Or(words.Why, "The check refused the work. Run the tree check and repair what it finds.")
+		told.Refusal = cmp.Or(words.Why, h.refusedAnyhow())
 	}
 	if !merged && len(k.Breaks) > 0 {
 		told.Findings = []string{k.Breaks.Error()}

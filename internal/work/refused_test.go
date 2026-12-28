@@ -5,6 +5,7 @@ package work
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -18,6 +19,7 @@ import (
 // history is a repository in memory: whole snapshots, as far as a connection and its merge need them.
 type history struct {
 	folder string
+	sub    string // the project's folder in the repository, with a slash at its end
 	refs   map[string]string
 	files  map[string]map[string]string // by commit or tree
 	parent map[string]string
@@ -53,7 +55,7 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 			case "--show-toplevel":
 				return r.folder, "", 0
 			case "--show-prefix":
-				return "", "", 0
+				return r.sub, "", 0
 			case "HEAD^{commit}":
 				return r.refs["main"], "", 0
 			}
@@ -85,7 +87,18 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 			files := maps.Clone(r.index[dir])
 			for _, file := range a[4:] {
 				file = strings.TrimPrefix(file, ":(literal)")
-				files[file] = r.files[a[2]][file]
+				for _, all := range []map[string]string{files, r.files[a[2]]} { // a folder stands for all in it
+					for name := range all {
+						if name != file && !strings.HasPrefix(name, file+"/") {
+							continue
+						}
+						if text, there := r.files[a[2]][name]; there {
+							files[name] = text
+						} else {
+							delete(files, name)
+						}
+					}
+				}
 			}
 			r.index[dir] = files
 			return "", "", 0
@@ -209,14 +222,20 @@ type attempt struct {
 	why             string // what the card said before
 	turns           []map[string]string
 	says            string                                                          // what the engine writes at the end of each turn
+	sub             string                                                          // the project's folder in its repository, as in history
+	compiler        func(context.Context, string, string, io.Writer) int            // nil: compiles
 	obeys           func(message string, edits map[string]string) map[string]string // nil: writes in any case
 }
 
 func (c attempt) connect(t *testing.T) (h *Head, r *history, sent []string, last Event) {
 	t.Helper()
 	n := shop(t)
-	r = newHistory(n.Folder, c.project, c.worker)
+	r = newHistory(n.Folder, below(c.sub, c.project), below(c.sub, c.worker))
+	r.sub = c.sub
 	n.CheckTree = func(_ context.Context, change TreeChange) (string, error) {
+		if c.sub != "" {
+			return "", nil // cardBreaks knows only a project that is the whole repository
+		}
 		if found := cardBreaks(r.files[change.Result]); len(found) > 0 {
 			return "", found
 		}
@@ -246,14 +265,26 @@ func (c attempt) connect(t *testing.T) (h *Head, r *history, sent []string, last
 		}}
 	h = connected(n)
 	t.Cleanup(h.Close)
-	h.workers.Git, h.runTests = r.git(t), compiles
-	k := kept{Run: Run{ID: "run", Task: Task{Title: c.order}, Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Join: c.join, Why: c.why}, Top: n.Folder, Owner: "run", Scope: TreeHead{Head: c.folder, Folder: c.folder}, Choice: EngineChoice{Engine: "played"}}
+	h.workers.Git = r.git(t)
+	if c.compiler != nil {
+		h.runTests = c.compiler
+	}
+	k := kept{Run: Run{ID: "run", Task: Task{Title: c.order}, Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Join: c.join, Why: c.why}, Top: n.Folder, Sub: c.sub, Owner: "run", Scope: TreeHead{Head: c.folder, Folder: c.folder}, Choice: EngineChoice{Engine: "played"}}
 	if err := h.save(k); err != nil {
 		t.Fatal(err)
 	}
 	for last = range h.JoinTreeAt(t.Context(), k.ID, k.decision()) {
 	}
 	return h, r, sent, last
+}
+
+// below puts files into a folder.
+func below(folder string, files map[string]string) map[string]string {
+	all := map[string]string{}
+	for name, text := range files {
+		all[folder+name] = text
+	}
+	return all
 }
 
 const oldRoot = `{"address":"","does":"Starts the shop web application.","children":["price"]}` + "\n"

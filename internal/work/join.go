@@ -152,7 +152,7 @@ func (k *kept) clearJoin() {
 		k.Check = nil
 	}
 	k.JoinLock = ""
-	k.JoinJob, k.Joined, k.JoinBase, k.ConnectBranch, k.Connected = "", "", "", nil, nil
+	k.JoinJob, k.Joined, k.JoinBase, k.JoinBuiltOn, k.ConnectBranch, k.Connected = "", "", "", "", nil, nil
 	k.checkReview()
 }
 
@@ -217,7 +217,7 @@ func (h *Head) setJoin(k kept, jobID, result string) error {
 				now.Breaks, now.Unclear = k.joinFindings, k.joinUnclear
 			}
 			now.JoinLock = k.JoinLock
-			now.JoinBase = k.JoinBase
+			now.JoinBase, now.JoinBuiltOn = k.JoinBase, ""
 			now.JoinJob, now.Joined, now.ConnectBranch = jobID, result, new(true)
 			now.checkReview()
 		}
@@ -284,18 +284,46 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	if above := connect.Above(f.Work, k.Scope.Folder); above != "" {
 		message += "\n" + above
 	}
+	main := h.destination(ctx, *k, j.id+"-main")
 	var joined, broken string
 	check := func() error {
 		var err error
 		connect.NameChild(f.Work, k.Scope.Folder)
-		joined, err = connect.Save(ctx, connect.Git(git), f.Path, tip)
+		var left []string
+		joined, left, err = connect.Save(ctx, connect.Git(git), f.Path, k.Sub, tip, k.Join)
 		if err != nil {
 			return err
 		}
-		if err = h.checkJoin(ctx, *k, tip, joined); err != nil {
+		let := connect.Asked{Requests: k.Join}
+		err = h.checkJoin(ctx, *k, tip, joined, let)
+		if others := (connect.Unasked{}); errors.As(err, &others) {
+			var unsure bool
+			var left []string
+			allowed := j.mayChange()
+			for _, file := range others.Files {
+				if slices.Contains(allowed, file) {
+					let.Allowed = append(let.Allowed, file)
+				} else {
+					left = append(left, file)
+				}
+			}
+			if len(left) > 0 {
+				var failed error
+				if let.Also, unsure, failed = h.callers(ctx, j, *k, main, f.Path, tip, joined, left); failed != nil {
+					return failed
+				}
+			}
+			err = h.checkJoin(ctx, *k, tip, joined, let)
+			if errors.As(err, &others) && unsure {
+				others.Unsure = true
+				err = others
+			}
+		}
+		if err != nil {
 			return err
 		}
-		k.Connected, broken = h.builds(ctx, j, *k, tip, joined), ""
+		k.Connected, broken = h.builds(ctx, j, *k, main, tip, joined), ""
+		k.Connected.Left, k.Connected.Also, k.Connected.Allowed = left, let.Also, let.Allowed
 		if k.Connected.Built == CheckFailed {
 			broken = k.Connected.Output
 		}
@@ -350,8 +378,8 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	return joined, last
 }
 
-func (h *Head) checkJoin(ctx context.Context, k kept, before, after string) error {
-	return connect.Check(ctx, connect.Git(h.workers.Git), k.Top, k.Sub, k.Scope.Folder, before, after, k.Join)
+func (h *Head) checkJoin(ctx context.Context, k kept, before, after string, asked connect.Asked) error {
+	return connect.Check(ctx, connect.Git(h.workers.Git), k.Top, k.Sub, k.Scope.Folder, before, after, asked)
 }
 
 func (h *Head) applyJoin(ctx context.Context, k kept, combined string) (string, error) {
@@ -370,5 +398,9 @@ func (h *Head) applyJoin(ctx context.Context, k kept, combined string) (string, 
 	if err != nil {
 		return "", err
 	}
-	return result, h.checkJoin(ctx, k, combined, result)
+	asked := connect.Asked{Requests: k.Join}
+	if k.Connected != nil { // the user saw both on the card
+		asked.Also, asked.Allowed = k.Connected.Also, k.Connected.Allowed
+	}
+	return result, h.checkJoin(ctx, k, combined, result, asked)
 }

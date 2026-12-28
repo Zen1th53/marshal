@@ -46,6 +46,8 @@ type job struct {
 	waits    string             // why it has not started yet
 	asked    []Question         // what the engine waits for
 	agreed   bool               // the user has said Yes to its start
+	left     *unanswered        // a question that the engine did not wait for, asked again here
+	allowed  []string           // files that the user let the engine change when it asked
 	start    chan<- startAnswer // takes the answer whether it may start; nil when nobody is asked that
 	heard    time.Time          // the last sign of life
 	silent   bool
@@ -336,20 +338,39 @@ func (h *Head) Answer(jobID, question, choice string) error {
 	if j == nil {
 		return errors.New("This question is not open any more.")
 	}
-	if j.clicked(question, startAnswer{choice: choice}) {
+	if j.clicked(question, startAnswer{choice: choice}) || j.answers(question, choice) {
 		return nil
 	}
 	j.mu.Lock()
-	s := j.session
-	open := slices.ContainsFunc(j.asked, func(q Question) bool { return q.ID == question })
+	s, again := j.session, j.left != nil && j.left.ID == question
+	at := slices.IndexFunc(j.asked, func(q Question) bool { return q.ID == question })
+	var q Question
+	if at >= 0 {
+		q = j.asked[at]
+	}
 	j.mu.Unlock()
-	if s == nil || !open {
+	if s == nil || at < 0 || again {
 		return errors.New("This question is not open any more.")
 	}
 	if err := h.needs.Engine.Answer(s, question, choice); err != nil {
 		return err
 	}
+	j.mu.Lock()
+	j.allow(q, choice)
+	j.mu.Unlock()
 	h.removeQuestion(j, question)
+	return nil
+}
+
+// question is one that waits for the user, or nil.
+func (j *job) question(id string) *Question {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, q := range j.asked {
+		if q.ID == id {
+			return &q
+		}
+	}
 	return nil
 }
 
@@ -566,7 +587,7 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 			j.shutBox()
 			return text.String(), stopped
 		}
-		last, cutOff := h.reply(ctx, j, s, m, &text, plainly, stopped)
+		last, open, cutOff := h.reply(ctx, j, s, m, &text, plainly, stopped)
 		j.tellRest(plainly, "")
 		last.Limit = limitOf(last.Limit, choice.Engine)
 		sum.TokensIn += last.Facts.TokensIn
@@ -577,7 +598,14 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 			j.shutBox()
 			return text.String(), last
 		}
-		words, more := h.next(ctx, j, last, cutOff)
+		words, more := "", false
+		if open != nil && role == Worker && !cutOff && last.Kind == Finished && !last.Stopped {
+			words = h.askAgain(ctx, j, *open)
+			more = words != "" && ctx.Err() == nil
+		}
+		if !more {
+			words, more = h.next(ctx, j, last, cutOff)
+		}
 		if !more && last.Kind == Finished && !last.Stopped && ctx.Err() == nil && j.repair != nil {
 			words = j.repair(text.String())
 			j.repair = nil
@@ -620,9 +648,9 @@ func limitOf(l *Limit, engine string) *Limit {
 	return &named
 }
 
-// reply sends one message and passes the reply on. It returns its last event, and
-// whether the user's words have cut it off.
-func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *strings.Builder, plainly *review.Reader, stopped Event) (last Event, cutOff bool) {
+// reply sends one message and passes the reply on. It returns its last event, the question that
+// the engine left open with it, and whether the user's words have cut it off.
+func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *strings.Builder, plainly *review.Reader, stopped Event) (last Event, open *Question, cutOff bool) {
 	// The engine is first asked to stop, and cut off only when it does not.
 	sending, cut := context.WithCancel(context.WithoutCancel(ctx))
 	defer cut()
@@ -635,24 +663,27 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 			stop, late = nil, time.After(patience)
 			go h.needs.Engine.Cancel(s)
 		case <-late:
-			return stopped, false
+			return stopped, nil, false
 		case <-j.hurry:
 			cutOff = true
 			go h.needs.Engine.Cancel(s)
-		case e, open := <-stream:
+		case e, more := <-stream:
 			if e.Kind != Progress { // that can say that nothing is heard
 				h.hear(j)
 			}
+			if e.Kind != Finished && e.Kind != Withdrawn {
+				open = nil // the engine goes on after it, so it has settled that itself
+			}
 			switch {
-			case ctx.Err() != nil && (!open || e.Kind == Finished || e.Kind == Failed):
-				if open && e.Facts.Engine != "" {
+			case ctx.Err() != nil && (!more || e.Kind == Finished || e.Kind == Failed):
+				if more && e.Facts.Engine != "" {
 					stopped.Facts = e.Facts
 				}
-				return stopped, false
-			case !open:
-				return Event{Kind: Failed, Text: "The engine ended before its answer was complete."}, false
+				return stopped, nil, false
+			case !more:
+				return Event{Kind: Failed, Text: "The engine ended before its answer was complete."}, nil, false
 			case e.Kind == Finished || e.Kind == Failed:
-				return e, cutOff
+				return e, open, cutOff
 			case e.Kind == TextPiece:
 				if text.Len() < mostText {
 					if apart && text.Len() > 0 {
@@ -673,6 +704,7 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 				j.tellRest(plainly, "\n")
 				h.modeOf(j) // what the engine does or asks can change it
 				if e.Kind == Withdrawn {
+					open = j.question(e.Question.ID)
 					h.removeQuestion(j, e.Question.ID)
 				} else if e.Kind == Asked {
 					e.Question.At = time.Now()

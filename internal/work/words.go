@@ -23,6 +23,9 @@ type Needs struct {
 	// Return a sentence for unclear results, TreeFindings for rule breaks,
 	// and other errors only when the check itself could not be completed.
 	CheckTree func(context.Context, TreeChange) (unclear string, err error)
+	// CanCheckTree reports whether a worker's own tree check can say something: there is an
+	// accepted map to compare the code with. Without it no worker is told to run that check.
+	CanCheckTree func() bool
 	// AcceptedBreaks records the violations present in an accepted merge.
 	AcceptedBreaks func(context.Context, TreeChange, TreeFindings) error
 	// FollowTree refreshes the map after delivery, including merges ordered in chat.
@@ -530,6 +533,7 @@ type Run struct {
 	Unclear     string        // what the tree check could not establish
 	CanUndoJoin bool          `json:"-"` // the window can offer to choose again
 	Connection  *Connection   // pending choice for Join, nil once answered
+	Builds      *Built        // whether the user's branch still builds with the work alone, nil when not compiled; Why begins with its sentence when it does not, and Connected says it of a connection
 	Connected   *Connected    // what the last try to connect came to, nil before one
 	Join        []string      // requests for the joiner, separate from the worker's changes
 	ID          string
@@ -614,13 +618,16 @@ type Run struct {
 // Connected is what the last try to connect a branch came to. Show it before an Accept: a
 // connection is made by an engine, which can say itself what it left open.
 type Connected struct {
-	Failed string     // why nothing was connected; of the rest only Said can be there then
-	Said   string     // what the engine that was to connect it wrote at the end, as plain text; after a failure mostly its reason
-	Same   bool       // the project had the connection already, so nothing was changed
-	Again  bool       // an Accept found that the destination had changed, and Marshal made the connection again by itself
-	Built  CheckState // whether the project with the connection still builds; passed only when all code of the change was compiled
-	Why    string     // one sentence about Built; empty when it builds
-	Output string     // what the compiler printed when it does not
+	Failed  string     // why nothing was connected; of the rest only Said can be there then
+	Said    string     // what the engine that was to connect it wrote at the end, as plain text; after a failure mostly its reason
+	Same    bool       // the project had the connection already, so nothing was changed
+	Again   bool       // an Accept found that the destination had changed, and Marshal made the connection again by itself
+	Also    []string   // files that no request names; they would not build without their change, as the compiler said
+	Allowed []string   // files that the user let the engine change when it asked during the connection
+	Left    []string   // what a tool had left behind in the project, such as a cache; it is no part of the connection
+	Built   CheckState // whether the project with the connection still builds; passed only when all code of the change was compiled
+	Why     string     // one sentence about Built; empty when it builds
+	Output  string     // what the compiler printed when it does not
 }
 
 // CheckState is how the tests ended.

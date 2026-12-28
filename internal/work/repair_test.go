@@ -133,12 +133,14 @@ func workerGit(t *testing.T, folder string, branch *string) func(context.Context
 			}
 			return "refs/heads/" + *branch, "", 0
 		case "worktree":
-			if a[1] == "add" {
+			if a[1] == "add" && a[2] == "-b" { // a copy to compile takes no branch
 				*branch = a[3]
 			}
 			return "", "", 0
 		case "show-ref":
 			return "", "", 1
+		case "diff-tree":
+			return "src/orders/pay.go\x00", "", 0
 		case "status", "add", "commit", "log":
 			return "", "", 0
 		case "diff":

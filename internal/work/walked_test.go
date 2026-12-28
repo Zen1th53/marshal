@@ -182,7 +182,7 @@ func TestAConnectionThatWasNotMadeKeepsItsReason(t *testing.T) {
 		}
 		r.files["stock"], r.refs["main"] = both, "stock" // the first branch is accepted meanwhile
 		runs, _ := h.SavedRuns()
-		if _, _, err := h.Decide(t.Context(), "run", runs[0].Decision, true, "", nil); err == nil || !strings.Contains(err.Error(), "rebuilding") {
+		if _, _, err := h.Decide(t.Context(), "run", runs[0].Decision, true, "", nil); err == nil || !strings.Contains(err.Error(), "no longer fits") {
 			t.Fatal(err)
 		}
 		h.wait.Wait()

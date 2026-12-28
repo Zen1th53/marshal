@@ -5,6 +5,7 @@ package work
 import (
 	"maps"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -48,11 +49,11 @@ func TestACardInAnotherLayoutIsNoChange(t *testing.T) {
 		}
 	})
 	for name, edits := range map[string]map[string]string{
-		"another sentence": {"price/node.json": strings.Replace(oneLine, "customer", "guest", 1)},
-		"another child":    {"price/node.json": strings.Replace(oneLine, `"gift"`, `"gift","stamp"`, 1)},
-		"a new field":      {"price/node.json": strings.Replace(oneLine, `"does"`, `"imports":[],"does"`, 1)},
-		"a broken card":    {"price/node.json": oneLine[1:]},
-		"another file":     {"price/node.json": oneLine, "web/web.go": "package web\n\nfunc Show() {}\n"},
+		"another address": {"price/node.json": strings.Replace(oneLine, `"price"`, `"cost"`, 1)},
+		"another child":   {"price/node.json": strings.Replace(oneLine, `"gift"`, `"gift","stamp"`, 1)},
+		"a new field":     {"price/node.json": strings.Replace(oneLine, `"does"`, `"imports":[],"does"`, 1)},
+		"a broken card":   {"price/node.json": oneLine[1:]},
+		"another file":    {"price/node.json": oneLine, "web/web.go": "package web\n\nfunc Show() {}\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, _, last := also(edits).connect(t)
@@ -98,10 +99,26 @@ func TestAConnectionThatWasMadeAgainSaysSo(t *testing.T) {
 		first := maps.Clone(c.project)
 		first["main.js"], first["alpha/index.js"] = alphaCalled, "export function alpha() { return 1 }\n"
 		r.files["first"], r.refs["main"] = first, "first"
-		if _, _, err := h.Decide(t.Context(), "run", runs[0].Decision, true, "", nil); err == nil || !strings.Contains(err.Error(), "rebuilding") {
+		var mu sync.Mutex
+		var told []Happening
+		h.wait.Wait() // the first job is over, so nobody reads this now
+		h.needs.Happened = func(n Happening) { mu.Lock(); defer mu.Unlock(); told = append(told, n) }
+		_, _, err = h.Decide(t.Context(), "run", runs[0].Decision, true, "", nil)
+		if err == nil || !strings.Contains(err.Error(), "no longer fits") {
 			t.Fatal(err)
 		}
 		h.wait.Wait()
+		// The page and the list of what happened keep this sentence when it is over.
+		mu.Lock()
+		if last := told[len(told)-1]; strings.Contains(err.Error(), "is rebuilding") || !strings.Contains(err.Error(), "nothing was merged") || last.What != "join" || strings.Contains(last.Text, "rebuilding") {
+			t.Errorf("it is over, and still told: %q %+v", err, told)
+		}
+		mu.Unlock()
+		for _, j := range h.Jobs() {
+			if j.What == "join" {
+				t.Error("still being connected: ", j)
+			}
+		}
 		later := connected(h.needs) // as after a restart
 		t.Cleanup(later.Close)
 		later.workers.Git = h.workers.Git

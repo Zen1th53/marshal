@@ -106,6 +106,16 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	if err != nil {
 		return Delivery{}, "", err
 	}
+	if k, err := h.load(run); err == nil { // for what is told when it ends here
+		notice.title = k.Task.Title
+		if k.MergeChat {
+			notice.chat, notice.terms.conversation = true, k.MergeConversation
+		}
+	}
+	compiledOn, err := h.tellUnbuilt(ctx, run, decision)
+	if err != nil {
+		return Delivery{}, "", err
+	}
 	unlock, err := h.lockWork()
 	if err != nil {
 		return Delivery{}, "", err
@@ -219,6 +229,11 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	if err != nil {
 		return Delivery{}, "", err
 	}
+	if compiledOn != "" {
+		if tip, err := deliver.Tip(ctx, deliver.Git(h.workers.Git), k.Top, dest); err != nil || tip != compiledOn {
+			return Delivery{}, "", staleDecision // it moved while the compiler ran
+		}
+	}
 	merge := func() (string, error) {
 		var release func()
 		defer func() {
@@ -281,7 +296,8 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 		if saved == nil && errors.Is(err, connect.Conflict) && h.needs.Engine.OpenFor != nil && retry.ConnectBranch == nil {
 			// The new job checks this version again after delivery releases the project lock.
 			if _, startErr := h.beginJoin(ctx, retry, "", true); startErr == nil {
-				err = errors.New("The connection no longer fits. Marshal is rebuilding it. Check the new result before choosing Accept.")
+				// Windows and lists keep this sentence, so it has to be true after the job has ended too.
+				err = errors.New("The connection no longer fits. Your branch " + dest + " changed after it was made, so nothing was merged. Marshal started to make the connection again. The card of this work says how that ended, and you can choose Accept there.")
 			}
 		}
 		return Delivery{}, "", err
