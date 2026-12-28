@@ -137,7 +137,8 @@ type question struct {
 type turn struct {
 	original     *Message // only while following a message sent by this window
 	resend       bool
-	silentSince  time.Time
+	silentSince  time.Time // when the engine's silence began, as Marshal told it last; its next sign ends that
+	sign         time.Time // when it gave its last sign
 	processAlive *bool
 
 	after    []string
@@ -773,8 +774,8 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 	delete(c.replying, t)
 	c.keepEnd(t, r)
 	// Wait for the old sender to close before starting another turn.
-	if r.resend && r.original != nil && (r.absent || !r.heard && r.state != "complete") &&
-		(r.second == nil || !r.second.heard && r.second.state != "complete") && c.ctx.Err() == nil {
+	if r.resend && r.original != nil && (r.absent || r.state != "complete") &&
+		(r.second == nil || r.second.state != "complete") && c.ctx.Err() == nil {
 		message := *r.original
 		message.Conversation = t.kept
 		c.startMessage(t, message, r.with)
@@ -855,7 +856,9 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		}
 	}
 	r.think(event, c.number("part"))
-	r.heard = r.heard || r.tells(event)
+	if r.signs(event) {
+		r.heard, r.sign, r.silentSince, r.processAlive = true, time.Now(), time.Time{}, nil
+	}
 	switch event.Kind {
 	case TextPiece:
 		if event.Text == "" {

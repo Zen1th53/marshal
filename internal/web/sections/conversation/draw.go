@@ -462,7 +462,7 @@ func drawTurn(r *turn) map[string]any {
 	if r.goes() {
 		t["does"] = r.does()
 		if since := r.silent(); !since.IsZero() {
-			t["silentSince"] = stamp(since)
+			t["silentSince"], t["heard"] = stamp(since), r.heard
 			if r.processAlive != nil {
 				t["processAlive"] = *r.processAlive
 			}
