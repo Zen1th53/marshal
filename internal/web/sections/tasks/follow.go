@@ -45,8 +45,8 @@ func (p *Page) old() bool {
 	if p.needs.OwnIn != nil && p.talk() != shown {
 		return true
 	}
-	// What stops a function can be over without a word to this page.
-	if slices.ContainsFunc(functions, func(f Function) bool { return !f.Ready && f.Prepare != nil }) && !same(p.needs.Functions(p.ctx), functions) {
+	// What stops a worker can be over without a word to this page, whether a click could end it or not.
+	if slices.ContainsFunc(functions, func(f Function) bool { return !f.Ready && (f.ID == "build" || f.Prepare != nil) }) && !same(p.needs.Functions(p.ctx), functions) {
 		return true
 	}
 	var now stand

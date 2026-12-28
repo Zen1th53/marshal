@@ -17,7 +17,7 @@ const kinds = {plan: "Plan", build: "Build", join: "Connection", review: "Review
 const now = {plan: "Making the plan", build: "Building", join: "Connecting the branch", review: "Reviewing", design: "Writing the design", check: "Running the tests"};
 const tests = {passed: "Tests passed", failed: "Tests failed", "not run": "Tests did not run"};
 const ends = {running: ["Building", "run"], finished: ["Ready for you", "you"], accepted: ["Accepted", "ok"], declined: ["Declined", "stop"], stopped: ["Stopped", "stop"], failed: ["Not finished", "back"], done: ["Done", "ok"]};
-const connected = "The engine that connected it says";
+const connector = unconnected => unconnected ? "The engine that was to connect it says" : "The engine that connected it says";
 const linesShown = 2000, silent = 180;
 const tokens = n => n >= 1e6 ? Number((n / 1e6).toFixed(1)) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
 
@@ -394,7 +394,7 @@ export function mountConsoleView(slot, board) {
       const took = duration > 0 && Date.parse(run.started) > 0 ? wait ? words(wait, "Worked " + span(duration)) : span(duration) : "";
       return {mark: run.waits ? "wait" : mark, name: run.title || "Work", result: run.waits ? "Waits" : broken ? "Ready for you" : run.empty && run.state === "finished" && !past ? "Nothing was changed" : result, why: words(run.sentBack?.length > 500 ? run.sentBack.slice(0, 500).trimEnd() + "…" : run.sentBack, connection && run.join, run.tree?.Unclear && !run.tree.Refused && ["Not checked", run.tree.First, ...(run.tree.Findings || []).filter(f => !f.Existing && f.Text !== run.tree.First).map(f => f.Text), ...(run.tree.Limits || [])].filter(Boolean).join("\n"), why), acts, link: web, engine: run.engine,
         who: words(run.brought ? "A branch that you took in" : engineName(run.engine), modelName(run.model), levelName(run.effort), run.mode, run.tokensIn + run.tokensOut > 0 && tokens(run.tokensIn + run.tokensOut) + " tokens", run.files && plural(run.files, "file"), run.added + run.removed > 0 && "+" + run.added + " −" + run.removed, ago(run.ended || run.started, at), took, run.reviewed ? run.findings ? plural(run.findings, "finding") : "Reviewed, nothing found" : "", tests[run.check], triesBefore(run.id).length > 0 && plural(triesBefore(run.id).length, "earlier try", "earlier tries"), run.dropped && "takes out or rewrites lines of yours in " + plural(run.dropped, "file")),
-        run: run.id, said: !past && run.yours && run.connected};
+        run: run.id, said: !past && run.yours && run.connected, sayer: connector(run.unconnected)};
     }
   };
 
@@ -525,7 +525,7 @@ export function mountConsoleView(slot, board) {
     const all = f.acts || [];
     const unfinished = item.job && item.job.state !== "done" || item.run && !older(item.run) && !["accepted", "declined"].includes(item.run.state);
     if (!offline && (unfinished || !folds || item.task) && !all.some(a => !a.off)) all.push(chat);
-    const key = JSON.stringify([all.map(a => [a.text, a.off, a.first, a.quiet]), f.link, item.job?.question?.id, item.run?.myFiles, item.run?.decision, f.said]);
+    const key = JSON.stringify([all.map(a => [a.text, a.off, a.first, a.quiet]), f.link, item.job?.question?.id, item.run?.myFiles, item.run?.decision, f.said, f.sayer]);
     node.acts = all;
     if (acts.dataset.key !== key) {
       acts.dataset.key = key;
@@ -537,7 +537,7 @@ export function mountConsoleView(slot, board) {
         line.append(b);
       });
       if (f.link) line.append(make("a", "cv-act", f.link.title, {href: f.link.address, target: "_blank", rel: "noreferrer noopener"}));
-      acts.replaceChildren(...(f.asked ? consoleAsk.show(f.asked) : []), ...(f.reason ? [make("p", "ct-muted", "The engine says: " + f.reason)] : []), ...(f.said ? [part(connected, reading(f.said))] : []), ...(line.children.length ? [line] : []));
+      acts.replaceChildren(...(f.asked ? consoleAsk.show(f.asked) : []), ...(f.reason ? [make("p", "ct-muted", "The engine says: " + f.reason)] : []), ...(f.said ? [part(f.sayer, reading(f.said))] : []), ...(line.children.length ? [line] : []));
     }
     paintNote(noteBox, item);
     const shown = folds && open === item.id;
@@ -643,7 +643,7 @@ export function mountConsoleView(slot, board) {
     if (r.dropped?.length) out.push(part("Lines of yours that it takes out or rewrites", ...r.dropped.flatMap(d => [make("p", "", d.path), d.lines?.length ? make("pre", "ct-out", d.lines.join("\n")) : make("p", "ct-muted", "The whole file, or one that is not text.")])));
     if (tries) out.push(tries);
     if (r.report) out.push(part("What the worker says", reading(r.report)));
-    if (r.connected) out.push(part(connected, reading(r.connected)));
+    if (r.connected) out.push(part(connector(mine.unconnected), reading(r.connected)));
     if (r.review) out.push(part(words("Review", engineName(r.review.engine), modelName(r.review.model), moment(r.review.at)), findings(r.review.findings || [])));
     if (r.check) out.push(part(words(tests[r.check.state] || "Tests", moment(r.check.at)), ...[r.check.why && make("p", "ct-muted", r.check.why), make("p", "", r.check.command), r.check.output && make("pre", "ct-out", r.check.output)].filter(Boolean)));
     if (r.id && can("steps")) out.push(part("What it did", stepsOf(r.id)));
@@ -688,7 +688,7 @@ export function mountConsoleView(slot, board) {
     const done = d => {
       if (gone || mine !== asked) return;
       // The user's own files change while they stand here, also with the same count of lines.
-      const same = JSON.stringify([d.run, own ? d.diff : [d.diff?.added, d.diff?.removed, d.diff?.files?.length], d.trouble, d.lost, d.drift]);
+      const same = JSON.stringify([d.run, own ? d.diff : [d.diff?.added, d.diff?.removed, d.diff?.files?.length], d.trouble, d.lost, d.drift, d.unconnected]);
       if (detail?.id === id && detail.same === same) return;
       detail = {...d, id, same, key: ++drawn};
       paint();
