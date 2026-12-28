@@ -60,8 +60,6 @@ func TestWhatAToolLeavesBehindIsNoChange(t *testing.T) {
 	}
 }
 
-const giftWrapAsked = `price/price.go import "example.invalid/shop/price/gift-wrap" and change Total to func Total(p store.Product, n int, wrapped int) int, keeping the existing bulk and tax calculation on the product total and returning total + gift_wrap.Fee(wrapped)`
-
 // The order says that the card of the father may be brought up to date, and the check refused it.
 func TestTheCardOfTheFatherMayBeBroughtUpToDate(t *testing.T) {
 	const old = `{"address":"price","does":"Works out what a customer pays.","children":["gift_wrap"]}`

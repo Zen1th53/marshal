@@ -2,6 +2,7 @@ package check
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -22,4 +23,17 @@ func Unread(files, read []string) (left []string) {
 	}
 	slices.Sort(left)
 	return left
+}
+
+// place is the beginning of a line of a compiler: a file and where in it something is wrong.
+var place = regexp.MustCompile(`(?m)^(?:vet: )?(?:\./)?([^\s:()][^:()\n]*\.\w+)(?::\d+|\(\d+,)`)
+
+// Named are the files in which a compiler found something wrong.
+func Named(output string) (files []string) {
+	for _, found := range place.FindAllStringSubmatch(output, -1) {
+		if !slices.Contains(files, found[1]) {
+			files = append(files, found[1])
+		}
+	}
+	return files
 }

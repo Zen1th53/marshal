@@ -19,7 +19,7 @@ func TestNamedFilesStillRespectBranchLimits(t *testing.T) {
 		git := func(context.Context, string, ...string) (string, string, int) {
 			return edit.status + "\x00shop/" + edit.file + "\x00", "", 0
 		}
-		if Check(t.Context(), git, ".", "shop/", "src/basket", "worker", "joined", []string{edit.file + " change"}) == nil {
+		if Check(t.Context(), git, ".", "shop/", "src/basket", "worker", "joined", []string{edit.file + " change"}, nil) == nil {
 			t.Error("allowed", edit)
 		}
 	}
@@ -32,7 +32,7 @@ func TestDiscountNeedsMoreThanACard(t *testing.T) {
 	if Check(t.Context(), git, ".", "", "price/give_discount_ten", "worker", "joined", []string{
 		`price/node.json add a card with address "price", does "Work out what a customer pays", children ["give_discount_ten"], imports []`,
 		"price/price.go call the discount from Total",
-	}) == nil {
+	}, nil) == nil {
 		t.Fatal("a card alone left the discount unused")
 	}
 }
@@ -63,7 +63,7 @@ func TestDiscountMustBeUsed(t *testing.T) {
 		return "", "", 1
 	}
 	check := func() error {
-		return Check(t.Context(), git, ".", "", "price/give_discount_ten", "worker", "joined", []string{"price/node.json add child", "price/price.go call the discount"})
+		return Check(t.Context(), git, ".", "", "price/give_discount_ten", "worker", "joined", []string{"price/node.json add child", "price/price.go call the discount"}, nil)
 	}
 	if check() == nil {
 		t.Error("a comment was enough to connect the discount")
@@ -111,7 +111,7 @@ func TestParentCardAloneIsNotAConnection(t *testing.T) {
 	git := func(context.Context, string, ...string) (string, string, int) {
 		return "A\x00price/node.json\x00", "", 0
 	}
-	if Check(t.Context(), git, ".", "", "price/discount", "before", "after", []string{"price/node.json list discount"}) == nil {
+	if Check(t.Context(), git, ".", "", "price/discount", "before", "after", []string{"price/node.json list discount"}, nil) == nil {
 		t.Fatal("accepted a card without a call")
 	}
 }
@@ -130,7 +130,7 @@ func TestExistingCardStillNeedsUse(t *testing.T) {
 		t.Error(args)
 		return "", "", 1
 	}
-	if Check(t.Context(), git, ".", "", "price/discount", "before", "after", []string{"price/price.go call discount"}) == nil {
+	if Check(t.Context(), git, ".", "", "price/discount", "before", "after", []string{"price/price.go call discount"}, nil) == nil {
 		t.Error("comment accepted with an existing card")
 	}
 }
@@ -155,7 +155,7 @@ func TestScriptConnectionNeedsRegistration(t *testing.T) {
 		return "", "", 1
 	}
 	check := func() error {
-		return Check(t.Context(), git, ".", "", "basket", "before", "after", []string{"app.js register basket"})
+		return Check(t.Context(), git, ".", "", "basket", "before", "after", []string{"app.js register basket"}, nil)
 	}
 	if check() == nil {
 		t.Error("a comment connected the basket")
@@ -187,7 +187,7 @@ func TestConnectionChoosesTheCaller(t *testing.T) {
 	}
 	requests := []string{"price/node.json list discount"}
 	check := func() error {
-		return Check(t.Context(), git, ".", "", "price/discount", "before", "after", requests)
+		return Check(t.Context(), git, ".", "", "price/discount", "before", "after", requests, nil)
 	}
 	code = "package price\nimport \"shop/price/discount\"\nvar Off = discount.Off(1)"
 	if err := check(); err != nil {
@@ -262,7 +262,7 @@ func TestScriptConnectionUsesAnImportedName(t *testing.T) {
 			}
 			return c.after, "", 0
 		}
-		err := Check(t.Context(), git, ".", "", c.folder, "before", "after", []string{c.file + " use the branch"})
+		err := Check(t.Context(), git, ".", "", c.folder, "before", "after", []string{c.file + " use the branch"}, nil)
 		if (err == nil) != c.connected {
 			t.Error(c.name, err)
 		}
@@ -294,8 +294,19 @@ func TestGoDataIsConnectedWithoutACall(t *testing.T) {
 			}
 			return "package shop", "", 0
 		}
-		if err := Check(t.Context(), git, ".", "", "goods", "before", "after", []string{"shop.go offer the list"}); (err == nil) != connected {
+		if err := Check(t.Context(), git, ".", "", "goods", "before", "after", []string{"shop.go offer the list"}, nil); (err == nil) != connected {
 			t.Error(code, err)
+		}
+	}
+}
+
+// The folder is gift-wrap, and Go allows no such name for its package.
+func TestAPackageNamedOtherwiseThanItsFolder(t *testing.T) {
+	const old = "package price\n\nimport \"example.invalid/shop/store\"\n\nvar Total = store.Sum(1)\n"
+	for call, connected := range map[string]bool{"gift_wrap.Fee(1)": true, "giftwrap.Fee(1)": true, "fee.Of(1)": true, "store.Sum(2)": false} {
+		now := strings.NewReplacer("import ", "import \"example.invalid/shop/price/gift-wrap\"\nimport ", "Sum(1)", "Sum(1) + "+call).Replace(old)
+		if got := usesChild("price/price.go", old, now, "price/gift-wrap"); got != connected {
+			t.Error(call, got)
 		}
 	}
 }

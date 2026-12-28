@@ -284,6 +284,7 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	if above := connect.Above(f.Work, k.Scope.Folder); above != "" {
 		message += "\n" + above
 	}
+	main := h.destination(ctx, *k, j.id+"-main")
 	var joined, broken string
 	check := func() error {
 		var err error
@@ -293,11 +294,25 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 		if err != nil {
 			return err
 		}
-		if err = h.checkJoin(ctx, *k, tip, joined); err != nil {
+		var also []string
+		err = h.checkJoin(ctx, *k, tip, joined, nil)
+		if others := (connect.Unasked{}); errors.As(err, &others) {
+			var unsure bool
+			var failed error
+			if also, unsure, failed = h.callers(ctx, j, *k, main, f.Path, tip, joined, others.Files); failed != nil {
+				return failed
+			}
+			err = h.checkJoin(ctx, *k, tip, joined, also)
+			if errors.As(err, &others) && unsure {
+				others.Unsure = true
+				err = others
+			}
+		}
+		if err != nil {
 			return err
 		}
-		k.Connected, broken = h.builds(ctx, j, *k, tip, joined), ""
-		k.Connected.Left = left
+		k.Connected, broken = h.builds(ctx, j, *k, main, tip, joined), ""
+		k.Connected.Left, k.Connected.Also = left, also
 		if k.Connected.Built == CheckFailed {
 			broken = k.Connected.Output
 		}
@@ -352,8 +367,9 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	return joined, last
 }
 
-func (h *Head) checkJoin(ctx context.Context, k kept, before, after string) error {
-	return connect.Check(ctx, connect.Git(h.workers.Git), k.Top, k.Sub, k.Scope.Folder, before, after, k.Join)
+// also are files that no request names and that would not build without their change.
+func (h *Head) checkJoin(ctx context.Context, k kept, before, after string, also []string) error {
+	return connect.Check(ctx, connect.Git(h.workers.Git), k.Top, k.Sub, k.Scope.Folder, before, after, k.Join, also)
 }
 
 func (h *Head) applyJoin(ctx context.Context, k kept, combined string) (string, error) {
@@ -372,5 +388,9 @@ func (h *Head) applyJoin(ctx context.Context, k kept, combined string) (string, 
 	if err != nil {
 		return "", err
 	}
-	return result, h.checkJoin(ctx, k, combined, result)
+	var also []string
+	if k.Connected != nil {
+		also = k.Connected.Also // the user saw them on the card
+	}
+	return result, h.checkJoin(ctx, k, combined, result, also)
 }

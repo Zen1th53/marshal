@@ -16,7 +16,7 @@ func (l Lost) Error() string {
 }
 
 // Now is told to the one who connects: between the request and its connection the file moves on.
-const Now = "The requests can describe an older version of a file. Read each file as it is now. What it does for other branches stays: combine the new call with their calls. Change nothing for a request that is fulfilled already. The whole project has to build and its tests have to compile afterwards: files outside the requests call what they called before, so do not change the arguments or results of a function that they use."
+const Now = "The requests can describe an older version of a file. Read each file as it is now. What it does for other branches stays: combine the new call with their calls. Change nothing for a request that is fulfilled already. The whole project has to build and its tests have to compile afterwards: files outside the requests call what they called before, so change the arguments or results of a function that they use only where a request asks for that."
 
 // uses counts what a source file does with a branch. An import, a comment, a text or a type
 // alone uses nothing.
@@ -96,4 +96,25 @@ func lost(file, before, after, folder string, card []byte, requests []string) st
 		}
 	}
 	return ""
+}
+
+var called = regexp.MustCompile(`([\w$.]+)\s*\(`)
+
+// keepsCalls reports whether a file still declares and calls every function as often as before. A
+// change that only brings a call up to date does.
+func keepsCalls(file, before, after string) bool {
+	count := func(text string) map[string]int {
+		calls := map[string]int{}
+		for _, found := range called.FindAllStringSubmatch(shortText.ReplaceAllString(withoutComments(file, text), ";"), -1) {
+			calls[found[1]]++
+		}
+		return calls
+	}
+	now := count(after)
+	for name, n := range count(before) {
+		if now[name] < n {
+			return false
+		}
+	}
+	return true
 }
