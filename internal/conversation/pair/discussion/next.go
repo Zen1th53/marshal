@@ -60,13 +60,19 @@ type State struct {
 	Settled bool
 	// Aside says that the user let go of what they ordered.
 	Aside bool
+	// Idle says that the lead came to an end and nothing was done: no file changed, and no work
+	// was ordered.
+	Idle bool
+	// Question says that the user's message only asks something, as far as its end shows.
+	Question bool
 	// Discuss says that the user asked for a discussion: the lead begins only after an answer
 	// of its adviser, and not while that one objects.
 	Discuss bool
 }
 
 // Next is what comes next. A turn that the user stopped, or whose lead failed, is over
-// without it. The adviser speaks at most five times and the lead at most four times.
+// without it. The adviser speaks at most five times and the lead at most four times, or five
+// times when the user stands by an order that was left undone.
 func Next(s State) Kind {
 	if len(s.Rounds) == 0 {
 		if s.Gone {
@@ -108,10 +114,12 @@ func Next(s State) Kind {
 		return LastWord
 	case LastWord:
 		return s.after()
+	case Order: // the user has decided after the lead had ended
+		return LastWord
 	case Look:
 		switch {
 		case s.Gone:
-		case last.Result == Against && !s.Settled:
+		case (last.Result == Against || s.Idle && !s.Decided) && !s.Settled:
 			return Order
 		case last.Result == Objected || last.Result == Against && !s.Aside:
 			return Repair
@@ -126,10 +134,34 @@ func Next(s State) Kind {
 	return Over
 }
 
-// Warned reports whether the adviser advised against the order before the work. Then somebody
-// has to look whether it was carried out, also when nothing seems to be done.
+// Warned reports whether the adviser advised against the order before the work, or the user had
+// to stand by it. Then somebody has to look whether it was carried out, also when nothing seems
+// to be done.
 func (s State) Warned() bool {
-	return !s.Aside && slices.ContainsFunc(s.Rounds, func(r Round) bool { return r.Result == Against })
+	return !s.Aside && (s.Settled || slices.ContainsFunc(s.Rounds, func(r Round) bool { return r.Result == Against }))
+}
+
+// Undone reports whether the lead held back with something to say to its adviser, was
+// answered, and then came to an end with nothing done. Whatever the two said to each other, the
+// user has to decide then. Where the user asked for the discussion the lead always holds back, so
+// a message that only asks something does not count there.
+func (s State) Undone() bool {
+	return s.Idle && !s.Settled && !s.Decided && !(s.Discuss && s.Question) &&
+		slices.ContainsFunc(s.Rounds, func(r Round) bool { return r.Result == Asked })
+}
+
+// Refused reports whether the adviser said last that something was not to be done or not done.
+func (s State) Refused() bool { return s.Rounds[len(s.Rounds)-1].Result == Against }
+
+// Settle notes what the user decided about their order.
+func (s *State) Settle(aside bool) {
+	s.Settled, s.Aside = true, aside
+	switch last := &s.Rounds[len(s.Rounds)-1]; last.Kind {
+	case Work, LastWord, Stand:
+		s.Rounds = append(s.Rounds, Round{Kind: Order})
+	case Look: // whatever the adviser says of it, the user has seen that it was not done
+		last.Result = Against
+	}
 }
 
 // answers is how often the adviser answers the lead before the work.
@@ -137,7 +169,12 @@ const answers = 2
 
 // after is what comes after the work.
 func (s State) after() Kind {
-	if s.Done && !s.Gone {
+	switch {
+	case s.Gone:
+		return Over
+	case s.Undone():
+		return Order
+	case s.Done:
 		return Look
 	}
 	return Over

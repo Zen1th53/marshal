@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/conversation/pair"
 	"github.com/Zen1th53/marshal/internal/conversation/reply"
@@ -74,7 +75,7 @@ func (h *Head) discuss(stop context.Context, live *running, m Message, isNew boo
 	live.both, live.seat, live.permits = true, SeatLead, map[string]string{}
 
 	t := &talk{h: h, live: live, m: m, isNew: isNew, turn: turn, a: h.newAdviser(live, m.Second), second: second}
-	t.state.Discuss = m.Discuss
+	t.state.Discuss, t.state.Question = m.Discuss, onlyAsks(m.Text)
 	live.tell(Event{Kind: VoiceStarted, Facts: turn.Facts})
 	t.a.tell(Event{Kind: VoiceStarted, Facts: t.a.facts})
 	if noMode != nil {
@@ -108,11 +109,17 @@ func (t *talk) run(stop context.Context) {
 			t.finishes()
 			t.askAdviser(kind)
 		case pair.Repair, pair.Addition:
-			t.turn.State, t.turn.CutOff, t.turn.EndedByMarshal = TurnStopped, true, true // until it is over
+			t.goesOnWorking()
 			t.askLead(stop, kind)
 		case pair.Stand, pair.Work, pair.LastWord:
+			if t.turn.State == TurnFinished { // the user was asked after the lead had ended
+				t.goesOnWorking()
+			}
 			t.askLead(stop, kind)
 		case pair.Way, pair.Order:
+			if t.state.Undone() {
+				t.finishes() // it can wait for hours, and nothing is sent again after a crash
+			}
 			t.asksUser(kind)
 			continue // the words go on to the lead with what the user decides
 		default:
@@ -122,6 +129,11 @@ func (t *talk) run(stop context.Context) {
 		t.keepsBack()
 	}
 	t.keepsBack()
+}
+
+// goesOnWorking notes that a finished turn is none any more, until the lead has ended again.
+func (t *talk) goesOnWorking() {
+	t.turn.State, t.turn.CutOff, t.turn.EndedByMarshal = TurnStopped, true, true
 }
 
 // finishes saves that the work is done, so that a look which is cut off does not undo it.
@@ -186,6 +198,15 @@ func (t *talk) begins(kind pair.Kind, from Seat) {
 
 // was notes what became of the round that is open.
 func (t *talk) was(kind pair.Kind, result pair.Result) {
+	if (result == pair.Agreed || result == pair.Adds) && (kind == pair.Answer || kind == pair.Look && t.state.Idle) {
+		// "The adviser agrees." alone would sound as if all were done
+		t.open.Result, t.open.Why = ExchangeAnswered, "Before the work, the adviser agrees with the lead."
+		if kind == pair.Look {
+			t.open.Why = "The adviser agrees with the lead, but Marshal sees no change in the folder."
+		}
+		t.state.Rounds = append(t.state.Rounds, pair.Round{Kind: kind, Result: result})
+		return
+	}
 	switch t.open.Result = ExchangeResult(result); result {
 	case pair.Adds:
 		t.open.Result = ExchangeAgreed
@@ -454,7 +475,7 @@ func (t *talk) asksUser(kind pair.Kind) {
 		Choices: []Choice{{ID: pair.LeadsWay, Label: "Go the lead's way"}, {ID: pair.AdvisersWay, Label: "Go the adviser's way"}},
 	}
 	if kind == pair.Order {
-		about := "."
+		undone, about := t.state.Undone(), "."
 		if gist := pair.Gist(t.against); gist != "" {
 			about = ": “" + gist + "”"
 		}
@@ -463,6 +484,13 @@ func (t *talk) asksUser(kind pair.Kind) {
 		if t.state.Done {
 			q.Text = "Something that you ordered was not done. What shall " + lead + " do?"
 			q.Choices[1].Label = "Leave it as it is"
+		}
+		if undone || t.state.Idle && !t.state.Refused() { // nobody said that something was not done, but Marshal sees it
+			said := ""
+			if gist := pair.Gist(cmp.Or(t.against, t.advised[0])); gist != "" {
+				said = " " + adviser + " said before the work: “" + gist + "”"
+			}
+			q.Text = lead + " has come to an end, and Marshal sees no change in the folder." + said + " What shall " + lead + " do?"
 		}
 	}
 	at := len(turn.Reply)
@@ -489,7 +517,9 @@ func (t *talk) asksUser(kind pair.Kind) {
 		t.chose = append(t.chose, pair.Choice{Way: q.Answer, Adds: q.Words, Late: t.state.Done})
 	}
 	if kind == pair.Order {
-		t.order, t.state.Settled, t.state.Aside = q.Answer, q.Answer != "", q.Answer == pair.LeftAside
+		if t.order = q.Answer; q.Answer != "" {
+			t.state.Settle(q.Answer == pair.LeftAside)
+		}
 	} else {
 		t.state.Decided = q.Answer != ""
 	}
@@ -497,7 +527,15 @@ func (t *talk) asksUser(kind pair.Kind) {
 		t.owed = nil
 		return
 	}
-	t.puts(t.owed)
+	if t.owed != nil { // nil when the lead has heard it all already
+		t.puts(t.owed)
+	}
+}
+
+// onlyAsks reports whether a message ends as a question.
+func onlyAsks(text string) bool {
+	end, _ := utf8.DecodeLastRuneInString(strings.TrimRight(text, " \t\r\n\"'”’»)*_"))
+	return strings.ContainsRune("?？؟", end)
 }
 
 // askLead gets one round of the lead.
@@ -511,7 +549,8 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 	}
 	switch {
 	case kind == pair.LastWord || kind == pair.Repair || kind == pair.Addition:
-		w.Cannot = t.owed == nil
+		w.Heard = t.state.Rounds[len(t.state.Rounds)-1].Kind == pair.Order
+		w.Cannot = t.owed == nil && !w.Heard
 		live.round.text = pair.Tell(kind, w)
 	case kind == pair.Stand && len(t.state.Rounds) == 1:
 		live.round.advice = pair.Tell(kind, w)
@@ -577,6 +616,10 @@ func (t *talk) looksAt(asks bool) {
 	}
 	out := t.outcome()
 	own := changes(t.turn.Reply)
+	t.state.Idle = t.h.needs.Outcome != nil && !asks && own == "" && len(out.Orders) == 0 && !out.Look
+	if t.state.Undone() { // the user is asked at once
+		return
+	}
 	if own == "" && len(out.Orders) == 0 && (asks || !out.Look && !t.state.Warned()) {
 		return
 	}

@@ -15,6 +15,7 @@ type Words struct {
 	Discuss       bool   // the user asked for a discussion of this message
 
 	Cannot bool   // the adviser cannot answer any more
+	Heard  bool   // the lead was told all of the adviser's words and came to an end without a change in the folder
 	Way    string // what the user chose: Leads, Advisers, Ordered, Aside or empty
 	Adds   string // what the user wrote with that choice
 
@@ -176,7 +177,9 @@ Answer the question first, then say if you see something more important. At most
 
 func (w Words) lastWord() string {
 	said := "Your adviser cannot answer any more. Decide yourself."
-	if !w.Cannot {
+	if w.Heard {
+		said = "You have come to an end, and Marshal sees no change in the folder. So it asked the user."
+	} else if !w.Cannot {
 		said = "Your adviser answers:\n" + w.advice()
 	}
 	switch w.Way {

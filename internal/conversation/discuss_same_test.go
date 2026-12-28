@@ -7,7 +7,8 @@ import (
 
 // What both are told in whole discussions, to the letter. It was written down before a message
 // could ask for a discussion, so that a message which does not ask for one is told the
-// same. Only the looks after a click say more since then: what the user chose.
+// same. Since then the looks after a click say what the user chose, and the lead is told of the
+// click also when it had ended with nothing done.
 func TestBothAreToldTheSameBytes(t *testing.T) {
 	d := newDuo()
 	done := Outcome{}
@@ -34,6 +35,10 @@ func TestBothAreToldTheSameBytes(t *testing.T) {
 	} {
 		p.events = h.Take(t.Context(), Message{Conversation: p.id, Text: m.text})
 		p.says(m.says...)
+		if len(m.says) == 4 { // the lead held back and then changed nothing
+			p.decides("aside")
+			p.says("a: 5 cents, as I said.")
+		}
 		rest(t, p.events)
 	}
 	if got := strings.Join(d.sent, "\n=====\n"); got != bothAreTold {
@@ -245,10 +250,17 @@ VERDICT: ANSWERED
 Now do what the user asked in their last message. Only if something important is still open, write "TO THE ADVISER:" once more as before and do not begin.
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
 =====
+lead a in auto: You have come to an end, and Marshal sees no change in the folder. So it asked the user.
+The user has decided: leave aside what your adviser advises against, and do the rest.
+The discussion before the work is over. Do now what the user asked in their last message. Do not write to the adviser any more.
+Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
+=====
 second b in plan: [What the other model in this conversation, the lead, said since your last reply. The user has seen it.]
 
 A (A1) said:
 5 cents.
+
+5 cents, as I said.
 
 [You are the adviser in this conversation and change nothing; ask for no permission. For this message you speak to A (A1), which leads and does the work, and not to the user, whatever was said about that before. What this project remembers is kept by Marshal. A memory folder of your own program is something else. When you are asked what the project remembers and neither a text here nor a tool of Marshal tells you, say that you cannot look there.]
 

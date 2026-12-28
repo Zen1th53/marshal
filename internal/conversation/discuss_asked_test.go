@@ -37,7 +37,7 @@ func TestTheUserAsksForADiscussion(t *testing.T) {
 	all := rest(t, p.events)
 	turn := last(t, h, p.id)
 	if a, b := exchanges(turn.Reply), exchanges(turn.SecondReply.Reply); a != "2 to-adviser asked to=second, 4 to-adviser went-on to=second" ||
-		b != "1 guidance guidance-given to=lead, 3 answer agreed to=lead, 5 look agreed to=" || !turn.Discuss || all[len(all)-1].Kind != Finished {
+		b != "1 guidance guidance-given to=lead, 3 answer answered to=lead, 5 look agreed to=" || !turn.Discuss || all[len(all)-1].Kind != Finished {
 		t.Errorf("%s\n%s\n%+v", a, b, turn)
 	}
 
@@ -74,7 +74,8 @@ func TestTheUserEndsADiscussionThatWasAskedFor(t *testing.T) {
 	}
 }
 
-// How a discussion that was asked for goes when one of them does not keep to it.
+// How a discussion that was asked for goes when one of them does not keep to it. The user only
+// asked something, so nobody asks them why nothing was done.
 func TestADiscussionThatWasAskedForGoesOn(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -83,7 +84,7 @@ func TestADiscussionThatWasAskedForGoesOn(t *testing.T) {
 	}{
 		{"the adviser has nothing to add", func(t *testing.T, p *scene) {
 			p.says("b: " + nothingToAdd)
-			contains(t, p.says("a: I will use cents."), "has nothing to add", "Do not begin yet", "The user's message:\n\nAdd a price")
+			contains(t, p.says("a: I will use cents."), "has nothing to add", "Do not begin yet", "The user's message:\n\nWhat does it cost?")
 			contains(t, p.says("b: Good.\nVERDICT: AGREE"), "I will use cents.")
 			p.says("a: 5 cents.")
 		}, "2 to-adviser asked to=second, 4 to-adviser went-on to="},
@@ -133,7 +134,7 @@ func TestADiscussionThatWasAskedForGoesOn(t *testing.T) {
 			d.Outcome = func(string, string) Outcome { return Outcome{Look: c.name == "only the user changed something"} }
 			h := connected(d.Needs)
 			defer h.Close()
-			p := d.discusses(t, h, "Add a price")
+			p := d.discusses(t, h, "What does it cost?")
 			c.plays(t, p)
 			rest(t, p.events)
 			if turn := last(t, h, p.id); exchanges(turn.Reply) != c.lead || turn.State != TurnFinished {

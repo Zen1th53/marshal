@@ -6,7 +6,8 @@ import (
 )
 
 // play carries a discussion on with what is written for each round, and returns the steps.
-// "a+" is a round of the lead in which files were changed.
+// "works+" is a round of the lead in which files were changed, and "works0" one with which it came
+// to an end and nothing was done.
 func play(written string, change func(n int, s *State)) string {
 	results := map[string]Result{"guides": Guided, "nothing": Nothing, "answers": Answered, "agrees": Agreed,
 		"objects": Objected, "says": Said, "gone": NotReached, "stopped": Stopped, "asks": Asked, "works": WentOn, "against": Against, "adds": Adds}
@@ -19,14 +20,23 @@ func play(written string, change func(n int, s *State)) string {
 		step := Next(s)
 		if step == Way || step == Order {
 			steps = append(steps, string(step))
-			s.Decided, s.Settled = s.Decided || step == Way, s.Settled || step == Order
+			if step == Way {
+				s.Decided = true
+			} else {
+				s.Settle(s.Aside)
+			}
 			step = Next(s)
 		}
 		steps = append(steps, string(step))
 		if step == Over || word == "" {
 			break
 		}
-		if strings.HasSuffix(word, "+") {
+		if strings.HasPrefix(word, "works") {
+			s.Idle = strings.HasSuffix(word, "0")
+		}
+		if word == "works0" {
+			word, s.Done = "works", s.Warned() && !s.Undone()
+		} else if strings.HasSuffix(word, "+") {
 			s.Done = true
 			word = strings.TrimSuffix(word, "+")
 		}
@@ -109,6 +119,34 @@ func TestTheCourseWhereTheAdviceIsAgainstTheOrder(t *testing.T) {
 	for _, s := range []State{{Rounds: []Round{{Guidance, Against}, {Work, WentOn}}}, {Rounds: []Round{{Guidance, Guided}, {Work, WentOn}}}} {
 		if s.Warned() != (s.Rounds[0].Result == Against) {
 			t.Errorf("%+v", s)
+		}
+	}
+}
+
+// The lead came to an end and nothing was done.
+func TestTheCourseWhereNothingWasDone(t *testing.T) {
+	for name, c := range map[string]struct {
+		written string
+		set     State
+		steps   string
+	}{
+		"they agree to leave it":                            {"guides asks agrees works0 works+ agrees", State{}, "guidance work answer work order last-word look over"},
+		"the adviser only answers":                          {"guides asks answers works0 works+ agrees", State{}, "guidance work answer work order last-word look over"},
+		"after two answers":                                 {"guides asks objects asks agrees works0 works+ agrees", State{}, "guidance work answer work answer last-word order last-word look over"},
+		"undone once more":                                  {"guides asks agrees works0 works0 against works agrees", State{}, "guidance work answer work order last-word look repair second-look over"},
+		"undone once more, and rightly":                     {"guides asks agrees works0 works0 agrees", State{}, "guidance work answer work order last-word look over"},
+		"the user lets go of it":                            {"guides asks agrees works0 works0", State{Aside: true}, "guidance work answer work order last-word over"},
+		"in a discussion that was asked for":                {"guides asks agrees works0 works+ agrees", State{Discuss: true}, "guidance stand answer work order last-word look over"},
+		"a question that was to be discussed":               {"guides asks agrees works0", State{Discuss: true, Question: true}, "guidance stand answer work over"},
+		"the lead asks by itself, whatever it is":           {"guides asks agrees works0 works0 agrees", State{Question: true}, "guidance work answer work order last-word look over"},
+		"the user chose a way":                              {"guides asks objects asks objects works0", State{}, "guidance work answer work answer way last-word over"},
+		"the lead never held back":                          {"guides works0", State{}, "guidance work over"},
+		"the adviser was against it and agrees at the look": {"against works0 agrees works agrees", State{}, "guidance work look order repair second-look over"},
+		"the adviser falls out":                             {"guides asks gone works0", State{}, "guidance work answer last-word over"},
+	} {
+		got := play(c.written, func(_ int, s *State) { s.Discuss, s.Question, s.Aside = c.set.Discuss, c.set.Question, c.set.Aside })
+		if got != c.steps {
+			t.Errorf("%s:\n%s\nwant\n%s", name, got, c.steps)
 		}
 	}
 }
