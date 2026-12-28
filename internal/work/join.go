@@ -314,8 +314,9 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 				}
 			}
 			err = h.checkJoin(ctx, *k, tip, joined, let)
-			if errors.As(err, &others) && unsure {
-				others.Unsure = true
+			if errors.As(err, &others) {
+				others.Unsure = unsure
+				others.Callers = h.leftBroken(ctx, j, *k, main, tip, others.Files)
 				err = others
 			}
 		}
@@ -333,6 +334,9 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 			return nil
 		}
 		return err
+	}
+	if b := k.Builds; b != nil && b.State == CheckFailed {
+		message += "\n" + workOrder + b.Output
 	}
 	if repair != "" {
 		message += "\n" + repair

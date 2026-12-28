@@ -220,6 +220,7 @@ type attempt struct {
 	project, worker map[string]string
 	join            []string
 	why             string // what the card said before
+	builds          *Built // what the compiler said of the work alone
 	turns           []map[string]string
 	says            string                                                          // what the engine writes at the end of each turn
 	sub             string                                                          // the project's folder in its repository, as in history
@@ -269,7 +270,7 @@ func (c attempt) connect(t *testing.T) (h *Head, r *history, sent []string, last
 	if c.compiler != nil {
 		h.runTests = c.compiler
 	}
-	k := kept{Run: Run{ID: "run", Task: Task{Title: c.order}, Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Join: c.join, Why: c.why}, Top: n.Folder, Sub: c.sub, Owner: "run", Scope: TreeHead{Head: c.folder, Folder: c.folder}, Choice: EngineChoice{Engine: "played"}}
+	k := kept{Run: Run{ID: "run", Task: Task{Title: c.order}, Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Join: c.join, Why: c.why, Builds: c.builds}, Top: n.Folder, Sub: c.sub, Owner: "run", Scope: TreeHead{Head: c.folder, Folder: c.folder}, Choice: EngineChoice{Engine: "played"}}
 	if err := h.save(k); err != nil {
 		t.Fatal(err)
 	}
