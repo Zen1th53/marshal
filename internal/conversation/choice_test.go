@@ -299,6 +299,22 @@ func TestAnObjectionThatWasTakenBackIsNotQuoted(t *testing.T) {
 	rest(t, p.events)
 }
 
+// An answer that only answers, or gives no verdict, takes nothing back.
+func TestAnAnswerDoesNotTakeAnObjectionBack(t *testing.T) {
+	for _, verdict := range []string{"\nVERDICT: ANSWERED", ""} {
+		d := newDuo()
+		h := quick(d.Needs)
+		p := d.plays(t, h, vouchers)
+		p.says("b: The rule forbids a discount."+against, doubts, "b: See the rule."+verdict, doubts, "b: You are right about the file."+against)
+		if q := p.decides("aside"); !strings.Contains(q.Text, "“The rule forbids a discount.”") {
+			t.Error(q.Text)
+		}
+		p.says("a: Then not.")
+		rest(t, p.events)
+		h.Close()
+	}
+}
+
 // An adviser that writes no verdict line, and a lead that leaves the order undone: nobody is asked,
 // but the words of both stand there, and that there was no verdict.
 func TestAnOrderLeftOutWithoutAVerdictIsStillSeen(t *testing.T) {
