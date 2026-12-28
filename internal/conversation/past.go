@@ -23,7 +23,8 @@ func (h *Head) Remark(conversation, text string) error {
 }
 
 // Open returns one conversation with all its turns, as a window shows it. A turn that is
-// still running has the state TurnRunning and no reply yet. Turn.Withheld and Said.Withheld
+// still running has the state TurnRunning and no reply yet, also while its end is
+// being saved; with any other state it no longer keeps the next message out. Turn.Withheld and Said.Withheld
 // say what engines are not told any more, by the permission for the engine that the
 // conversation goes on with.
 func (h *Head) Open(conversation string) (Conversation, error) {
@@ -36,10 +37,12 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 
 // open is Open without what engines are not told.
 func (h *Head) open(conversation string) (Conversation, error) {
-	h.mu.Lock()
-	live := h.running[conversation]
-	h.mu.Unlock()
+	live := h.runs(conversation)
 	heading, bodies, err := h.book.Open(conversation)
+	for now := h.runs(conversation); err == nil && now != live; now = h.runs(conversation) {
+		live = now // a turn began or ended meanwhile, so what was read can be from before that
+		heading, bodies, err = h.book.Open(conversation)
+	}
 	if err != nil {
 		return Conversation{}, err
 	}
@@ -55,13 +58,15 @@ func (h *Head) open(conversation string) (Conversation, error) {
 		if t.ID != heading.Turns[n] {
 			return Conversation{}, errDamagedTurn
 		}
-		if live != nil && live.turn == t.ID && (t.CutOff || t.SecondReply != nil && t.SecondReply.CutOff) {
-			// Follow tells all that has come, so nothing of it stands here.
+		if live != nil && live.turn == t.ID {
+			// The end can be saved already, but the next message is not taken before the turn is
+			// over. Follow tells all that has come, so nothing of it stands here.
 			t.State, t.CutOff, t.EndedByMarshal, t.Reply, t.Notes, t.Steps = TurnRunning, false, false, nil, nil, nil
-			if r := t.SecondReply; r != nil {
-				t.SecondReply = &SecondReply{State: TurnRunning, Facts: Facts{Engine: r.Facts.Engine, Model: r.Facts.Model, Sent: r.Facts.Sent}}
-				t.Failure, t.Button, t.SignIn = "", nil, nil
-				t.Missing, t.AccountGone, t.Useless, t.Limited = false, false, false, false
+			t.Failure, t.Button, t.SignIn = "", nil, nil
+			t.Missing, t.AccountGone, t.Useless, t.Limited = false, false, false, false
+			t.Facts = t.Facts.begun()
+			if t.SecondReply != nil {
+				t.SecondReply = &SecondReply{State: TurnRunning, Facts: t.SecondReply.Facts.begun()}
 			}
 		} else if t.CutOff || t.State == TurnStopped && t.Facts.Duration == 0 {
 			// Saved before EndedByMarshal was there. A reply that came to an end, also by the
@@ -93,6 +98,16 @@ func (h *Head) open(conversation string) (Conversation, error) {
 	}
 	return c, nil
 }
+
+// runs returns the running turn of a conversation, or nil.
+func (h *Head) runs(conversation string) *running {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.running[conversation]
+}
+
+// begun is what is known of a reply before its end.
+func (f Facts) begun() Facts { return Facts{Engine: f.Engine, Model: f.Model, Sent: f.Sent} }
 
 // GoesOn is Conversation.GoesOn. It reads only the last turn, so it is quick also in a long
 // conversation.
