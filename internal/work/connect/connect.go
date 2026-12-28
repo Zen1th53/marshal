@@ -90,6 +90,10 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 	parentCard := path.Join(parent, "node.json")
 	_, card := allowed[parentCard]
 	chooses := choosesCaller(folder, requests) && !inUseAt(ctx, git, top, sub, folder, before)
+	// loaded reports whether the file names the branch more often than before, and uses what it offers.
+	loaded := func(file, old, now string) bool {
+		return naming(file, now, folder) > naming(file, old, folder) && usesOffered(file, now, offers(ctx, git, top, sub, folder, after))
+	}
 	// A request can ask for what the project has: its parent was written with the call, or named the
 	// branch when it was grown.
 	inPlaceNow := func(file string, asked []string) bool {
@@ -97,7 +101,8 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 		if file == parentCard {
 			return listsChild([]byte(text), folder) && !slices.ContainsFunc(asked, func(r string) bool { return !asksToList(r, folder) })
 		}
-		return path.Dir(file) == parent && source(file) && len(uses(file, text, folder)) > 0 && !slices.ContainsFunc(asked, func(r string) bool { return !inPlace(file, text, r) })
+		return path.Dir(file) == parent && source(file) && (len(uses(file, text, folder)) > 0 || loaded(file, "", text)) &&
+			!slices.ContainsFunc(asked, func(r string) bool { return !inPlace(file, text, r) })
 	}
 	var call, used bool
 	var fields []string
@@ -138,7 +143,7 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 			if path.Ext(file) == ".go" {
 				used = used || usesChild(file, old, now, folder)
 			} else {
-				used = used || addedCall(file, old, now, folder)
+				used = used || addedCall(file, old, now, folder) || loaded(file, old, now)
 			}
 			used = used || inPlaceNow(file, asked)
 		}
