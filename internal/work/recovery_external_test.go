@@ -58,7 +58,7 @@ func TestGitRestartBetweenDeliveryWrites(t *testing.T) {
 					}
 					return out, says, code
 				}
-				_, err := deliver.Merge(t.Context(), run, b.repo, r.Branch, r.Into, "Greeting", r.Commit, func(_, made string) (string, error) { return made, nil }, func(c deliver.Checkout) error {
+				_, err := deliver.Merge(t.Context(), run, putFiles, b.repo, r.Branch, r.Into, "Greeting", r.Commit, func(_, made string) (string, error) { return made, nil }, func(c deliver.Checkout) error {
 					k.PendingInto, k.PendingSource, k.Checkout = r.Into, r.Commit, c
 					if err := b.save(k); err != nil {
 						return err

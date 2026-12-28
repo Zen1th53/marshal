@@ -273,14 +273,18 @@ func asBefore(ctx context.Context, git Git, path, as string, files []string) (tr
 // Conflict means Git could not combine the prepared connection with the destination.
 var Conflict = errors.New("The connection no longer fits. Connect the branch again or keep it separate.")
 
-// Apply keeps the combined worker and destination history as the first parent.
-func Apply(ctx context.Context, git Git, top, combined, prepared string) (string, error) {
+// Apply keeps the combined worker and destination history as the first parent. card is that of the
+// parent: when it names a branch whose folder has gone since, the connection does not fit any more.
+func Apply(ctx context.Context, git Git, top, combined, prepared, card string) (string, error) {
 	tree, _, code := git(ctx, top, "merge-tree", "--write-tree", combined, prepared)
 	if code != 0 {
 		if code == 1 {
 			return "", Conflict
 		}
 		return "", errors.New("Git could not apply the connection.")
+	}
+	if namesGone(ctx, git, top, card, prepared, strings.TrimSpace(tree)) {
+		return "", Conflict
 	}
 	return commit(ctx, git, top, tree, combined)
 }

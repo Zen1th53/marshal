@@ -50,11 +50,11 @@ func (h *Head) wouldBuild(ctx context.Context, k kept, id string) (b *Built, on 
 		with = "connection"
 	}
 	if on != k.Base || k.Joined != "" {
-		if after, err = deliver.Combine(ctx, git, k.Top, into, k.Branch, k.Task.Title, on, k.Commit); err != nil {
+		if after, err = deliver.Combine(ctx, git, putFiles, k.Top, into, k.Branch, k.Task.Title, on, k.Commit); err != nil {
 			return nil, ""
 		}
 		if k.Joined != "" {
-			if after, err = connect.Apply(ctx, connect.Git(git), k.Top, after, k.Joined); err != nil {
+			if after, err = connect.Apply(ctx, connect.Git(git), k.Top, after, k.Joined, k.parentCard()); err != nil {
 				return nil, ""
 			}
 		}

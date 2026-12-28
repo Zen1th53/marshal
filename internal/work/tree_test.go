@@ -301,7 +301,7 @@ func TestCombinedTreeBeforeDelivery(t *testing.T) {
 			return "", "", 1
 		}
 	}
-	_, err := deliver.Merge(t.Context(), git, n.Folder, "work", "main", "Join", "worker", func(base, result string) (string, error) { return h.checkedTree(t.Context(), &k, base, result, true) })
+	_, err := deliver.Merge(t.Context(), git, nil, n.Folder, "work", "main", "Join", "worker", func(base, result string) (string, error) { return h.checkedTree(t.Context(), &k, base, result, true) })
 	if !errors.Is(err, outside) || len(k.Join) != 2 || k.Join[0] != "card" || k.Join[1] != "entry" {
 		t.Fatal(err)
 	}

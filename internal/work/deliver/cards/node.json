@@ -1,0 +1,5 @@
+{
+  "address": "work/deliver/cards",
+  "does": "Joins two versions of a card by what they say, where git sees only neighbouring lines.",
+  "children": []
+}
