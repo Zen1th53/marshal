@@ -28,8 +28,10 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
     const parts = turn.cut ? [turn.cut] : [];
     const live = !turn.finishedAt && ["running", "streaming"].includes(turn.state);
     const at = live ? (Number.isFinite(start) ? start + Date.now() - hostNow() : local?.at) : undefined;
-    if (valid(end - start)) parts.push("Took " + elapsed(end - start));
-    else if (!local?.state && local?.text) parts.push(local.text);
+    // Of two that speak in turn each one has its own time; 0 is one that nobody told.
+    const took = turn.tookMs ?? end - start;
+    if (valid(took) && turn.tookMs !== 0) parts.push("Took " + elapsed(took));
+    else if (turn.tookMs === undefined && !local?.state && local?.text) parts.push(local.text);
     if (clock(turn.finishedAt)) parts.push("finished " + clock(turn.finishedAt));
     for (const [tokens, way] of [[turn.inputTokens, " in"], [turn.outputTokens, " out"]]) {
       if (valid(tokens)) parts.push((tokens >= 1000 ? +(tokens / 1000).toFixed(1) + "k" : tokens) + way);

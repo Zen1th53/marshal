@@ -19,6 +19,20 @@ func (r *turn) exchange() *block {
 	return nil
 }
 
+// discusses reports whether the reply is one of the two of a discussion.
+func (r *turn) discusses() bool {
+	return r.exchange() != nil || r.second != nil && r.second.exchange() != nil
+}
+
+// took is how long the model itself was at work. In a discussion it is zero when nobody told
+// it: the whole time of the message is that of both.
+func (r *turn) took() time.Duration {
+	if r.discusses() {
+		return r.facts.Worked
+	}
+	return r.facts.Duration
+}
+
 // exchanged takes the beginning of an exchange, or its end.
 func (r *turn) exchanged(e Exchange, number func(string) string) {
 	r.dropProgress()

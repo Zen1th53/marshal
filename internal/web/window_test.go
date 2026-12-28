@@ -146,7 +146,7 @@ func waitingList() *web.Queue {
 			mu.Lock()
 			defer mu.Unlock()
 			n++
-			all = append(all, web.Queued{ID: "m" + strconv.Itoa(n), Text: m.Text, Files: m.Files, About: m.AboutName, Who: m.Who})
+			all = append(all, web.Queued{ID: "m" + strconv.Itoa(n), Text: m.Text, Files: m.Files, About: m.AboutName, Who: m.Who, Discuss: m.Discuss})
 			return nil
 		},
 		List: func(string) ([]web.Queued, error) { mu.Lock(); defer mu.Unlock(); return slices.Clone(all), nil },

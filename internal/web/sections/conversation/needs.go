@@ -283,6 +283,8 @@ type Queued struct {
 	Held  bool   // it goes only after GoOn or SendNow
 	About string // the AboutName of the Message; empty when that is not kept
 	Who   Who    // as in Message
+	// Discuss is that of the Message.
+	Discuss bool
 }
 
 // Message is what the user says to the Marshal.
@@ -301,6 +303,9 @@ type Message struct {
 	// are always those of the lead. Nil: only one model is chosen.
 	Second *Voice
 	Who    Who // to which of the two it goes; empty without Second
+	// Discuss asks the two to discuss this message before the lead changes anything. It
+	// is set only with Who Both, and never by GetReady.
+	Discuss bool
 }
 
 // File is one file attached to a message.
@@ -379,10 +384,13 @@ type Event struct {
 	// Limited comes with Failed and FailedWithButton: a usage limit was the reason, so
 	// there is no fault to report.
 	Limited bool
-	Added   *AddedWords
-	Turn    string // the ID that the reply is kept under, as in Turn.ID; may be empty
-	Steps   []Step
-	Quiet   Quiet
+	// Held comes with the same: Marshal itself kept the message back. No engine was asked, so
+	// none fell silent and nothing is broken.
+	Held  bool
+	Added *AddedWords
+	Turn  string // the ID that the reply is kept under, as in Turn.ID; may be empty
+	Steps []Step
+	Quiet Quiet
 	// SignIn comes with Failed and FailedWithButton when a sign-in helps.
 	SignIn *SignIn
 	// Missing comes with Failed and FailedWithButton: the engine's program is not on this
@@ -491,11 +499,15 @@ type Choice struct {
 
 // Facts is the line under a reply. A zero is a figure the engine did not tell.
 type Facts struct {
-	Engine      string
-	Model       string
-	TokensIn    int
-	TokensOut   int
-	Duration    time.Duration
+	Engine    string
+	Model     string
+	TokensIn  int
+	TokensOut int
+	Duration  time.Duration
+	// Worked is how long this model itself was at work in a discussion, without the time in
+	// which it waited for the other one or for the user. Zero: not known, and outside of a
+	// discussion it is the Duration.
+	Worked      time.Duration
 	Sent        time.Time // when the user's message was sent
 	ContextUsed int       // tokens the conversation takes now
 	ContextSize int       // tokens it can take at most; 0 when that is unknown
@@ -547,6 +559,7 @@ type Turn struct {
 	SignIn  *SignIn // as in Event
 	Missing bool    // as in Event
 	Limited bool    // as in Event
+	Held    bool    // as in Event
 	Steps   []Step  // as they were told last
 	Facts   Facts
 	// Withheld: engines are no longer told this turn, because the user forgot something after
@@ -560,7 +573,7 @@ type Turn struct {
 	// also when only the second answered.
 	Who Who
 	// Second is the reply of the second model, with its Engine, Model, Effort, Reply,
-	// State, Failure, Button, SignIn, Missing, Limited, Steps, Facts, EndedByMarshal and CutOff; the
+	// State, Failure, Button, SignIn, Missing, Limited, Held, Steps, Facts, EndedByMarshal and CutOff; the
 	// rest counts for nothing. With only its CutOff the lead was done: SendAgain and Leave
 	// then decide about the second alone. Nil: it was not asked. While it runs, Engine and Model are known already.
 	Second *Turn

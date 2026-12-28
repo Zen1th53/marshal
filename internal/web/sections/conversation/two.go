@@ -56,6 +56,7 @@ func (c *Chat) nameOf(engine, model, other string) string {
 func (c *Chat) addTwo(t *talk, m *Message, with goods) {
 	if _, s := c.voices(t); s != nil {
 		m.Second, m.Who = s, cmp.Or(with.who, Both)
+		m.Discuss = with.discuss && m.Who == Both
 	}
 }
 
@@ -68,15 +69,18 @@ func (c *Chat) leadOnly(t *talk) Who {
 	return OnlyLead
 }
 
-// onlyTo says in the list of what waits that a message goes to one of the two.
-func (c *Chat) onlyTo(t *talk, who Who) string {
+// goesTo says in the list of what waits that a message goes to one of the two, or that they
+// are to discuss it.
+func (c *Chat) goesTo(t *talk, m Queued) string {
 	lead, s := c.voices(t)
 	switch {
 	case s == nil:
 		return ""
-	case who == OnlyLead:
+	case m.Discuss:
+		return " · To be discussed with " + c.nameOf(s.Engine, s.Model, lead.Engine)
+	case m.Who == OnlyLead:
 		return " · Only to " + c.nameOf(lead.Engine, lead.Model, s.Engine)
-	case who == OnlySecond:
+	case m.Who == OnlySecond:
 		return " · Only to " + c.nameOf(s.Engine, s.Model, lead.Engine)
 	}
 	return ""
@@ -244,6 +248,7 @@ func (c *Chat) adopt(t *talk, k keptTwo) (fresh bool) {
 		t.engine, t.model, t.effort, t.chosen, t.leveled = v.Engine, v.Model, v.Effort, v.Model != "", v.Effort != ""
 	}
 	t.second, t.picked = secondOf(k.second), true
+	t.discuss = t.discuss && t.second != nil
 	return true
 }
 
@@ -309,7 +314,7 @@ func (c *Chat) changeTwo(t *talk, f func() (why string)) reply {
 		case err == nil:
 		case was.second != nil || t.second != nil:
 			why = err.Error()
-			t.engine, t.model, t.effort, t.chosen, t.leveled, t.second, t.who = was.engine, was.model, was.effort, was.chosen, was.leveled, was.second, was.who
+			t.engine, t.model, t.effort, t.chosen, t.leveled, t.second, t.who, t.discuss = was.engine, was.model, was.effort, was.chosen, was.leveled, was.second, was.who, was.discuss
 		case old.known:
 			t.seen = old.key() // what is still kept is no news, and does not undo the change
 		}
@@ -387,6 +392,9 @@ func (c *Chat) lastName(t *talk, e Engine, m Model) string {
 	return ""
 }
 
+// discuss is the choice, beside those of Who, that holds for one message.
+const discuss = "discuss"
+
 const noTwo = "There is no second model in this conversation any more."
 
 // two answers what the user presses about the two models.
@@ -430,8 +438,11 @@ func (c *Chat) two(t *talk, q request) reply {
 	case "who":
 		who, known := pair.Of(q.Value)
 		c.mu.Lock()
-		known = known && t.second != nil
+		known = (known || q.Value == discuss) && t.second != nil
 		if known {
+			t.discuss = q.Value == discuss
+		}
+		if known && !t.discuss {
 			t.who = who
 		}
 		c.mu.Unlock()
@@ -473,7 +484,7 @@ func (c *Chat) alone(t *talk, who Who) reply {
 		if who == OnlySecond {
 			c.lead(t, *t.second, nil)
 		}
-		t.second, t.who = nil, ""
+		t.second, t.who, t.discuss = nil, "", false
 		return ""
 	})
 }
@@ -652,6 +663,9 @@ func (c *Chat) drawTwo(t *talk, facts, marshal fields) {
 	}
 	one["swapSays"] = c.advisingOf(lead.Engine).Text
 	facts["second"], facts["leads"], facts["who"] = one, c.nameOf(lead.Engine, lead.Model, v.Engine), cmp.Or(t.who, Both)
+	if t.discuss {
+		facts["who"] = discuss
+	}
 	marshal["second"] = fields{"provider": v.Engine, "model": v.Model, "effort": v.Effort}
 }
 
@@ -682,11 +696,17 @@ func (c *Chat) drawSecond(r *turn, out map[string]any) {
 	if s.state == "failed" {
 		silent, other, at = s, r, below
 	}
-	why := ended(silent.why()) + " "
-	if silent.toldWhy() {
-		why = ""
+	why := ended(silent.why())
+	if s.exchange() != nil || silent.held {
+		// They speak in turn, so neither has answered in the place of the other one. And whom
+		// Marshal did not ask did not fall silent.
+		if silent.toldWhy() {
+			why = ""
+		}
+		at["advice"] = why
+		return
 	}
-	at["advice"] = why + pair.Silent(c.nameOf(silent.engine, silent.model, other.engine),
+	at["advice"] = why + " " + pair.Silent(c.nameOf(silent.engine, silent.model, other.engine),
 		c.nameOf(other.engine, other.model, silent.engine), other.goes(), other.state == "complete")
 }
 
