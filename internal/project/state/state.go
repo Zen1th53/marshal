@@ -32,7 +32,10 @@ type header struct {
 	Hash string    `json:"sha256,omitempty"`
 }
 
-const suffix = ".record"
+const (
+	suffix     = ".record"
+	unfinished = ".new-" // begins the name of a file until its put ends
+)
 
 // Store keeps the records of one project below one folder: a folder per kind, a
 // file per record. Every put is a rename onto the record's own file, so there
@@ -62,7 +65,7 @@ func (s Store) put(r Record) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".new-*") // mode 0600
+	tmp, err := os.CreateTemp(dir, unfinished+"*") // mode 0600
 	if err != nil {
 		return err
 	}
@@ -128,11 +131,90 @@ func (s Store) List(kind string) ([]Record, error) {
 	return all, failed
 }
 
-// Delete removes a record. Removing one that is not there is no error.
+// Delete removes a record, and what a save of it left that did not end: those files
+// hold its words too. Removing one that is not there is no error.
 func (s Store) Delete(kind, key string) error {
-	err := os.Remove(s.file(kind, key))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	err := s.dropUnfinished(kind, key) // first, so that a Delete that fails here can be done again
+	if err == nil {
+		err = remove(s.file(kind, key))
+	}
+	if err != nil {
 		return errors.New("Marshal could not delete the record.")
+	}
+	return nil
+}
+
+// dropUnfinished removes the files of puts of this record that never got its name. Those of
+// other records stay, because another program can be saving one of them just now. So does one
+// without a whole first line, until it is old: a put that runs looks like that, and one that
+// was killed there had not come to the words yet. DropAllUnfinished takes the rest.
+func (s Store) dropUnfinished(kind, key string) error {
+	files, err := unfinishedIn(s.kindDir(kind))
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // it was saved since the folder was read
+		}
+		if err != nil && !errors.Is(err, fs.ErrPermission) { // no put makes one that is closed to its own user
+			return err
+		}
+		first, _, whole := bytes.Cut(data, []byte("\n"))
+		var h header
+		if err == nil && !whole {
+			if info, err := os.Stat(file); err != nil || time.Since(info.ModTime()) < time.Hour {
+				continue
+			}
+		} else if json.Unmarshal(first, &h) == nil && h.Key != "" && h.Key != key {
+			continue
+		}
+		if err := remove(file); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DropAllUnfinished removes the files of all puts that did not end, whatever record they
+// were of. Nobody may put anything meanwhile. What cannot be removed stays for the next time.
+func (s Store) DropAllUnfinished() {
+	for _, file := range s.allUnfinished() {
+		_ = remove(file)
+	}
+}
+
+// HasUnfinished reports whether there is a file of a put that did not end, or that runs.
+func (s Store) HasUnfinished() bool { return len(s.allUnfinished()) > 0 }
+
+func (s Store) allUnfinished() (files []string) {
+	kinds, _ := os.ReadDir(s.Dir)
+	for _, kind := range kinds {
+		if kind.IsDir() {
+			found, _ := unfinishedIn(filepath.Join(s.Dir, kind.Name()))
+			files = append(files, found...)
+		}
+	}
+	return files
+}
+
+func unfinishedIn(dir string) (files []string, err error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), unfinished) && e.Type().IsRegular() {
+			files = append(files, filepath.Join(dir, e.Name()))
+		}
+	}
+	return files, err
+}
+
+func remove(file string) error {
+	if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
 	return nil
 }
