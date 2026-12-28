@@ -21,8 +21,17 @@ const (
 	brokenBefore = "The project did not build before this connection either, so Marshal cannot tell whether the connection broke something."
 )
 
-// words is one sentence for the card. A result that was not compiled must not look like one that was.
-func (c Connected) words() string {
+// words is for the card. A result that was not compiled must not look like one that was. into is the
+// branch of the user that the work goes to.
+func (c Connected) words(into string) string {
+	if c.Again {
+		made := "made the connection again"
+		if c.Failed != "" {
+			made = "tried to make the connection again"
+		}
+		c.Again = false
+		return strings.TrimSpace("Your branch " + into + " changed after this branch was connected, so Marshal " + made + ". Your Accept has merged nothing yet. " + c.words(into))
+	}
 	switch {
 	case c.Failed != "":
 		return "The branch is not connected: " + c.Failed

@@ -250,7 +250,7 @@ func (h *Head) runs(look bool) ([]Run, error) {
 			k.Connection = &Connection{Question: "Connect the branch?", Connect: "Connect the branch", Separate: "Keep separate"}
 		}
 		if c := k.Connected; c != nil && k.State == RunFinished && k.Newer == "" && !k.connecting {
-			k.Why = strings.TrimSpace(k.Why + " " + c.words())
+			k.Why = strings.TrimSpace(k.Why + " " + c.words(k.Into))
 		}
 		k.Ordered = k.Choice
 		if k.Newer == "" && (k.State == RunFinished || k.State == RunStopped || k.State == RunFailed) {

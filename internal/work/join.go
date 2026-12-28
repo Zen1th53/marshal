@@ -59,14 +59,16 @@ func (h *Head) joinAt(ctx context.Context, run, decision, repair string) <-chan 
 	if k.Empty || k.State != RunFinished || len(k.Join) == 0 || k.Commit == "" || k.Scope.Folder == "" {
 		return refuse("There is no branch waiting to be connected.")
 	}
-	j, err := h.beginJoin(ctx, k, repair)
+	j, err := h.beginJoin(ctx, k, repair, false)
 	if err != nil {
 		return refuse(err.Error())
 	}
 	return j.watch(ctx, true)
 }
 
-func (h *Head) beginJoin(ctx context.Context, k kept, repair string) (*job, error) {
+// beginJoin makes a connection. again is one that Marshal makes by itself, after an Accept found that
+// the destination had changed.
+func (h *Head) beginJoin(ctx context.Context, k kept, repair string, again bool) (*job, error) {
 	return h.begin(ctx, about{what: "join", run: k.ID, title: k.Task.Title, terms: k.Terms.in(k.Mode)}, func(ctx context.Context, j *job) Event {
 		lock, err := h.hold()
 		if err != nil {
@@ -98,6 +100,9 @@ func (h *Head) beginJoin(ctx context.Context, k kept, repair string) (*job, erro
 			if last.Kind == Failed {
 				k.Connected = &Connected{Failed: last.Text, Said: said}
 			}
+		}
+		if k.Connected != nil {
+			k.Connected.Again = again
 		}
 		if err := h.setJoin(k, id, joined); err != nil {
 			withdrawn, clearErr := h.clearUnfinishedJoin(&k)
