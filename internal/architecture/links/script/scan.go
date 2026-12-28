@@ -1,6 +1,7 @@
 package script
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -13,6 +14,7 @@ type site struct {
 	spec     string // what it names, or how it begins when it is computed
 	name     string // the first thing it takes from there, or ""
 	computed bool
+	require  bool
 }
 
 // sites reads what a file names. masked has the offsets of text.
@@ -78,12 +80,16 @@ func sites(file, text, masked string) []site {
 		if arg < close && stringStart(masked[arg]) {
 			spec, end, ok := readString(text, arg)
 			if after := skipSpace(masked, end); ok && (after == close || after < close && masked[after] == ',') {
-				out = append(out, site{line: lineAt(start), spec: spec})
+				out = append(out, site{line: lineAt(start), spec: spec, require: word == "require"})
 				i = end
 				continue
 			}
 		}
 		if arg < close {
+			if spec, ok := localConstant(text, masked, start, arg, close); ok {
+				out = append(out, site{line: lineAt(start), spec: spec, require: word == "require"})
+				continue
+			}
 			said := strings.Join(strings.Fields(text[arg:min(close, arg+60)]), " ")
 			out = append(out, site{line: lineAt(start), spec: strings.ToValidUTF8(said, ""), computed: true})
 		}
@@ -332,4 +338,47 @@ func hexEscape(s string, i int) (rune, int, bool) {
 		return 0, finish, false
 	}
 	return rune(n), finish, true
+}
+
+var assignment = regexp.MustCompile(`^(?:const\s+(?:[\w$]+|\{[\w$:,\s]+\})\s*=\s*)?(?:await)?$`)
+var declaration = regexp.MustCompile(`^\s*const\s+([\w$]+)\s*=`)
+
+// localConstant accepts an adjacent const declaration made of string literals.
+// Stay in the same statement list without crossing a scope or a parameter list.
+func localConstant(text, masked string, start, arg, close int) (string, bool) {
+	end := wordEnd(masked, arg)
+	if end == arg || skipSpace(masked, end) != close {
+		return "", false
+	}
+	line := strings.LastIndexByte(masked[:start], '\n') + 1
+	prefix := strings.TrimSpace(masked[line:start])
+	if line == 0 || !assignment.MatchString(prefix) {
+		return "", false
+	}
+	prev := strings.LastIndexByte(masked[:line-1], '\n') + 1
+	decl := masked[prev:line]
+	match := declaration.FindStringSubmatchIndex(decl)
+	if match == nil || decl[match[2]:match[3]] != masked[arg:end] {
+		return "", false
+	}
+	i := match[1] - 1
+	var value strings.Builder
+	for {
+		i = skipSpace(decl, i+1)
+		if i >= len(decl) || !stringStart(decl[i]) {
+			return "", false
+		}
+		part, next, ok := readString(text[prev:line], i)
+		if !ok {
+			return "", false
+		}
+		value.WriteString(part)
+		i = skipSpace(decl, next)
+		if i == len(decl) || decl[i] == ';' && skipSpace(decl, i+1) == len(decl) {
+			return value.String(), true
+		}
+		if decl[i] != '+' {
+			return "", false
+		}
+	}
 }

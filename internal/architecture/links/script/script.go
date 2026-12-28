@@ -82,12 +82,16 @@ func Read(ctx context.Context, paths []string, read Reader, parse func(string, [
 		seen := map[string]bool{file: true}
 		for _, s := range found {
 			if s.computed {
-				wrong(s.line, fmt.Sprintf("%s, line %d: what is loaded is only known when the program runs (%s)", file, s.line, s.spec))
+				wrong(s.line, fmt.Sprintf("%s, line %d: the computed import path cannot be resolved without running the program", file, s.line))
 				continue
 			}
-			to, known := r.resolve(file, s.spec)
+			mode := "import"
+			if s.require {
+				mode = "require"
+			}
+			to, known := r.resolve(file, s.spec, mode)
 			if !known {
-				wrong(s.line, fmt.Sprintf("%s, line %d: no single file of the project was found for %q", file, s.line, s.spec))
+				wrong(s.line, fmt.Sprintf("%s, line %d: no matching project file could be identified for %q", file, s.line, s.spec))
 			}
 			if to == "" || seen[to] {
 				continue
@@ -104,7 +108,11 @@ func Read(ctx context.Context, paths []string, read Reader, parse func(string, [
 		}
 		if first.Text != "" {
 			if more > 0 {
-				first.Text += fmt.Sprintf("; %d more like it", more)
+				if more == 1 {
+					first.Text += " (one more unresolved import)"
+				} else {
+					first.Text += fmt.Sprintf(" (%d more unresolved imports)", more)
+				}
 			}
 			first.Text += "."
 			problems = append(problems, first)
