@@ -393,11 +393,10 @@ func TestWhyTheAdviserWasNotReached(t *testing.T) {
 	p.reads("the adviser", true, "note: 1 · Guidance for the lead", "note: The limit of Codex is reached. The adviser was not reached. The lead goes on without it.")
 	o.say(exchanged(2, web.ExchangeToAdviser, web.ResultWentOn), finished(false), web.Event{Kind: web.Failed, Second: true, Limited: true, Text: "The limit of Codex is reached."})
 	o.end()
-	f := p.shows("thread.turns.0.second.advice", "Codex fell silent; Claude answered.")
+	f := p.shows("console.run", "ready")
 	if at(f, "thread.turns.0.second.alone.who") != "lead" {
 		t.Error("to go on with the lead only is not offered")
 	}
-	p.shows("console.run", "ready")
 
 	short := exchanged(1, web.ExchangeGuidance, web.ResultGiven)
 	short.Exchange.CutShort = true
@@ -421,4 +420,78 @@ func TestFinishedWorkIsNotSentAgain(t *testing.T) {
 	o.say(finished(false), finished(true))
 	o.end()
 	p.shows("console.run", "ready")
+}
+
+// In a discussion one of the two waits while the other one speaks, so that one of them fell
+// silent and the other one answered is not what happened. The page says the real reason, once,
+// while it happens and after a restart.
+func TestNobodyFellSilentInADiscussion(t *testing.T) {
+	t.Parallel()
+	unread := func(why string) web.Event {
+		e := exchanged(1, web.ExchangeGuidance, web.ResultNotReached)
+		e.Exchange.Why = why
+		return e
+	}
+	failed := func(second bool, why string) web.Event {
+		return web.Event{Kind: web.Failed, Second: second, Text: why}
+	}
+	const (
+		forgotten = "Marshal could not reuse this message, possibly because you forgot a memory — you can send your request as a new message."
+		signedOut = "Codex is not signed in on this computer."
+		usedUp    = "The usage limit of your Played account is reached. It is free again at 14:23."
+	)
+	for name, one := range map[string]struct {
+		events []web.Event
+		second bool // it is the adviser that failed
+		why    string
+		alone  string
+	}{
+		"the message of the lead went nowhere": {[]web.Event{exchanged(1, web.ExchangeGuidance, ""), exchanged(1, web.ExchangeGuidance, web.ResultNothingToAdd),
+			exchanged(2, web.ExchangeToAdviser, ""), exchanged(2, web.ExchangeToAdviser, web.ResultNotReached), failed(false, forgotten), finished(true)}, false, forgotten, "second"},
+		"the adviser is signed out": {[]web.Event{exchanged(1, web.ExchangeGuidance, ""), unread(signedOut),
+			exchanged(2, web.ExchangeToAdviser, ""), words("Done.", false), exchanged(2, web.ExchangeToAdviser, web.ResultWentOn), finished(false), failed(true, signedOut)}, true, signedOut, "lead"},
+		"the adviser is at its limit": {[]web.Event{exchanged(1, web.ExchangeGuidance, ""), unread(usedUp),
+			exchanged(2, web.ExchangeToAdviser, ""), words("Done.", false), exchanged(2, web.ExchangeToAdviser, web.ResultWentOn), finished(false), failed(true, usedUp)}, true, usedUp, "lead"},
+		"the adviser failed without a reason below its words": {[]web.Event{exchanged(1, web.ExchangeGuidance, ""), exchanged(1, web.ExchangeGuidance, web.ResultNotReached),
+			exchanged(2, web.ExchangeToAdviser, ""), words("Done.", false), exchanged(2, web.ExchangeToAdviser, web.ResultWentOn), finished(false), failed(true, signedOut)}, true, signedOut, "lead"},
+	} {
+		check := func(p *page) {
+			t.Helper()
+			of := "thread.turns.0"
+			if one.second {
+				of += ".second"
+			}
+			b := newBrowser(t)
+			feed := b.whole(p)
+			for range 3 {
+				feed()
+			}
+			text := b.run(`document.querySelectorAll(".ct-lead-column, .ct-second-column").map(n => n.textContent).join("|")`).String()
+			for _, not := range []string{"fell silent", "Claude answered", "Codex answered", "The engine stopped"} {
+				if strings.Contains(text, not) {
+					t.Errorf("%s: the page says %q:\n%s", name, not, text)
+				}
+			}
+			if strings.Count(text, one.why) != 1 {
+				t.Errorf("%s: the reason is not said once:\n%s", name, text)
+			}
+			if who := at(p.json("GET", "/api/board", nil), of+".alone.who"); who != one.alone {
+				t.Errorf("%s: to go on with one only is %v", name, who)
+			}
+		}
+		o, p := discussing(t)
+		o.say(one.events...)
+		o.end()
+		p.shows("console.run", "ready")
+		check(p)
+
+		kept := keptOf(one.events)
+		failing := &kept
+		if one.second {
+			failing = kept.Second
+		}
+		failing.State, failing.Failure = web.TurnFailed, one.why
+		_, p = restarted(t, kept)
+		check(p)
+	}
 }

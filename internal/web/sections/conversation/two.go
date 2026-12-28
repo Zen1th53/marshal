@@ -682,11 +682,16 @@ func (c *Chat) drawSecond(r *turn, out map[string]any) {
 	if s.state == "failed" {
 		silent, other, at = s, r, below
 	}
-	why := ended(silent.why()) + " "
-	if silent.toldWhy() {
-		why = ""
+	why := ended(silent.why())
+	if s.exchange() != nil {
+		// They speak in turn, so neither has answered in the place of the other one.
+		if silent.toldWhy() {
+			why = ""
+		}
+		at["advice"] = why
+		return
 	}
-	at["advice"] = why + pair.Silent(c.nameOf(silent.engine, silent.model, other.engine),
+	at["advice"] = why + " " + pair.Silent(c.nameOf(silent.engine, silent.model, other.engine),
 		c.nameOf(other.engine, other.model, silent.engine), other.goes(), other.state == "complete")
 }
 

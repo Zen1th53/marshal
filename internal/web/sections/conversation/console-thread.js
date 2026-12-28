@@ -841,7 +841,7 @@ function createConsoleThread() {
         put(key, {view: rows.get(key) || plan(), kind: "plan", text: done + " of " + turn.steps.length + " done", state: "", past, data: {steps: turn.steps, live: replying(turn)}});
       }
       // Why a reply ended early, and what helps, in the server's own words.
-      const advice = turn.advice || turn.state === "failed" && "The engine stopped before it was done.";
+      const advice = turn.advice ?? (turn.state === "failed" && "The engine stopped before it was done.");
       if (advice) {
         const key = JSON.stringify([turn.id, null, "cut"]);
         put(key, {view: rows.get(key) || clock(), kind: "time", text: advice, state: ""});
