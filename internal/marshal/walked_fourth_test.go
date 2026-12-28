@@ -101,3 +101,66 @@ exec "$real" "$@"
 	visit(t, w.r).shows("that a worker can start, on a page that is opened now", ready)
 	w.p.shows("the same on the open page", ready)
 }
+
+// The engine does not connect the branch and says why. Both windows show its reason beside Marshal's
+// own sentence, also after a restart, and none says that it connected something.
+func TestTheReasonOfAnEngineThatDidNotConnect(t *testing.T) {
+	const reason = "The new signature would break web/web.go and a test. Allow me to change them."
+	w := keptAsTree(t)
+	w.playing("  say: Refunds are there.\n", asksForRefunds, "when it begins: Connect the branch at", connectsRefunds("  say: "+reason+"\n"))
+	w.ordersRefunds()
+	w.connect("Give refunds")
+	w.p.until("that it was not connected", rawHas("The branch of “Give refunds” was not connected."))
+	told := func(when string, k web.Run) {
+		t.Helper()
+		if !strings.Contains(k.Why, "is not connected") || !strings.Contains(k.Connected, reason) {
+			t.Errorf("%s the page says %q and %q", when, k.Why, k.Connected)
+		}
+		if on := w.onGlass(k).Why; !strings.Contains(on, "is not connected") || !strings.Contains(on, "The engine that was to connect it says:\n"+reason) || strings.Contains(on, "that connected it") {
+			t.Errorf("%s the terminal says %q", when, on)
+		}
+	}
+	told("at once", w.later("the question again", "Give refunds", asksAgain))
+	w.restart()
+	told("after a restart", w.run("the question after a restart", "Give refunds", asksAgain))
+}
+
+// A project has code in two languages, and only one of them is compiled. The connection changes the
+// other one, so nobody says that the project still builds. The compiler is played.
+func TestOnlyWhatWasCompiledIsSaidToBuild(t *testing.T) {
+	w := keptAsTree(t)
+	w.write("go.mod", "module example.org/shop\n\ngo 1.24\n")
+	w.write("tools/tools.go", "package tools\n")
+	w.commit()
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "go"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.playing("  say: Refunds are there.\n", asksForRefunds, "when it begins: Connect the branch at",
+		connectsRefunds(writes("main.js", shopLine+refundsLines)+"  wait: 200ms\n"+writes("node.json", `{"does":"Runs the shop.","children":["refunds"]}`)+"  say: The start calls the refunds now.\n"))
+	w.ordersRefunds()
+	w.connect("Give refunds")
+	k := w.isConnected("Give refunds")
+	for window, why := range map[string]string{"page": k.Why, "terminal": w.onGlass(k).Why} {
+		if !strings.Contains(why, "did not check whether the JavaScript code still builds") || !strings.Contains(why, "Only the Go code was compiled") || strings.Contains(why, "The project still builds") {
+			t.Errorf("the card in the %s says %q", window, why)
+		}
+	}
+}
+
+// A worker asks for a change in a file of its own folder instead of making it. It is sent back for
+// that once and makes it, and the user is not asked to connect anything.
+func TestAWorkerIsSentBackForItsOwnFile(t *testing.T) {
+	w := keptAsTree(t)
+	w.playing("when it begins: Connect the branch at", "when it begins: You asked for these edits with Join:\n"+writes("refunds/index.js", "export const refunds = ['fee']")+"  say: The fee is there now.\n\nwhen it begins: Connect the branch at",
+		"  say: Refunds are there.\n", "  say\n    | Refunds are there.\n    |\n    | Join: refunds/index.js add the fee to the refund\n")
+	k := w.ordersRefunds()
+	if n := w.heard.sentTimes("nobody else makes them. Make them yourself now"); n != 1 {
+		t.Errorf("sent back %d times", n)
+	}
+	if on := w.onGlass(k); k.JoinID != "" || k.Join != "" || len(on.Connections) != 0 {
+		t.Errorf("asked to connect %q, in the terminal %+v", k.Join, on.Connections)
+	}
+	if why := w.accept(k); why != "" || !strings.Contains(w.read("refunds/index.js"), "fee") {
+		t.Errorf("not merged with the edit: %q", why)
+	}
+}
