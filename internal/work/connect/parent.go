@@ -74,6 +74,27 @@ func onlyAdds(ctx context.Context, git Git, top, file, child, before, after stri
 	return !slices.Contains(children[0], child) && slices.Equal(want, children[1]) && reflect.DeepEqual(cards[0], cards[1])
 }
 
+// broughtUpToDate reports whether the card of the father says something else only in its sentence and
+// in the name of this branch. Its first card has to name the branch.
+func broughtUpToDate(before, after, folder string) bool {
+	if before == "" {
+		return listsChild([]byte(after), folder)
+	}
+	var cards [2]map[string]any
+	var children [2][]string
+	for i, text := range []string{before, after} {
+		var listing struct{ Children []string }
+		if json.Unmarshal([]byte(text), &cards[i]) != nil || json.Unmarshal([]byte(text), &listing) != nil {
+			return false
+		}
+		delete(cards[i], "children")
+		delete(cards[i], "does")
+		children[i] = slices.DeleteFunc(listing.Children, func(child string) bool { return child == path.Base(folder) })
+		slices.Sort(children[i])
+	}
+	return listsChild([]byte(after), folder) && slices.Equal(children[0], children[1]) && reflect.DeepEqual(cards[0], cards[1])
+}
+
 // rewritten are the cards that say the same in both commits and are only laid out differently.
 func rewritten(ctx context.Context, git Git, top, before, after string) (cards []string) {
 	out, _, code := git(ctx, top, "diff-tree", "-r", "-z", "--no-renames", "--name-status", before, after)
@@ -94,7 +115,7 @@ func rewritten(ctx context.Context, git Git, top, before, after string) (cards [
 		old, read := says(before, file)
 		now, reads := says(after, file)
 		if read && reads && reflect.DeepEqual(old, now) {
-			cards = append(cards, ":(literal)"+file)
+			cards = append(cards, file)
 		}
 	}
 	return cards

@@ -85,7 +85,18 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 			files := maps.Clone(r.index[dir])
 			for _, file := range a[4:] {
 				file = strings.TrimPrefix(file, ":(literal)")
-				files[file] = r.files[a[2]][file]
+				for _, all := range []map[string]string{files, r.files[a[2]]} { // a folder stands for all in it
+					for name := range all {
+						if name != file && !strings.HasPrefix(name, file+"/") {
+							continue
+						}
+						if text, there := r.files[a[2]][name]; there {
+							files[name] = text
+						} else {
+							delete(files, name)
+						}
+					}
+				}
 			}
 			r.index[dir] = files
 			return "", "", 0

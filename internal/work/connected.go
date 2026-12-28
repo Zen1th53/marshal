@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/work/check"
@@ -31,6 +32,13 @@ func (c Connected) words(into string) string {
 		}
 		c.Again = false
 		return strings.TrimSpace("Your branch " + into + " changed after this branch was connected, so Marshal " + made + ". Your Accept has merged nothing yet. " + c.words(into))
+	}
+	if left := c.Left; len(left) > 0 {
+		c.Left = nil
+		if len(left) > 3 {
+			left = append(slices.Clone(left[:3]), "more")
+		}
+		return strings.TrimSpace(c.words(into) + " Left out, because a tool made it and it is no part of the project: " + strings.Join(left, ", ") + ".")
 	}
 	switch {
 	case c.Failed != "":

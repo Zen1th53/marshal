@@ -13,7 +13,7 @@ import (
 type Git func(context.Context, string, ...string) (string, string, int)
 
 // Rule applies to both the worker's requests and the edits made for them.
-const Rule = "A connection may change only files named in the request. It may add or update node.json in the parent folder and edit existing source files in that parent. Connecting a new branch means listing it in its parent's card and adding the smallest call or registration the parent needs to use it. A branch that only offers data, such as a list, is used by handing that data on, for example in an export. List a child by the name of its folder, without the path. A card alone does not make the code run. Name each file that needs to change."
+const Rule = "A connection may change only files named in the request. It may add or update node.json in the parent folder: list this branch in children there and bring the line does up to date; the rest of that card stays. It may edit existing source files in that parent. Connecting a new branch means listing it in its parent's card and adding the smallest call or registration the parent needs to use it. A branch that only offers data, such as a list, is used by handing that data on, for example in an export. List a child by the name of its folder, without the path. A card alone does not make the code run. Name each file that needs to change."
 
 var refused = errors.New("Marshal could not verify the connection. Connect the branch again or keep it separate.")
 
@@ -122,6 +122,10 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 			fields = fields[2:]
 			continue
 		}
+		if ok && !named && file == parentCard && fields[0] != "D" && broughtUpToDate(show(before, file), show(after, file), folder) {
+			fields = fields[2:]
+			continue
+		}
 		if !ok || !named || !permits(folder, file, fields[0]) {
 			return unasked(fields[1])
 		}
@@ -161,25 +165,40 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 const CommitTitle = "Connect the branch"
 
 // Save makes an immutable child of the worker commit without moving a branch. A card that says the
-// same in another layout stays as it was.
-func Save(ctx context.Context, git Git, path, worker string) (string, error) {
+// same in another layout stays as it was, and so does what a tool left behind, which is named in left.
+func Save(ctx context.Context, git Git, path, sub, worker string, requests []string) (joined string, left []string, err error) {
 	failed := errors.New("Git could not save the connection. Try connecting the branch again.")
 	if _, _, code := git(ctx, path, "add", "--all"); code != 0 {
-		return "", failed
+		return "", nil, failed
 	}
 	tree, _, code := git(ctx, path, "write-tree")
 	if code != 0 {
-		return "", failed
+		return "", nil, failed
 	}
-	if cards := rewritten(ctx, git, path, worker, strings.TrimSpace(tree)); len(cards) > 0 {
-		if _, _, code := git(ctx, path, append([]string{"reset", "-q", worker, "--"}, cards...)...); code != 0 {
-			return "", failed
-		}
-		if tree, _, code = git(ctx, path, "write-tree"); code != 0 {
-			return "", failed
+	tree = strings.TrimSpace(tree)
+	left = leftovers(ctx, git, path, sub, worker, tree, requests)
+	if stays := append(rewritten(ctx, git, path, worker, tree), left...); len(stays) > 0 {
+		if tree, code = asBefore(ctx, git, path, worker, stays); code != 0 {
+			return "", nil, failed
 		}
 	}
-	return commit(ctx, git, path, tree, worker)
+	joined, err = commit(ctx, git, path, tree, worker)
+	return joined, left, err
+}
+
+// asBefore is the tree of what was added, with these files as they are in the worker commit.
+func asBefore(ctx context.Context, git Git, path, worker string, files []string) (tree string, code int) {
+	for some := range slices.Chunk(files, 500) { // a command can only be so long
+		args := []string{"reset", "-q", worker, "--"}
+		for _, file := range some {
+			args = append(args, ":(literal)"+file)
+		}
+		if _, _, code := git(ctx, path, args...); code != 0 {
+			return "", code
+		}
+	}
+	tree, _, code = git(ctx, path, "write-tree")
+	return strings.TrimSpace(tree), code
 }
 
 // Conflict means Git could not combine the prepared connection with the destination.

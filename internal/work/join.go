@@ -288,7 +288,8 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	check := func() error {
 		var err error
 		connect.NameChild(f.Work, k.Scope.Folder)
-		joined, err = connect.Save(ctx, connect.Git(git), f.Path, tip)
+		var left []string
+		joined, left, err = connect.Save(ctx, connect.Git(git), f.Path, k.Sub, tip, k.Join)
 		if err != nil {
 			return err
 		}
@@ -296,6 +297,7 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 			return err
 		}
 		k.Connected, broken = h.builds(ctx, j, *k, tip, joined), ""
+		k.Connected.Left = left
 		if k.Connected.Built == CheckFailed {
 			broken = k.Connected.Output
 		}

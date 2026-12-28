@@ -48,11 +48,11 @@ func TestACardInAnotherLayoutIsNoChange(t *testing.T) {
 		}
 	})
 	for name, edits := range map[string]map[string]string{
-		"another sentence": {"price/node.json": strings.Replace(oneLine, "customer", "guest", 1)},
-		"another child":    {"price/node.json": strings.Replace(oneLine, `"gift"`, `"gift","stamp"`, 1)},
-		"a new field":      {"price/node.json": strings.Replace(oneLine, `"does"`, `"imports":[],"does"`, 1)},
-		"a broken card":    {"price/node.json": oneLine[1:]},
-		"another file":     {"price/node.json": oneLine, "web/web.go": "package web\n\nfunc Show() {}\n"},
+		"another address": {"price/node.json": strings.Replace(oneLine, `"price"`, `"cost"`, 1)},
+		"another child":   {"price/node.json": strings.Replace(oneLine, `"gift"`, `"gift","stamp"`, 1)},
+		"a new field":     {"price/node.json": strings.Replace(oneLine, `"does"`, `"imports":[],"does"`, 1)},
+		"a broken card":   {"price/node.json": oneLine[1:]},
+		"another file":    {"price/node.json": oneLine, "web/web.go": "package web\n\nfunc Show() {}\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, _, last := also(edits).connect(t)
