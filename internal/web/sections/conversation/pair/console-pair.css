@@ -36,13 +36,16 @@
 .console-thread .ct-voice-stop { flex:none; white-space:nowrap; min-height: 28px; }
 .console-thread .ct-voice-stop[hidden] { display: none; }
 .console-thread .ct-list > li.ct-time.ct-presses { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.console-thread .ct-column .ct-list > li.ct-exchange { margin-top:18px; color:var(--voice); }
+.console-thread .ct-column .ct-list > li.ct-voice + li.ct-exchange { margin-top:6px; }
+.console-thread .ct-column .ct-list > li.ct-outcome { color:var(--ct-text); }
 .console-thread .ct-says { flex: 1 1 240px; align-self: center; color: var(--ct-muted); font: 13px/1.5 var(--sans); }
 @media (pointer: coarse), (max-width: 640px) { .console-thread .ct-voice-stop { min-height: 44px; } }
 
 /* Beside the message box: the second as another chip, and who answers this message. */
 #console-shell .cp-two:not([hidden])::before { content:"+"; align-self:center; padding-inline-start:8px; color:var(--muted); font:12.5px var(--mono); }
 #console-shell .console-compose .cp-who {
-  max-width:min(39vw,240px); white-space:normal; overflow-wrap:anywhere;
+  max-width:min(30vw,240px); white-space:normal; overflow-wrap:anywhere;
   border-inline-end:1px solid currentColor; border-radius:0; padding-inline-end:24px; position:relative;
 }
 #console-shell .cp-who::after { content:"⌄"; position:absolute; right:8px; }

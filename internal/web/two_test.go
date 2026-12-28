@@ -382,9 +382,9 @@ func TestTwoModelsOnThePage(t *testing.T) {
 		t.Errorf("the pick never ends: %s", got)
 	}
 	b.says(`document.querySelector(".cp-models [aria-selected=true]").textContent`, "Opus")
-	b.says(seen(".cp-who"), "to both")
+	b.says(seen(".cp-who"), "with the adviser")
 	b.run(`document.querySelector(".cp-dialog").dispatchEvent(new Event("cancel")); document.querySelector(".cp-who").click()`)
-	b.says(seen(".cp-who-one"), "to both", "only Opus", "only Sonnet")
+	b.says(seen(".cp-who-one"), "with the adviser", "only Opus", "only Sonnet")
 
 	// Who answers is told before the message goes.
 	b.run(`globalThis.write2 = text => { const box = document.querySelector(".cc-input"); box.value = text; box.dispatchEvent(new Event("input", {bubbles: true})); };
@@ -400,7 +400,7 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	b.says(seen(".cp-who"), "only Sonnet")
 	b.says(`document.getElementById("console-thread").textContent`, "Hello", "Claude / Sonnet", "advises", "Advice.", "Let the lead act on this", "Swap")
 
-	b.run(`document.querySelector(".cp-who").click(); press(document.querySelector(".cp-dialog"), "to both")`)
+	b.run(`document.querySelector(".cp-who").click(); press(document.querySelector(".cp-dialog"), "with the adviser")`)
 	p.shows("conversation.facts.who", "both")
 	p.sendTo(o, "Both now")
 	o.say(words("One.", false), words("Two.", true))

@@ -139,6 +139,7 @@ type turn struct {
 	resend       bool
 	silentSince  time.Time // when the engine's silence began, as Marshal told it last; its next sign ends that
 	sign         time.Time // when it gave its last sign
+	handed       time.Time // when the other one of a discussion had ended and its turn came
 	processAlive *bool
 
 	after    []string
@@ -195,6 +196,10 @@ type block struct {
 	command  string        // the command in the text of a note
 	question bool          // a kept note with a question
 	quiet    time.Duration // a running command has printed nothing for so long
+	exchange *Exchange     // a note that is the line over an exchange
+	over     bool          // the end of that exchange is written down
+	outcome  bool          // a note that is the line below one
+	closed   bool          // no more text joins this one
 }
 
 // New begins with an empty conversation.
@@ -866,7 +871,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		}
 		r.dropProgress()
 		r.state = "streaming"
-		if n := len(r.blocks); n > 0 && r.blocks[n-1].kind == "text" {
+		if n := len(r.blocks); n > 0 && r.blocks[n-1].kind == "text" && !r.blocks[n-1].closed {
 			r.blocks[n-1].text += event.Text
 			return
 		}
@@ -953,6 +958,8 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			r.settleText()
 			r.blocks = append(r.blocks, &block{id: c.number("part"), kind: "note", state: "complete", text: event.Text})
 		}
+	case Exchanged:
+		r.exchanged(event.Exchange, c.number)
 	case Added:
 		if event.Added != nil {
 			r.original = nil
@@ -1154,6 +1161,7 @@ func (c *Chat) finish(t *talk, r *turn, state string) {
 	r.stopThinking()
 	r.dropProgress()
 	r.settleText()
+	r.endExchange(c.number)
 	for _, b := range r.blocks {
 		if b.state == "running" {
 			b.state = "interrupted"
@@ -1415,7 +1423,7 @@ func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *
 // anew takes away what a reply had told.
 func (r *turn) anew() {
 	r.state, r.cut, r.finished, r.steps, r.thinking, r.heard = "running", "", time.Time{}, nil, false, false
-	r.failure, r.button, r.signIn, r.missing, r.facts, r.untimed = "", Button{}, nil, false, Facts{}, false
+	r.failure, r.button, r.signIn, r.missing, r.facts, r.untimed, r.handed = "", Button{}, nil, false, Facts{}, false, time.Time{}
 	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.id != "files" })
 }
 
@@ -1457,6 +1465,10 @@ func (c *Chat) keptTurn(k Turn) *turn {
 	}
 	no := false // the user said No, and nothing has followed yet
 	for _, p := range k.Reply {
+		if p.Exchange != nil {
+			r.exchanged(*p.Exchange, c.number)
+			continue
+		}
 		b := &block{id: c.number("part"), state: "complete"}
 		right := no
 		no = false
@@ -1499,6 +1511,7 @@ func (c *Chat) keptTurn(k Turn) *turn {
 		}
 		r.blocks = append(r.blocks, b)
 	}
+	r.endExchange(c.number)
 	c.keptSecond(r, k)
 	return r
 }

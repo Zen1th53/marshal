@@ -65,8 +65,14 @@ function result(words, w, repairNote) {
   const {run, can} = w, actions = [];
   if (!run) return actions;
   if (run.dropped) words.append(make("span", "", "Rewrites or removes your lines in " + plural(run.dropped, "file") + "."));
+  if (run.asksFirst) {
+    const [says, ...found] = run.asksFirst.split("\n");
+    words.append(make("b", "cw-body", says), ...found.map(line => make("p", "cw-body", line)));
+  }
   const unbuilt = run.unbuilt && !run.joining && (!run.join || run.canUndoJoin); // else the connection may be what is missing
   if (unbuilt) words.append(make("b", "cw-body", "If you accept this as it is, " + (run.into || "your branch") + " does not build any more."));
+  const why = run.state === "finished" && run.why;
+  if (why && run.whyFirst) shortened(words, "cw-body cw-back", why, 10);
   const add = (label, action, fields) => actions.push({label, action, fields});
   const goes = can.goon && (!run.next || run.cut || run.held);
   const tree = run.tree;
@@ -94,7 +100,7 @@ function result(words, w, repairNote) {
     for (const limit of tree.Limits || []) words.append(make("small", "tree-note", limit));
   }
   // What is not in the work, or what it still needs, has to be known before it is accepted.
-  const told = [run.state === "finished" && run.why, run.sentBack].filter(Boolean).join("\n");
+  const told = [!run.whyFirst && why, run.sentBack].filter(Boolean).join("\n");
   if (told) shortened(words, "cw-body cw-back", told, 10);
   if (run.connected) {
     words.append(make("b", "", run.unconnected ? "The engine that was to connect it says" : "The engine that connected it says"));

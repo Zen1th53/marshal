@@ -5,6 +5,9 @@ package web_test
 import (
 	"context"
 	"errors"
+	"os"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,6 +110,94 @@ func TestLeftForLaterDrawn(t *testing.T) {
 				return []web.LogLine{{Time: time.Now().Add(-time.Minute), Kind: "build", Text: "Build of “A greeting in web” started."},
 					{Time: time.Now(), Kind: "build", Text: leftLine}}, nil
 			}
+			drawnAt(t, name, needs, "kept-1", place, phone, nil)
+		})
+	}
+}
+
+// begun is a window in which nothing was said yet. After some work was merged and with a map to
+// accept, that page is longer than a phone; without them it is short.
+func begun(long bool) web.Needs {
+	needs := talkedWithBoth()
+	needs.Conversation.News = func(context.Context) <-chan string {
+		all := make(chan string, 3)
+		for _, order := range []string{"Grow the branch tools/shout: a Python function shout(line)", "Grow the branch tools/stars: a Python function stars(name)", "A gift wrap fee in price: 200 cents for each wrapped piece. The total price must use it."} {
+			all <- "The work of “" + order + "” was merged into main."
+		}
+		return all
+	}
+	if !long {
+		short := newOutside().needs()
+		needs.Conversation.News, needs.Tree, needs.Map = short.Conversation.News, short.Tree, short.Map
+	}
+	return needs
+}
+
+// The menu button covers no letter of the title of the page on which a conversation begins, on
+// phones of several widths and however far that page is scrolled.
+func TestTheTitleOfTheStartIsClear(t *testing.T) {
+	defer func(was int) { phoneWide = was }(phoneWide)
+	for _, wide := range []int{360, 390, 430} {
+		for name, long := range map[string]bool{"long": true, "short": false} {
+			t.Run(name+"/"+strconv.Itoa(wide), func(t *testing.T) {
+				phoneWide = wide
+				r := drawnAt(t, "1-start-"+name+"-"+strconv.Itoa(wide), begun(long), "", "", true, nil)
+				t.Logf("scrolls by %d, %d points under the button", r.Slid, r.Under)
+				if r.Under > 0 || long != (r.Slid > 0) {
+					t.Errorf("the menu button covers %d points of the title, and the page scrolls by %d", r.Under, r.Slid)
+				}
+			})
+		}
+	}
+	t.Run("wide", func(t *testing.T) { drawnAt(t, "1-start-long-wide", begun(true), "", "", false, nil) })
+}
+
+// Work after an Accept that only led to the question about its connection.
+func TestNothingMergedDrawn(t *testing.T) {
+	for place, word := range map[string]string{"tasks": "2-asks-tasks", "": "2-asks-chat"} {
+		eachSize(t, word, func(t *testing.T, name string, phone bool) {
+			var run kept[web.Run]
+			w, p := openWith(t, acceptAsks(&run))
+			p.shows("places.work.runs.0.decision", "found")
+			p.tell(fields{"action": "resume", "target": "kept-1"})
+			p.says(p.do("work", "accept", fields{"id": "r1", "decision": "found"}), "refused")
+			p.shows("places.work.runs.0.decision", "asks")
+			drawnPage(t, name, w, place, phone, nil)
+		})
+	}
+}
+
+// A connection that Marshal made again by itself, in Logs and in Activity.
+func TestMadeAgainDrawn(t *testing.T) {
+	for _, place := range []string{"logs", "activity"} {
+		eachSize(t, "3-again-"+place, func(t *testing.T, name string, phone bool) {
+			needs := talkedWithBoth()
+			needs.Logs.LastLines = func(int) ([]web.LogLine, error) {
+				now := time.Now()
+				line := rebuiltLine
+				if os.Getenv("MARSHAL_LINE_BEFORE") != "" {
+					line = strings.Replace(line, "has to wait: ", "failed: ", 1)
+				}
+				return []web.LogLine{{Time: now.Add(-3 * time.Minute), Kind: "merge", Text: "The work of “Grow the branch tools/shout: a Python function shout(line)” was merged into main."},
+					{Time: now.Add(-2 * time.Minute), Kind: "merge", Text: line},
+					{Time: now, Kind: "merge", Text: "The work of “Grow the branch tools/stars: a Python function stars(name)” was merged into main."}}, nil
+			}
+			drawnAt(t, name, needs, "kept-1", place, phone, nil)
+		})
+	}
+}
+
+// Work that breaks the build and waits for its connection.
+func TestBuildErrorFirstDrawn(t *testing.T) {
+	for place, word := range map[string]string{"tasks": "4-error-tasks", "": "4-error-chat"} {
+		eachSize(t, word, func(t *testing.T, name string, phone bool) {
+			var run kept[web.Run]
+			now := unbuilt()
+			now.Join, now.CanUndoJoin = "price/node.json Create the price card listing discount as a child.", true
+			now.Why = "The project does not build with this work: price/price_test.go:10:59: not enough arguments in call to Total."
+			run.set(now)
+			needs := one(&run)
+			needs.Work.GoOn = func(context.Context, string, string, web.WorkWith) <-chan web.WorkEvent { return nil }
 			drawnAt(t, name, needs, "kept-1", place, phone, nil)
 		})
 	}

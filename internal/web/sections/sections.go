@@ -70,6 +70,10 @@ type (
 	Who        = conversation.Who
 	Advising   = conversation.Advising
 
+	Exchange       = conversation.Exchange
+	ExchangeKind   = conversation.ExchangeKind
+	ExchangeResult = conversation.ExchangeResult
+
 	Notice      = conversation.Notice
 	NoticePlace = conversation.NoticePlace
 )
@@ -87,6 +91,27 @@ const (
 	Both       = conversation.Both
 	OnlyLead   = conversation.OnlyLead
 	OnlySecond = conversation.OnlySecond
+)
+
+// What two models say to each other: what an Exchange is, and how it ended.
+const (
+	ExchangeGuidance   = conversation.ExchangeGuidance
+	ExchangeToAdviser  = conversation.ExchangeToAdviser
+	ExchangeAnswer     = conversation.ExchangeAnswer
+	ExchangeLook       = conversation.ExchangeLook
+	ExchangeRepair     = conversation.ExchangeRepair
+	ExchangeSecondLook = conversation.ExchangeSecondLook
+
+	ResultGiven        = conversation.ResultGiven
+	ResultNothingToAdd = conversation.ResultNothingToAdd
+	ResultAnswered     = conversation.ResultAnswered
+	ResultAgreed       = conversation.ResultAgreed
+	ResultObjected     = conversation.ResultObjected
+	ResultNoVerdict    = conversation.ResultNoVerdict
+	ResultNotReached   = conversation.ResultNotReached
+	ResultStopped      = conversation.ResultStopped
+	ResultAsked        = conversation.ResultAsked
+	ResultWentOn       = conversation.ResultWentOn
 )
 
 // The kinds of events.
@@ -109,6 +134,7 @@ const (
 	StepsTold        = conversation.StepsTold
 	TriesAgain       = conversation.TriesAgain
 	CommandQuiet     = conversation.CommandQuiet
+	Exchanged        = conversation.Exchanged
 )
 
 // The states of an Activity and of a kept Turn.

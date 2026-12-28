@@ -193,6 +193,34 @@ const (
 	OnlySecond = pair.OnlySecond
 )
 
+// What the two models say to each other.
+type (
+	Exchange       = pair.Exchange
+	ExchangeKind   = pair.ExchangeKind
+	ExchangeResult = pair.ExchangeResult
+)
+
+// The kinds of an Exchange, and how it ended.
+const (
+	ExchangeGuidance   = pair.ExchangeGuidance
+	ExchangeToAdviser  = pair.ExchangeToAdviser
+	ExchangeAnswer     = pair.ExchangeAnswer
+	ExchangeLook       = pair.ExchangeLook
+	ExchangeRepair     = pair.ExchangeRepair
+	ExchangeSecondLook = pair.ExchangeSecondLook
+
+	ResultGiven        = pair.ResultGiven
+	ResultNothingToAdd = pair.ResultNothingToAdd
+	ResultAnswered     = pair.ResultAnswered
+	ResultAgreed       = pair.ResultAgreed
+	ResultObjected     = pair.ResultObjected
+	ResultNoVerdict    = pair.ResultNoVerdict
+	ResultNotReached   = pair.ResultNotReached
+	ResultStopped      = pair.ResultStopped
+	ResultAsked        = pair.ResultAsked
+	ResultWentOn       = pair.ResultWentOn
+)
+
 // ModeMoved is one move of an engine to another permission mode between replies.
 type ModeMoved struct {
 	Conversation string
@@ -324,6 +352,10 @@ const (
 	// CommandQuiet says that a running command has printed nothing for a while: Quiet.
 	// It stands with that command until something new comes of it.
 	CommandQuiet EventKind = "quiet"
+	// Exchanged tells that an Exchange between the two models begins and, once more with the
+	// same Number, how it ended: Exchange. What the model says in it comes between the two.
+	// Both replies end only when the whole discussion is over.
+	Exchanged EventKind = "exchange"
 )
 
 // Event is one event of a reply.
@@ -361,6 +393,8 @@ type Event struct {
 	// channel is closed after the last end. The second asks the user nothing: its
 	// questions are not shown.
 	Second bool
+	// Exchange comes with Exchanged, in the reply of the model that speaks.
+	Exchange Exchange
 }
 
 // SignIn says where a sign-in helps. One press starts it when Needs.SignIn of the
@@ -540,6 +574,9 @@ type Part struct {
 	Note     string // a sentence of Marshal about the reply
 	Thought  string // what the engine told of its thoughts
 	Added    *AddedWords
+	// Exchange stands before the words that belong to it, in the reply of the model that
+	// speaks, with its Result.
+	Exchange *Exchange
 }
 
 // Engine is one engine in the model window. The page draws "claude", "codex",
