@@ -10,6 +10,7 @@ const pause = time.Second
 // called with Session.mu held, as every tell of a turn.
 func (s *Session) counted(t *turn, tell func(Event)) func(Event) {
 	return func(e Event) {
+		t.coming.after(e.Kind, s.kind.silence)
 		if t.silence != nil && e.Kind != Waits && e.Kind != Context {
 			t.silence.Stop()
 			t.silence = nil

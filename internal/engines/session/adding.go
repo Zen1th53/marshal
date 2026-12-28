@@ -42,6 +42,7 @@ func (s *Session) Add(ctx context.Context, text string, files []File) error {
 	}
 	s.mu.Lock()
 	over := t.over || t.stopped
+	t.coming.whole() // the engine can answer it with another message
 	s.mu.Unlock()
 	if over {
 		return idle

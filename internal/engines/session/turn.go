@@ -25,6 +25,7 @@ const (
 	Todo    // Todos is the engine's own list of what there is to do, always the whole one
 	Retry   // the engine tries again by itself; Text says why
 	Quiet   // the command ID runs and has printed nothing for some time; Took says for how long
+	Anew    // Text, the end of the answer so far, no longer counts: the engine writes it anew. See anew.go
 	Waits   // nothing comes at the moment; Text says what is waited for. See waiting.go
 )
 
@@ -91,6 +92,7 @@ type Room struct{ Used, Size int64 }
 // turn is one answer on its way. Session.mu guards it.
 type turn struct {
 	tell           func(Event)
+	takesBack      bool
 	began          time.Time
 	accountAtStart uint64
 	unwatch        func() bool
@@ -106,6 +108,7 @@ type turn struct {
 	message  string // the engine's ID of the message whose text comes
 	wrote    bool   // some text is there
 	apart    bool   // something else came after the text
+	coming   coming // only with takesBack
 
 	ran     string // the model that answered last in this turn
 	in, out int64  // tokens so far, over every message that goOn added
@@ -127,9 +130,9 @@ type turn struct {
 // Send gives the engine a message. tell gets every event of the answer in order,
 // ended by exactly one Finished or Failed, also when the message cannot be sent.
 // It must return at once and not call the session. The end of ctx stops the
-// answer.
-func (s *Session) Send(ctx context.Context, text string, files []File, tell func(Event)) {
-	t := &turn{began: time.Now(), tools: map[string]*tool{}}
+// answer. takesBack says that tell knows Anew.
+func (s *Session) Send(ctx context.Context, text string, files []File, takesBack bool, tell func(Event)) {
+	t := &turn{began: time.Now(), takesBack: takesBack, tools: map[string]*tool{}}
 	t.tell = s.counted(t, tell)
 	s.mu.Lock()
 	can := s.can
@@ -562,6 +565,7 @@ func (s *Session) update(raw json.RawMessage) {
 	case "tool_call", "tool_call_update":
 		var u toolUpdate
 		if json.Unmarshal(raw, &u) == nil && u.ID != "" {
+			t.coming.whole()
 			s.used(t, u, in.Kind == "tool_call")
 		}
 	}
@@ -582,6 +586,7 @@ func (s *Session) say(t *turn, message, text string) {
 		return
 	}
 	if message != t.message {
+		s.anew(t)
 		t.apart = true
 	}
 	t.message = message
@@ -591,10 +596,14 @@ func (s *Session) say(t *turn, message, text string) {
 func (s *Session) write(t *turn, text string) {
 	s.show(t)
 	s.thought(t, false, "")
+	begins := !t.wrote
 	if t.wrote && t.apart {
 		text = "\n\n" + text
 	}
 	t.wrote, t.apart = true, false
+	if t.takesBack && s.kind.silence > 0 {
+		t.coming.add(text, begins)
+	}
 	if strings.TrimSpace(text) != "" {
 		t.refused = false
 	}

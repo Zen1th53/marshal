@@ -355,7 +355,7 @@ func (h *Head) Send(ctx context.Context, s Session, m Message) <-chan Event {
 	for _, f := range m.Files {
 		files = append(files, session.File(f))
 	}
-	one.talk.Send(ctx, m.Text, files, func(e session.Event) {
+	one.talk.Send(ctx, m.Text, files, m.Anew, func(e session.Event) {
 		switch e.Kind {
 		case session.Context:
 			if !m.Context {
@@ -436,6 +436,8 @@ func event(e session.Event, who key) Event {
 		return Event{Kind: KindRetry, Retry: e.Text}
 	case session.Quiet:
 		return Event{Kind: KindQuiet, Quiet: Quiet{Activity: e.ID, Title: e.Text, For: e.Took}}
+	case session.Anew:
+		return Event{Kind: KindAnew, Anew: e.Text}
 	case session.Waits:
 		return Event{Kind: KindWaits, Waits: e.Text}
 	case session.Finished:
