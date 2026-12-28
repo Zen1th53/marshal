@@ -13,7 +13,7 @@ Changed:
 - When a worker asks for a change in the branch beside it, its card says so before you accept.
 - The replies of two models stay side by side when both are done.
 - When a connection leaves a Go or TypeScript project that does not build, Marshal sends it back to the engine once. If it still does not build, the card shows the error before you accept, and you decide.
-- Finished work is compiled before you decide, in Go and in TypeScript with `tsc`. When your branch would not build with it, the card begins with the first error, and on the Web **Accept** is no longer the bright button. You can still accept. When your branch has moved on since, Marshal compiles again at your **Accept**; if the work would now break it, nothing is merged until you accept once more.
+- Finished work is compiled before you decide, in Go and in TypeScript with `tsc`. When your branch would not build with it, the card says so with the first error, at its beginning when the worker asks for nothing else, and on the Web **Accept** is no longer the bright button. You can still accept. When your branch has moved on since, Marshal compiles again at your **Accept**; if the work would now break it, nothing is merged until you accept once more.
 - After a review was cut off by closing Marshal, an earlier order to merge does not go on by itself. Click **Accept**.
 
 Fixed:
