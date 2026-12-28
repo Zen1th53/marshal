@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -280,7 +281,10 @@ func (r *root) placeFor(ctx context.Context, title, do string, ask asker) (s arc
 	if err != nil {
 		return s, "", plainly(err)
 	}
-	named, fresh := r.placesNamed(ctx, title+"\n"+do)
+	named, fresh := r.placeLines(ctx, do)
+	if len(named)+len(fresh) == 0 {
+		named, fresh = r.placesNamed(ctx, title+"\n"+do)
+	}
 	if len(named) == 1 && len(fresh) == 0 { // the order says where
 		return s, named[0], nil
 	}
@@ -346,6 +350,50 @@ func orNotNow(places []work.Choice) []work.Choice {
 	return append(places, work.Choice{ID: "not now", Label: "Not now", No: true}) // no address has a space
 }
 
+// placeLine is a line at the beginning of an order that says where the work goes.
+var placeLine = regexp.MustCompile("^(Father|Parent|Folder):\\s*[`'\"]?([^\\s`'\"]+)[`'\"]?$")
+
+// placeLines is the place of an order that begins with its father and its folder, each on a line of
+// its own: the branch when it is there, else the new one. It is empty for any other order, and when
+// there is no such father.
+func (r *root) placeLines(ctx context.Context, order string) (named, fresh []string) {
+	var father, folder string
+	for line := range strings.Lines(strings.TrimSpace(order)) {
+		found := placeLine.FindStringSubmatch(strings.TrimSpace(line))
+		if found == nil {
+			break
+		}
+		place := strings.TrimSuffix(strings.TrimPrefix(found[2], "./"), "/")
+		if found[1] == "Folder" {
+			folder = cmp.Or(folder, place)
+		} else {
+			father = cmp.Or(father, place)
+		}
+	}
+	state, err := r.mapped.Tree()
+	if err != nil || !state.Held || father == "" || folder == "" {
+		return nil, nil
+	}
+	father, folder = strings.TrimPrefix(father, state.Folder+"/"), strings.TrimPrefix(folder, state.Folder+"/")
+	if father == state.Folder {
+		father = "." // the folder in which the tree begins is its root
+	}
+	address := path.Join(father, strings.TrimPrefix(folder, father+"/"))
+	if !fs.ValidPath(address) || address == "." {
+		return nil, nil
+	}
+	if _, err := r.treeHead(ctx, father, ""); err != nil {
+		return nil, nil
+	}
+	if _, err := r.treeHead(ctx, address, ""); err == nil {
+		return []string{address}, nil
+	}
+	if _, err := fs.Stat(r.files(), path.Join(state.Folder, address)); errors.Is(err, fs.ErrNotExist) {
+		return nil, []string{address}
+	}
+	return nil, nil
+}
+
 // placesNamed are the branches in which the files and folders lie that an order names, and those
 // that are not there yet. A file at the root belongs to no branch.
 func (r *root) placesNamed(ctx context.Context, order string) (named, fresh []string) {
@@ -358,7 +406,9 @@ func (r *root) placesNamed(ctx context.Context, order string) (named, fresh []st
 			*to = append(*to, address)
 		}
 	}
+	begins, _, _ := strings.Cut(order, "\n")
 	for _, word := range strings.Fields(order) {
+		heads := strings.HasSuffix(word, ":") && slices.Contains(strings.Fields(begins), word) // "web/greeting: a function"
 		word = strings.TrimPrefix(strings.Trim(word, "`'\"“”‘’«»()[]{}<>,;:!?."), "./")
 		name := strings.TrimSuffix(word, "/")
 		if !strings.Contains(word, "/") || !fs.ValidPath(name) || strings.Contains(word, "://") {
@@ -385,6 +435,8 @@ func (r *root) placesNamed(ctx context.Context, order string) (named, fresh []st
 			near = path.Dir(near)
 		}
 		switch _, missing := fs.Stat(r.files(), path.Join(state.Folder, dir)); {
+		case heads && !file && near != "." && near == path.Dir(dir) && errors.Is(missing, fs.ErrNotExist):
+			add(&fresh, dir)
 		case near != ".":
 			add(&named, near)
 		case errors.Is(missing, fs.ErrNotExist) && !strings.Contains(dir, "/") && (file || strings.HasSuffix(word, "/") || state.Folder != "."): // not just two words with a stroke between them

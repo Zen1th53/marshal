@@ -137,6 +137,9 @@ func connectedNews(k work.Run) string {
 	if k.Connected != nil && k.Connected.Built == work.CheckFailed {
 		return "The branch" + named(k.Task.Title) + " is connected, but the project does not build with it. Read on its card what broke before you choose."
 	}
+	if k.Connected != nil && k.Connected.Again {
+		return "The branch" + named(k.Task.Title) + " was connected again, because " + k.Into + " had changed. Nothing of it is merged yet: look at the changes, then accept the work once more."
+	}
 	return "The branch" + named(k.Task.Title) + " is connected. Look at the changes, then accept the work."
 }
 
