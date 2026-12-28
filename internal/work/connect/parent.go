@@ -74,6 +74,32 @@ func onlyAdds(ctx context.Context, git Git, top, file, child, before, after stri
 	return !slices.Contains(children[0], child) && slices.Equal(want, children[1]) && reflect.DeepEqual(cards[0], cards[1])
 }
 
+// rewritten are the cards that say the same in both commits and are only laid out differently.
+func rewritten(ctx context.Context, git Git, top, before, after string) (cards []string) {
+	out, _, code := git(ctx, top, "diff-tree", "-r", "-z", "--no-renames", "--name-status", before, after)
+	if code != 0 {
+		return nil // Check says so
+	}
+	says := func(commit, file string) (card map[string]any, ok bool) {
+		text, _, code := git(ctx, top, "show", commit+":"+file)
+		ok = code == 0 && json.Unmarshal([]byte(text), &card) == nil
+		return card, ok
+	}
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		file := fields[i+1]
+		if fields[i] != "M" || path.Base(file) != "node.json" {
+			continue
+		}
+		old, read := says(before, file)
+		now, reads := says(after, file)
+		if read && reads && reflect.DeepEqual(old, now) {
+			cards = append(cards, ":(literal)"+file)
+		}
+	}
+	return cards
+}
+
 // Above tells the one who connects that a first card for the parent has to be named in the card
 // above it. It is empty when there is no such card, or nothing to add to it.
 func Above(project, folder string) string {

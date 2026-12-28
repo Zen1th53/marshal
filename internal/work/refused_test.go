@@ -81,6 +81,14 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 			})
 			r.index[dir] = files
 			return "", "", 0
+		case "reset": // the entries of these files as they are in the commit
+			files := maps.Clone(r.index[dir])
+			for _, file := range a[4:] {
+				file = strings.TrimPrefix(file, ":(literal)")
+				files[file] = r.files[a[2]][file]
+			}
+			r.index[dir] = files
+			return "", "", 0
 		case "write-tree":
 			return keep(r.index[dir]), "", 0
 		case "commit-tree":
