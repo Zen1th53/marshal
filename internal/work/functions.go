@@ -82,6 +82,7 @@ func (h *Head) prepare(ctx context.Context, saveIdentity func() error) error {
 			return err
 		}
 	}
+	defer h.changed()
 	return prepare.Do(ctx, git.Run, h.needs.Folder, saveIdentity)
 }
 
@@ -90,5 +91,6 @@ func (h *Head) prepare(ctx context.Context, saveIdentity func() error) error {
 func (h *Head) CommitTree(ctx context.Context, made, changed []string) error {
 	h.folders.Lock()
 	defer h.folders.Unlock()
-	return prepare.CommitTree(ctx, git.Run, h.needs.Folder, made, changed, func() error { return h.nameless(ctx, "committed") })
+	defer h.changed() // the first commit makes a folder ready for work, and no record says so
+	return prepare.CommitTree(ctx, prepare.Git(h.workers.Git), h.needs.Folder, made, changed, func() error { return h.nameless(ctx, "committed") })
 }

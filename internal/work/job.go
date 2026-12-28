@@ -24,7 +24,7 @@ const patience = 5 * time.Second
 // job is one plan, build or review that runs. It keeps its events, so it never
 // waits for a reader, and a run can be watched again from its start.
 type job struct {
-	repair       func() string // next order after checking the first result
+	repair       func(said string) string // next order after checking the first result
 	branch       string
 	orderedFiles []string
 	scope        TreeHead // set before opening a worker
@@ -579,7 +579,7 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 		}
 		words, more := h.next(ctx, j, last, cutOff)
 		if !more && last.Kind == Finished && !last.Stopped && ctx.Err() == nil && j.repair != nil {
-			words = j.repair()
+			words = j.repair(text.String())
 			j.repair = nil
 			if words != "" && ctx.Err() == nil {
 				text.WriteString(afterRepair)
@@ -601,6 +601,14 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 
 // afterRepair stands between what an engine wrote first and what it wrote when it was sent back.
 const afterRepair = "\n\nAfter repair:\n"
+
+// afterReport is what an engine wrote last: what stands before a repair can be settled by it.
+func afterReport(report string) string {
+	if _, last, ok := strings.Cut(report, afterRepair); ok {
+		return last
+	}
+	return report
+}
 
 // limitOf is a limit with the name of the engine that it is of.
 func limitOf(l *Limit, engine string) *Limit {

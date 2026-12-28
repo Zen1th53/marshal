@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -42,9 +44,21 @@ func TitleOf(t Task) string {
 	if title := strings.TrimSpace(t.Title); title != "" {
 		return title
 	}
-	first, _, _ := strings.Cut(strings.TrimSpace(t.Do), "\n")
+	first, rest, more := strings.Cut(strings.TrimSpace(t.Do), "\n")
+	for line := first; placeLine.MatchString(line); {
+		if !more {
+			return oneLine(first, 72) // it has nothing else
+		}
+		line, rest, more = strings.Cut(strings.TrimSpace(rest), "\n")
+		if !placeLine.MatchString(line) && strings.TrimSpace(line) != "" {
+			return oneLine(strings.TrimSpace(strings.TrimPrefix(line, "Does:")), 72)
+		}
+	}
 	return oneLine(first, 72)
 }
+
+// placeLine says where the work goes and not what it is. An order that a lead writes can begin so.
+var placeLine = regexp.MustCompile(`^\s*(?:Father|Parent|Folder|Address|Place|Branch|Card):\s*\S*\s*$`)
 
 // newWorker starts a worker. With from it goes on with the work of that run, and
 // is told what told says of it.
@@ -314,9 +328,10 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		}
 	}
 	if k.Scope.Folder != "" && (from == nil || len(from.Breaks) == 0) {
-		j.repair = func() string {
+		j.repair = func(said string) string {
 			settle()
-			if err != nil || len(k.Breaks) == 0 || ctx.Err() != nil {
+			own := k.ownRequests(said)
+			if err != nil || len(k.Breaks) == 0 && len(own) == 0 || ctx.Err() != nil {
 				return ""
 			}
 			checked = false
@@ -324,7 +339,15 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 				caches.Make(folder.Work, folder.Path)
 			}
 			sentBack = k.Breaks
-			return j.repairOrder(k.Breaks) + "\n" + orderedStays
+			var orders []string
+			if len(k.Breaks) > 0 {
+				orders = append(orders, j.repairOrder(k.Breaks), orderedStays, connectionsStay)
+			}
+			if len(own) > 0 {
+				j.step("own", "Sent back to finish: "+own[0], ActivityDone)
+				orders = append(orders, "You asked for these edits with Join:, but the files are in your own folder and nobody else makes them. Make them yourself now, unless the user's order says not to:\n"+strings.Join(own, "\n"))
+			}
+			return strings.Join(orders, "\n")
 		}
 	}
 	if k.Scope.Folder != "" {
@@ -395,20 +418,54 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 // orderedStays goes with work that is sent back: what the user ordered is not for a check to undo.
 const orderedStays = "Where the user's order, or a later word of the user, asks for exactly what is found above, leave it as it is and say so at the end with its file. The user then decides about it. Put everything else right."
 
+// connectionsStay keeps what the work needs to be of use. The one who connects makes those edits.
+const connectionsStay = "The connections that you asked for before still count. Write Join: none needed only when the work is in use without them."
+
+// ownRequests are the edits that the worker of the root asks for in files of its own folder.
+// A connection is made in the folder above, and the root has none.
+func (k kept) ownRequests(report string) (own []string) {
+	if k.Scope.Folder != "." {
+		return nil
+	}
+	for _, request := range joins(nil, report) {
+		if path.Dir(connect.File(request)) == "." {
+			own = append(own, request)
+		}
+	}
+	return own
+}
+
 // takenOut tells the user what a worker changed only because its work was sent back. The line of a
-// finding can move in the repair.
+// finding can move in the repair. A finding about a reference is settled by taking it out, any
+// other one can as well be settled by adding what was missing.
 func takenOut(before, after TreeFindings) string {
-	gone := slices.DeleteFunc(slices.Clone(before), func(b TreeBreak) bool {
-		return slices.ContainsFunc(after, func(a TreeBreak) bool { return a.File == b.File && a.Rule == b.Rule })
-	})
-	if len(gone) == 0 {
+	var gone, right TreeFindings
+	for _, b := range before {
+		switch {
+		case slices.ContainsFunc(after, func(a TreeBreak) bool { return a.File == b.File && a.Rule == b.Rule }):
+		case strings.HasPrefix(b.Rule, "points ") || strings.Contains(b.Rule, " points "):
+			gone = append(gone, b)
+		default:
+			right = append(right, b)
+		}
+	}
+	say := func(all TreeFindings, end string) string {
+		if len(all) > 1 {
+			end += fmt.Sprintf(" The same goes for %d more.", len(all)-1)
+		}
+		return all[0].String() + " " + end
+	}
+	var told []string
+	if len(gone) > 0 {
+		told = append(told, say(gone, "That is not in the work any more.")+" If you ordered it, send the work back and say so.")
+	}
+	if len(right) > 0 {
+		told = append(told, say(right, "That is put right now."))
+	}
+	if len(told) == 0 {
 		return ""
 	}
-	also := ""
-	if len(gone) > 1 {
-		also = fmt.Sprintf(" The same goes for %d more.", len(gone)-1)
-	}
-	return "Marshal sent this work back once: " + gone[0].String() + " That is not in the work any more." + also + " If you ordered it, send the work back and say so."
+	return "Marshal sent this work back once: " + strings.Join(told, " ")
 }
 
 // stoppedBefore is the Why of a run that the user stopped while it waited for its start.
@@ -474,7 +531,13 @@ func (k *kept) keepReport(report string) {
 	if k.Scope.Folder == "" {
 		return
 	}
-	k.Join = joins(k.Join, report)
+	asked := k.Join
+	k.Join = joins(asked, report)
+	// Sent back for something else, a worker can take its requests back while nothing uses its work.
+	first, _, again := strings.Cut(report, afterRepair)
+	if again && len(k.Join) == 0 && k.Scope.Folder != "." && !connect.InUse(k.folder().In(k.Sub), k.Scope.Folder) {
+		k.Join = joins(asked, first)
+	}
 }
 
 func (k *kept) finishRequests(last Event) Event {
@@ -484,6 +547,9 @@ func (k *kept) finishRequests(last Event) Event {
 	}
 	if last.Kind != Finished || len(k.Join) == 0 {
 		return last
+	}
+	if own := k.ownRequests(afterReport(k.Report)); len(own) > 0 {
+		k.Why = strings.TrimSpace(k.Why + " The worker did not make an edit that its work needs, and nobody else makes it: " + strings.Join(own, "; ") + ". Send the work back for it, or the work may do nothing.")
 	}
 	k.Join = slices.DeleteFunc(k.Join, func(request string) bool { return !connect.ParentEdit(k.Scope.Folder, request) })
 	if len(k.Join) == 0 {

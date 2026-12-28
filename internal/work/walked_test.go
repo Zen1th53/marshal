@@ -296,3 +296,134 @@ func TestAConnectionThatBreaksItsCallersIsShownBeforeAccept(t *testing.T) {
 		}
 	})
 }
+
+// worked plays a worker with two replies: its work, and what it makes of being sent back.
+func worked(t *testing.T, head, folder string, found TreeFindings, replies ...string) (sent []string, run Run) {
+	t.Helper()
+	n := shop(t)
+	n.Resolve = func(context.Context, Task) (TreeHead, error) {
+		return TreeHead{Head: head, Folder: folder, Revision: 1, Digest: "digest", Reference: "place"}, nil
+	}
+	n.CheckTree = func(context.Context, TreeChange) (string, error) {
+		if len(sent) < 2 && len(found) > 0 {
+			return "", found
+		}
+		return "", nil
+	}
+	n.OpenWorker = func(context.Context, Opening, TreeHead) (Session, error) { return "worker", nil }
+	n.Engine.Close = func(Session) {}
+	n.Engine.Send = func(_ context.Context, _ Session, m Message) <-chan Event {
+		ch := make(chan Event, 2)
+		ch <- Event{Kind: TextPiece, Text: replies[min(len(sent), len(replies)-1)]}
+		ch <- Event{Kind: Finished}
+		close(ch)
+		sent = append(sent, m.Text)
+		return ch
+	}
+	h := connected(n)
+	t.Cleanup(h.Close)
+	var branch string
+	fake := workerGit(t, n.Folder, &branch)
+	h.workers.Git = func(ctx context.Context, dir string, a ...string) (string, string, int) {
+		if a[0] == "worktree" && a[1] == "add" {
+			write(t, a[len(a)-2], "main.go", "package main\n\nfunc main() {}\n")
+			write(t, a[len(a)-2], "src/main.go", "package main\n\nfunc main() {}\n")
+			write(t, a[len(a)-2], "src/node.json", `{"address":"","children":["orders"]}`)
+		}
+		return fake(ctx, dir, a...)
+	}
+	var last Event
+	for last = range h.Build(t.Context(), BuildOrder{Task: Task{Head: head, Title: `Grow a new branch "receipt" under the root.`}, Engine: EngineChoice{Engine: "test"}}) {
+	}
+	runs, err := h.SavedRuns()
+	if err != nil || len(runs) != 1 || last.Kind != Finished {
+		t.Fatal(last, err)
+	}
+	return sent, runs[0]
+}
+
+var rootCard = TreeFindings{{File: "node.json", Line: 1, Rule: "— The card of the root does not name its child receipt.", Fix: "Each tree folder needs a card that matches its contents. Correct the card's address, one-line description and child list. Keep package lists on branch heads or the root."}}
+
+const registers = "The handler takes the writer from the root.\nJoin: main.go Register web.ReceiptHandler at /receipt and hand it receipt.Write."
+
+// The worker of the root took its request back because it was told to, and the page was never served.
+func TestARepairDoesNotAskToWithdrawTheConnection(t *testing.T) {
+	sent, _ := worked(t, ".", ".", rootCard, registers, "I named receipt in the card.\nJoin: none needed")
+	if len(sent) != 2 || strings.Contains(sent[1], "withdraw") {
+		t.Error("told to withdraw", sent)
+	}
+	if !strings.Contains(sent[1], "main.go Register web.ReceiptHandler") || !strings.Contains(sent[1], "yourself") {
+		t.Error("nobody is asked to register the handler:\n", sent[1])
+	}
+	t.Run("without a finding", func(t *testing.T) {
+		sent, _ := worked(t, ".", ".", nil, registers, "Registered.\nJoin: none needed")
+		if len(sent) != 2 || !strings.Contains(sent[1], "main.go Register web.ReceiptHandler") {
+			t.Error("not sent back", len(sent))
+		}
+	})
+	t.Run("and still asked for", func(t *testing.T) {
+		_, run := worked(t, ".", ".", rootCard, registers)
+		if !strings.Contains(run.Why, "main.go Register web.ReceiptHandler") {
+			t.Errorf("dropped without a word: %q", run.Why)
+		}
+	})
+	t.Run("a branch", func(t *testing.T) {
+		_, run := worked(t, "orders", "src/orders", TreeFindings{{File: "src/orders/node.json", Line: 1, Rule: "— The card of orders has no sentence.", Fix: "Write one."}},
+			"Built.\nJoin: src/main.go call orders", "The card is right now.\nJoin: none needed")
+		if run.Connection == nil || len(run.Join) != 1 {
+			t.Error("nothing uses the branch, and no connection is offered", run.Join)
+		}
+	})
+}
+
+func TestALineThatWasAddedIsNotSaidToBeGone(t *testing.T) {
+	_, run := worked(t, ".", ".", rootCard, "Done.\nJoin: none needed")
+	if !strings.Contains(run.Why, "does not name its child receipt") || strings.Contains(run.Why, "not in the work any more") || strings.Contains(run.Why, "If you ordered it") {
+		t.Error(run.Why)
+	}
+	both := append(TreeFindings{{File: "src/basket/index.js", Line: 1, Rule: "points sideways to goods."}}, rootCard...)
+	if _, run = worked(t, ".", ".", both, "Done.\nJoin: none needed"); !strings.Contains(run.Why, "points sideways to goods. That is not in the work any more. If you ordered it") || !strings.Contains(run.Why, "does not name its child receipt. That is put right now.") {
+		t.Error(run.Why)
+	}
+}
+
+func TestWorkIsNotNamedAfterItsPlace(t *testing.T) {
+	for order, want := range map[string]string{
+		"Father: site\nFolder: stock_note\nDoes: Shows \"few left\" beside a product name when fewer than five units remain.\nImplement in TypeScript. Write only within site/stock_note.": "Shows \"few left\" beside a product name when fewer than five units remain.",
+		"Father: web\nFolder: receipt_line\nDoes: Formats a receipt line for a product and count.\nImplement in Go, matching web conventions.":                                             "Formats a receipt line for a product and count.",
+		"Father: web\nFolder: receipt_line\n\nImplement a receipt line.":                                                                                                                   "Implement a receipt line.",
+		"Father: web":                      "Father: web",
+		"Does: it work?\nLook at main.go.": "Does: it work?",
+		"Fix: the total is wrong\nSee it.": "Fix: the total is wrong",
+	} {
+		if got := TitleOf(Task{Do: order}); got != oneLine(want, 72) {
+			t.Errorf("%q, not %q", got, want)
+		}
+	}
+}
+
+// The page went on saying that the folder is no Git repository after the tree was put into one.
+func TestAFirstCommitIsNews(t *testing.T) {
+	n := shop(t)
+	put(t, n.Folder, "node.json", "{}")
+	h := connected(n)
+	defer h.Close()
+	h.workers.Git = func(_ context.Context, _ string, a ...string) (string, string, int) {
+		switch a[0] {
+		case "rev-parse":
+			return "base", "", 0
+		case "write-tree", "commit-tree":
+			return "made", "", 0
+		}
+		return "", "", 0
+	}
+	news := h.Changed(t.Context())
+	if err := h.CommitTree(t.Context(), []string{"node.json"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-news:
+	default:
+		t.Error("nobody is told")
+	}
+}

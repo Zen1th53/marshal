@@ -300,7 +300,7 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	if repair != "" {
 		message += "\n" + repair
 	} else {
-		j.repair = func() string {
+		j.repair = func(string) string {
 			err = check()
 			if lost := (connect.Lost{}); errors.As(err, &lost) {
 				joined, err = "", nil
@@ -332,10 +332,7 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	if err != nil {
 		return fail(err)
 	}
-	if _, again, ok := strings.Cut(said, afterRepair); ok {
-		said = again // what it wrote before is about code that is not there any more
-	}
-	k.Connected.Said = shortened(plain.Text(strings.TrimSpace(said), h.named(f.Path, k.Sub)))
+	k.Connected.Said = shortened(plain.Text(strings.TrimSpace(afterReport(said)), h.named(f.Path, k.Sub)))
 	if k.joinUnclear != "" {
 		j.tell(Event{Kind: TextPiece, Text: "\n" + k.joinUnclear})
 	}
