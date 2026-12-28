@@ -200,7 +200,7 @@ func TestTheBuildErrorStandsFirst(t *testing.T) {
 	}
 }
 
-const rebuiltLine = "Merge of “Grow the branch tools/stars: a Python function stars(name)” was put off: The connection no longer fits. Your branch main changed after it was made, so nothing was merged. Marshal started to make the connection again. The card of this work says how that ended, and you can choose Accept there."
+const rebuiltLine = "Merge of “Grow the branch tools/stars: a Python function stars(name)” has to wait: The connection no longer fits. Your branch main changed after it was made, so nothing was merged. Marshal started to make the connection again. The card of this work says how that ended, and you can choose Accept there."
 
 // A connection that Marshal makes again by itself is no error in Logs and nothing to look at in
 // Activity, and it is no merge either. A merge that failed is still one.
