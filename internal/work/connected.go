@@ -45,6 +45,10 @@ func (c Connected) words(into string) string {
 		c.Also = nil
 		return strings.TrimSpace(c.words(into) + " Besides what was asked for, the connection changes " + connect.List(also) + ", which would not build otherwise.")
 	}
+	if allowed := c.Allowed; len(allowed) > 0 && c.Failed == "" {
+		c.Allowed = nil
+		return strings.TrimSpace(c.words(into) + " As you allowed, it also changes " + connect.List(allowed) + ".")
+	}
 	switch {
 	case c.Failed != "":
 		return "The branch is not connected: " + c.Failed

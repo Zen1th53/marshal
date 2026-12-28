@@ -86,10 +86,17 @@ func ParentEdit(folder, request string) bool {
 	return folder != "" && folder != "." && path.Dir(file) == path.Dir(folder) && (path.Base(file) == "node.json" || source(file))
 }
 
+// Asked is what a connection may change.
+type Asked struct {
+	Requests []string // the Join lines
+	Also     []string // files that no request names and that would not build without their change
+	Allowed  []string // files that the user let the engine change when it asked
+}
+
 // Check both the detached result and its application to the current destination.
-// A rename during the merge must not extend the approved set of paths. also are files that no
-// request names and that would not build without their change.
-func Check(ctx context.Context, git Git, top, sub, folder, before, after string, requests, also []string) error {
+// A rename during the merge must not extend the approved set of paths.
+func Check(ctx context.Context, git Git, top, sub, folder, before, after string, asked Asked) error {
+	requests := asked.Requests
 	out, _, code := git(ctx, top, "diff-tree", "-r", "-z", "--no-renames", "--name-status", before, after)
 	if code != 0 || len(requests) == 0 {
 		return refused
@@ -142,7 +149,7 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 			return refused
 		}
 		file, ok := strings.CutPrefix(fields[1], sub)
-		asked, named := allowed[file]
+		wanted, named := allowed[file]
 		if ok && chooses && path.Dir(file) == parent && source(file) {
 			named, chooses = true, false // the one file that was left open
 		}
@@ -156,7 +163,8 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 			continue
 		}
 		if ok && !named && path.Base(file) != "node.json" && permits(folder, file, fields[0]) {
-			if !slices.Contains(also, file) {
+			if slices.Contains(asked.Allowed, file) {
+			} else if !slices.Contains(asked.Also, file) {
 				others = append(others, file)
 			} else if !keepsCalls(file, show(before, file), show(after, file)) {
 				return Unasked{Files: []string{file}}
@@ -178,7 +186,7 @@ func Check(ctx context.Context, git Git, top, sub, folder, before, after string,
 			} else {
 				used = used || addedCall(file, old, now, folder) || loaded(file, old, now)
 			}
-			used = used || inPlaceNow(file, asked)
+			used = used || inPlaceNow(file, wanted)
 		}
 		delete(allowed, file)
 		fields = fields[2:]

@@ -618,15 +618,16 @@ type Run struct {
 // Connected is what the last try to connect a branch came to. Show it before an Accept: a
 // connection is made by an engine, which can say itself what it left open.
 type Connected struct {
-	Failed string     // why nothing was connected; of the rest only Said can be there then
-	Said   string     // what the engine that was to connect it wrote at the end, as plain text; after a failure mostly its reason
-	Same   bool       // the project had the connection already, so nothing was changed
-	Again  bool       // an Accept found that the destination had changed, and Marshal made the connection again by itself
-	Also   []string   // files that no request names; they would not build without their change, as the compiler said
-	Left   []string   // what a tool had left behind in the project, such as a cache; it is no part of the connection
-	Built  CheckState // whether the project with the connection still builds; passed only when all code of the change was compiled
-	Why    string     // one sentence about Built; empty when it builds
-	Output string     // what the compiler printed when it does not
+	Failed  string     // why nothing was connected; of the rest only Said can be there then
+	Said    string     // what the engine that was to connect it wrote at the end, as plain text; after a failure mostly its reason
+	Same    bool       // the project had the connection already, so nothing was changed
+	Again   bool       // an Accept found that the destination had changed, and Marshal made the connection again by itself
+	Also    []string   // files that no request names; they would not build without their change, as the compiler said
+	Allowed []string   // files that the user let the engine change when it asked during the connection
+	Left    []string   // what a tool had left behind in the project, such as a cache; it is no part of the connection
+	Built   CheckState // whether the project with the connection still builds; passed only when all code of the change was compiled
+	Why     string     // one sentence about Built; empty when it builds
+	Output  string     // what the compiler printed when it does not
 }
 
 // CheckState is how the tests ended.

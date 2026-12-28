@@ -294,15 +294,26 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 		if err != nil {
 			return err
 		}
-		var also []string
-		err = h.checkJoin(ctx, *k, tip, joined, nil)
+		let := connect.Asked{Requests: k.Join}
+		err = h.checkJoin(ctx, *k, tip, joined, let)
 		if others := (connect.Unasked{}); errors.As(err, &others) {
 			var unsure bool
-			var failed error
-			if also, unsure, failed = h.callers(ctx, j, *k, main, f.Path, tip, joined, others.Files); failed != nil {
-				return failed
+			var left []string
+			allowed := j.mayChange()
+			for _, file := range others.Files {
+				if slices.Contains(allowed, file) {
+					let.Allowed = append(let.Allowed, file)
+				} else {
+					left = append(left, file)
+				}
 			}
-			err = h.checkJoin(ctx, *k, tip, joined, also)
+			if len(left) > 0 {
+				var failed error
+				if let.Also, unsure, failed = h.callers(ctx, j, *k, main, f.Path, tip, joined, left); failed != nil {
+					return failed
+				}
+			}
+			err = h.checkJoin(ctx, *k, tip, joined, let)
 			if errors.As(err, &others) && unsure {
 				others.Unsure = true
 				err = others
@@ -312,7 +323,7 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 			return err
 		}
 		k.Connected, broken = h.builds(ctx, j, *k, main, tip, joined), ""
-		k.Connected.Left, k.Connected.Also = left, also
+		k.Connected.Left, k.Connected.Also, k.Connected.Allowed = left, let.Also, let.Allowed
 		if k.Connected.Built == CheckFailed {
 			broken = k.Connected.Output
 		}
@@ -367,9 +378,8 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 	return joined, last
 }
 
-// also are files that no request names and that would not build without their change.
-func (h *Head) checkJoin(ctx context.Context, k kept, before, after string, also []string) error {
-	return connect.Check(ctx, connect.Git(h.workers.Git), k.Top, k.Sub, k.Scope.Folder, before, after, k.Join, also)
+func (h *Head) checkJoin(ctx context.Context, k kept, before, after string, asked connect.Asked) error {
+	return connect.Check(ctx, connect.Git(h.workers.Git), k.Top, k.Sub, k.Scope.Folder, before, after, asked)
 }
 
 func (h *Head) applyJoin(ctx context.Context, k kept, combined string) (string, error) {
@@ -388,9 +398,9 @@ func (h *Head) applyJoin(ctx context.Context, k kept, combined string) (string, 
 	if err != nil {
 		return "", err
 	}
-	var also []string
-	if k.Connected != nil {
-		also = k.Connected.Also // the user saw them on the card
+	asked := connect.Asked{Requests: k.Join}
+	if k.Connected != nil { // the user saw both on the card
+		asked.Also, asked.Allowed = k.Connected.Also, k.Connected.Allowed
 	}
-	return result, h.checkJoin(ctx, k, combined, result, also)
+	return result, h.checkJoin(ctx, k, combined, result, asked)
 }
