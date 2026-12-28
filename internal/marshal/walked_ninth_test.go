@@ -67,6 +67,19 @@ func TestTheSameOrderAgainInATree(t *testing.T) {
 					t.Errorf("%s was begun in %q and not in %q", k.ID, k.Task.Head, want)
 				}
 			}
+
+			if !declined {
+				return // the lead's order cannot be told from going on with the one that waits
+			}
+			// The lead gives it in the chat once more, with the branch there by now.
+			at := all[slices.IndexFunc(all, func(k work.Run) bool { return k.ID == first.ID })]
+			ctx := context.WithValue(t.Context(), askerKey{}, asker(func(_ context.Context, text, _ string, _ []work.Choice) (string, bool) {
+				t.Errorf("asked: %s", text)
+				return "no", true
+			}))
+			if task, err := w.r.resolve(ctx, at.Task); err != nil || task.Head != "price/coupon" {
+				t.Errorf("the lead's order goes to %q: %v", task.Head, err)
+			}
 		})
 	}
 }
