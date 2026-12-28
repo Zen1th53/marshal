@@ -16,7 +16,7 @@ func (l Lost) Error() string {
 }
 
 // Now is told to the one who connects: between the request and its connection the file moves on.
-const Now = "The requests can describe an older version of a file. Read each file as it is now. What it does for other branches stays: combine the new call with their calls. Change nothing for a request that is fulfilled already. The whole project has to build and its tests have to compile afterwards: files outside the requests call what they called before, so change the arguments or results of a function that they use only where a request asks for that."
+const Now = "The requests can describe an older version of a file. Read each file as it is now. What it does for other branches stays: combine the new call with their calls. Change nothing for a request that is fulfilled already. The whole project has to build and its tests have to compile afterwards: files outside the requests call what they called before, so change the arguments or results of a function that they use only where a request asks for that. What the work in this copy has made stays: when it gave a function other inputs, change the calls and not the function."
 
 // uses counts what a source file does with a branch. An import, a comment, a text or a type
 // alone uses nothing.

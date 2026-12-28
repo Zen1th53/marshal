@@ -79,6 +79,12 @@ func (h *Head) startDelivery() error {
 	return nil
 }
 
+// connectingAgain is an ErrConnectingAgain that tells the user what goes on.
+type connectingAgain string
+
+func (c connectingAgain) Error() string { return string(c) }
+func (c connectingAgain) Unwrap() error { return ErrConnectingAgain }
+
 // OwnWay is what happens to changes of the user that stand in the way of a merge.
 type OwnWay string
 
@@ -98,7 +104,10 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	conversation, _ := ctx.Value(conversationKey{}).(string)
 	notice := about{what: "merge", run: run, chat: chat, terms: Terms{conversation: conversation}}
 	defer func() {
-		if err != nil {
+		switch {
+		case errors.Is(err, ErrConnectingAgain):
+			h.happened(notice, "has to wait: "+err.Error())
+		case err != nil:
 			h.happened(notice, "failed: "+err.Error())
 		}
 	}()
@@ -163,7 +172,7 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 			}); err != nil {
 				return Delivery{}, "", err
 			}
-			return Delivery{}, "", errors.New("Choose whether to connect the branch before merging.")
+			return Delivery{}, "", errors.New(connectFirst + " What the check found is still on the card.")
 		}
 		if k.Owner == "" {
 			if k.Scope, err = h.resolve(ctx, k.Task); err != nil {
@@ -291,13 +300,16 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 				k.Unclear = unclear
 			}
 			k.Conflict, k.InTheWay, k.Refused = files, mine, true
+			if now := (*foundAtMerge)(nil); errors.As(err, &now) {
+				k.FoundWith = now.with
+			}
 			retry = *k
 		})
 		if saved == nil && errors.Is(err, connect.Conflict) && h.needs.Engine.OpenFor != nil && retry.ConnectBranch == nil {
 			// The new job checks this version again after delivery releases the project lock.
 			if _, startErr := h.beginJoin(ctx, retry, "", true); startErr == nil {
 				// Windows and lists keep this sentence, so it has to be true after the job has ended too.
-				err = errors.New("The connection no longer fits. Your branch " + dest + " changed after it was made, so nothing was merged. Marshal started to make the connection again. The card of this work says how that ended, and you can choose Accept there.")
+				err = connectingAgain("The connection no longer fits. Your branch " + dest + " changed after it was made, so nothing was merged. Marshal started to make the connection again. The card of this work says how that ended, and you can choose Accept there.")
 			}
 		}
 		return Delivery{}, "", err

@@ -423,6 +423,9 @@ func TestWorkIsNotNamedAfterItsPlace(t *testing.T) {
 		"Father: site\nFolder: stock_note\nDoes: Shows \"few left\" beside a product name when fewer than five units remain.\nImplement in TypeScript. Write only within site/stock_note.": "Shows \"few left\" beside a product name when fewer than five units remain.",
 		"Father: web\nFolder: receipt_line\nDoes: Formats a receipt line for a product and count.\nImplement in Go, matching web conventions.":                                             "Formats a receipt line for a product and count.",
 		"Father: web\nFolder: receipt_line\n\nImplement a receipt line.":                                                                                                                   "Implement a receipt line.",
+		// A lead wrote its whole order in one paragraph, and all that fitted became the name.
+		"Implement basket only. Shop interfaces: Go 1.22, standard library. Goods has names and prices.": "Implement basket only.",
+		"Change price.go so that Go 1.22 builds it, e.g. with a loop. Then run it.":                      "Change price.go so that Go 1.22 builds it, e.g. with a loop.",
 		"Father: web":                      "Father: web",
 		"Does: it work?\nLook at main.go.": "Does: it work?",
 		"Fix: the total is wrong\nSee it.": "Fix: the total is wrong",
@@ -456,5 +459,25 @@ func TestAFirstCommitIsNews(t *testing.T) {
 	case <-news:
 	default:
 		t.Error("nobody is told")
+	}
+}
+
+// What the lead queues without a name is called as its work is, and the work that was done for a
+// task still counts for it.
+func TestAQueuedOrderIsNamedByItsFirstSentence(t *testing.T) {
+	h := connected(shop(t))
+	defer h.Close()
+	task, err := h.AddTask(Task{Head: "orders", Do: "Implement basket only. Shop interfaces: Go 1.22, standard library. Goods has names and prices."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Title != "Implement basket only." {
+		t.Errorf("it is called %q", task.Title)
+	}
+	if err := h.save(kept{Run: Run{ID: "run", Task: task, State: RunAccepted}}); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := h.TaskList(); err != nil || len(list) != 1 || list[0].State != TaskDone {
+		t.Errorf("%+v %v", list, err)
 	}
 }

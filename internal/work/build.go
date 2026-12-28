@@ -44,18 +44,27 @@ func TitleOf(t Task) string {
 	if title := strings.TrimSpace(t.Title); title != "" {
 		return title
 	}
+	name := func(line string) string {
+		if end := sentenceEnd.FindStringIndex(line); end != nil {
+			line = line[:end[0]+strings.LastIndexAny(line[end[0]:end[1]], ".!?")+1]
+		}
+		return oneLine(line, 72)
+	}
 	first, rest, more := strings.Cut(strings.TrimSpace(t.Do), "\n")
 	for line := first; placeLine.MatchString(line); {
 		if !more {
-			return oneLine(first, 72) // it has nothing else
+			return name(first) // it has nothing else
 		}
 		line, rest, more = strings.Cut(strings.TrimSpace(rest), "\n")
 		if !placeLine.MatchString(line) && strings.TrimSpace(line) != "" {
-			return oneLine(strings.TrimSpace(strings.TrimPrefix(line, "Does:")), 72)
+			return name(strings.TrimSpace(strings.TrimPrefix(line, "Does:")))
 		}
 	}
-	return oneLine(first, 72)
+	return name(first)
 }
+
+// sentenceEnd is a point behind a word and before a new sentence, so not the one of price.go, 1.22 or "e.g.".
+var sentenceEnd = regexp.MustCompile(`[\pL\pN)"”»]{2}[.!?]\s+\p{Lu}`)
 
 // placeLine says where the work goes and not what it is. An order that a lead writes can begin so.
 var placeLine = regexp.MustCompile(`^\s*(?:Father|Parent|Folder|Address|Place|Branch|Card):\s*\S*\s*$`)
@@ -275,12 +284,12 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		if err := h.save(k); err != nil {
 			return h.endRun(k, fail(err))
 		}
-		if told.Conflict, err = rework.Meet(whole, git.Run, folder.Path, mine); err != nil {
+		if told.Conflict, err = rework.Meet(whole, rework.Git(h.workers.Git), folder.Path, mine); err != nil {
 			return h.endRun(k, fail(err))
 		}
 		told.Met = true
 		if k.Since == "" {
-			k.Since = deliver.Parted(whole, git.Run, k.Top, start, mine)
+			k.Since = deliver.Parted(whole, deliver.Git(h.workers.Git), k.Top, start, mine)
 		}
 		k.Solve = append(slices.Clone(k.Solve), told.Conflict...)
 	}
@@ -318,7 +327,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		}
 		_ = h.unsign(whole, k) // when it fails, Accept tries it again and says so
 		h.measure(whole, &k)
-		if told.Met && k.Commit != "" && deliver.Has(whole, git.Run, k.Top, mine, k.Commit) {
+		if told.Met && k.Commit != "" && deliver.Has(whole, deliver.Git(h.workers.Git), k.Top, mine, k.Commit) {
 			k.Base = mine // what came in from the user is not this worker's change
 			h.measure(whole, &k)
 		}

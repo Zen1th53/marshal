@@ -3,7 +3,9 @@
 package work
 
 import (
+	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -112,6 +114,10 @@ func TestAConnectionThatWasMadeAgainSaysSo(t *testing.T) {
 		mu.Lock()
 		if last := told[len(told)-1]; strings.Contains(err.Error(), "is rebuilding") || !strings.Contains(err.Error(), "nothing was merged") || last.What != "join" || strings.Contains(last.Text, "rebuilding") {
 			t.Errorf("it is over, and still told: %q %+v", err, told)
+		}
+		// The list of what went wrong counted this as an error.
+		if !errors.Is(err, ErrConnectingAgain) || slices.ContainsFunc(told, func(n Happening) bool { return n.What == "merge" && !strings.HasPrefix(n.Text, "has to wait: ") }) {
+			t.Errorf("nothing went wrong, and it is told as a failure: %+v", told)
 		}
 		mu.Unlock()
 		for _, j := range h.Jobs() {

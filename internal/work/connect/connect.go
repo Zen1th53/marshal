@@ -13,7 +13,7 @@ import (
 type Git func(context.Context, string, ...string) (string, string, int)
 
 // Rule applies to both the worker's requests and the edits made for them.
-const Rule = "A connection may change only files named in the request, with one exception: when a request asks for other inputs of a function, also change the calls of that function that would not compile any more, in whatever file or test they stand, and nothing else there. It may add or update node.json in the parent folder: list this branch in children there and bring the line does up to date; the rest of that card stays. It may edit existing source files in that parent. Connecting a new branch means listing it in its parent's card and adding the smallest call or registration the parent needs to use it. A branch that only offers data, such as a list, is used by handing that data on, for example in an export. List a child by the name of its folder, without the path. A card alone does not make the code run. Name each file that needs to change."
+const Rule = "A connection may change only files named in the request, with one exception: when a request asks for other inputs of a function, or the work in this copy has given it other inputs already, also change the calls of that function that would not compile any more, in whatever file or test they stand, and nothing else there. It may add or update node.json in the parent folder: list this branch in children there and bring the line does up to date; the rest of that card stays. It may edit existing source files in that parent. Connecting a new branch means listing it in its parent's card and adding the smallest call or registration the parent needs to use it. A branch that only offers data, such as a list, is used by handing that data on, for example in an export. List a child by the name of its folder, without the path. A card alone does not make the code run. Name each file that needs to change."
 
 var refused = errors.New("Marshal could not verify the connection. Connect the branch again or keep it separate.")
 
@@ -22,6 +22,9 @@ var refused = errors.New("Marshal could not verify the connection. Connect the b
 type Unasked struct {
 	Files  []string
 	Unsure bool // no compiler could say whether they are needed, so another try ends the same way
+	// Callers are the files that do not compile with the work itself. The connection took back what
+	// the worker had made instead of repairing them.
+	Callers []string
 }
 
 func (u Unasked) Error() string {
@@ -30,6 +33,9 @@ func (u Unasked) Error() string {
 		files = append(slices.Clone(files[:3]), "more")
 	}
 	text := "The connection also changed " + List(files) + " in a way that was not requested, so nothing of it was taken. "
+	if len(u.Callers) > 0 {
+		return text + "The worker made that change, and the project does not build with it before these files follow. Send the work back and name " + List(u.Callers) + ", so that the worker changes them too, or keep the branch separate."
+	}
 	if u.Unsure {
 		return text + "Marshal could not find out with a compiler whether that change is needed. Keep the branch separate or send the work back."
 	}
