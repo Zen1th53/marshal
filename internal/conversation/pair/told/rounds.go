@@ -68,7 +68,7 @@ func Round(kind string, w Words) string {
 			wish = "The user wants a discussion of this message before the work: " + w.Lead + " will answer you before it changes anything, and you will answer it.\n"
 		}
 		return wish + `Before ` + w.Lead + ` begins, advise it on the user's message below. Say what matters most: the way you would go, what is easily missed, what in the project speaks against the obvious way, and how to see that it is right. Name files. ` + above + ` At most about 300 words. If the message is simple and you have nothing that would change the result, write only the verdict line.
-The last line of your reply is exactly one of these:
+` + w.goes() + `The last line of your reply is exactly one of these:
 VERDICT: GUIDANCE
 VERDICT: NOTHING TO ADD
 VERDICT: AGAINST THE ORDER (only if something that the user clearly ordered should not be done at all)`
@@ -96,7 +96,7 @@ Do not tell the user what the adviser said; they can read it.`
 		return w.Lead + ` has not begun yet and says to you:
 ` + w.lead() + `
 Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again.
-The last line of your reply is exactly one of these:
+` + w.goes() + `The last line of your reply is exactly one of these:
 VERDICT: ANSWERED (it only asked something)
 VERDICT: AGREE
 VERDICT: OBJECT
@@ -123,7 +123,7 @@ What the user added while it worked: ` + or(Shorten(w.Added), "nothing") + `
 Work it gave to workers: ` + w.orders() + `
 Is this what the user asked, is it right, and is something missing? Say in one or two sentences what you checked. If you object, name each fault with its file and what would repair it.
 ` + w.decided() + `The user's order stands above your advice. If something that the user clearly ordered was not done, never agree, also when you think that this was right: the user decides about it.
-The last line of your reply is exactly one of these:
+` + w.goes() + `The last line of your reply is exactly one of these:
 VERDICT: AGREE
 VERDICT: AGREE AND ADD (it is right, and one small thing that you name shall still be done or said)
 VERDICT: OBJECT
@@ -151,7 +151,7 @@ The user's order stands above it. If it is right and belongs to what the user as
 ` + w.lead() + `
 What changed since your first look: ` + or(begin(w.Changes), "nothing") + `
 Look once more, only at the points you raised. If one stays open, write it so that the user can decide: what is open, what follows from it, what you would do.
-` + agreeOrObject
+` + w.goes() + agreeOrObject
 	case "question":
 		return w.Lead + ` is in the middle of the work and asks you:
 ` + w.lead() + `
@@ -203,6 +203,11 @@ func (w Words) decided() string {
 		return "The user decided before the work to leave aside what you advised against. That it was not done is right.\n"
 	}
 	return ""
+}
+
+// goes tells the adviser which of its words are passed on.
+func (w Words) goes() string {
+	return "Only what you write after your last step goes to " + w.Lead + ", so write there all that it has to know.\n"
 }
 
 // advice sets the words of the adviser apart from what Marshal says.

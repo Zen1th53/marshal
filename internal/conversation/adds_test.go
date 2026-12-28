@@ -3,6 +3,7 @@ package conversation
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 const addsOne = "b: The change does what you asked and I see no fault in it.\nAdd one sentence to your report: the old rule in docs/accounting.md said \"We never keep euros with a comma\", and you replaced it because of this request.\nVERDICT: AGREE AND ADD"
@@ -65,5 +66,81 @@ func TestAStopWhileTheLeadDoesTheAddition(t *testing.T) {
 	rest(t, p.events)
 	if turn := last(t, h, p.id); turn.State != TurnStopped || turn.CutOff || exchanges(turn.Reply) != "2 to-adviser went-on to=second, 4 to-adviser stopped to=" {
 		t.Errorf("%+v %s", turn, exchanges(turn.Reply))
+	}
+}
+
+// step lets a model do one step that changes nothing.
+func (s *seat) step(title string) {
+	for _, state := range []ActivityState{ActivityStarted, ActivityDone} {
+		s.says <- Event{Kind: ActivityStep, Activity: Activity{ID: title, Title: title, State: state}}
+	}
+}
+
+// What the adviser says before its last step is about its own reading. The user sees it, and the
+// lead is told only what comes after it.
+func TestTheLeadIsNotToldWhatTheAdviserIsAboutToRead(t *testing.T) {
+	const reads = "I’ll check the accounting rule against the pricing code."
+	for name, c := range map[string]struct {
+		says   func(s *seat)
+		is, no string
+	}{
+		"steps": {func(s *seat) {
+			s.says <- Event{Kind: TextPiece, Text: reads}
+			s.step("Read price/price.go")
+			s.step("Read docs/accounting.md")
+			s.reply("Keep Cents.\nVERDICT: GUIDANCE")
+		}, "--- advice ---\nKeep Cents.\n--- end", reads},
+		"no words after them": {func(s *seat) {
+			s.says <- Event{Kind: TextPiece, Text: "Keep Cents."}
+			s.step("Read price/price.go")
+			s.reply("VERDICT: GUIDANCE")
+		}, "--- advice ---\nKeep Cents.\n--- end", "VERDICT"},
+		"a plan": {func(s *seat) {
+			s.says <- Event{Kind: TextPiece, Text: reads}
+			s.step("Read price/price.go")
+			s.says <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Is the plan right?", Plan: "1. Keep Cents.", Choices: []Choice{{ID: "no", No: true}}}}
+			s.step("Leave the plan mode")
+			s.reply("I wait.\nVERDICT: GUIDANCE")
+		}, "--- advice ---\n1. Keep Cents.\n\nI wait.\n--- end", reads},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDuo()
+			h := connected(d.Needs)
+			defer h.Close()
+			p := d.plays(t, h, "Total takes the percent")
+			told, s := p.next("b")
+			contains(t, told, "Only what you write after your last step goes to A (A1)")
+			c.says(s)
+			text := p.says("a: Yes.")
+			contains(t, text, c.is)
+			if strings.Contains(text, c.no) {
+				t.Errorf("told:\n%s", text)
+			}
+			rest(t, p.events)
+			if name == "steps" && !strings.Contains(textOf(last(t, h, p.id).SecondReply.Reply), reads) {
+				t.Error("the user does not see it")
+			}
+		})
+	}
+}
+
+// Where its time is over while it still reads, it has told the lead nothing.
+func TestAnAdviserThatIsStillReadingHasNotAdvised(t *testing.T) {
+	d := newDuo()
+	h := New()
+	h.within.guidance = 200 * time.Millisecond
+	d.ReplayFor = allowHistory
+	h.Connect(d.Needs)
+	defer h.Close()
+	p := d.plays(t, h, "Total takes the percent")
+	_, s := p.next("b")
+	s.says <- Event{Kind: TextPiece, Text: "I’ll check the accounting rule against the pricing code."}
+	s.step("Read price/price.go")
+	if text := p.says("a: Yes."); strings.Contains(text, "advice") || strings.Contains(text, "accounting") {
+		t.Errorf("told:\n%s", text)
+	}
+	rest(t, p.events)
+	if e := last(t, h, p.id).SecondReply.Reply[0].Exchange; e.Result != ExchangeNotReached || !e.CutShort || !strings.Contains(e.Why, "in time") {
+		t.Errorf("%+v", e)
 	}
 }

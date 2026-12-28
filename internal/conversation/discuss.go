@@ -332,8 +332,9 @@ func (t *talk) askAdviser(kind pair.Kind) {
 		t.owed = nil
 	}
 	t.a.add(result)
-	said, became := textOf(t.a.parts(result)), pair.Said
-	t.said = said
+	parts := t.a.parts(result)
+	said, became := r.toLead(parts, late), pair.Said
+	t.said = textOf(parts)
 	switch {
 	case late:
 		became = pair.Stopped
@@ -601,13 +602,18 @@ func stepsOf(parts []Part) string {
 
 // lastWords are those behind the last step, or all when there are none.
 func lastWords(parts []Part) string {
+	return cmp.Or(textOf(parts[afterSteps(parts):]), textOf(parts))
+}
+
+// afterSteps is where what comes after the last step begins.
+func afterSteps(parts []Part) int {
 	from := 0
 	for i, p := range parts {
 		if p.Activity != nil {
 			from = i + 1
 		}
 	}
-	return cmp.Or(textOf(parts[from:]), textOf(parts))
+	return from
 }
 
 // addedIn is what the user added to a reply while it was coming.

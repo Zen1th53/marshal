@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/compose"
@@ -161,6 +163,26 @@ type asking struct {
 	hold   *pair.Hold    // takes out its verdict
 	within time.Duration // how long it may take, from the sending
 	sent   bool          // it went out
+	plan   atomic.Value  // the plan that it wrote as its advice, a string
+}
+
+// toLead are the words of the adviser that are said to the lead: those after its last step, for
+// what stands before is about its own reading. A plan is its advice too. Where nothing comes
+// after a step all of it counts, but not when it was still reading as its time was over.
+func (r *asking) toLead(parts []Part, late bool) string {
+	from := afterSteps(parts)
+	if plan, _ := r.plan.Load().(string); plan != "" {
+		for n, p := range parts[:from] {
+			if at := strings.Index(p.Text, plan); at >= 0 {
+				return textOf(append([]Part{{Text: p.Text[at:]}}, parts[n+1:]...))
+			}
+		}
+	}
+	said := textOf(parts[from:])
+	if late {
+		return said
+	}
+	return cmp.Or(said, textOf(parts))
 }
 
 // consult sends a message to the second model's own session and follows its reply.
@@ -275,7 +297,7 @@ prepare:
 				late := time.AfterFunc(r.within, func() { end(errLate) })
 				context.AfterFunc(ctx, func() { late.Stop() })
 			}
-			return incoming(ctx, holding(h.guarded(a.mode, s.Handle, end, events, heard), hold))
+			return incoming(ctx, holding(h.guarded(a.mode, s.Handle, end, events, heard, r), hold))
 		},
 		Cancel: func() error { return h.needs.Engine.Cancel(s.Handle) },
 		SoFar:  func(now reply.Result) { a.soFar(notes, now) },
@@ -359,7 +381,7 @@ func leftIn(stop context.Context, result reply.Result) *leftRole {
 // its mode, or when a step has changed a file without asking, the reply is ended. A no to a
 // plan can make the engine write the next plan, and so on without an end, so the first one is
 // its advice and at a second one the reply is over.
-func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc, in <-chan Event, heard func()) <-chan Event {
+func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc, in <-chan Event, heard func(), r *asking) <-chan Event {
 	out := make(chan Event)
 	go func() {
 		defer close(out)
@@ -414,6 +436,9 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 				}
 				if ev.Question.Plan != "" { // its advice stands there
 					planned = true
+					if r != nil {
+						r.plan.Store(strings.TrimSpace(ev.Question.Plan))
+					}
 					out <- Event{Kind: TextPiece, Text: "\n\n" + ev.Question.Plan + "\n\n"}
 				}
 				go func() { // the engine may tell more before it takes the answer

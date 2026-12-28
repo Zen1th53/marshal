@@ -52,6 +52,7 @@ Where something waits for the user, they decide it with a click on its card in M
 One build runs.
 
 Before A (A1) begins, advise it on the user's message below. Say what matters most: the way you would go, what is easily missed, what in the project speaks against the obvious way, and how to see that it is right. Name files. The user's order stands above your advice and above the usual way of this project: where something speaks against it, say so, and advise how to do it as ordered. At most about 300 words. If the message is simple and you have nothing that would change the result, write only the verdict line.
+Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: GUIDANCE
 VERDICT: NOTHING TO ADD
@@ -99,6 +100,7 @@ second b in plan: A (A1) has not begun yet and says to you:
 Why cents?
 --- end ---
 Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again.
+Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: ANSWERED (it only asked something)
 VERDICT: AGREE
@@ -119,6 +121,7 @@ second b in plan: A (A1) has not begun yet and says to you:
 Why cents?
 --- end ---
 Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again.
+Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: ANSWERED (it only asked something)
 VERDICT: AGREE
@@ -149,6 +152,7 @@ Test it: write a test
 That work goes on, its result is not there yet: judge only whether the orders are right.
 Is this what the user asked, is it right, and is something missing? Say in one or two sentences what you checked. If you object, name each fault with its file and what would repair it.
 The user's order stands above your advice. If something that the user clearly ordered was not done, never agree, also when you think that this was right: the user decides about it.
+Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: AGREE
 VERDICT: AGREE AND ADD (it is right, and one small thing that you name shall still be done or said)
@@ -171,6 +175,7 @@ What changed since your first look:
 Change round.go
 + in round.go
 Look once more, only at the points you raised. If one stays open, write it so that the user can decide: what is open, what follows from it, what you would do.
+Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: AGREE
 VERDICT: OBJECT
@@ -179,6 +184,7 @@ Marshal wrote this message, not the user. Answer in the language you would use f
 second b in plan: [You are the adviser in this conversation and change nothing; ask for no permission. For this message you speak to A (A1), which leads and does the work, and not to the user, whatever was said about that before. What this project remembers is kept by Marshal. A memory folder of your own program is something else. When you are asked what the project remembers and neither a text here nor a tool of Marshal tells you, say that you cannot look there.]
 
 Before A (A1) begins, advise it on the user's message below. Say what matters most: the way you would go, what is easily missed, what in the project speaks against the obvious way, and how to see that it is right. Name files. The user's order stands above your advice and above the usual way of this project: where something speaks against it, say so, and advise how to do it as ordered. At most about 300 words. If the message is simple and you have nothing that would change the result, write only the verdict line.
+Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: GUIDANCE
 VERDICT: NOTHING TO ADD
@@ -216,6 +222,7 @@ second b in plan: A (A1) has not begun yet and says to you:
 Why cents?
 --- end ---
 Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again.
+Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: ANSWERED (it only asked something)
 VERDICT: AGREE
@@ -239,6 +246,7 @@ A (A1) said:
 [You are the adviser in this conversation and change nothing; ask for no permission. For this message you speak to A (A1), which leads and does the work, and not to the user, whatever was said about that before. What this project remembers is kept by Marshal. A memory folder of your own program is something else. When you are asked what the project remembers and neither a text here nor a tool of Marshal tells you, say that you cannot look there.]
 
 Before A (A1) begins, advise it on the user's message below. Say what matters most: the way you would go, what is easily missed, what in the project speaks against the obvious way, and how to see that it is right. Name files. The user's order stands above your advice and above the usual way of this project: where something speaks against it, say so, and advise how to do it as ordered. At most about 300 words. If the message is simple and you have nothing that would change the result, write only the verdict line.
+Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: GUIDANCE
 VERDICT: NOTHING TO ADD
