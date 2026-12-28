@@ -77,6 +77,10 @@ func diskStore(dir string, stop func()) Store {
 			if stop != nil {
 				stop()
 			}
+			// Delete must discard unpublished copies before removing the record.
+			if err := os.Remove(path(kind, key) + ".part"); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 			err := os.Remove(path(kind, key))
 			if stop != nil {
 				stop()
@@ -250,9 +254,11 @@ func TestLargeProject(t *testing.T) {
 		}
 		batch = append(batch, Older{ID: title, Title: title, Body: "Release checklist", Confirmed: true})
 	}
+	began := time.Now()
 	if n := must[OlderTaken](t)(h.TakeOlder(batch)).Kept; n != 5000 {
 		t.Fatal(n)
 	}
+	t.Log("5000 imported in", time.Since(began), "store bytes", checkFiles(t, dir))
 	h = openMemory(diskStore(dir, nil))
 	start := time.Now()
 	if all := must[[]Memory](t)(h.Search("")); len(all) != 5000 {

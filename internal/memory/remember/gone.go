@@ -67,6 +67,9 @@ func (b *Book) removeWithTrace(m Memory, why string, forget bool) error {
 	}
 	data, err := json.Marshal(g)
 	if err == nil {
+		data, err = json.Marshal(savedGone{g, digest(string(data))})
+	}
+	if err == nil {
 		err = b.Store.Put(Record{Kind: goneKind, Key: m.ID, Bytes: data, Time: g.At})
 	}
 	if err != nil {
@@ -113,9 +116,15 @@ func (b *Book) wasForgotten(id string) bool {
 
 var errDamagedGone = errors.New("a part of the list of forgotten memories is damaged and cannot be read")
 
+// Earlier deletion records have no checksum.
+type savedGone struct {
+	past.Gone
+	Sum string `json:"sum,omitempty"`
+}
+
 func readGone(r Record) (past.Gone, bool) {
 	var saved struct {
-		past.Gone
+		savedGone
 		Kept *bool `json:"kept"`
 	}
 	g := &saved.Gone
@@ -123,6 +132,12 @@ func readGone(r Record) (past.Gone, bool) {
 		return past.Gone{}, false
 	}
 	g.Kept = *saved.Kept
+	if saved.Sum != "" {
+		data, err := json.Marshal(g)
+		if err != nil || digest(string(data)) != saved.Sum {
+			return past.Gone{}, false
+		}
+	}
 	// Earlier records distinguished dropped proposals by Kept alone.
 	g.Forgotten = g.Forgotten || g.Kept || g.Why != ""
 	return *g, validTitle(g.Title) && slices.Contains(kinds, g.Kind) && visible(g.Why) == g.Why
