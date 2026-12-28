@@ -829,6 +829,8 @@ type Work struct {
 	// Tell writes to a worker that is at work. Words that the user gives with a no to one of
 	// its questions go this way too, right after AnswerJob.
 	Tell func(ctx context.Context, run, words string) error
+	// SendAgain ends the answer of a worker that stands Still, and lets it go on.
+	SendAgain func(run string) error
 	// Pause holds a worker without ending it, and Resume lets it go on. PauseAll and
 	// ResumeAll do so with all of them and say how many there were.
 	Pause, Resume       func(run string) error
@@ -1078,6 +1080,7 @@ type Run struct {
 	InTheWay  []string
 	Asks      bool   // with RunRunning: the user has not said yes to its start, so nothing is done yet
 	Paused    bool   // with RunRunning: the user has paused it
+	Still     bool   // with RunRunning: nothing comes from it and no step of it is under way; see Work.SendAgain
 	Open      bool   // with RunRunning: its session stays open for more words, see Work.Reopen
 	Reviewing bool   // a review of it runs now
 	Reopens   bool   // it has ended, and its own session can be opened again
