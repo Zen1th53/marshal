@@ -867,7 +867,9 @@ func (p *Page) answer(q request) any {
 		return refused(errors.New("This choice is not offered."))
 	}
 	j.answering = true
-	j.say(asked.Choices[at].refuses())
+	no := asked.Choices[at].refuses()
+	j.say(asked.ID, no)
+	mine := j.refused[asked.ID]
 	p.mu.Unlock()
 	var err error
 	if change || p.needs.AnswerJob == nil {
@@ -878,7 +880,9 @@ func (p *Page) answer(q request) any {
 	p.mu.Lock()
 	j.answering = false
 	if err != nil {
-		j.unsaid()
+		if j.other != asked.ID { // the answer of another window stands
+			j.unsaid(asked.ID)
+		}
 		p.mu.Unlock()
 		return refused(err)
 	}
@@ -886,6 +890,16 @@ func (p *Page) answer(q request) any {
 		j.with = with
 		j.mode = mode
 	}
+	// Whatever was told meanwhile, this is the answer that arrived.
+	if no {
+		j.refused[asked.ID] = mine
+	} else {
+		j.unsaid(asked.ID)
+	}
+	if j.other == asked.ID {
+		j.other = ""
+	}
+	delete(j.gone, asked.ID) // if it is told back, that is nothing new
 	j.settled = asked.ID
 	if j.question == asked {
 		j.question = nil

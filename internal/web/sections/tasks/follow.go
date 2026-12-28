@@ -148,7 +148,8 @@ func (p *Page) jobsNow() {
 				j.question, j.settled, fresh = nil, now.Question.ID, true
 			}
 		case now.Question == nil && j.question != nil && j.askedAt.Before(asked):
-			j.question, fresh = nil, true // it was answered in another window
+			j.overtaken() // it was answered in another window
+			fresh = true
 		case now.Question != nil && j.question == nil && now.Question.ID != j.settled:
 			p.next++
 			j.ask(*now.Question, "ask-"+strconv.Itoa(p.next))
