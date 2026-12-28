@@ -613,6 +613,7 @@ type Run struct {
 	Asks     bool      // the user has not said Yes to its start, so nothing is being built; Question asks it
 	Question *Question // what the worker asks the user; the first one when there are several
 	Silent   bool      // longer without a sign of life than Rules.Silent
+	Still    time.Time // since when nothing at all came from the worker and no step of it is under way; zero while it works or waits. Then offer Head.SendAgain, and do not say that it writes
 	Talk     bool      // it waits for the user's words after each answer; see Head.Talk
 	Paused   bool      // the user has paused it; Waits says so too. See Head.Pause
 }

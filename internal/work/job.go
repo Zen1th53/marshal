@@ -19,7 +19,7 @@ import (
 
 // patience is how long an engine may take to end its reply after a stop, and how
 // long a reader may take for one event after it.
-const patience = 5 * time.Second
+var patience = 5 * time.Second
 
 // job is one plan, build or review that runs. It keeps its events, so it never
 // waits for a reader, and a run can be watched again from its start.
@@ -51,8 +51,10 @@ type job struct {
 	start    chan<- startAnswer // takes the answer whether it may start; nil when nobody is asked that
 	heard    time.Time          // the last sign of life
 	silent   bool
-	helpers  []Activity // those that the engine gave work to
-	printed  int        // how much Output and Change its events have, in bytes
+	still    time.Time       // as Run.Still
+	under    map[string]bool // the steps of the engine that have begun and not ended
+	helpers  []Activity      // those that the engine gave work to
+	printed  int             // how much Output and Change its events have, in bytes
 
 	mode   Mode           // the permission mode that its session was in last
 	over   string         // why Marshal itself ended it
@@ -654,6 +656,9 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 	// The engine is first asked to stop, and cut off only when it does not.
 	sending, cut := context.WithCancel(context.WithoutCancel(ctx))
 	defer cut()
+	j.mu.Lock()
+	j.heard, j.still, j.under = time.Now(), time.Time{}, map[string]bool{}
+	j.mu.Unlock()
 	stream := h.needs.Engine.Send(sending, s, m)
 	apart := true // something else came since the last piece of text
 	stop, late := ctx.Done(), (<-chan time.Time)(nil)
@@ -663,9 +668,15 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 			stop, late = nil, time.After(patience)
 			go h.needs.Engine.Cancel(s)
 		case <-late:
+			if ctx.Err() == nil {
+				return Event{Kind: Finished, Stopped: true}, nil, true
+			}
 			return stopped, nil, false
 		case <-j.hurry:
 			cutOff = true
+			if j.sendsAgain() && late == nil { // one that stands still may not hear this either
+				late = time.After(patience)
+			}
 			go h.needs.Engine.Cancel(s)
 		case e, more := <-stream:
 			if e.Kind != Progress { // that can say that nothing is heard
@@ -716,6 +727,9 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 				}
 			}
 			j.tell(e)
+			if e.Kind == ActivityStep {
+				j.goesOn(e.Activity)
+			}
 			if e.Kind == ActivityStep && e.Activity.Helper {
 				j.help(e.Activity)
 			}
@@ -756,14 +770,27 @@ func (j *job) help(a Activity) {
 	j.tell(Event{Kind: Helpers, Steps: all})
 }
 
+// goesOn notes whether a step of the engine is under way.
+func (j *job) goesOn(a Activity) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if id := cmp.Or(a.ID, a.Title); a.State == ActivityStarted {
+		j.under[id] = true
+	} else {
+		delete(j.under, id)
+	}
+}
+
 // hear notes a sign of life.
 func (h *Head) hear(j *job) {
 	j.mu.Lock()
-	was := j.silent
-	j.heard, j.silent = time.Now(), false
+	was, still := j.silent, !j.still.IsZero()
+	j.heard, j.silent, j.still = time.Now(), false, time.Time{}
 	j.mu.Unlock()
-	if was {
+	if was || still {
 		h.changed()
+	}
+	if was {
 		j.step("silent", "The worker is heard again", ActivityDone)
 	}
 }

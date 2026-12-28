@@ -329,7 +329,7 @@ func (h *Head) live(r *Run) {
 	r.Mode = cmp.Or(h.modeOf(j), r.Mode)
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	r.Waits, r.Silent, r.Talk, r.Paused = j.waits, j.silent, j.talk, j.paused
+	r.Waits, r.Silent, r.Still, r.Talk, r.Paused = j.waits, j.silent, j.still, j.talk, j.paused
 	r.Asks = j.terms.ask && !j.agreed
 	if j.paused {
 		r.Waits = pausedWords

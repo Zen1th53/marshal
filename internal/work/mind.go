@@ -192,6 +192,9 @@ func (h *Head) before(task string) string {
 // beat is how often a worker is looked after, and minute what the rules count in.
 var beat, minute = time.Second, time.Minute
 
+// standsStill is after how long without a sign a worker counts as standing still, as in a conversation.
+var standsStill = 20 * time.Second
+
 // mind looks after a worker until ended is called: it ends one that works longer
 // than the user lets it, tells when one is silent, and keeps its steps. Time in
 // which the worker waits for the user does not count.
@@ -214,12 +217,16 @@ func (h *Head) mind(j *job) (ended func()) {
 			j.mu.Lock()
 			waits := len(j.asked) > 0 || j.idle || j.paused
 			if waits {
-				j.heard = now
+				j.heard, j.still = now, time.Time{}
 			} else {
 				worked += passed
 			}
 			quiet, minutes := !j.silent && rules.Silent > 0 && now.Sub(j.heard) > time.Duration(rules.Silent)*minute, int(now.Sub(j.heard)/minute)
 			j.silent = j.silent || quiet
+			stands := !waits && j.session != nil && j.still.IsZero() && len(j.under) == 0 && now.Sub(j.heard) >= standsStill
+			if stands {
+				j.still = j.heard
+			}
 			over := j.over == "" && rules.Minutes > 0 && worked > time.Duration(rules.Minutes)*minute
 			if over {
 				j.cutAt = rules.Minutes
@@ -227,8 +234,10 @@ func (h *Head) mind(j *job) (ended func()) {
 			}
 			grown := len(j.events)
 			j.mu.Unlock()
-			if quiet {
+			if stands || quiet {
 				h.changed()
+			}
+			if quiet {
 				j.step("silent", fmt.Sprintf("Nothing was heard from the worker for %d minutes. You can wait, ask it, or stop it", minutes), ActivityStarted)
 			}
 			if over {
