@@ -248,6 +248,14 @@ func (s shownTurn) text() (all string) {
 	return all
 }
 
+// said is all that a reply shows, also the lines of Marshal.
+func (s shownTurn) said() (all string) {
+	for _, b := range s.Blocks {
+		all += b.Text + "\n"
+	}
+	return all
+}
+
 func drawn(f frame) (s spoke) {
 	_ = json.Unmarshal([]byte(f.raw), &s)
 	return s
@@ -280,6 +288,8 @@ func (p *page) addSecond(f frame) frame {
 	})
 }
 
+// The adviser speaks first and the lead has its words when it begins. Each has its own column, role
+// and tools, and the user says who gets a message.
 func TestTwoModelsAnswer(t *testing.T) {
 	r, d := beginDuo(t, t.TempDir(), t.TempDir())
 	defer r.close()
@@ -290,7 +300,16 @@ func TestTwoModelsAnswer(t *testing.T) {
 	if turn.text() != "claude says yes." || turn.Second == nil || turn.Second.text() != "codex says yes." {
 		t.Fatalf("not both, each under its name: %+v", turn)
 	}
+	d.mu.Lock()
+	var order []string
+	for _, h := range d.told {
+		order = append(order, h.order.Engine)
+	}
+	d.mu.Unlock()
 	lead, second := d.last(t, "claude"), d.last(t, "codex")
+	if !slices.Equal(order, []string{"codex", "claude"}) || !strings.Contains(lead.text, "codex says yes.") || !strings.HasSuffix(lead.text, "Look at it") || !strings.HasSuffix(second.text, "Look at it") {
+		t.Fatalf("the lead was not advised before it began: asked %v, the lead got %q", order, lead.text)
+	}
 	if lead.mode != "asks" || second.mode != "look" {
 		t.Fatalf("the lead works in %q, the second in %q", lead.mode, second.mode)
 	}
@@ -327,14 +346,11 @@ func TestTwoModelsAnswer(t *testing.T) {
 	p.press(f, map[string]any{"action": "who", "value": "both"})
 	f = p.until("both again", func(f frame) bool { return drawn(f).Conversation.Facts.Who == "both" })
 
-	// Both want to change something. Only the lead's question reaches the user.
+	// Both want to change something. The adviser is told no, and only the lead's question reaches the user.
 	p.say(f, "may I")
-	f = p.until("the reply of the second", func(f frame) bool {
-		all := drawn(f).Thread.Turns
-		return f.Decision != nil && len(all) == 3 && all[2].Second != nil && all[2].Second.State == "complete"
-	})
-	if got := drawn(f).Thread.Turns[2].Second.text(); got != "codex says after n yes." {
-		t.Fatalf("the second was not told no: %q", got)
+	f = p.until("the question of the lead", func(f frame) bool { return f.Decision != nil })
+	if all := drawn(f).Thread.Turns; len(all) != 3 || all[2].Second == nil || all[2].Second.text() != "codex says after n yes." {
+		t.Fatalf("the second was not told no: %+v", all)
 	}
 	if strings.Contains(f.raw, "Change it, codex?") || !strings.Contains(f.raw, "Change it, claude?") {
 		t.Fatal("not only the question of the lead is on the page")
@@ -344,19 +360,30 @@ func TestTwoModelsAnswer(t *testing.T) {
 	if turn.text() != "claude says after y yes." {
 		t.Fatalf("the lead got another answer: %q", turn.text())
 	}
+	// The lead has heard this advice already, so there is nothing to act on.
+	if got := p.ask("/api/conversation/provider", map[string]any{"conversation": f.Conversation.ID, "action": "act-on", "turn": turn.Second.ID}); got["status"] != "refused" {
+		t.Fatalf("the lead is told the same advice again: %v", got)
+	}
 
-	// The lead acts on what the second said.
+	// The second alone answers the user, and the lead acts on what it said.
+	f = p.answers(f, "second")
+	p.say(f, "Only the other")
+	f, turn = p.both("the second alone", 4)
+	if !turn.Absent || turn.Second == nil || turn.Second.text() != "codex says yes." || d.count("claude") != 3 {
+		t.Fatalf("not only the second: %+v", turn)
+	}
 	p.press(f, map[string]any{"action": "act-on", "turn": turn.Second.ID})
-	f, turn = p.both("the lead acts", 4)
-	if turn.Second != nil || d.count("codex") != 2 || !strings.HasSuffix(d.last(t, "claude").text, "codex says after n yes.") {
+	f, turn = p.both("the lead acts", 5)
+	if turn.Second != nil || d.count("codex") != 3 || !strings.HasSuffix(d.last(t, "claude").text, "codex says yes.") {
 		t.Fatalf("not the lead alone, or without the words: %q", d.last(t, "claude").text)
 	}
+	f = p.answers(f, "both")
 
 	// They change places.
 	p.press(f, map[string]any{"action": "swap"})
 	f = p.until("the swap", func(f frame) bool { return f.Marshal.Provider == "codex" })
 	p.say(f, "And now")
-	f, turn = p.both("both after the swap", 5)
+	f, turn = p.both("both after the swap", 6)
 	if turn.text() != "codex says yes." || turn.Second == nil || turn.Second.text() != "claude says yes." {
 		t.Fatalf("not changed: %+v", turn)
 	}
@@ -366,10 +393,10 @@ func TestTwoModelsAnswer(t *testing.T) {
 
 	// Neither session is one that the user held with an engine itself.
 	past, err := pastOf(t, r)
-	if err != nil || len(past) != 13 { // five messages, and both, one, both, one, both replies
+	if err != nil || len(past) != 15 { // six messages, and both, one, both, one, one, both replies
 		t.Fatalf("%d entries in the terminal: %v", len(past), err)
 	}
-	asked, one, two := past[10], past[11], past[12]
+	asked, one, two := past[12], past[13], past[14]
 	if asked.Choice.EngineID != "codex" || asked.Second.EngineID != "claude" || one.By.EngineID != "codex" || one.BySecond || two.By.EngineID != "claude" || !two.BySecond {
 		t.Fatalf("not the same in the terminal: %+v %+v %+v", asked, one, two)
 	}
@@ -396,7 +423,7 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 	f = p.addSecond(f)
 	p.say(f, "codex fails")
 	f, turn := p.both("a failure of one", 1)
-	if turn.State != "complete" || turn.text() != "claude says yes." || turn.Second.State != "failed" || turn.Second.Alone == nil || turn.Second.Alone.Who != "lead" || !strings.Contains(turn.Second.Advice, "connection was lost") {
+	if turn.State != "complete" || turn.text() != "claude says yes." || turn.Second.State != "failed" || turn.Second.Alone == nil || turn.Second.Alone.Who != "lead" || !strings.Contains(turn.Second.said(), "The connection was lost. The adviser was not reached. The lead goes on without it.") {
 		t.Fatalf("the lead did not go on, or nothing is offered: %+v %+v", turn, turn.Second)
 	}
 	p.say(f, "claude fails")
@@ -407,19 +434,19 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 
 	r.reallyOver(t, 2)
 	p.say(f, "wait")
-	p.until("both at work", func(f frame) bool {
+	p.until("the adviser at work", func(f frame) bool {
 		all := drawn(f).Thread.Turns
-		return len(all) == 3 && all[2].text() != "" && all[2].Second != nil && all[2].Second.text() != ""
+		return len(all) == 3 && all[2].Second != nil && all[2].Second.text() != "" && all[2].text() == ""
 	})
 	p.press(f, map[string]any{"action": "stop", "value": "second"})
-	p.until("the end of one", func(f frame) bool {
+	p.until("the lead goes on without it", func(f frame) bool {
 		all := drawn(f).Thread.Turns
-		return all[2].Second.State == "interrupted" && all[2].State == "streaming"
+		return all[2].text() == "claude says " && all[2].State == "streaming"
 	})
 	p.press(f, map[string]any{"action": "stop", "value": "lead"})
 	f, turn = p.both("the end of both", 3)
-	if turn.State != "interrupted" {
-		t.Fatalf("the lead was not stopped: %+v", turn)
+	if turn.State != "interrupted" || turn.Second.State != "interrupted" {
+		t.Fatalf("not both were stopped: %+v %+v", turn, turn.Second)
 	}
 
 	// The second goes on alone.
@@ -442,9 +469,9 @@ func TestOldStopLeavesTheNextReplyAlone(t *testing.T) {
 	window, page := r.needsOfTerminal(nil), r.needsOfWeb().Conversation
 	var id string
 	at := func(turns int) conversation.Turn {
-		p.until("both at work", func(f frame) bool {
+		p.until("the adviser at work", func(f frame) bool {
 			all := drawn(f).Thread.Turns
-			return len(all) == turns && all[turns-1].text() != "" && all[turns-1].Second != nil && all[turns-1].Second.text() != ""
+			return len(all) == turns && all[turns-1].Second != nil && all[turns-1].Second.text() != ""
 		})
 		all, err := r.conversation.Conversations()
 		if err != nil || len(all) != 1 {
@@ -462,10 +489,13 @@ func TestOldStopLeavesTheNextReplyAlone(t *testing.T) {
 	if err := window.Two.Stop(t.Context(), id, first.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	p.until("the end of the second", func(f frame) bool {
-		all := drawn(f).Thread.Turns
-		return all[0].Second.State == "interrupted" && all[0].State == "streaming"
-	})
+	leads := func(turns int) {
+		p.until("the lead at work", func(f frame) bool {
+			all := drawn(f).Thread.Turns
+			return len(all) == turns && all[turns-1].text() == "claude says " && all[turns-1].State == "streaming"
+		})
+	}
+	leads(1)
 	if err := window.StopReply(t.Context(), id, first.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -489,11 +519,16 @@ func TestOldStopLeavesTheNextReplyAlone(t *testing.T) {
 		t.Fatalf("an old Stop met the next reply: %+v", c.Turns[1])
 	}
 	// The page's own button names the turn of now.
-	p.press(p.last, map[string]any{"action": "stop", "value": "lead"})
-	p.until("the end of the lead", func(f frame) bool {
-		all := drawn(f).Thread.Turns
-		return all[1].State == "interrupted" && all[1].Second.State == "streaming"
-	})
+	p.press(p.last, map[string]any{"action": "stop", "value": "second"})
+	leads(2)
+	for what, err := range map[string]error{"in the terminal": window.Two.Stop(t.Context(), id, first.ID, false), "on the page": page.Two.StopTurn(id, first.ID, web.OnlyLead)} {
+		if err == nil {
+			t.Errorf("an old Stop of the lead counts while it works, %s", what)
+		}
+	}
+	if c, _ := r.conversation.Open(id); c.Turns[1].State != conversation.TurnRunning {
+		t.Fatalf("an old Stop met the lead: %+v", c.Turns[1])
+	}
 	if err := window.StopReply(t.Context(), id, second.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -569,18 +604,22 @@ func TestTwoModelsInTheTerminal(t *testing.T) {
 		for range running {
 		}
 	}()
-	texts := map[bool]bool{}
+	// The adviser speaks and waits; without it the lead does.
+	var spoke []bool
 	for e := range followed {
-		if e.Kind == terminal.TextPiece {
-			if texts[e.Second] = true; len(texts) == 2 {
-				if err := window.StopReply(t.Context(), id, e.Turn); err != nil {
-					t.Fatal(err)
-				}
-			}
+		if e.Kind != terminal.TextPiece {
+			continue
+		}
+		stop := window.Two.Stop(t.Context(), id, e.Turn, true)
+		if spoke = append(spoke, e.Second); !e.Second {
+			stop = window.StopReply(t.Context(), id, e.Turn)
+		}
+		if stop != nil {
+			t.Fatal(stop)
 		}
 	}
-	if len(texts) != 2 {
-		t.Fatalf("the follower heard %v", texts)
+	if !slices.Equal(spoke, []bool{true, false}) {
+		t.Fatalf("the follower heard the adviser and the lead as %v", spoke)
 	}
 }
 
@@ -718,59 +757,74 @@ func TestRefusedStepIsDeclined(t *testing.T) {
 	}
 }
 
-// Marshal was killed when only the second was still writing: its message can be sent again,
-// and only to it.
-func TestOnlyTheSecondIsAskedAgain(t *testing.T) {
-	folder, state := t.TempDir(), t.TempDir()
-	killed, _ := beginDuo(t, folder, state)
-	defer killed.close()
-	p, f := startPage(t, killed)
-	f = p.addSecond(f)
-	p.say(f, "codex waits")
-	p.until("the end of the lead", func(f frame) bool {
-		all := drawn(f).Thread.Turns
-		return len(all) == 1 && all[0].State == "complete" && all[0].Second != nil && all[0].Second.text() != ""
-	})
-	// What came is saved a moment later. The copy is taken when the end of the lead and the
-	// beginning of the second stand on the disk.
-	saved := func() bool {
-		all, err := killed.needsOfConversation().Store.List("turn")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return slices.ContainsFunc(all, func(c conversation.Record) bool {
-			var t conversation.Turn
-			_ = json.Unmarshal(c.Data, &t)
-			return !t.CutOff && t.State == conversation.TurnFinished && t.SecondReply != nil && t.SecondReply.CutOff && len(t.SecondReply.Reply) > 0
-		})
+// cutSecond makes of the last turn that a conversation has kept what Marshal 1.1.1 left when it was
+// killed while only its second was still writing: both had been asked at once.
+func cutSecond(t *testing.T, r *root, id string) {
+	t.Helper()
+	store := r.needsOfConversation().Store
+	c, err := r.conversation.Open(id)
+	if err != nil || len(c.Turns) == 0 {
+		t.Fatal(c, err)
 	}
-	for end := time.Now().Add(10 * time.Second); !saved(); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("the replies were never saved")
-		}
-	}
-	left := t.TempDir()
-	if err := os.CopyFS(left, os.DirFS(state)); err != nil {
+	all, err := store.List("turn")
+	if err != nil {
 		t.Fatal(err)
 	}
+	for _, kept := range all {
+		var turn map[string]any
+		if json.Unmarshal(kept.Data, &turn) != nil || turn["id"] != c.Turns[len(c.Turns)-1].ID {
+			continue
+		}
+		plain := func(of map[string]any) {
+			parts, _ := of["reply"].([]any)
+			of["reply"] = slices.DeleteFunc(parts, func(p any) bool { return p.(map[string]any)["exchange"] != nil })
+		}
+		second, _ := turn["secondReply"].(map[string]any)
+		if second == nil {
+			t.Fatalf("no second in %s", kept.Data)
+		}
+		plain(turn)
+		plain(second)
+		second["state"], second["cutOff"], second["endedByMarshal"] = conversation.TurnStopped, true, true
+		if kept.Data, err = json.Marshal(turn); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Save(kept); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	t.Fatal("the turn is not kept")
+}
 
-	r, d := beginDuo(t, folder, left)
+// A conversation of Marshal 1.1.1, in which only the second was cut off: its message can be sent
+// again, and only to it.
+func TestOnlyTheSecondIsAskedAgain(t *testing.T) {
+	folder, state := t.TempDir(), t.TempDir()
+	r, _ := beginDuo(t, folder, state)
+	p, f := startPage(t, r)
+	f = p.addSecond(f)
+	p.say(f, "Look at it")
+	p.both("both replies", 1)
+	r.reallyOver(t, 1)
+	all, _ := r.conversation.Conversations()
+	cutSecond(t, r, all[0].ID)
+	r.close()
+
+	r, d := beginDuo(t, folder, state)
 	defer r.close()
 	p, f = startPage(t, r)
-	id := p.conversation(f, "sessions", "").Sessions[0].ID
-	p.conversation(f, "resume", id)
+	p.conversation(f, "resume", p.conversation(f, "sessions", "").Sessions[0].ID)
 	f = p.until("the offer", rawHas(`"onlySecond":true`))
-	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), id)
+	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), all[0].ID)
 	if err != nil || len(past) != 3 || past[1].CutOff || !past[2].CutOff {
 		t.Fatalf("not only the second is cut off in the terminal: %+v %v", past, err)
 	}
 	p.post("/api/conversation", map[string]any{"conversation": f.Conversation.ID, "action": "send-again", "message": past[0].Turn, "request": "again"})
 	soonTrue(t, "the second at work", func() bool { return d.count("codex") == 1 })
+	r.reallyOver(t, 2)
 	if n := d.count("claude"); n != 0 {
 		t.Fatalf("the lead was asked %d times", n)
-	}
-	for _, s := range d.sessions("codex") {
-		s.stop <- struct{}{}
 	}
 }
 

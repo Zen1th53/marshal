@@ -105,10 +105,10 @@ func TestTwoVoicesInTheTerminalWindow(t *testing.T) {
 	g.sees("Ready")
 	g.pressesAway("[ Not now ]") // the offer to study the project takes its place on the screen
 	g.pressesTo("[ Model and effort ]", "Add a second model")
-	g.pressesTo("Add a second model", "Two models answer")
+	g.pressesTo("Add a second model", "A lead and an adviser")
 	g.pressesTo("Played Middle", "● Played Middle")
 	g.pressesAway("[ Close ]")
-	g.pressesTo("[ to both", "[ only Played Middle ]")
+	g.pressesTo("[ with the adviser", "[ only Played Middle ]")
 	g.pressesTo("[ only Played Middle ]", "[ only Played Middle ▾ ]")
 	g.writes("Hello there", "[ Send ]")
 	g.sees("You said: Hello there")
@@ -117,8 +117,8 @@ func TestTwoVoicesInTheTerminalWindow(t *testing.T) {
 		t.Fatalf("not only the second, or the choice is forgotten:\n%s", all)
 	}
 
-	g.pressesTo("[ only Played Middle ▾ ]", "to both ]")
-	g.pressesTo("to both ]", "[ to both ▾ ]")
+	g.pressesTo("[ only Played Middle ▾ ]", "with the adviser ]")
+	g.pressesTo("with the adviser ]", "[ with the adviser ▾ ]")
 	g.writes("Make a todo list", "[ Send ]")
 	beside := func() bool {
 		return slices.ContainsFunc(strings.Split(g.shown(), "\n"), func(row string) bool {
