@@ -261,6 +261,9 @@ func TestAConnectionThatBreaksItsCallersIsShownBeforeAccept(t *testing.T) {
 		if c := run.Connected; c.Built != CheckFailed || !strings.Contains(c.Output, "web/web.go") || !strings.Contains(c.Said, "go build ./... fails in web/web.go") {
 			t.Errorf("%+v", c)
 		}
+		if told := run.Connected.Told(); !strings.Contains(told, "web/web.go:8") || !strings.Contains(told, "signature change breaks the build") {
+			t.Error(told)
+		}
 		if !strings.Contains(run.Why, "does not build with this connection: price/price_test.go:5") || len(run.Breaks) != 0 {
 			t.Error(run.Why, run.Breaks)
 		}

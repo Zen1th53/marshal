@@ -29,6 +29,25 @@ func (c Connected) words() string {
 	return ""
 }
 
+// Told is what a window shows of a connected result before an Accept: whether the project still
+// builds, and what the engine that connected it wrote. Run.Why says already when it does not build.
+func (c *Connected) Told() string {
+	if c == nil || c.Failed != "" {
+		return ""
+	}
+	told := c.Why
+	switch c.Built {
+	case CheckPassed:
+		told = "The project still builds with this connection."
+	case CheckFailed:
+		told = "The compiler does not take the project with this connection:\n" + c.Output
+	}
+	if c.Said != "" {
+		told += "\nThe engine that connected it says:\n" + c.Said
+	}
+	return strings.TrimSpace(told)
+}
+
 // builds compiles the project as it is with the connection. What was broken before is not the
 // connection's doing. It holds back no merge: the user sees it and decides.
 func (h *Head) builds(ctx context.Context, j *job, k kept, before, after string) *Connected {
