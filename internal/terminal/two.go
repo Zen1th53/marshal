@@ -270,6 +270,9 @@ func (w *window) fellSilent(k *talk, t *turn, s silence) {
 		w.dropOffers() // neither of them has answered
 		return
 	}
+	if e == nil { // nothing was said for the offer to stand under
+		return
+	}
 	alone := "0"
 	if !t.by.second {
 		alone = "1"
