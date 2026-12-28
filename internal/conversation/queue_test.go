@@ -310,8 +310,8 @@ func TestWhatIsWrittenAfterAFailureGoesOut(t *testing.T) {
 	h := connected(d.Needs)
 	defer h.Close()
 	events := h.Take(context.Background(), Message{Text: "one", Engine: "a", Model: "a1", Second: &Voice{Engine: "b", Model: "b1"}})
+	d.speaks(t, "second b", 1, "y")
 	_, lead := d.got(t, "lead a", 1)
-	_, second := d.got(t, "second b", 1)
 	id := until(t, events, VoiceStarted)[0].Conversation
 	_, err := h.Queue(Message{Conversation: id, Text: "before", Who: SeatLead})
 	must(t, err)
@@ -319,7 +319,6 @@ func TestWhatIsWrittenAfterAFailureGoesOut(t *testing.T) {
 	until(t, events, VoiceEnded)
 	_, err = h.Queue(Message{Conversation: id, Text: "after", Who: SeatLead})
 	must(t, err)
-	second.reply("y")
 	rest(t, events)
 	text, lead := d.got(t, "lead a", 2)
 	contains(t, text, "after")

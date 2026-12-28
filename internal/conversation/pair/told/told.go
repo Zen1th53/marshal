@@ -27,9 +27,14 @@ Never tell the user to type a command.`
 const memory = `A memory folder of your own program is something else. When you are asked what the project remembers and neither a text here nor a tool of Marshal tells you, say that you cannot look there.`
 
 // Reminder goes with each later message to the second. lead is the name of the other one,
-// which can have changed since the session was told Role: the two may have changed places.
-func Reminder(lead string) string {
-	return "[You are the second model in this conversation and only advise: change nothing, and ask for no permission. The lead, which does the work and may change files, is " + lead + " now, whatever was said about that before. What this project remembers is kept by Marshal. " + memory + "]"
+// which can have changed since the session was told its role: the two may have changed places.
+// One session serves both kinds of message, so it says to whom this reply goes.
+func Reminder(lead string, toUser bool) string {
+	to := "you speak to " + lead + ", which leads and does the work, and not to the user"
+	if toUser {
+		to = "you answer the user directly; " + lead + ", which leads and does the work, is not asked"
+	}
+	return "[You are the adviser in this conversation and change nothing; ask for no permission. For this message " + to + ", whatever was said about that before. What this project remembers is kept by Marshal. " + memory + "]"
 }
 
 // Wrote is why Marshal ended a reply of the second. It is no promise that nothing else was
@@ -94,6 +99,9 @@ func Missed(turns []Turn, toLead bool) string {
 func Beside(name, reply string) string {
 	return "[" + name + ", the second model in this conversation, which only advises, said:]\n" + reply
 }
+
+// ToAdviser marks what the lead said to the second among what was said earlier.
+func ToAdviser(words string) string { return "[Said to the second model in this conversation, not to the user:]\n" + words }
 
 // Shorten leaves out the middle of a very long text.
 func Shorten(text string) string {

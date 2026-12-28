@@ -1,0 +1,62 @@
+package pair
+
+import (
+	"github.com/Zen1th53/marshal/internal/conversation/pair/discussion"
+	"github.com/Zen1th53/marshal/internal/conversation/pair/told"
+)
+
+// The discussion of the two; see the node discussion.
+type (
+	Kind   = discussion.Kind
+	Result = discussion.Result
+	Round  = discussion.Round
+	State  = discussion.State
+	Hold   = discussion.Hold
+)
+
+const (
+	Guidance   = discussion.Guidance
+	Work       = discussion.Work
+	Answer     = discussion.Answer
+	Way        = discussion.Way
+	LastWord   = discussion.LastWord
+	Look       = discussion.Look
+	Repair     = discussion.Repair
+	SecondLook = discussion.SecondLook
+	Over       = discussion.Over
+
+	Guided     = discussion.Guided
+	Nothing    = discussion.Nothing
+	Answered   = discussion.Answered
+	Agreed     = discussion.Agreed
+	Objected   = discussion.Objected
+	Said       = discussion.Said
+	NotReached = discussion.NotReached
+	Stopped    = discussion.Stopped
+	Asked      = discussion.Asked
+	WentOn     = discussion.WentOn
+)
+
+// Next is what comes next.
+func Next(s State) Kind { return discussion.Next(s) }
+
+// NewHold takes the marker lines out of what the lead or the adviser writes.
+func NewHold(lead bool) *Hold { return discussion.NewHold(lead) }
+
+// Whole leaves out a sentence at the end that was cut off.
+func Whole(text string) string { return discussion.Whole(text) }
+
+// Words are what a message of the discussion is made of; see the node told.
+type Words = told.Words
+
+// Whose way the user chose.
+const (
+	LeadsWay    = told.Leads
+	AdvisersWay = told.Advisers
+)
+
+// WorkOn is the work after an answer of the adviser: the engine has the user's message already.
+const WorkOn Kind = "work-on"
+
+// Tell is what one of the two is told in a round.
+func Tell(kind Kind, w Words) string { return told.Round(string(kind), w) }

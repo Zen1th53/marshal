@@ -14,15 +14,15 @@ func TestRemovedAdviserKeepsItsOwnMessage(t *testing.T) {
 	d := newDuo()
 	h := connected(d.Needs)
 	defer h.Close()
-	events, id, lead, second := d.begun(t, h, "one")
+	events, id, second := d.begun(t, h, "one")
 	_, err := h.Queue(Message{Conversation: id, Who: SeatSecond, Text: "review"})
 	must(t, err)
 	alone(t, h, id, SeatLead)
 	if got := texts(t, h, id); got != "review*" {
 		t.Fatalf("after removal: %q", got)
 	}
-	lead.reply("done")
 	second.reply("done")
+	d.speaks(t, "lead a", 1, "done")
 	rest(t, events)
 	all := rest(t, h.Take(context.Background(), Message{Conversation: id, Who: SeatSecond, Text: "second only"}))
 	if all[len(all)-1].Kind != Failed || len(d.sent) != 2 {

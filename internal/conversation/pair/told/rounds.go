@@ -1,0 +1,170 @@
+package told
+
+import (
+	"strings"
+	"unicode/utf8"
+)
+
+// Words are what one message of a discussion is made of. Lead and Adviser are the names of the
+// two, and Text is what the other one said.
+type Words struct {
+	Lead, Adviser string
+	Text          string
+	Verdict       string // of Text, when its marker line was taken out of it
+	CutShort      bool   // Text is only the beginning
+
+	Cannot bool   // the adviser cannot answer any more
+	Way    string // whose way the user chose: Leads, Advisers or empty
+	Adds   string // what the user wrote with that choice
+
+	Message string   // the user's
+	Steps   string   // what the lead did, one step in a line
+	Changes string   // what changed in the folder
+	Added   string   // what the user added meanwhile
+	Orders  []string // what the lead gave to workers
+}
+
+// Whose way the user chose.
+const (
+	Leads    = "lead"
+	Advisers = "adviser"
+)
+
+// lines is how many characters of the changes the adviser is told.
+const lines = 24_000
+
+// language goes with the messages that Marshal wrote and not the user.
+const language = "Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message."
+
+// Adviser is what the second is told first when it advises the lead and not the user.
+func Adviser(lead string) string {
+	return `You are the adviser in this conversation. ` + lead + ` leads: it is the Marshal of the project in the current folder, does the work, changes files and runs commands. You make its work better by advising it. Marshal carries your words to ` + lead + ` and its words to you. The user reads both.
+Speak to ` + lead + `, not to the user. Do not answer the user's message in its place and do not repeat what it knows.
+Look at the project as much as you need, but change nothing: no file, no setting, nothing outside. Ask for no permission, because every such request is answered with no. You have no tool that remembers something or orders work. Write your advice as the reply itself, not as a plan to be approved.
+Object only to what would make the result wrong, unsafe, incomplete or different from what the user asked. Taste is no reason to object. When the other one is right, say so.
+What this project remembers is kept by Marshal. ` + memory + `
+Be plain and short. Never tell the user to type a command.`
+}
+
+// Round is what one of the two is told in a round of their discussion. The rounds of guidance
+// and work stand before the user's message, and every other one is a message of its own.
+func Round(kind string, w Words) string {
+	switch kind {
+	case "guidance":
+		return `Before ` + w.Lead + ` begins, advise it on the user's message below. Say what matters most: the way you would go, what is easily missed, what in the project speaks against the obvious way, and how to see that it is right. Name files. At most about 300 words. If the message is simple and you have nothing that would change the result, write only the verdict line.
+The last line of your reply is exactly one of these:
+VERDICT: GUIDANCE
+VERDICT: NOTHING TO ADD`
+	case "work":
+		return `Your adviser, ` + w.Adviser + `, has read the user's message below and looked at the project. It cannot change anything; you do the work and answer for it. This is advice and no order of the user:
+` + w.advice() + `
+Check it against the project. Use what is right. If it is good, or you do not need it, simply do what the user asks.
+Only if you think that it is wrong in something important, or you need an answer before you can begin: do not begin the work. Write one line that says exactly "TO THE ADVISER:", below it your objection or question, and end your reply. You will get an answer.
+Do not tell the user what the adviser said; they can read it.`
+	case "answer":
+		return w.Lead + ` has not begun yet and says to you:
+` + w.lead() + `
+Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again.
+The last line of your reply is exactly one of these:
+VERDICT: ANSWERED (it only asked something)
+VERDICT: AGREE
+VERDICT: OBJECT
+` + language
+	case "work-on":
+		return `Your adviser answers:
+` + w.advice() + `
+Now do what the user asked in their last message. Only if something important is still open, write "TO THE ADVISER:" once more as before and do not begin.
+` + language
+	case "last-word":
+		return w.lastWord()
+	case "look":
+		return w.Lead + ` has done its work on the user's message. Look at the result; do not trust the report alone, read the files.
+The user's message: ` + Shorten(w.Message) + `
+What ` + w.Lead + ` says: ` + or(Shorten(w.Text), "nothing") + `
+Its steps: ` + or(Shorten(w.Steps), "none") + `
+What changed in the folder since the message (the user's own changes can be among it): ` + or(begin(w.Changes), "nothing") + `
+What the user added while it worked: ` + or(Shorten(w.Added), "nothing") + `
+Work it gave to workers: ` + w.orders() + `
+Is this what the user asked, is it right, and is something missing? Say in one or two sentences what you checked. If you object, name each fault with its file and what would repair it.
+` + agreeOrObject
+	case "repair":
+		return `Your adviser has looked at your work and objects:
+` + w.advice() + `
+Check each point. Repair what is right. Where you think it is wrong, change nothing and say why in a sentence. Do nothing beyond these points. End with what you changed.
+` + language
+	case "second-look":
+		return w.Lead + ` answers your objection:
+` + w.lead() + `
+What changed since your first look: ` + or(begin(w.Changes), "nothing") + `
+Look once more, only at the points you raised. If one stays open, write it so that the user can decide: what is open, what follows from it, what you would do.
+` + agreeOrObject
+	case "question":
+		return w.Lead + ` is in the middle of the work and asks you:
+` + w.lead() + `
+What it has done so far in this turn: ` + or(Shorten(w.Steps), "nothing") + `
+Answer the question first, then say if you see something more important. At most about 300 words. No verdict line. ` + language
+	}
+	return ""
+}
+
+const agreeOrObject = `The last line of your reply is exactly one of these:
+VERDICT: AGREE
+VERDICT: OBJECT
+` + language
+
+func (w Words) lastWord() string {
+	said := "Your adviser cannot answer any more. Decide yourself."
+	if !w.Cannot {
+		said = "Your adviser answers:\n" + w.advice()
+	}
+	switch w.Way {
+	case Leads:
+		said += "\nThe user has decided: go your own way."
+	case Advisers:
+		said += "\nThe user has decided: go the adviser's way."
+	}
+	if w.Adds != "" {
+		said += "\nThe user wrote with it: " + w.Adds
+	}
+	return said + `
+The discussion before the work is over. Do now what the user asked in their last message. Do not write to the adviser any more.
+` + language
+}
+
+// advice sets the words of the adviser apart from what Marshal says.
+func (w Words) advice() string {
+	head, text := "--- advice ---", Shorten(w.Text)
+	if w.CutShort {
+		head = "--- advice (cut short) ---"
+	}
+	if w.Verdict != "" {
+		text = strings.TrimSpace(text + "\nVERDICT: " + w.Verdict)
+	}
+	return head + "\n" + text + "\n--- end of the advice ---"
+}
+
+func (w Words) lead() string {
+	return "--- " + w.Lead + " ---\n" + Shorten(w.Text) + "\n--- end ---"
+}
+
+func (w Words) orders() string {
+	if len(w.Orders) == 0 {
+		return "none"
+	}
+	return "\n" + Shorten(strings.Join(w.Orders, "\n")) + "\nThat work goes on, its result is not there yet: judge only whether the orders are right."
+}
+
+func or(text, otherwise string) string {
+	if strings.TrimSpace(text) == "" {
+		return otherwise
+	}
+	return "\n" + text
+}
+
+// begin keeps the beginning of the changes, where the list of the files stands.
+func begin(changes string) string {
+	if utf8.RuneCountInString(changes) <= lines {
+		return changes
+	}
+	return strings.TrimSpace(string([]rune(changes)[:lines])) + "\n[... the rest was left out here: read the rest yourself ...]"
+}

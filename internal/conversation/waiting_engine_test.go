@@ -411,23 +411,21 @@ func TestTheSecondKnowsWhoLeadsAfterASwap(t *testing.T) {
 		h := connected(d.Needs)
 		both := func(m Message, n int) string {
 			events := h.Take(context.Background(), m)
-			_, lead := d.got(t, "lead a", n)
-			text, second := d.got(t, "second a", n)
-			lead.reply("x")
-			second.reply("y")
+			text := d.speaks(t, "second a", n, "y")
+			d.speaks(t, "lead a", n, "x")
 			rest(t, events)
 			return text
 		}
-		contains(t, both(Message{Text: "One", Engine: "a", Model: "a1", Second: &Voice{Engine: "a", Model: "a2"}}, 1), "The first one, A (A1), is the Marshal", "memory folder")
+		contains(t, both(Message{Text: "One", Engine: "a", Model: "a1", Second: &Voice{Engine: "a", Model: "a2"}}, 1), "A (A1) leads: it is the Marshal", "memory folder")
 		id := func() string { all, _ := h.Conversations(); return all[0].ID }()
-		contains(t, both(Message{Conversation: id, Text: "Two"}, 2), "is A (A1) now")
+		contains(t, both(Message{Conversation: id, Text: "Two"}, 2), "you speak to A (A1), which leads")
 		swap(t, h, id)
 		if restart {
 			h.Close()
 			h = connected(d.Needs)
 		}
 		text := both(Message{Conversation: id, Text: "Three"}, 3)
-		if contains(t, text, "is A (A2) now, whatever was said about that before", "memory folder"); strings.Contains(text, "The first one") {
+		if contains(t, text, "you speak to A (A2), which leads and does the work, and not to the user, whatever was said about that before", "memory folder"); strings.Contains(text, "is the Marshal of the project") {
 			t.Error("it did not go on in its session, so this proves nothing")
 		}
 		h.Close()

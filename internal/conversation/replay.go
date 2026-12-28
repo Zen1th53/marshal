@@ -192,7 +192,7 @@ func (h *Head) linkSources(m *Message) error {
 	}
 	m.Sources = slices.Clip(m.Sources)
 	for _, t := range slices.Backward(c.Turns) {
-		if advice && t.SecondReply != nil && holds(m.Text, t.SecondReply.Reply) {
+		if advice && t.SecondReply != nil && holds(m.Text, t.SecondReply.toActOn()) {
 			m.Sources = []string{t.ID}
 			seen[t.ID] = true
 			advice = false

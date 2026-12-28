@@ -101,23 +101,23 @@ func TestWhatBothModelsSaidIsThereAfterACrash(t *testing.T) {
 	h := quick(d.Needs)
 	events := h.Take(context.Background(), Message{Text: "one", Engine: "a", Second: &Voice{Engine: "b"}})
 	first, _ := next(t, events)
-	_, lead := d.got(t, "lead a", 1)
 	_, second := d.got(t, "second b", 1)
 	second.says <- Event{Kind: TextPiece, Text: "I would wait"}
+	eventually(t, "the first words are saved", func() bool {
+		last := saved(t, d.Store, first.Conversation)
+		return len(last.SecondReply.Reply) == 2 && last.CutOff
+	})
+	second.reply(".")
+	_, lead := d.got(t, "lead a", 1)
 	lead.says <- Event{Kind: TextPiece, Text: "I do it"}
 	eventually(t, "both are saved", func() bool {
 		last := saved(t, d.Store, first.Conversation)
-		return len(last.Reply) == 1 && len(last.SecondReply.Reply) == 1
-	})
-	second.reply(".")
-	eventually(t, "the end of the second is saved", func() bool {
-		last := saved(t, d.Store, first.Conversation)
-		return last.CutOff && last.Reply[0].Text == "I do it" && last.SecondReply.State == TurnFinished && !last.SecondReply.CutOff
+		return last.CutOff && len(last.Reply) == 2 && last.Reply[1].Text == "I do it" && len(last.SecondReply.Reply) == 2 && last.SecondReply.Reply[1].Text == "I would wait."
 	})
 	lead.reply(".")
 	rest(t, events)
 	h.Close()
-	if last := saved(t, d.Store, first.Conversation); last.CutOff || last.Reply[0].Text != "I do it." || last.SecondReply.Reply[0].Text != "I would wait." {
+	if last := saved(t, d.Store, first.Conversation); last.CutOff || last.Reply[1].Text != "I do it." || last.SecondReply.Reply[1].Text != "I would wait." {
 		t.Fatalf("at the end: %+v", last)
 	}
 }

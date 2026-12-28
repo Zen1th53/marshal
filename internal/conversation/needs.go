@@ -348,5 +348,6 @@ func (h *Head) Connect(n Needs) {
 	h.line = h.newLine(n.Store)
 	h.room = cmp.Or(h.room, usualRoom)
 	h.spare, h.look = cmp.Or(h.spare, limit.Spare), cmp.Or(h.look, 5*time.Second)
+	h.within = within{cmp.Or(h.within.guidance, 3*time.Minute), cmp.Or(h.within.answer, 2*time.Minute), cmp.Or(h.within.look, 5*time.Minute)}
 	h.patience, h.every = cmp.Or(h.patience, 20*time.Second), cmp.Or(h.every, 2*time.Second)
 }

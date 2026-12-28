@@ -48,11 +48,15 @@ func Missed(turns []Turn, toLead bool) string {
 	return told.Missed(all, toLead)
 }
 
-// Role is what the second is told first, and Reminder with each later message.
+// Role is what the second is told first when it answers the user itself.
 func Role(lead Model) string { return told.Role(lead.Whole()) }
 
-// Reminder goes with each later message to the second, and says who leads now.
-func Reminder(lead Model) string { return told.Reminder(lead.Whole()) }
+// Adviser is what the second is told first when it advises the lead.
+func Adviser(lead Model) string { return told.Adviser(lead.Whole()) }
+
+// Reminder goes with each later message to the second, and says who leads now and to whom it
+// speaks.
+func Reminder(lead Model, toUser bool) string { return told.Reminder(lead.Whole(), toUser) }
 
 // Loose is why a model of an engine that nothing holds cannot be the second.
 func Loose(engine string) string { return told.Loose(engine) }
@@ -71,6 +75,9 @@ const InMessage = told.InMessage
 
 // Beside marks a reply of the second among what was said earlier.
 func Beside(second Model, reply string) string { return told.Beside(second.Whole(), reply) }
+
+// ToAdviser marks what the lead said to the second among what was said earlier.
+func ToAdviser(words string) string { return told.ToAdviser(words) }
 
 // Shorten leaves out the middle of a very long text.
 func Shorten(text string) string { return told.Shorten(text) }

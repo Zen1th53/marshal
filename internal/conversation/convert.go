@@ -183,6 +183,9 @@ func toSaid(t Turn) reply.Said {
 	for _, f := range t.Files {
 		asked = append(asked, "[attached file: "+f.Path+"]")
 	}
+	if t.SecondReply != nil && t.discussed() {
+		return reply.Said{User: strings.Join(asked, "\n"), Reply: t.talkedOver()}
+	}
 	if said := spoken(t.Reply); said != "" {
 		answered = append(answered, said)
 	}

@@ -176,15 +176,22 @@ func TestWatchEngineSilence(t *testing.T) {
 	before := time.Now()
 	events := h.Take(t.Context(), Message{Engine: "a", Second: &Voice{Engine: "b"}, Text: "Check stock"})
 	start := watchNext(t, window)
-	_, lead := d.got(t, "lead a", 1)
 	_, second := d.got(t, "second b", 1)
+	if since, alive, known := start.EngineStatus(SeatSecond); since.Before(before) || !alive || !known {
+		t.Errorf("adviser: %v %v %v", since, alive, known)
+	}
+	if since, _, known := start.EngineStatus(SeatLead); !since.IsZero() || known {
+		t.Error("the lead's clock runs while the adviser speaks")
+	}
+	second.reply("Ready.")
+	_, lead := d.got(t, "lead a", 1)
 	first, alive, known := start.EngineStatus(SeatLead)
 	if first.Before(before) || first.After(time.Now()) || !known || !alive {
 		t.Errorf("before the first word: %v %v %v", first, alive, known)
 	}
-	other, _, _ := start.EngineStatus(SeatSecond)
 	sent := time.Now()
 	lead.says <- Event{Kind: TextPiece, Text: "Checking"}
+	until(t, events, TextPiece) // the adviser's
 	until(t, events, TextPiece)
 	late := watchNext(t, h.Watch(t.Context()))
 	exited.Store(true)
@@ -192,12 +199,11 @@ func TestWatchEngineSilence(t *testing.T) {
 		if since, alive, known := n.EngineStatus(SeatLead); since.Before(sent) || alive || !known {
 			t.Errorf("after the last word: %v %v %v", since, alive, known)
 		}
-		if since, alive, known := n.EngineStatus(SeatSecond); since.IsZero() || since != other || !alive || !known {
-			t.Errorf("adviser: %v %v %v", since, alive, known)
+		if since, _, known := n.EngineStatus(SeatSecond); !since.IsZero() || known {
+			t.Error("the adviser's clock runs while the lead speaks")
 		}
 	}
 	lead.says <- Event{Kind: Failed, Text: "The engine stopped."}
-	second.reply("Ready.")
 	rest(t, events)
 	if since, _, known := start.EngineStatus(SeatLead); !since.IsZero() || known {
 		t.Error("the window still sees a running engine")

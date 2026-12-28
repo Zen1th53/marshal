@@ -52,11 +52,8 @@ func TestTheSecondIsReadyBeforeTheMessage(t *testing.T) {
 
 	two.Text = "one"
 	events := h.Take(context.Background(), two)
-	_, lead := d.got(t, "lead a", 1)
-	text, second := d.got(t, "second b", 1)
-	contains(t, text, "second b in plan", "The user's message:\n\none")
-	lead.reply("x")
-	second.reply("y")
+	contains(t, d.speaks(t, "second b", 1, "y"), "second b in plan", "The user's message:\n\none")
+	d.speaks(t, "lead a", 1, "x")
 	all := rest(t, events)
 	if slices.ContainsFunc(all, func(e Event) bool { return strings.HasPrefix(e.Text, "Starting ") }) {
 		t.Error("a start was told")
