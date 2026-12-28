@@ -217,11 +217,15 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		JoinBranch: func(_ context.Context, run, join, decision string, connect bool) error {
 			return r.joinBranch(run, decision, join, connect)
 		},
-		UndoJoin:  func(_ context.Context, run, decision string) error { return r.undoJoin(run, decision) },
-		StopJob:   r.stopJob,
-		AnswerJob: r.answerJob,
+		UndoJoin: func(_ context.Context, run, decision string) error { return r.undoJoin(run, decision) },
+		StopJob:  r.stopJob,
+		AnswerJob: func(job, question, choice string) error {
+			return r.clickedOnPage(job, question, choice, func() error { return r.answerJob(job, question, choice) })
+		},
 		AnswerJobWith: func(job, question, choice string, with web.WorkWith) error {
-			return r.answerJobWith(job, question, choice, fromWebWith(with), r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode))
+			return r.clickedOnPage(job, question, choice, func() error {
+				return r.answerJobWith(job, question, choice, fromWebWith(with), r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode))
+			})
 		},
 	}
 }

@@ -49,6 +49,7 @@ type root struct {
 	forgot   forgetting
 	asked    asking // the question to all engines that is under way
 	begun    begunInTerminal
+	given    given
 	held     heldUp
 	moved    moved // the terminal changed how an engine stands or what a limit has left
 	branches branches

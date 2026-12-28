@@ -75,7 +75,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			if !runs {
 				return nil, false
 			}
-			return relayUntil(ctx, events, r.toTerminalWorkEvent), true
+			return r.withClicks(ctx, events), true
 		},
 		Diff: func(ctx context.Context, run string) (terminal.Diff, error) {
 			d, err := r.work.Diff(ctx, run)
@@ -283,10 +283,10 @@ func (r *root) untilClosed(ctx context.Context) context.Context {
 
 // ofTerminal converts the events of a job that the terminal window begins.
 func (r *root) ofTerminal(in <-chan work.Event) <-chan terminal.Event {
-	return relay(in, func(e work.Event) terminal.Event {
+	return r.withClicks(context.Background(), relay(in, func(e work.Event) work.Event {
 		r.begun.add(e.Job)
-		return r.toTerminalWorkEvent(e)
-	})
+		return e
+	}))
 }
 
 func toTerminalTask(t work.Task) terminal.Task {

@@ -1,14 +1,18 @@
 package marshal
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/web"
+	"github.com/Zen1th53/marshal/internal/work"
 )
 
 // What a walk with two real engines showed, replayed with the played one.
@@ -202,4 +206,91 @@ func TestTheAdviserIsAskedForAsChosen(t *testing.T) {
 			}
 		})
 	}
+}
+
+// refusing is a worker that asks before it changes a file. After a no it leaves that out, which an
+// engine tells as a failed step, and goes on.
+type refusing struct {
+	*engines.Head
+	answers chan string
+	goOn    chan struct{}
+}
+
+func (e refusing) Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event {
+	if !strings.HasPrefix(m.Text, "You do one task") {
+		return e.Head.Send(ctx, s, m)
+	}
+	out := make(chan engines.Event)
+	go func() {
+		defer close(out)
+		step := func(state engines.State) {
+			out <- engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{ID: "1", Title: "Change fence.txt", State: state}}
+		}
+		step(engines.Started)
+		out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: "own", Text: "Change fence.txt?",
+			Choices: []engines.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
+		<-e.answers
+		step(engines.Broken)
+		out <- engines.Event{Kind: engines.KindText, Text: "I left the fence."}
+		<-e.goOn
+		out <- engines.Event{Kind: engines.KindFinished, Finished: engines.Finished{Engine: "Played"}}
+	}()
+	return out
+}
+
+func (e refusing) Answer(_ engines.Session, _, choice string) *engines.Failure {
+	e.answers <- choice
+	return nil
+}
+
+// A worker asks, and the user says no on the page while its work is open in the terminal. The step
+// that it leaves out is declined there too, and has not failed.
+func TestANoOnThePageIsNoFailureInTheTerminal(t *testing.T) {
+	e := refusing{answers: make(chan string), goOn: make(chan struct{})}
+	defer close(e.goOn)
+	g, r, _ := inTerminalWith(t, t.TempDir(), t.TempDir(), func(h *engines.Head) engineBranch { e.Head = h; return e })
+	g.sees("Ready")
+	g.click("[ Actions ]")
+	g.click("  Functions")
+	g.click("  Build ")
+	g.sees("What is to be built?")
+	g.writes("Paint the fence", "[ Give it to a worker ]")
+	g.sees("Change fence.txt?")
+	p := visit(t, r)
+	job, question, _ := p.card()
+	p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": "n"})
+	g.sees("I left the fence.")
+	g.sees("– Change fence.txt")
+	g.sees("→ No")
+	if all := g.shown(); strings.Contains(all, "✗") {
+		t.Errorf("a no stands there as a failure:\n%s", all)
+	}
+}
+
+// The window has the click before the worker hears it. If it only learned that the question is gone,
+// it would close the card without its answer.
+func TestTheTerminalHasAClickBeforeTheWorker(t *testing.T) {
+	r := &root{}
+	in := make(chan work.Event)
+	defer close(in)
+	window := r.withClicks(t.Context(), in)
+	in <- work.Event{Kind: work.Asked, Job: "JOB-1", Question: work.Question{ID: "own", Text: "Change it?"}}
+	<-window
+	in <- work.Event{Kind: work.Progress, Job: "JOB-1", Text: "It waits."} // so the question counts as known
+	<-window
+	heard := make(chan bool)
+	go func() {
+		r.given.add("JOB-1", "own", "n")
+		r.given.heard("JOB-1", "own")
+		close(heard)
+	}()
+	select {
+	case <-heard:
+		t.Fatal("the worker hears it first")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if e := <-window; e.Kind != terminal.Answered || e.QuestionID != "own" || e.Answer != "n" {
+		t.Fatalf("%+v", e)
+	}
+	<-heard
 }
