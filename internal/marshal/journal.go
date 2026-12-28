@@ -146,6 +146,8 @@ func (r *root) noteOrdered(h work.Happening) {
 	short := how
 	if (kind == "merge" || kind == "decline") && strings.HasPrefix(how, "failed") {
 		short = "failed." // the reason names files
+	} else if kind == "merge" && strings.HasPrefix(how, "has to wait") {
+		short = "has to wait."
 	}
 	r.noteHere(kind, what+" "+short, what+named(h.Title)+" "+how)
 }
@@ -377,6 +379,8 @@ func (r *root) noteMerge(run, conversation string, merged bool, d work.Delivery,
 		} else if err := r.conversation.Remark(conversation, here); err != nil { // the merge is there all the same
 			r.note("conversation", "The line about a merge could not be saved in its conversation.")
 		}
+	} else if errors.Is(err, work.ErrConnectingAgain) { // the normal course after another Accept
+		r.noteHere("merge", "Merge has to wait.", "Merge"+named(r.titleOf(run))+" has to wait: "+err.Error())
 	} else if err != nil {
 		r.noteHere("merge", "Merge failed.", "Merge"+named(r.titleOf(run))+" failed: "+err.Error()) // it names files
 	}
