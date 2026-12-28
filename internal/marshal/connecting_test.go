@@ -48,6 +48,55 @@ func (w *wood) onGlass(k web.Run) terminal.Run {
 	return all[at]
 }
 
+// Work whose branch waits to be connected is not merged by an Accept that says nothing of it. The
+// refusal says what is to be chosen, and the choice still stands in both windows.
+func TestAcceptBeforeTheConnection(t *testing.T) {
+	w, k := withCounter(t)
+	if why := w.accept(k); !strings.Contains(why, "Choose whether to connect the branch before merging.") {
+		t.Fatalf("%q", why)
+	}
+	k = w.later("the question again", "counter", asksAgain)
+	if on := w.onGlass(k); on.Decision != k.Decision || len(on.Connections) != 1 {
+		t.Fatalf("not in the terminal: %+v", on)
+	}
+	if why := w.connects(k, false); why != "" {
+		t.Fatal(why)
+	}
+	if why := w.accept(w.later("the choice", "counter", chosenOnce)); why != "" || !w.has("screens/counter.js") {
+		t.Fatalf("not merged: %q", why)
+	}
+}
+
+// The call need not carry the name of the branch: a script takes a function out of it by its own
+// name, and that is a connection too. An import that nothing calls is none, and says so.
+func TestConnectedByAnImportedName(t *testing.T) {
+	const old = "    | import * as screens from './screens/counter.js'\n    | open(screens)\n"
+	for name, c := range map[string]struct{ call, says string }{
+		"a call":           {"    | tally()\n", ""},
+		"an import only":   {"", "could not find a new call"},
+		"a list handed on": {"    | export const shop = { tally }\n", ""}, // it only has data, nothing to call
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := withCounter(t)
+			w.playing(old, "    | import { count as tally } from './screens/counter.js'\n"+c.call)
+			k := w.run("the work after a restart", "counter", asksAgain)
+			if why := w.connects(k, true); why != "" {
+				t.Fatal(why)
+			}
+			if c.says != "" {
+				soonTrue(t, "why it is not connected", func() bool { return strings.Contains(w.r.before.textOf("run/"+k.ID), c.says) })
+				if w.connects(w.later("the buttons still", "counter", asksAgain), false) != "" {
+					t.Fatal("it cannot be kept separate")
+				}
+				return
+			}
+			if why := w.accept(w.isConnected("counter")); why != "" || !strings.HasSuffix(w.read("main.js"), strings.TrimPrefix(c.call, "    | ")) {
+				t.Fatalf("%q %q", why, w.read("main.js"))
+			}
+		})
+	}
+}
+
 func chosenOnce(k web.Run) bool { return finished(k) && k.CanUndoJoin }
 
 // errStaleChoice is what the work branch says to a click on an earlier version.
@@ -91,8 +140,25 @@ func TestBranchIsConnected(t *testing.T) {
 		t.Fatalf("an old click: %q", why)
 	}
 
-	// The other way, in the terminal and after a restart.
+	// The user closes that news. What comes after "Choose again" is news once more.
+	const news = "is connected. Look at the changes"
+	w.r.needsOfTerminal(nil).PutAway(t.Context(), "run/"+k.ID)
+	w.p.until("the closed news", func(f frame) bool { text, _ := f.notice(news); return text == "" })
+	if why := w.again(k); why != "" {
+		t.Fatal(why)
+	}
+	if why := w.connects(w.later("the question again", "counter", asksAgain), true); why != "" {
+		t.Fatal(why)
+	}
+	w.p.until("the news of the second connection", func(f frame) bool { text, _ := f.notice(news); return text != "" })
+	k = w.run("the choice once more", "counter", chosenOnce)
+
+	// The other way, in the terminal and after a restart. What the engine said stays on the card.
+	said := k.Connected
 	w.restart()
+	if after := w.run("the words of the engine", "counter", chosenOnce); said == "" || after.Connected != said {
+		t.Fatalf("the engine that connected it said %q, after a restart %q", said, after.Connected)
+	}
 	tree, on := w.r.needsOfTerminal(nil).Tree, w.onGlass(k)
 	if !on.CanUndoJoin {
 		t.Fatalf("it cannot be chosen again: %+v", on)
@@ -124,12 +190,13 @@ func TestBranchIsConnected(t *testing.T) {
 	}
 	w.p.until("the news of it", rawHas("is connected. Look at the changes, then accept the work."))
 	k = w.run("the last choice", "counter", chosenOnce)
-	if why := w.accept(k); why != "" || !w.has("screens/counter.js") || w.read("main.js") != plain+"import './screens/counter.js'\n" {
+	if why := w.accept(k); why != "" || !w.has("screens/counter.js") || w.read("main.js") != plain+"import * as screens from './screens/counter.js'\nopen(screens)\n" {
 		t.Fatalf("%q %q", why, w.read("main.js"))
 	}
 	if k = w.run("the merged work", "counter", func(k web.Run) bool { return k.State == web.RunAccepted }); k.Join != "" {
 		t.Fatalf("it still asks: %+v", k)
 	}
+	w.p.until("nobody is told to accept it any more", func(f frame) bool { return !strings.Contains(f.raw, "then accept the work.") })
 }
 
 // Kept separate, the work is merged without the call.

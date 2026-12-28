@@ -56,10 +56,20 @@ func (t *Tree) Watch() {
 	t.observed = make(map[string][32]byte)
 }
 
-// Matches checks the file list and the bytes used by the drawing, even when
+// Matches checks source and configuration paths and the bytes used by the drawing, even when
 // an edit preserved both the size and the modification time.
-func (t *Tree) Matches(ctx context.Context, now *Tree) (bool, error) {
-	if !slices.Equal(t.Files, now.Files) {
+func (t *Tree) Matches(ctx context.Context, now *Tree, relevant func(string) bool) (bool, error) {
+	// Ignore unrelated files that appear or disappear during a drawing.
+	inputs := func(list []File) []string {
+		var names []string
+		for _, f := range list {
+			if _, read := t.observed[f.Path]; read || f.Source || relevant(f.Path) {
+				names = append(names, f.Path)
+			}
+		}
+		return names
+	}
+	if !slices.Equal(inputs(t.Files), inputs(now.Files)) {
 		return false, nil
 	}
 	var paths []string
@@ -252,8 +262,15 @@ func list(ctx context.Context, folder string) ([]string, error) {
 
 func inGit(folder string) bool {
 	for {
-		if _, err := os.Lstat(filepath.Join(folder, ".git")); err == nil {
-			return true
+		// A worktree can have a .git file. A .git directory needs HEAD.
+		at := filepath.Join(folder, ".git")
+		if info, err := os.Stat(at); err == nil {
+			if !info.IsDir() {
+				return true
+			}
+			if _, err := os.Lstat(filepath.Join(at, "HEAD")); err == nil {
+				return true
+			}
 		}
 		father := filepath.Dir(folder)
 		if father == folder {

@@ -189,9 +189,16 @@ func (s *Session) Choose(ctx context.Context, category, value string) error {
 		s.heard = ""
 		s.mu.Unlock()
 	}
+	done := ctx.Done()
 	_, err := s.client.CallWhile(ctx, method, params, nil, func(raw json.RawMessage) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		select {
+		case <-done:
+			// The caller stopped waiting, so report the mode as an engine update.
+			defer s.moved()
+		default:
+		}
 		if o.legacy {
 			// An empty acknowledgement confirms the selection unless the engine
 			// explicitly reported what it used instead.

@@ -18,6 +18,8 @@ type Use struct {
 	Line int      // the first line that does so
 	Name string   // what is used
 	To   []string // the file that defines it; several when each build has its own, or when an import names nothing
+
+	Package bool // both files are in one Go package, so there is no import
 }
 
 // Problem is a file whose uses are not all known.
@@ -124,13 +126,6 @@ func readGo(ctx context.Context, paths []string, read Reader, parse func(string,
 				seen[key] = true
 				uses = append(uses, Use{From: f.path, Line: line, Name: name, To: to})
 			}
-		}
-		own := path.Dir(f.path)
-		if f.external {
-			own += " tests"
-		}
-		for _, n := range f.names {
-			add(n.line, n.name, packages[own].defines[n.name])
 		}
 		for _, i := range f.imports {
 			for _, folder := range resolve(f.path, i.spec) {

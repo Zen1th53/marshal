@@ -29,6 +29,7 @@ type Page struct {
 	paths   FindFiles
 	running sync.WaitGroup
 
+	buildStart     sync.Mutex // check and register a build in one press
 	mu             sync.Mutex
 	next           int
 	jobs           []*job // the newest first
@@ -43,6 +44,7 @@ type Page struct {
 	looking        bool // whether own is being read by itself
 	busy           map[string]bool
 	refused        map[string]*refusal // by run, why its work could not be taken in
+	counted        map[string]count    // by run, what an Accept takes in with its connection
 	own            []OwnChanges
 	reviews        []OwnReview
 	usual          map[string]With // by kind, what works when nothing was chosen, as it was read last
@@ -186,6 +188,7 @@ func (p *Page) read() {
 		now.goal = *goal
 	}
 	words := now.words()
+	counted := p.count(runs)
 	slices.SortStableFunc(runs, func(a, b Run) int { return b.Started.Compare(a.Started) })
 	var met []Run
 	p.mu.Lock()
@@ -208,7 +211,7 @@ func (p *Page) read() {
 			delete(p.refused, r.ID)
 		}
 	}
-	p.queued = queued
+	p.queued, p.counted = queued, counted
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
 	p.goal, p.check, p.command, p.shown, p.reviews, p.stand = goal, check, command, talk, reviews, words
 	p.advice, p.trouble = advice, ""
@@ -386,27 +389,43 @@ func (p *Page) Frame() any {
 	jobs, runs := []any{}, []any{}
 	for _, j := range p.jobs {
 		row := j.draw(p.started(j))
+		if j.kind == "build" && j.state == "running" {
+			for _, r := range p.runs {
+				if r.ID == j.run && r.State == RunRunning && r.Tree != nil && r.Tree.Fixing {
+					row["fixing"] = "Sent back to be fixed: " + r.Tree.First
+					break
+				}
+			}
+		}
 		if why := p.waits(j); why != "" {
 			row["waits"] = why
 		}
 		jobs = append(jobs, row)
 	}
 	for _, r := range p.runs {
-		row := map[string]any{"id": r.ID, "decision": r.Decision, "joining": r.Joining, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
+		row := map[string]any{"id": r.ID, "decision": r.Decision, "joining": r.Joining, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State, "unbuilt": r.unbuilt(),
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
-			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID].words(), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
+			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refusedAs(r), "unsettled": p.refused[r.ID] != nil, "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
 		if since, ok := p.queued[r.ID]; ok {
 			row["queued"] = since
 		}
+		if p.waitsForWord(r) {
+			row["sentBack"], row["repaired"] = r.sentBack(), r.afterRepair() != ""
+		}
+		if r.Connected != "" && !r.Joining { // until then they are of an earlier try
+			row["connected"], row["unconnected"] = r.Connected, r.unconnected()
+		}
 		if r.Tree != nil {
 			row["tree"] = r.Tree
 		}
-		if r.CanUndoJoin && p.needs.UndoJoin != nil {
+		if r.Tree != nil && r.Tree.Refused {
+			row["breaks"] = r.Tree.breaks()
+		} else if r.CanUndoJoin && p.needs.UndoJoin != nil {
 			row["canUndoJoin"], row["join"] = true, r.Join
-		} else if !r.CanUndoJoin && r.Join != "" && p.needs.JoinBranch != nil {
+		} else if !r.CanUndoJoin && r.needsConnection() && p.needs.JoinBranch != nil {
 			row["join"], row["joinID"] = r.Join, r.JoinID
 		}
 		if r.AccountGone {
@@ -456,7 +475,7 @@ func (p *Page) Frame() any {
 		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
 			"accept": n.Accept != nil, "decline": n.Decline != nil, "settle": n.Settle != nil && n.Accept != nil, "prepare": n.Prepare != nil, "prepareAs": n.PrepareAs != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
-			"goon": n.GoOn != nil, "goonafter": n.GoOnAfter != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
+			"fixtree": n.FixTree != nil, "goon": n.GoOn != nil, "goonafter": n.GoOnAfter != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
 			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil, "pause": n.Pause != nil, "pauseall": n.PauseAll != nil, "reopen": n.Reopen != nil,
 			"notes": n.SaveNotes != nil, "forget": n.ForgetGoal != nil, "design": n.Design != nil, "reviewplan": n.ReviewPlan != nil,
 			"leftovers": n.Leftovers != nil && n.RemoveLeftovers != nil, "bring": n.Branches != nil && n.Bring != nil},
@@ -524,7 +543,10 @@ func (p *Page) Read(ask func(string) string) any {
 	if at < 0 {
 		return refused(errors.New("This run is not here any more."))
 	}
-	out := map[string]any{"status": "done", "run": run}
+	if run.Joining {
+		run.Connected = ""
+	}
+	out := map[string]any{"status": "done", "run": run, "unconnected": run.unconnected()}
 	if p.needs.Diff != nil {
 		diff, err := p.needs.Diff(p.ctx, id)
 		if err != nil {
@@ -552,7 +574,8 @@ type request struct {
 	Mode         string `json:"mode"`
 	Account      string `json:"account"`  // one of Run.Accounts
 	Findings     bool   `json:"findings"` // what the reviewer found goes with the words
-	Repair       bool   `json:"repair"`   // why the work could not be merged goes with them
+	treeRepair   bool
+	Repair       bool `json:"repair"` // why the work could not be merged goes with them
 
 	After []string `json:"after"`
 	Files []string `json:"files"`
@@ -673,9 +696,11 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		if p.underway("plan", "") {
 			return refused(errors.New("A plan is being made already."))
 		}
-		p.start(&job{kind: "plan", title: name(Task{Do: text}), with: with},
+		p.start(&job{kind: "plan", retry: action, order: q.Text, title: name(Task{Do: text}), with: with},
 			func(ctx context.Context) <-chan Event { return n.Plan(ctx, q.Text, nil, with) })
 	case action == "build" && n.Build != nil:
+		p.buildStart.Lock()
+		defer p.buildStart.Unlock()
 		task := Task{Do: q.Text}
 		if q.ID != "" {
 			if p.underway("build", q.ID) {
@@ -693,7 +718,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		} else if text == "" {
 			return refused(errors.New("Write first what is to be built."))
 		}
-		p.start(&job{kind: "build", title: name(task), task: q.ID, with: with},
+		p.start(&job{kind: "build", retry: action, order: task.Do, title: name(task), task: q.ID, with: with},
 			func(ctx context.Context) <-chan Event { return n.Build(ctx, task, with) })
 	case action == "design" && n.Design != nil:
 		if text == "" {
@@ -702,7 +727,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		if p.underway("design", "") {
 			return refused(errors.New("A design is being written already."))
 		}
-		p.start(&job{kind: "design", title: name(Task{Do: text}), order: text, with: with},
+		p.start(&job{kind: "design", retry: action, title: name(Task{Do: text}), order: text, with: with},
 			func(ctx context.Context) <-chan Event { return n.Design(ctx, q.Text, nil, with) })
 	case action == "reviewplan" && n.ReviewPlan != nil:
 		if p.underway("review", thePlan) {
@@ -717,15 +742,24 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		if p.underway("plan", "") {
 			return refused(errors.New("A plan is being made already."))
 		}
-		p.start(&job{kind: "plan", title: name(Task{Do: text}), with: with},
+		p.start(&job{kind: "plan", retry: action, order: q.Text, title: name(Task{Do: text}), with: with},
 			func(ctx context.Context) <-chan Event { return n.ChangePlan(ctx, text, with) })
 	case action == "again" && n.Build != nil:
 		run, there := p.run(q.ID)
 		if !there {
 			return refused(errors.New("This work is not kept any more."))
 		}
-		p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, with: with},
+		p.buildStart.Lock()
+		defer p.buildStart.Unlock()
+		if p.underway("build", run.ID) || run.Task.ID != "" && p.underway("build", run.Task.ID) {
+			return refused(errors.New("A worker is building this already."))
+		}
+		p.start(&job{kind: "build", title: name(run.Task), task: run.Task.ID, from: run.ID, with: with, mode: of.name(cmp.Or(with.Mode, of.Now))},
 			func(ctx context.Context) <-chan Event { return n.Build(ctx, run.Task, with) })
+	case action == "fixtree" && n.FixTree != nil:
+		return p.anew(request{ID: q.ID, Decision: q.Decision, Text: q.Text, treeRepair: true}, func(ctx context.Context, note string, _ With) <-chan Event {
+			return n.FixTree(ctx, q.ID, q.Decision, note)
+		})
 	case action == "goon" && n.GoOn != nil:
 		return p.goOn(q)
 	case action == "reopen" && n.Reopen != nil:
@@ -860,6 +894,10 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 		return refused(errors.New("This is being done already."))
 	}
 	p.busy[run] = true
+	var before Run
+	if at := slices.IndexFunc(p.runs, func(r Run) bool { return r.ID == run }); at >= 0 {
+		before = p.runs[at]
+	}
 	p.mu.Unlock()
 	p.changed()
 	delivery, err := how(p.ctx, run)
@@ -867,20 +905,33 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 	delete(p.busy, run)
 	delete(p.refused, run)
 	if err != nil {
-		why := &refusal{text: strings.ReplaceAll(err.Error(), "\n", " ")}
+		why := &refusal{text: strings.ReplaceAll(err.Error(), "\n", " "), before: before}
 		var stands *InTheWay
 		if errors.As(err, &stands) {
-			why.files = stands.Files
+			why.files, why.own = stands.Files, onlyOwn(err)
 		}
 		p.refused[run] = why
 	}
+	version := p.version
 	p.mu.Unlock()
 	p.Again()
 	p.changed()
+	if err != nil && onlyOwn(err) && p.needs.Settle != nil {
+		// The card names the files, and has the presses that help.
+		err = errors.New("Nothing was merged. Choose on its card what becomes of your own changes.")
+	}
 	if err != nil {
-		return refused(err)
+		// A page that has a later version, in which the run is not "unsettled", stops saying why.
+		return map[string]any{"status": "refused", "text": err.Error(), "version": version}
 	}
 	return map[string]any{"status": "done", "delivery": delivery}
+}
+
+// onlyOwn reports whether an Accept was refused for the user's uncommitted files and nothing
+// else. InTheWay alone does not say so: it can carry any other reason while such files are
+// there. The words are those of the refusal itself; anything else is told whole.
+func onlyOwn(err error) bool {
+	return strings.HasPrefix(err.Error(), "Nothing was merged because there are uncommitted changes in ") && strings.HasSuffix(err.Error(), " before accepting this work.")
 }
 
 // refusal is why the work of a run could not be taken in. It is told until that is settled,
@@ -888,7 +939,10 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 type refusal struct {
 	text            string
 	files, conflict []string // what stood in the way then: files of the user, and places with other changes
+	decision        string   // the version of the work that was refused
 	read            bool     // the run has been read since
+	own             bool     // it says only that the files stand in the way
+	before          Run      // the run as it stood when that was pressed
 }
 
 func (w *refusal) words() string {
@@ -898,16 +952,30 @@ func (w *refusal) words() string {
 	return w.text
 }
 
+// refusedAs is what the card of a run says about its refusal. It leaves out what the card says
+// already beside the presses that settle it. It needs mu.
+func (p *Page) refusedAs(r Run) string {
+	if w := p.refused[r.ID]; w != nil && w.own && p.needs.Settle != nil && len(w.files) > 0 && slices.Equal(w.files, r.InTheWay) {
+		return ""
+	}
+	return p.refused[r.ID].words()
+}
+
 // settled reports whether what stood in the way is no longer there as it was. r was read
-// after the refusal. A refusal for another reason stays: nobody tells when that is over.
+// after the refusal. Another version of the work has not been refused yet. Any other
+// refusal stays: nobody tells when that is over.
 func (w *refusal) settled(r Run) bool {
 	if !w.read {
-		w.read, w.conflict = true, r.Conflict
+		// Marshal can have connected the branch anew before anybody looked.
+		if b := w.before; b.ID != "" && !r.Joining && (b.CanUndoJoin != r.CanUndoJoin || b.JoinID != r.JoinID || b.Connected != r.Connected) {
+			return true
+		}
+		w.read, w.conflict, w.decision = true, r.Conflict, r.Decision
 		if len(w.files) == 0 {
 			w.files = r.InTheWay
 		}
 	}
-	return !slices.Equal(w.files, r.InTheWay) || !slices.Equal(w.conflict, r.Conflict)
+	return w.decision != r.Decision || !slices.Equal(w.files, r.InTheWay) || !slices.Equal(w.conflict, r.Conflict)
 }
 
 // settle takes what the user has in no commit out of the way of a run, then accepts it.

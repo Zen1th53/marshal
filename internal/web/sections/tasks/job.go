@@ -26,13 +26,14 @@ type job struct {
 	kind     string // "plan", "build", "review", "design" or "check"
 	title    string
 	design   string // what came of it, for a design
-	order    string // the whole words of the user, for a design: the plan needs them again
+	order    string // the whole order, including lines omitted from the title
+	retry    string // original action when the job ends before it has a result
 	with     With
 	real     string // the Job of its events
 	task     string // the planned task that it builds
 	run      string // the run that it builds or reviews
 	from     string // the run that it goes on from
-	state    string // "running", "done", "stopped" or "failed"
+	state    string // "running", "done", "stopped", "failed" or "left"
 	text     string
 	thinking bool
 	writing  bool // the last sign of the engine was a piece of its text
@@ -131,7 +132,11 @@ func (j *job) take(e Event, card string) {
 		if at, err := url.Parse(e.Button.Address); err == nil && (at.Scheme == "https" || at.Scheme == "http") && at.Host != "" {
 			j.button = e.Button
 		}
-		j.end("failed")
+		if e.Left || j.no && len(j.steps) == 0 && j.text == "" {
+			j.end("left") // the user said not now before anything had started
+		} else {
+			j.end("failed")
+		}
 	}
 }
 
@@ -257,6 +262,9 @@ func (j *job) draw(started time.Time) map[string]any {
 	}
 	if j.design != "" {
 		out["design"] = j.design
+	}
+	if j.retry != "" && (j.state == "failed" || j.state == "stopped" || j.state == "left") {
+		out["retry"] = j.retry
 	}
 	if j.order != "" {
 		out["order"] = j.order

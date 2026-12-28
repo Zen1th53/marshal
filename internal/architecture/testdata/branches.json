@@ -1,0 +1,102 @@
+{
+ "files": {
+  "store/store.go": "// Package store keeps the products in memory.\npackage store\n\nimport \"errors\"\n\n// Product is one thing the shop sells. Cents is its price before tax.\ntype Product struct {\n\tName  string\n\tCents int\n}\n\n// ErrMissing is returned when no product has the name.\nvar ErrMissing = errors.New(\"no such product\")\n\n// Store holds the products by name.\ntype Store struct{ products map[string]Product }\n\n// New makes an empty store.\nfunc New() *Store { return &Store{products: map[string]Product{}} }\n\n// Add keeps a product.\nfunc (s *Store) Add(p Product) { s.products[p.Name] = p }\n\n// Get finds a product.\nfunc (s *Store) Get(name string) (Product, error) {\n\tp, ok := s.products[name]\n\tif !ok {\n\t\treturn Product{}, ErrMissing\n\t}\n\treturn p, nil\n}\n",
+  "price/price.go": "// Package price works out what a customer pays.\npackage price\n\nimport (\n\t\"example.invalid/shop/price/gift_wrap_fee\"\n\t\"example.invalid/shop/store\"\n)\n\n// Tax is in percent.\nconst Tax = 12\n\n// Buying BulkCount or more pieces takes BulkDiscount percent off.\nconst (\n\tBulkCount    = 5\n\tBulkDiscount = 10\n)\n\n// Total is the price of n pieces with tax, in cents, plus the gift wrap fee\n// for wrapped of those pieces. Buying BulkCount or more pieces takes\n// BulkDiscount percent off the pre-tax price first.\nfunc Total(p store.Product, n, wrapped int) int {\n\tpre := p.Cents * n\n\tif n >= BulkCount {\n\t\tpre = pre * (100 - BulkDiscount) / 100\n\t}\n\treturn pre*(100+Tax)/100 + gift_wrap_fee.Fee(wrapped)\n}\n",
+  "price/price_test.go": "package price\n\nimport (\n\t\"testing\"\n\n\t\"example.invalid/shop/store\"\n)\n\nfunc TestTotal(t *testing.T) {\n\tif got := Total(store.Product{Name: \"tea\", Cents: 100}, 2); got != 224 {\n\t\tt.Fatalf(\"got %d\", got)\n\t}\n}\n",
+  "web/web.go": "// Package web answers the shop's requests.\npackage web\n\nimport (\n\t\"fmt\"\n\t\"net/http\"\n\n\t\"example.invalid/shop/price\"\n\t\"example.invalid/shop/store\"\n)\n\n// Handler shows the price of the product named in the address.\nfunc Handler(s *store.Store) http.Handler {\n\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\tp, err := s.Get(r.URL.Query().Get(\"name\"))\n\t\tif err != nil {\n\t\t\thttp.Error(w, err.Error(), http.StatusNotFound)\n\t\t\treturn\n\t\t}\n\t\tfmt.Fprintf(w, \"%s costs %d cents\\n\", p.Name, price.Total(p, 1))\n\t})\n}\n",
+  "main.go": "// Command shop serves the shop on port 8080.\npackage main\n\nimport (\n\t\"log\"\n\t\"net/http\"\n\n\t\"example.invalid/shop/store\"\n\t\"example.invalid/shop/web\"\n)\n\nfunc main() {\n\ts := store.New()\n\ts.Add(store.Product{Name: \"tea\", Cents: 350})\n\tlog.Fatal(http.ListenAndServe(\"127.0.0.1:8080\", web.Handler(s)))\n}\n",
+  "docs/features.yaml": "features:\n  - {id: add-product, name: Add a product, status: working, component: Store, sources: [store/store.go]}\n  - {id: total-price, name: Price with tax, status: partial, component: Pricing, sources: [price/price.go]}\n  - {id: show-price, name: Show a price, status: working, component: Web, sources: [web/web.go]}\n",
+  "README.md": "# Shop\n\nA small shop: products, prices and a web page.\n",
+  "go.mod": "module example.invalid/shop\n\ngo 1.22\n",
+  "tools/report.py": "\"\"\"Prints one price list.\"\"\"\nfrom tools import names\n\n\ndef lines(prices):\n    return [names.nice(n) + \" \" + str(c) for n, c in prices.items()]\n",
+  "tools/names.py": "\"\"\"Names as people read them.\"\"\"\n\n\ndef nice(name):\n    return name.strip().title()\n",
+  "site/money.ts": "export function cents(n: number): string {\n  return (n / 100).toFixed(2);\n}\n",
+  "site/label.ts": "import { cents } from \"./money\";\nimport { stockNote } from \"./stock_note_site\";\n\nexport function label(name: string, n: number, pieces: number): string {\n  return stockNote(name, pieces) + \": \" + cents(n);\n}\n",
+  "tools/__init__.py": "",
+  "node.json": "{\n  \"address\": \"\",\n  \"does\": \"Runs the shop.\",\n  \"children\": [\"price\", \"store\", \"web\", \"site\", \"receipt\"]\n}\n",
+  "store/node.json": "{\n  \"address\": \"store\",\n  \"does\": \"Keeps the store part of the shop.\",\n  \"children\": [],\n  \"imports\": []\n}\n",
+  "web/node.json": "{\n  \"address\": \"web\",\n  \"does\": \"Keeps the web part of the shop.\",\n  \"children\": [],\n  \"imports\": []\n}\n",
+  "price/node.json": "{\n  \"address\": \"price\",\n  \"does\": \"Keeps the price part of the shop.\",\n  \"children\": [\n    \"gift_wrap_fee\"\n  ],\n  \"imports\": []\n}\n",
+  "site/node.json": "{\n  \"address\": \"site\",\n  \"does\": \"Shows product names and prices.\",\n  \"children\": [\n    \"stock_note_site\",\n    \"badge_site_typescript\"\n  ],\n  \"imports\": []\n}\n",
+  "site/stock_note_site/node.json": "{\n  \"address\": \"site/stock_note_site\",\n  \"does\": \"A stock note in site: a TypeScript function that adds \\\"few left\\\" after a name when fewer than 3 pieces are left.\",\n  \"children\": [],\n  \"imports\": []\n}\n",
+  "site/stock_note_site/index.ts": "// A stock note in site: a TypeScript function that adds \"few left\" after a name when fewer than 3 pieces are left.\nexport function stockNote(name: string, pieces: number): string {\n  return pieces < 3 ? name + \" few left\" : name;\n}\n",
+  "site/badge_site_typescript/node.json": "{\n  \"address\": \"site/badge_site_typescript\",\n  \"does\": \"A badge in site: a TypeScript function that puts \\\"sale\\\" before a name when the price is below 100 cents.\",\n  \"children\": [],\n  \"imports\": []\n}\n",
+  "site/badge_site_typescript/index.ts": "// A badge in site: a TypeScript function that puts \"sale\" before a name when the price is below 100 cents.\nexport function badge(name: string, priceCents: number): string {\n  return priceCents < 100 ? \"sale \" + name : name;\n}\n",
+  "price/gift_wrap_fee/node.json": "{\n  \"address\": \"price/gift_wrap_fee\",\n  \"does\": \"A gift wrap fee in price: a Go function that adds 200 cents for each wrapped piece.\",\n  \"children\": [],\n  \"imports\": []\n}\n",
+  "price/gift_wrap_fee/gift_wrap_fee.go": "package gift_wrap_fee\n\n// FeeCents is the fee for one wrapped piece.\nconst FeeCents = 200\n\n// Fee is the fee for n wrapped pieces.\nfunc Fee(n int) int {\n\tif n < 0 {\n\t\treturn 0\n\t}\n\treturn n * FeeCents\n}\n",
+  "receipt/node.json": "{\n  \"address\": \"receipt\",\n  \"does\": \"Writes the lines of a purchase as plain text, one line per item and a total.\",\n  \"children\": [],\n  \"imports\": []\n}\n",
+  "receipt/receipt.go": "// Package receipt writes the lines of a purchase as plain text.\npackage receipt\n\n// Line is one item of a purchase. UnitCents is the price of one piece.\ntype Line struct {\n\tName      string\n\tQty       int\n\tUnitCents int\n}\n"
+ },
+ "map": {
+  "title": "Small shop: products, prices and a web page",
+  "parts": [
+   {
+    "id": "catalog",
+    "name": "Product list",
+    "does": "Keeps the products in memory and finds them by name.",
+    "files": [
+     "store/"
+    ]
+   },
+   {
+    "id": "price",
+    "name": "Price with tax",
+    "does": "Works out what a customer pays, with tax.",
+    "files": [
+     "price/"
+    ]
+   },
+   {
+    "id": "web",
+    "name": "Web price page",
+    "does": "Answers a web request with the price of a product.",
+    "files": [
+     "web/"
+    ]
+   },
+   {
+    "id": "site",
+    "name": "Storefront helpers",
+    "does": "Formats amounts and labels for the shop pages.",
+    "files": [
+     "site/"
+    ]
+   },
+   {
+    "id": "receipt",
+    "name": "Receipt",
+    "does": "Writes a purchase as text.",
+    "files": [
+     "receipt/"
+    ]
+   },
+   {
+    "id": "tools",
+    "name": "Price list tools",
+    "does": "Prints a price list with readable names.",
+    "files": [
+     "tools/"
+    ]
+   },
+   {
+    "id": "start",
+    "name": "Program start",
+    "does": "Starts the shop on port 8080.",
+    "files": [
+     "main.go",
+     "go.mod",
+     "node.json"
+    ]
+   },
+   {
+    "id": "notes",
+    "name": "Project notes",
+    "does": "Says what the shop is and which features work.",
+    "files": [
+     "README.md",
+     "docs/"
+    ]
+   }
+  ]
+ }
+}

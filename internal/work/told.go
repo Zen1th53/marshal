@@ -18,12 +18,13 @@ import (
 
 // waiting is what waits for the user, or for the user's word to go on.
 func (h *Head) waiting() (string, error) {
-	runs, err := h.SavedRuns()
+	runs, err := h.toldRuns(false)
 	if err != nil {
 		return "", err
 	}
 	var all []string
-	for _, j := range h.Jobs() {
+	title := "This waits for the user:"
+	for _, j := range h.toldJobs(runs) {
 		if j.Question != nil {
 			all = append(all, fmt.Sprintf("the %s “%s” (%s) asks, and the user answers with a click: %s", j.What, j.Title, cmp.Or(j.Run, j.ID), oneLine(j.Question.Text, 300)))
 		}
@@ -34,6 +35,9 @@ func (h *Head) waiting() (string, error) {
 	for _, r := range runs {
 		if !waitsForWord(r) && r.Wants != WantsCut || r.State == RunFinished && r.Empty {
 			continue
+		}
+		if r.connecting {
+			title = "Pending work and connections in progress:"
 		}
 		line := fmt.Sprintf("“%s” (run %s): %s", r.Task.Title, r.ID, stateWords(r))
 		switch {
@@ -57,7 +61,7 @@ func (h *Head) waiting() (string, error) {
 	if len(all) == 0 {
 		return "Nothing waits for the user.", nil
 	}
-	return "This waits for the user:\n- " + strings.Join(all, "\n- "), nil
+	return title + "\n- " + strings.Join(all, "\n- "), nil
 }
 
 // The lists that can be read page by page, by their names for the engine.
@@ -90,11 +94,11 @@ func page(only, last string, all []pages.Entry, most int) (string, error) {
 const mostTasks = 50
 
 func (h *Head) taskPage(last string) (string, error) {
-	tasks, err := h.TaskList()
+	tasks, err := h.toldTasks()
 	if err != nil {
 		return "", err
 	}
-	runs, err := h.SavedRuns()
+	runs, err := h.toldRuns(false)
 	if err != nil {
 		return "", err
 	}
@@ -109,7 +113,7 @@ func (h *Head) taskPage(last string) (string, error) {
 }
 
 func (h *Head) workPage(last string) (string, error) {
-	runs, err := h.Runs()
+	runs, err := h.toldRuns(true)
 	if err != nil {
 		return "", err
 	}
@@ -128,7 +132,11 @@ const mostEvents = 40
 
 // eventPage has the last things that happened, the newest first.
 func (h *Head) eventPage(last string) (string, error) {
-	events, err := h.lastEvents()
+	runs, err := h.toldRuns(false)
+	if err != nil {
+		return "", err
+	}
+	events, err := h.toldEvents(runs)
 	if err != nil {
 		return "", err
 	}
@@ -163,7 +171,12 @@ func (h *Head) hands() string {
 			fmt.Fprintf(&b, "- %s: %s\n", e.ID, e.Name)
 		}
 	}
-	jobs := h.Jobs()
+	runs, err := h.toldRuns(false)
+	if err != nil {
+		b.WriteString(err.Error() + "\n")
+		return b.String()
+	}
+	jobs := h.toldJobs(runs)
 	if len(jobs) == 0 {
 		b.WriteString("Nobody works now.\n")
 		return b.String()
@@ -193,15 +206,15 @@ func (h *Head) hands() string {
 
 // receipt says what became of one order, also of one that has left nothing else.
 func (h *Head) receipt(id string) (string, error) {
-	all, err := h.lastEvents()
+	runs, err := h.toldRuns(true)
+	if err != nil {
+		return "", err
+	}
+	all, err := h.toldEvents(runs)
 	if err != nil {
 		return "", err
 	}
 	own := events.Of(all, id)
-	runs, err := h.Runs()
-	if err != nil {
-		return "", err
-	}
 	at := slices.IndexFunc(runs, func(r Run) bool { return r.ID == id })
 	j := h.job(id)
 	if len(own) == 0 && at < 0 && j == nil {
@@ -244,11 +257,19 @@ func result(r Run) string {
 	var b strings.Builder
 	say := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	say("“%s”: %s", r.Task.Title, stateWords(r))
-	if r.Branch != "" {
+	if r.leftOut {
+		say("%s", leftOut)
+	}
+	if r.Branch != "" && r.leftOut { // its name has words of the order
+		say("Its last commit: %s, %d files changed, +%d -%d", cmp.Or(r.Commit, "none"), r.Files, r.Added, r.Removed)
+	} else if r.Branch != "" {
 		say("Its branch: %s, last commit %s, %d files changed, +%d -%d", r.Branch, cmp.Or(r.Commit, "none"), r.Files, r.Added, r.Removed)
 	}
 	if r.Why != "" {
 		say("%s", r.Why)
+	}
+	if len(r.Breaks) > 0 {
+		say("%s", r.Breaks.Error())
 	}
 	if r.Unclear != "" {
 		say("%s", r.Unclear)

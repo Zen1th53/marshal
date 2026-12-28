@@ -51,8 +51,8 @@ func TestFindingsAreMarked(t *testing.T) {
 	}
 }
 
-// A review that the end of Marshal cut off goes on once at the next start, with its
-// merge; one that the user stopped does not.
+// A review that the end of Marshal cut off goes on once at the next start, without the
+// order to merge after it. A review the user stopped stays stopped.
 func TestReviewGoesOnAfterARestart(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
 	hang, reviews := true, make(chan struct{}, 9)
@@ -102,6 +102,8 @@ func TestReviewGoesOnAfterARestart(t *testing.T) {
 	last := again()
 	defer last.Close()
 	last.ResumeReviews()
+	until(t, "the review", func() bool { k, _ := last.load(run.ID); return k.Review != nil && !k.Reviewing })
+	acceptReady(t, last, run.ID)
 	until(t, "the merge", func() bool { k, _ := last.load(run.ID); return k.State == RunAccepted })
 }
 

@@ -15,7 +15,8 @@ const toolLimit = 6000
 
 // Engine is what the MCP server for an engine needs.
 type Engine struct {
-	Kept func() ([]Memory, error)
+	// Kept returns the notes that may be told. whole is false when others are withheld.
+	Kept func() (kept []Memory, whole bool, err error)
 	// Propose leaves a candidate for the user and returns the sentence for the engine.
 	// It gets the title of the memory that this one takes the place of, or "". When it is
 	// nil, the engine can only look.
@@ -31,8 +32,9 @@ func (e Engine) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 func ToolTitle(tool string, arguments []byte) string { return tools.Title(tool, arguments) }
 
 const (
-	nothingKept = "Nothing is kept so far, so there is nothing to look up yet."
-	allGiven    = "All notes that are kept so far stand here, so there are no others to look up.\n"
+	nothingKept   = "Nothing is kept so far, so there is nothing to look up yet."
+	nothingShared = "No kept note can be shared with you now."
+	allGiven      = "All notes that are kept so far stand here, so there are no others to look up.\n"
 )
 
 // Introduce returns when to use the two tools, and after it the kept memories, at
@@ -71,7 +73,7 @@ func introduce(guide string, kept []Memory, all bool, limit int) Found {
 }
 
 func (e Engine) recall(question string) (string, error) {
-	kept, err := e.Kept()
+	kept, whole, err := e.Kept()
 	if err != nil && len(kept) == 0 {
 		return "", err
 	}
@@ -79,9 +81,15 @@ func (e Engine) recall(question string) (string, error) {
 		if notes := block(kept, toolLimit).Text; notes != "" {
 			return notes, nil
 		}
+		if !whole {
+			return nothingShared, nil
+		}
 		return nothingKept, nil
 	}
 	found := fillSaying(fitting(kept, question), toolLimit, "More notes fit. Ask a narrower question to find them.")
+	if len(found.Memories) == 0 && !whole {
+		return "No note that can be shared with you fits this question.", nil
+	}
 	if len(found.Memories) == 0 {
 		return "Nothing that is kept fits this question.", nil
 	}

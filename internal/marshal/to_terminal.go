@@ -26,8 +26,8 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 	needs := terminal.Needs{
 		Send: func(ctx context.Context, m terminal.Message) <-chan terminal.Event {
 			said := fromTerminalMessage(m)
-			if m.ChangePlan {
-				r.expectChange()
+			if m.ChangePlan || m.PlanTree {
+				r.expectPlan(m.Conversation, m.Text)
 			}
 			return telling(&r.moved, relay(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said)), r.withPlan(toTerminalEvent)))
 		},
@@ -51,8 +51,8 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		},
 		Queue: terminal.Queue{
 			Add: func(_ context.Context, m terminal.Message) error {
-				if m.ChangePlan {
-					r.expectChange()
+				if m.ChangePlan || m.PlanTree {
+					r.expectPlan(m.Conversation, m.Text)
 				}
 				return r.queue(fromTerminalMessage(m))
 			},
@@ -63,7 +63,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				}), err
 			},
 			Change: func(_ context.Context, conversation, id, original, text string) error {
-				return r.conversation.EditWaiting(conversation, id, original, text)
+				return r.editWaiting(conversation, id, original, text)
 			},
 			Move: func(_ context.Context, conversation, id, before string) error {
 				return r.conversation.MoveWaiting(conversation, id, before)
@@ -132,12 +132,12 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		},
 		Says: func(ctx context.Context) <-chan terminal.Said {
 			return some(ctx, r.told(ctx), func(n notice) (terminal.Said, bool) { // a memory that waits has a card of its own there
-				return terminal.Said{ID: n.id, Text: n.text, More: strings.Join(n.lines, "\n"), Opens: toTerminalPlace[n.leads], Which: n.branch, Gone: n.text == ""}, !n.away
+				return terminal.Said{ID: n.id, Text: n.text, More: strings.Join(n.lines, "\n"), Opens: toTerminalPlace[n.leads], Which: n.branch, Gone: n.text == "", Forgotten: n.forgets}, !n.away
 			})
 		},
 		Busy:         r.atWork,
 		Removing:     r.gate.closed,
-		PutAway:      func(_ context.Context, id string) { r.before.putAway(id, true) },
+		PutAway:      func(_ context.Context, id string) { r.putAway(id, true) },
 		Limits:       func(ctx context.Context) string { return limitWords(r.limitsNow(ctx)) },
 		LimitList:    r.limitsOfTerminal,
 		EngineStates: r.engineStates,
@@ -404,7 +404,7 @@ func toTerminalFacts(f conversation.Facts) terminal.Facts {
 // toTerminalPast makes an entry of the message of a turn and one of each reply to it.
 func (r *root) toTerminalPast(t conversation.Turn) []terminal.Past {
 	running := t.State == conversation.TurnRunning
-	asked := terminal.Past{FromUser: true, Turn: t.ID, At: t.Facts.Sent, Text: t.Text, Running: running,
+	asked := terminal.Past{FromUser: true, Withheld: t.Withheld, Turn: t.ID, At: t.Facts.Sent, Text: t.Text, Running: running,
 		Files:  convert(t.Files, toTerminalFile),
 		Choice: terminal.Choice{EngineID: t.Engine, ModelID: t.Model, Effort: t.Effort, Permission: r.modeIn(t.Engine, t.PermissionMode, t.ModeUnknown)},
 		Second: toTerminalSecond(t.Second), To: toTerminalWho[t.Who]}

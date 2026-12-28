@@ -16,9 +16,13 @@ func (h *Head) Functions(ctx context.Context) []Function {
 	review := Function{ID: "review", Name: "Review", Does: "Lets a fresh pair of eyes look at a worker's changes."}
 	deliver := Function{ID: "deliver", Name: "Deliver", Does: "Shows a worker's changes and merges them into your branch."}
 	if _, err := h.workers.Look(ctx, h.needs.Folder); err != nil {
-		build.Ready, build.Why = false, err.Error()
-		if offer := prepare.Look(ctx, git.Run, h.needs.Folder); offer != nil {
-			build.Prepare = &Preparation{Button: offer.Button, Does: offer.Does, NeedsIdentity: git.Nameless(ctx, h.needs.Folder)}
+		if offer := prepare.Look(ctx, prepare.Git(h.workers.Git), h.needs.Folder); offer != nil {
+			build.Prepare = &Preparation{Button: offer.Button, Does: offer.Does, NeedsIdentity: git.Nameless(ctx, h.needs.Folder, h.workers.Git)}
+		} else { // nothing is left to prepare when the first commit was made between the two questions
+			_, err = h.workers.Look(ctx, h.needs.Folder)
+		}
+		if err != nil {
+			build.Ready, build.Why = false, err.Error()
 		}
 	}
 	why := "No worker has finished yet."
@@ -39,7 +43,7 @@ func (h *Head) Functions(ctx context.Context) []Function {
 	if open {
 		why = "The worker is still running."
 	} else if asks {
-		why = "A worker waits for your Yes."
+		why = "A worker waits for you to press Start."
 	}
 	if !review.Ready {
 		review.Why = why
@@ -82,6 +86,7 @@ func (h *Head) prepare(ctx context.Context, saveIdentity func() error) error {
 			return err
 		}
 	}
+	defer h.changed()
 	return prepare.Do(ctx, git.Run, h.needs.Folder, saveIdentity)
 }
 
@@ -90,5 +95,6 @@ func (h *Head) prepare(ctx context.Context, saveIdentity func() error) error {
 func (h *Head) CommitTree(ctx context.Context, made, changed []string) error {
 	h.folders.Lock()
 	defer h.folders.Unlock()
-	return prepare.CommitTree(ctx, git.Run, h.needs.Folder, made, changed, func() error { return h.nameless(ctx, "committed") })
+	defer h.changed() // the first commit makes a folder ready for work, and no record says so
+	return prepare.CommitTree(ctx, prepare.Git(h.workers.Git), h.needs.Folder, made, changed, func() error { return h.nameless(ctx, "committed") })
 }

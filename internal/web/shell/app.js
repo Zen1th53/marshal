@@ -66,7 +66,12 @@
     cancelRetry();
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
     // Marshal said that it starts anew, and is back: that is no sign-out.
-    if (!revoked && (restarted || startsAnew()) && againKey()) { openAgain(); return; }
+    if (revoked) {
+      againKey(null);
+      disconnected("This link was used before, so the page it opened was signed out for safety.", true, true);
+      return;
+    }
+    if ((restarted || startsAnew()) && againKey()) { openAgain(); return; }
     disconnected(startsAnew() ? "Marshal has started anew, so this page has to be opened again." : "This page is signed out.", false, true);
   }
 
@@ -521,7 +526,7 @@
   function updateFirst(f) {
     var host = $("console-first"), install = f?.places?.install;
     if (!host) return;
-    var needed = install && ((install.checks || []).some(c => !c.ready && !c.canWait) || install.question || install.outcome);
+    var needed = install && ((install.checks || []).some(c => !c.ready && !c.canWait) || install.question || install.outcome || install.moved);
     if (!needed && !firstHost) return;
     if (!firstModule) {
       if (!firstLoading) firstLoading = Promise.all([import("/console-report.js"), sectionStyle("report")]).then(function (x) {
@@ -550,20 +555,25 @@
     const send = (b, action, fields) => pressPlace(b, "tree", action, fields);
     if (!chatTree) chatTree = treeModule.mountTree($("console-tree"), false, send,
       () => goSection("architecture"), () => $("console-composer").querySelector(".cc-input")?.focus());
-    chatTree.update(state, f?.folder);
+    const conversation = f?.conversation?.kept, turn = f?.thread?.turns?.at(-1)?.kept;
+    chatTree.update(state, f?.folder, state?.CanPlan && conversation && turn ? {conversation, turn} : null, {talking: waitsPage.talking, under: waitsPage.card || workAsks(f)});
     const slot = $("console-map").querySelector(".tree-slot");
     if (slot !== mapSlot) {
       mapSlot = slot;
       mapTree = slot && treeModule.mountTree(slot, true, send, () => {
         consoleArchitecture?.reload();
         $("console-map").querySelector(".ca-root")?.scrollIntoView?.({block: "start"});
-      });
+      }, () => goSection("chat"));
     }
     mapTree?.update(architectureOpen && state, f?.folder);
   }
+  // Beside a conversation one thing at a time stands open, and the others are a line each:
+  // first the card of a question, then the question of a worker, then what the tree asks.
+  const workAsks = f => (f?.waits || []).some(w => w.blocks && w.choices?.length);
+  const treeAsks = tree => !!(tree && (tree.Question || tree.Plan || tree.Suggestion));
   function updateWaits(f) {
     var waits = f && !downAt && f.waits || [];
-    if (!waits.length && !waitsHost) return;
+    if (!waits.length && !waitsHost && !f?.places?.work?.jobs?.some(j => j.fixing)) return;
     if (!waitsModule) {
       if (!waitsLoading) waitsLoading = import("/console-waits.js").then(function (x) { waitsModule = x; updateWaits(frame); }).catch(function () { waitsLoading = null; });
       return;
@@ -571,7 +581,7 @@
     if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => wait.place === "tasks" ?
       pressPlace(b, "work", choice.action || "answer", choice.action ? {id: wait.id, decision: wait.run?.decision, ...choice.fields} : {id: wait.job, question: wait.question, choice: choice.id, ...choice.fields}) :
       pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen, target: wait.target, targetSeen: wait.targetSeen}));
-    waitsHost.update(waits, {...waitsPage, work: f?.places?.work, engines: f?.settings?.engines});
+    waitsHost.update(waits, {...waitsPage, tree: treeAsks(!downAt && f?.places?.tree) && !workAsks(f), work: !downAt && f?.places?.work, engines: f?.settings?.engines});
   }
   function openWait(wait, button) {
     if (wait.place !== "chat") return goSection(wait.place, wait.id);
@@ -1155,8 +1165,10 @@
         if (place === "install" && action === "uninstall") closed(true);
         return r.d;
       }
-      if ((place === "tree" || action === "joinbranch" || action === "undojoin") && r.d?.text) return r.d;
+      const onCard = (action === "joinbranch" || action === "undojoin") && $("console-waits").contains(button);
+      if ((place === "tree" || onCard) && r.d?.text) return r.d;
       if (!r.d?.state) feedback("bad", r.d?.text || "Marshal is not answering.");
+      if (place === "work" && r.d?.version >= 0) refusedWork = {id: fields.id, version: r.d.version};
       return r.d?.state ? r.d : null;
     }, function () { feedback("bad", "Marshal is not answering."); return null; }).finally(function () { if (button) button.disabled = false; });
   }
@@ -1374,9 +1386,10 @@
       b.onclick = function () {
         var input = box.querySelector(".cc-input");
         if (!input || input.readOnly) return;
-        input.value = words;
+        var empty = !input.value;
+        input.value = empty ? words : input.value + "\n" + words;
         input.dispatchEvent(new Event("input", {bubbles: true}));
-        box.querySelector(".cc-submit").click();
+        if (empty) box.querySelector(".cc-submit").click();
         input.focus({preventScroll: true});
       };
       starts.append(b);
@@ -1417,21 +1430,44 @@
 
   // Sentences of Marshal that belong to no reply. They stand here until they are
   // closed, then in no window any more.
+  // One line of them is enough beside a conversation, the newest: a press shows them all, whole.
+  var allNotices = false;
   function drawNotices(f) {
-    var told = f && f.notices || [], box = $("console-notice");
-    if (!f || !changed("console-notice", [f.dismissed, told])) return;
-    box.querySelector("span").textContent = told.join(" ");
-    box.querySelector("button").onclick = function () {
+    var told = f && f.notices || [], box = $("console-notice"), words = box.querySelector(".told-words"), shut = box.querySelector("[aria-label]"), several = told.length > 1;
+    if (!f || !changed("console-notice", [f.dismissed, told, allNotices])) return;
+    var newest = briefly(told.at(-1) || ""), more = several || newest !== told[0] || newest.length > 160;
+    box.querySelectorAll(".notice-all").forEach(old => old.remove());
+    words.replaceChildren(...(allNotices ? told : [newest]).map(one => el("p", "", one)));
+    box.classList.toggle("notice-brief", more && !allNotices);
+    if (more) {
+      var all = el("button", "notice-all", allNotices ? "Show less" : several ? "Show all " + told.length : "Show all");
+      all.type = "button";
+      all.setAttribute("aria-expanded", String(allNotices));
+      all.onclick = function () { allNotices = !allNotices; drawNotices(frame); box.querySelector(".notice-all")?.focus(); };
+      box.insertBefore(all, shut);
+    }
+    // Nobody closes one that they have not seen without knowing it.
+    shut.textContent = several ? "Dismiss all" : "Dismiss";
+    shut.setAttribute("aria-label", several ? "Dismiss all notices" : "Dismiss notice");
+    shut.onclick = function () {
       box.hidden = true;
+      allNotices = false;
       conversationPost({request: conversationRequestID(), action: "noticed", revision: f.dismissed, value: String(told.length)}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
     };
     box.hidden = !told.length;
   }
+  // The name of a piece of work can be the whole order. Its beginning tells which one it is.
+  const briefly = text => text.replace(/“([^”]{61,})”/g, (_, name) => "“" + [...name].slice(0, 60).join("").trimEnd() + "…”");
 
-  // Those that stand by themselves, with a list or a button of their own.
+  // Those that stand by themselves, with a list or a button of their own. Beside a conversation
+  // the newest shows whole lines of its beginning, and a press shows them all (see the styles).
+  var allTold = false;
   function drawTold(f) {
-    var told = f && f.told || [];
-    if (!f || !changed("console-told", told)) return;
+    var told = f && f.told || [], newest = told.at(-1);
+    if (!told.length) allTold = false;
+    if (!f || !changed("console-told", [told, allTold])) return;
+    var more = told.length > 1 || !!newest && (newest.lines.length > 0 || newest.text.length > (matchMedia("(max-width:719px)").matches ? 80 : 160));
+    $("console-told").classList.toggle("told-brief", more && !allTold);
     $("console-told").replaceChildren(...told.map(function (one) {
       var box = el("div", "return-note"), words = el("div", "told-words"), shut = el("button", "", "Dismiss");
       box.setAttribute("role", "status");
@@ -1442,6 +1478,13 @@
         words.append(list);
       }
       box.append(words);
+      if (more && one === newest) {
+        var all = el("button", "told-all", allTold ? "Show less" : told.length > 1 ? "Show all " + told.length : "Show all");
+        all.type = "button";
+        all.setAttribute("aria-expanded", String(allTold));
+        all.onclick = function () { allTold = !allTold; drawTold(frame); $("console-told").querySelector(".told-all")?.focus(); };
+        box.append(all);
+      }
       if (one.look) {
         var look = el("button", "", one.look.button);
         look.type = "button";
@@ -1522,6 +1565,7 @@
     if (byItself && pressing) { frameWaits = true; return; }
     window.consoleNames?.learnModels(Object.values(f.settings?.engines || {}).flatMap(e => e.model?.options || []), f.conversation?.facts?.model?.options || []);
     displayed = f;
+    forgetSettled(f.places?.work);
     renderConsole(f);
     updateConsoleAttention(f);
   }
@@ -1565,9 +1609,19 @@
   // Why something failed stands in a line of its own. Progress messages and
   // frame refreshes leave it in place.
   function showFailure(text) {
+    refusedWork = null;
     var line = $("command-failure");
     if (line.textContent !== text) line.textContent = text;
     line.hidden = !text;
+  }
+
+  // Why work could not be taken in is told until that is over, as on its card: Marshal can have
+  // connected the branch anew meanwhile. A frame of before the refusal does not know of it yet.
+  var refusedWork = null;
+  function forgetSettled(work) {
+    if (!refusedWork || !(work?.version > refusedWork.version)) return;
+    var run = (work.runs || []).find(function (r) { return r.id === refusedWork.id; });
+    if (!run?.unsettled && !run?.joining) forgetFailure();
   }
 
   // Why a press did not work is no news after the next one that does, or in

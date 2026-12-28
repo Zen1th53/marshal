@@ -2,7 +2,7 @@
 
 ## What you need
 
-- **macOS or Linux** on `amd64` or `arm64`. (For Windows through WSL2 see [install.md](install.md); nobody has tried 1.1.0 there.)
+- **macOS or Linux** on `amd64` or `arm64`. (For Windows through WSL2 see [install.md](install.md); nobody has tried this version there.)
 - **Git**, so workers can build on separate branches and Marshal can show diffs.
 - **At least one engine**, installed and signed in with your own account:
   - **Claude Code** (`claude`)
@@ -10,7 +10,7 @@
   - **Antigravity** (`agy`)
 - **Node.js 22 or newer with npm** if you use Claude Code or Codex. Marshal installs their ACP adapters itself into its own state folder. Antigravity speaks ACP built in and does not need Node.js.
 
-1.1.0 was tried with real engines on Linux. On macOS no real engine has run with it yet.
+Marshal was tried with real engines on Linux only. On macOS no real engine has run with it yet.
 
 ## Install
 
@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | 
 | Variable | Effect | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | Folder for the `marshal` binary | `~/.local/bin` |
-| `MARSHAL_VERSION` | Release tag to install (for example `v1.1.0`) | Latest release |
+| `MARSHAL_VERSION` | Release tag to install (for example `v1.1.1`) | Latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | Do not edit your shell startup file | Add to `PATH` |
 
 To download and check a release yourself, or to build Marshal from its source, see [Installing by hand](install.md).
@@ -63,7 +63,7 @@ On the Web, click **Model** (or the name of the model) in the bottom row of the 
 2. Check the permission mode shown beside the model name — for example **Manual** (Claude Code) or **Read-only** (Codex) if you want to be asked before any file change.
 3. Type what you want in the message box and press **Enter** (or click the send button). It is sent at once.
 
-In a **folder without code** Marshal first plans the folders of what you ask for and shows the plan on a card. Nothing is written until you click **Start this tree**. A simple question takes long there too, with Codex about half a minute to a minute: [why](troubleshooting.md#the-first-answer-in-a-new-folder-takes-long). In a project **with code** a card offers to study it; **Not now** puts the offer away. Both are explained in [Building a project as a tree](tree.md).
+In a **folder without code** your first message is answered like any other. When something larger is to be built, a card shows a plan of its folders first, and none of them is made until you click **Start this tree**. Click **Plan this as a tree** to ask for the plan yourself. In a project **with code** a card offers to study it; **Not now** puts the offer away. Both are explained in [Building a project as a tree](tree.md).
 
 As the engine works, Marshal shows when it is waiting, thinking, reading files, or running tools. When the engine needs permission to edit a file or run a command, a card appears with the change or the command, and with the engine's reason if it gave one:
 
@@ -72,6 +72,10 @@ As the engine works, Marshal shows when it is waiting, thinking, reading files, 
 On this Claude Code card, **Yes** allows the change and **No** refuses it. Choose **No, and say why** to explain your refusal. Other cards can have different choices. To end a reply early, click **■** (Stop reply) on the Web or **Stop** in the terminal.
 
 Click **+** at the message box to attach a file. On the Web, **+ → Name a file** puts the name of a project file into your message. While a reply is streaming, further messages [wait in order](windows.md#waiting-messages).
+
+## When the project folder is renamed or moved
+
+On the same disk Marshal knows the folder again under its new name, with its conversations and memories. If you rename it while Marshal is open in it, open the new folder from that Marshal. On another disk Marshal cannot be sure and asks whether this is the project from the former folder. The page has a button for each answer.
 
 ## Closing Marshal
 

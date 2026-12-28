@@ -70,7 +70,7 @@ type Order struct {
 	Again     bool   // it goes on with work that is there
 	Note      string // what is wanted of it then
 	Reviewer  string // who reviews it by itself afterwards, or empty
-	Merge     bool   // it is merged by itself afterwards
+	Merge     bool   // offer the merge afterwards
 }
 
 // mostDo is how much of a task is shown in the question, in letters.
@@ -92,9 +92,9 @@ func Card(o Order) string {
 	lines = append(lines, "Who does it: "+o.Who)
 	switch {
 	case o.Reviewer != "" && o.Merge:
-		lines = append(lines, "Afterwards, without asking again: a review by "+o.Reviewer+", and when it finds nothing the work is merged into your branch.")
+		lines = append(lines, "Afterwards, without asking again: a review by "+o.Reviewer+", then you choose Accept in Tasks to merge the work.")
 	case o.Merge:
-		lines = append(lines, "Afterwards, without asking again: the work is merged into your branch.")
+		lines = append(lines, "Afterwards you choose Accept in Tasks to merge the work.")
 	case o.Reviewer != "":
 		lines = append(lines, "Afterwards, without asking again: a review by "+o.Reviewer+". Your branch stays as it is until you accept the work.")
 	default:

@@ -251,9 +251,13 @@ when: builder
 	return r, e
 }
 
+// patience is how long a test waits for what must come. It does not measure how fast the program
+// is: on a computer whose disk is busy with other work, half a minute was too short.
+const patience = 150 * time.Second
+
 func soonTrue(t *testing.T, what string, is func() bool) {
 	t.Helper()
-	for end := time.Now().Add(30 * time.Second); !is(); time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(patience); !is(); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("never came: %s", what)
 		}

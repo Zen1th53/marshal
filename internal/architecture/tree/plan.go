@@ -25,21 +25,22 @@ type Plan struct {
 
 const ask = `Plan the first folders of a new software project as a tree: one root and only the branches that this request needs. Change nothing.
 A branch never uses another branch. What two of them need is written in each. The root connects them.
-Answer with one JSON object of this shape and nothing else:
+If the request asks for nothing to be built, answer only: no project
+Otherwise answer with one JSON object of this shape and nothing else:
 {"name":"Shop","does":"Runs the shop.","language":"go","branches":[{"name":"accounts","does":"Keeps the customers.","imports":[]},{"name":"orders","does":"Takes orders.","imports":[]}]}
 Rules:
 - "name" of a branch is a folder name: small letters, digits and _, beginning with a letter.
 - "does" is one plain line in the language of the request.
 - "language" is go, python, javascript, typescript, vue, svelte, or the name of another one that the request asks for.
-- "imports" lists the packages of others that a branch needs.
+- "imports" lists only external packages. Never list another branch.
 `
 
 // rounds is how often the engine may give its answer.
 const rounds = 2
 
 // Draft asks an engine for the first tree. before is the plan that the user wants
-// changed, or nil.
-func Draft(ctx context.Context, request string, before *Plan, answer func(context.Context, string) (string, error)) (Plan, error) {
+// changed, or nil. An explicit "no project" returns an empty plan.
+func Draft(ctx context.Context, request string, before *Plan, check func(map[string]string) string, answer func(context.Context, string) (string, error)) (Plan, error) {
 	question := ask
 	if before != nil {
 		data, err := json.Marshal(before)
@@ -55,7 +56,13 @@ func Draft(ctx context.Context, request string, before *Plan, answer func(contex
 		if err != nil {
 			return Plan{}, err
 		}
+		if !strings.Contains(said, "{") && strings.HasPrefix(strings.ToLower(strings.TrimSpace(said)), "no project") {
+			return Plan{}, nil
+		}
 		p, wrong := read(said)
+		if wrong == "" {
+			wrong = check(initial(p))
+		}
 		if wrong == "" {
 			return p, nil
 		}
@@ -93,5 +100,6 @@ func oneLine(s string) bool {
 var folderName = regexp.MustCompile("^[a-z][a-z0-9_]*$")
 
 // NameFits reports whether a new folder may have this name: it has to be a name in
-// every language that a starter is written for.
+// every language that a starter is written for. A name that the user or an order gives may
+// have hyphens as well; see Grow.
 func NameFits(name string) bool { return folderName.MatchString(name) && !token.IsKeyword(name) }

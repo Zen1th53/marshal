@@ -20,9 +20,11 @@ Marshal reads real import statements from your source files in:
 - **JavaScript** and **TypeScript**
 - **Vue** and **Svelte**
 
-An engine helps group those files into readable **parts** and **areas**, while the file lists and connections come straight from the code. **Every import between two parts is a connection on the map.** Where the files of one Go package stand in two parts, they use each other without an import; such a use can be shown as read from the code as well.
+An engine helps group those files into readable **parts** and **areas**, while the file lists and connections come straight from the code. **Every import between two parts is a connection on the map.** Where the files of one Go package stand in two parts, they use each other without an import; the map may not show such a use.
 
-Some parts depend on each other without an import: a script starts a program, a package contains it, a page asks a server. When the engine names such a connection it is kept as a kind of its own. On the page it is a **dotted line**, and its details say **Stated, not proved by the code**. In the terminal it stands in a list of its own, **Said by the engine, not found in the code**. If the engine names a connection between two parts in the same language and the code has no such import, it is left out. In 1.1.0 other connections that you ask for can be left out too, and Marshal does not say so.
+Some parts depend on each other without an import: a script starts a program, a package contains it, a page asks a server. When the engine names such a connection it is kept as a kind of its own. On the page it is a **dotted line**, and its details say **Stated, not proved by the code**. In the terminal it stands in a list of its own, **Said by the engine, not found in the code**. If the engine names a connection between two parts in the same language and the code has no such import, it is left out. You can also ask for a connection without an import when you change the map. A connection that Marshal leaves out is named with the reason when the drawing ends.
+
+Files that Marshal cannot read, or in a language whose imports it does not read, are named too: the map then says that their connections could not be checked.
 
 Files that the engine forgets stand in a part named after their folder.
 
@@ -41,7 +43,7 @@ Click **Revision** for details of the displayed map. In **History**, click **Ope
 
 Click any **part**, **connection**, or **area** on the map to open its details panel:
 
-- For a part you see how many files it has, and which parts it receives from and sends to. The page draws one level at a time, so a connection between a part and one inside it is not drawn; the terminal lists it.
+- For a part you see how many files it has, and which parts it receives from and sends to. The page draws one level at a time. Open a part to see how its own files are connected with the parts inside it.
 - On a part, click **Read what happens in it** to ask an engine for a short explanation of the functions and steps inside that part.
 - Click **Ask the Marshal about this** to add the place to your next message. The engine then gets the files and the revision of what you chose, so you do not have to paste paths.
 - On a part you can also write in the box beside it and click **Ask here** or **Give it to a worker**. Check the [Git requirements for workers](workers.md#before-the-first-worker) first.
@@ -49,7 +51,7 @@ Click any **part**, **connection**, or **area** on the map to open its details p
 
 In the toolbar above the map you can **Find a part**, open the **Code**, zoom (**- / Fit / +**) and switch to full screen. Click **Pick an area** below the map and draw a frame to choose several parts together. In the row **Show** below the map you switch **Connections**, **Problems**, **Functions** and **Areas** on and off.
 
-If files of the place you gave to a worker change before its result is merged, a project that is [built as a tree](tree.md) asks you to choose the place again.
+If files of the place you gave to a worker change after it has begun and before its result is merged, a project that is [built as a tree](tree.md) asks you to choose the place again.
 
 ## Checking the code against the map
 

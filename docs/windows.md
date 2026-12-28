@@ -63,11 +63,13 @@ A message that you send while a reply streams waits for its end. Messages go out
 
 - On the Web, **Send now** adds a waiting message to the reply that runs, if the engine can take it there; otherwise it becomes the first in the queue. **Move up**, **Move down**, **Edit** and **Remove** change the queue, and **Pull back** returns the text to the message box.
 - In the terminal the buttons are **Send now**, **Change**, **Earlier** and **Take it out**. **Send now, end this reply** stops the reply first.
-- When an engine is silent for a while, the page says for how long and whether the engine still runs, and offers **Stop and send again**. In a folder without code, the first message shows only **Getting ready**.
+- When an engine is silent for a while, the page says for how long and whether the engine still runs, and offers **Stop and send again**.
 
 ## What is only in one window
 
-Almost everything works in both windows. The main difference is **Architecture**, the drawn map of the project: it is in the Web window only. The terminal lists its parts and links under **Actions → Architecture → Open the map**. The cards of a project that is [built as a tree](tree.md) are in both windows; a choice made in one is shown in the other at once.
+Almost everything works in both windows. The main difference is **Architecture**, the drawn map of the project: it is in the Web window only. The terminal lists its parts and links under **Actions → Architecture → Open the map**. The cards of a project that is [built as a tree](tree.md) are in both windows; a choice made in one is shown in the other at once. That holds for the plan of a first tree, for the line **Sent back to be fixed**, and for **Accept**, **Fix again** and **Decline** on work that breaks the tree.
+
+Whether a project was moved from another folder is asked with buttons only in the Web window. The terminal names it in a line.
 
 Some things have another name in the terminal. To look at your own changes and have them reviewed, use **Changed outside a task** on the **Tasks** page of the Web window, or **Actions → Functions → What has changed** in the terminal.
 

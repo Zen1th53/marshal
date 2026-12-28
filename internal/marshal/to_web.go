@@ -88,8 +88,8 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 	}
 	needs := web.ConversationNeeds{
 		Send: func(ctx context.Context, m web.Message) <-chan web.Event {
-			said := fromWebMessage(m)
-			return r.withSilence(context.Background(), relay(r.withFunctions(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said))), one))
+			said := r.fromPage(fromWebMessage(m))
+			return r.withSilence(context.Background(), relay(r.withFunctions(r.eachEnd(context.Background(), r.takeFromPage(ctx, said), asksBoth(said))), one))
 		},
 		Uploads:    r.uploads,
 		GetReady:   func(m web.Message) { r.getReady(fromWebMessage(m)) },
@@ -97,14 +97,14 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 		AnswerWith: r.conversation.AnswerWith,
 		StopTurn:   func(id, turn string) error { return r.stopReply(id, turn, "") },
 		Queue: &web.Queue{
-			Add: func(m web.Message) error { return r.queue(fromWebMessage(m)) },
+			Add: func(m web.Message) error { return r.queue(r.fromPage(fromWebMessage(m))) },
 			List: func(id string) ([]web.Queued, error) {
 				all, err := r.waitingIn(id)
 				return convert(all, func(w conversation.Waiting) web.Queued {
 					return web.Queued{ID: w.ID, Text: w.Text, Files: convert(w.Files, toWebFile), Held: w.Held, About: w.AboutName, Who: toWebWho[w.Who]}
 				}), err
 			},
-			Edit:    r.conversation.EditWaiting,
+			Edit:    r.editWaiting,
 			Move:    r.conversation.MoveWaiting,
 			Remove:  r.conversation.RemoveWaiting,
 			GoOn:    r.goOn,
@@ -191,14 +191,14 @@ func (r *root) conversationOfWeb() web.ConversationNeeds {
 			return some(ctx, r.told(ctx), func(n notice) (string, bool) { return n.text, n.id == "" })
 		},
 		Told: func(ctx context.Context) <-chan web.Notice {
-			return some(ctx, r.told(ctx), func(n notice) (web.Notice, bool) { // each needs an ID here
-				return web.Notice{ID: n.id, Text: n.text, Lines: n.lines, Place: toWebPlace[n.leads]}, n.id != ""
+			return some(ctx, r.told(ctx), func(n notice) (web.Notice, bool) { // each needs an ID here; the page asks about a moved folder by itself
+				return web.Notice{ID: n.id, Text: n.text, Lines: n.lines, Place: toWebPlace[n.leads]}, n.id != "" && n.id != movedFolder
 			})
 		},
 		Remarked: func(ctx context.Context) <-chan string {
 			return some(ctx, r.conversation.Watch(ctx), func(n conversation.News) (string, bool) { return n.Conversation, n.Kind == conversation.NewsRemarked })
 		},
-		PutAway: func(id string) { r.before.putAway(id, false) },
+		PutAway: func(id string) { r.putAway(id, false) },
 		ModesMoved: func(ctx context.Context) <-chan web.ModeMoved {
 			out := make(chan web.ModeMoved)
 			go func() {
@@ -427,7 +427,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
 		Reply: toWebReply(t.Notes, t.Reply),
 		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts), CutOff: t.CutOff, EndedByMarshal: t.EndedByMarshal,
-		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless || t.AccountGone, Limited: t.Limited, Steps: convert(t.Steps, toWebStep), After: t.After,
+		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless || t.AccountGone, Limited: t.Limited, Steps: convert(t.Steps, toWebStep), After: t.After, Withheld: t.Withheld,
 	}
 	if t.Second != nil {
 		out.Who = toWebWho[t.Who]

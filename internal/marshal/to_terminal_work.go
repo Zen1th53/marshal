@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,7 +60,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			connects := r.connects()
 			all, err := r.work.Runs()
 			return convert(all, func(k work.Run) terminal.Run {
-				out := toTerminalRun(k)
+				out := toTerminalRun(r.alsoNeeds(k))
 				out.TreeCheck = toTerminalTreeCheck(r.checkOf(k))
 				out.CanUndoJoin = k.CanUndoJoin
 				id, text, writes := connectionOf(k, connects)
@@ -84,6 +85,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			d, err := r.accept(ctx, run, decision, conversation)
 			return terminal.Delivery(d), err
 		},
+		FixAgain: func(_ context.Context, run, decision, words string) error { return r.fixBeside(run, decision, words) },
 		AcceptPast: func(ctx context.Context, run, decision, conversation string, files []string, aside bool) (terminal.Delivery, string, error) {
 			d, said, err := r.acceptPast(ctx, run, decision, conversation, files, aside)
 			return terminal.Delivery(d), said, err
@@ -304,6 +306,13 @@ func toTerminalRun(k work.Run) terminal.Run {
 	}
 	out.Dropped = convert(k.Dropped, func(d work.Dropped) terminal.Dropped { return terminal.Dropped(d) })
 	out.Check, out.Review, out.Limit = toTerminalCheckRun(k.Check), toTerminalReview(k.Review), toTerminalLimit(k.Limit)
+	if c := k.Connected; c != nil && c.Said != "" && k.State == work.RunFinished {
+		who := "The engine that connected it says:"
+		if c.Failed != "" {
+			who = "The engine that was to connect it says:"
+		}
+		out.Why = strings.TrimSpace(out.Why + "\n" + who + "\n" + c.Said)
+	}
 	if k.Silent {
 		out.Warning = "It has said nothing for a long time."
 	}

@@ -1,6 +1,6 @@
 # Working with workers
 
-For larger changes you can hand work to **workers**. Each builds in a separate folder.
+The model you talk with can change your files itself. For larger changes, or several at once, you can hand work to **workers**. Each builds in a separate folder.
 
 Each worker gets:
 - Its own Git worktree under `~/.marshal-worktrees`
@@ -62,11 +62,11 @@ Finished work waits on a card in the Web conversation, with **Accept into \<bran
 - **Send it back:** tell a new worker what to change; it continues from the files the previous worker produced.
 - **Say something to this worker** lets you continue in the worker’s own session when it can be reopened.
 - **Decline:** puts the result aside. Your branch is not touched, and the worker's branch is kept.
-- **Accept into \<branch\>:** merges the worker's branch, with a merge commit, into the branch that was open when the worker started. The button names that branch. The worker's folder is removed; its branch is kept. The conversation that ordered the work gets a line about the merge. Work that no conversation ordered, such as from **Tasks** or **Functions**, gets the line only where you clicked; **Activity** lists it always.
+- **Accept into \<branch\>:** merges the worker's branch, with a merge commit, into the branch that was open when the worker started. The button names that branch. The worker's folder is removed; its branch is kept. The conversation that ordered the work gets a line about the merge. When no conversation ordered the work, such as from **Tasks** or **Functions**, both windows show the line; **Activity** lists it always.
 
 If you have uncommitted changes in files that the worker changed too, Marshal says so and merges nothing. You then choose **Commit my changes, then accept**, or **Put my changes aside, then accept**, which moves your changes to a branch of their own.
 
-In a project that is [built as a tree](tree.md#work-in-a-tree), a result that breaks the tree is refused with the reason and cannot be accepted. On **Tasks**, use **Send it back** or **Decline**.
+In a project that is [built as a tree](tree.md#work-in-a-tree), a result that breaks the tree is sent back once to be fixed. If it still breaks a rule, you see where, and choose **Accept**, **Fix again** or **Decline**.
 
 In the terminal the same work is under **Actions → Functions**, with some other names: **Send it back with a word**, **Go on in its own session**, **Let fresh eyes look at it** (the review), **Merge it into \<branch\>** and **Put it aside**.
 
@@ -83,4 +83,4 @@ When workers commit, Marshal keeps lines that name a coding tool out of the comm
 
 ## Auto mode
 
-Marshal’s **Auto** workflow and **Security** section are locked in 1.1.0 and marked **Soon**. An engine’s [**Auto** permission mode](engines.md#permission-modes) controls what it may do without asking.
+Marshal’s **Auto** workflow and **Security** section are locked in this version and marked **Soon**. An engine’s [**Auto** permission mode](engines.md#permission-modes) controls what it may do without asking.

@@ -3,6 +3,7 @@ package web_test
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -159,4 +160,26 @@ func TestFilesKeptByProject(t *testing.T) {
  sessionStorage.getItem=()=>"tab";
  for (const project of ["one","two"])createConsoleProvider.fileStore(project).save([{}],"")`)
 	b.says("new Set(keys).size", "2")
+}
+
+func TestSentFilesLeaveRoomForMore(t *testing.T) {
+	needs := newOutside().needs()
+	dir := t.TempDir()
+	needs.Conversation.Uploads = func() (string, []string, error) { return dir, nil, nil }
+	_, p := openWith(t, needs)
+	chat := p.until("the box", func(f frame) bool { return f.Conversation.ID != "" }).Conversation.ID
+	upload := func(i int) string {
+		_, file := p.ask("POST", "/api/conversation/file?conversation="+chat+"&name=file&request="+strconv.Itoa(i), "", "data", nil)
+		if file.File == "" {
+			t.Fatalf("file %d: %+v", i, file)
+		}
+		return file.File
+	}
+	p.talk("/api/conversation/provider", fields{"conversation": chat, "action": "send", "text": "bad button", "files": []string{upload(0)}})
+	for i := 1; i <= 256; i++ {
+		upload(i)
+	}
+	p.talk("/api/conversation", fields{"action": "resume", "target": "kept-2"})
+	chat = p.until("another box", func(f frame) bool { return f.Conversation.ID != chat }).Conversation.ID
+	upload(257)
 }

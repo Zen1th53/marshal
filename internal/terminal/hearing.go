@@ -109,11 +109,15 @@ func (w *window) readAgain() {
 func (w *window) runs() ([]Run, error) {
 	all, err := w.needs.Work.Runs()
 	all = slices.Clone(all)
+	w.recount(all)
 	// Index follow-up work once for the whole list.
 	active, continued := map[string]bool{}, map[string]bool{}
 	latest := map[Task]time.Time{}
 	for i := range all {
 		r := &all[i]
+		r.Connections = slices.DeleteFunc(slices.Clone(r.Connections), func(c TreeJoin) bool {
+			return strings.EqualFold(strings.TrimSuffix(oneLine(c.Text), "."), "none needed")
+		})
 		if r.State != RunRunning && r.Branch == "" {
 			continue
 		}

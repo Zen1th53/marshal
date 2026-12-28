@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture/create"
 	"github.com/Zen1th53/marshal/internal/architecture/files"
+	"github.com/Zen1th53/marshal/internal/architecture/links"
 	"github.com/Zen1th53/marshal/internal/architecture/point"
 	"github.com/Zen1th53/marshal/internal/architecture/revisions"
 	"github.com/Zen1th53/marshal/internal/architecture/show"
@@ -27,7 +29,7 @@ func (p *Project) Map() (Map, error) {
 	if err != nil {
 		return Map{}, err
 	}
-	return outward(r), nil
+	return p.withAccepted(outward(r))
 }
 
 // History returns all revisions, the newest first; empty when there is no map.
@@ -49,7 +51,7 @@ func (p *Project) MapAt(revision int) (Map, error) {
 	if err != nil {
 		return Map{}, err
 	}
-	return outward(r), nil
+	return p.withAccepted(outward(r))
 }
 
 // Restore makes an earlier revision the newest one again, as a new revision that
@@ -71,7 +73,7 @@ func sources(list []files.File) map[string]bool {
 }
 
 func outward(r revisions.Revision) Map {
-	m := Map{Revision: r.Number, Digest: r.Digest, Made: r.Made, Accepted: r.Accepted, Title: r.Map.Title}
+	m := Map{imports: r.Map.Imports, Revision: r.Number, Digest: r.Digest, Made: r.Made, Accepted: r.Accepted, Title: r.Map.Title}
 	for _, x := range r.Map.Parts {
 		m.Parts = append(m.Parts, Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: x.Files})
 	}
@@ -108,6 +110,7 @@ func draw(m Map, l Look) (Drawing, error) {
 		in.Parts = append(in.Parts, show.Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: len(x.Files)})
 	}
 	for _, x := range m.Lines {
+		x.Label = m.lineLabel(x)
 		in.Lines = append(in.Lines, show.Line(x))
 	}
 	for _, x := range m.Areas {
@@ -117,7 +120,7 @@ func draw(m Map, l Look) (Drawing, error) {
 	if err != nil {
 		return Drawing{}, err
 	}
-	out := Drawing{Revision: m.Revision, Digest: m.Digest, Title: m.Title, Accepted: m.Accepted}
+	out := Drawing{AcceptedBreaks: m.AcceptedBreaks, Revision: m.Revision, Digest: m.Digest, Title: m.Title, Accepted: m.Accepted}
 	for _, x := range d.Parts {
 		out.Parts = append(out.Parts, Box(x))
 	}
@@ -141,13 +144,20 @@ func (p *Project) Point(ctx context.Context, s Selection, sentence string) (Poin
 	return p.describe(ctx, m, s, sentence)
 }
 
+func (m Map) lineLabel(l Line) string {
+	if evidence := m.imports[l.ID]; evidence != "" && evidence != l.Label {
+		return evidence + " (engine description: " + l.Label + ")"
+	}
+	return l.Label
+}
+
 func pointMap(m Map) point.Map {
 	in := point.Map{Revision: m.Revision, Digest: m.Digest}
 	for _, x := range m.Parts {
 		in.Parts = append(in.Parts, point.Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: x.Files})
 	}
 	for _, x := range m.Lines {
-		in.Lines = append(in.Lines, point.Line{ID: x.ID, From: x.From, To: x.To, Label: x.Label})
+		in.Lines = append(in.Lines, point.Line{ID: x.ID, From: x.From, To: x.To, Label: m.lineLabel(x), Stated: x.Stated, Package: x.Package})
 	}
 	return in
 }
@@ -164,10 +174,25 @@ func (p *Project) describe(ctx context.Context, m Map, s Selection, sentence str
 	}
 	var uses []point.Use
 	if chosen.OnlyLines() {
-		_, found, _, err := p.code(ctx, "")
+		tree, err := p.files(ctx, "")
 		if err != nil {
 			return Pointed{}, err
 		}
+		_, found, _, err := scanCode(ctx, tree)
+		if err != nil {
+			return Pointed{}, err
+		}
+		owner := map[string]string{}
+		for _, x := range m.Parts {
+			for _, f := range x.Files {
+				owner[f] = x.ID
+			}
+		}
+		inside, _, err := scanSplit(ctx, tree, owner)
+		if err != nil {
+			return Pointed{}, err
+		}
+		found = append(found, inside...)
 		for _, u := range found {
 			uses = append(uses, point.Use(u))
 		}
@@ -197,13 +222,17 @@ func (p *Project) CreateWith(ctx context.Context, wish string, who Worker) <-cha
 // after a second press. work returns the facts and what the user has to know at the
 // end, mostly "".
 func (p *Project) stream(ctx context.Context, work func(tell func(Event)) (Finished, string, error)) <-chan Event {
+	return p.streamOr(ctx, Event{Kind: KindFailed, Text: "a map of this project is being drawn already, or a part of it is being read"}, work)
+}
+
+func (p *Project) streamOr(ctx context.Context, busy Event, work func(tell func(Event)) (Finished, string, error)) <-chan Event {
 	out := make(chan Event, 16)
 	go func() {
 		defer close(out)
 		p.mu.Lock()
 		if p.busy {
 			p.mu.Unlock()
-			end(out, Event{Kind: KindFailed, Text: "a map of this project is being drawn already, or a part of it is being read"})
+			end(out, busy)
 			return
 		}
 		p.busy = true
@@ -237,14 +266,15 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 		return Finished{}, "", err
 	}
 	inputs.Watch()
-	list, uses, _, err := scanCode(ctx, inputs)
+	list, uses, problems, err := scanCode(ctx, inputs)
 	if err != nil {
 		return Finished{}, "", err
 	}
 	if len(list) == 0 {
 		return Finished{}, "", errors.New("the project has no files yet")
 	}
-	o := create.Order{Wish: strings.TrimSpace(wish)}
+	source := sources(list)
+	o := create.Order{Source: source, Wish: strings.TrimSpace(wish)}
 	for _, f := range list {
 		o.Files = append(o.Files, f.Path)
 	}
@@ -259,10 +289,14 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 		for _, x := range before.Areas {
 			b.Areas = append(b.Areas, create.Area(x))
 		}
+		for _, line := range before.Lines {
+			if line.Stated {
+				b.Lines = append(b.Lines, create.Line(line))
+			}
+		}
 		o.Before = b
 	}
 	say(fmt.Sprintf("Found %d files. %s divides them into parts.", len(list), named(who)))
-	source := sources(list)
 	begun := time.Now()
 	var facts Finished
 	drawn, err := create.Draft(ctx, o, create.Needs{
@@ -276,12 +310,16 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 		return Finished{}, "", err
 	}
 	facts.Took = time.Since(begun)
+	draft := inward(drawn)
+	if err := drawSplit(ctx, inputs, &draft); err != nil {
+		return Finished{}, "", err
+	}
 	// The engine took its time; files may have come or gone meanwhile.
 	tree, err := files.Folder(ctx, p.folder)
 	if err != nil {
 		return Finished{}, "", err
 	}
-	if same, err := inputs.Matches(ctx, tree); err != nil {
+	if same, err := inputs.Matches(ctx, tree, readable); err != nil {
 		return Finished{}, "", err
 	} else if !same {
 		return Finished{}, "", errors.New("the project's files changed while the map was drawn; draw it again")
@@ -290,7 +328,11 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	if why == "" {
 		why = "Drawn from the code"
 	}
-	r, err := p.book.Save(inward(drawn), before.Revision, why, revisions.By{Engine: facts.Engine, Model: facts.Model})
+	draft.Limit = strings.TrimSpace(strings.Join(drawn.Omissions, " ") + " " + mapLimit(list, problems))
+	if draft.Limit != "" {
+		why += ". " + draft.Limit
+	}
+	r, err := p.book.Save(draft, before.Revision, why, revisions.By{Engine: facts.Engine, Model: facts.Model})
 	if err != nil {
 		return Finished{}, "", err
 	}
@@ -298,9 +340,88 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	if r.Number == before.Revision {
 		note = same(r, Worker{EngineName: facts.Engine, ModelName: facts.Model})
 	} else {
-		say(fmt.Sprintf("The map has %d parts and %d lines.", len(r.Map.Parts), len(r.Map.Lines)))
+		stated, inside := 0, 0
+		for _, line := range r.Map.Lines {
+			if line.Stated {
+				stated++
+			} else if line.Package {
+				inside++
+			}
+		}
+		counts := fmt.Sprintf("Parts: %d. Connections from imports: %d. Other stated connections: %d.", len(r.Map.Parts), len(r.Map.Lines)-stated-inside, stated)
+		if inside > 0 {
+			counts += fmt.Sprintf(" Uses inside one package: %d.", inside)
+		}
+		say(counts)
+	}
+	if drawn.NoConnections {
+		say("The engine supplied no connections. I checked the imports in the code.")
+	}
+	if draft.Limit != "" {
+		say(draft.Limit)
 	}
 	return facts, note, nil
+}
+
+// drawSplit adds the uses between parts that share a Go package, which has no
+// imports of its own files.
+func drawSplit(ctx context.Context, tree *files.Tree, m *revisions.Map) error {
+	uses, split, err := scanSplit(ctx, tree, owners(m.Parts))
+	if err != nil {
+		return err
+	}
+	var parts []create.Part
+	for _, x := range m.Parts {
+		parts = append(parts, create.Part(x))
+	}
+	var inside []create.Use
+	for _, u := range uses {
+		inside = append(inside, create.Use{From: u.From, Name: u.Name, To: u.To, Package: true})
+	}
+	for _, l := range create.Lines(parts, inside) {
+		// What the engine stated about these two parts is seen in the code now.
+		if i := slices.IndexFunc(m.Lines, func(x revisions.Line) bool { return x.Stated && x.From == l.From && x.To == l.To }); i >= 0 {
+			l.Label = m.Lines[i].Label + " (" + l.Label + ")"
+			m.Lines = slices.Delete(m.Lines, i, i+1)
+		}
+		m.Lines = append(m.Lines, revisions.Line(l))
+	}
+	m.Split = split
+	return nil
+}
+
+// owners names the part of every file on a map.
+func owners(parts []revisions.Part) map[string]string {
+	out := map[string]string{}
+	for _, x := range parts {
+		for _, f := range x.Files {
+			out[f] = x.ID
+		}
+	}
+	return out
+}
+
+func mapLimit(list []files.File, problems []links.Problem) string {
+	var missing []string
+	for _, p := range problems {
+		missing = append(missing, p.File)
+	}
+	for _, f := range list {
+		if f.Source && !links.Reads(f.Path) && !links.UsesNothing(f.Path) {
+			missing = append(missing, f.Path)
+		}
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
+	more := ""
+	if len(missing) > 5 {
+		more = fmt.Sprintf(" and %d more", len(missing)-5)
+		missing = missing[:5]
+	}
+	return "I could not check all imports in " + strings.Join(missing, ", ") + more + "."
 }
 
 // same says that an engine drew the newest map once more, so that nothing new came.
@@ -314,7 +435,7 @@ func same(r revisions.Revision, by Worker) string {
 }
 
 func inward(m create.Map) revisions.Map {
-	out := revisions.Map{Title: m.Title}
+	out := revisions.Map{Imports: m.Imports, Exact: true, Title: m.Title}
 	for _, x := range m.Parts {
 		out.Parts = append(out.Parts, revisions.Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: x.Files})
 	}

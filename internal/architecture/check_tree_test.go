@@ -46,30 +46,30 @@ func check(root, reserved string, before, after map[string]treeFile) TreeCheck {
 
 func clean(t *testing.T, c TreeCheck) {
 	t.Helper()
-	if c.Refused || c.Unclear || c.First != "" {
-		t.Errorf("refused right work: %+v", c)
+	if c.NeedsRepair() || c.Unclear || c.First != "" {
+		t.Errorf("unexpected finding: %+v", c)
 	}
 }
 
-func refused(t *testing.T, c TreeCheck, first string) {
+func finding(t *testing.T, c TreeCheck, first string) {
 	t.Helper()
-	if !c.Refused || c.First != first {
+	if !c.NeedsRepair() || c.First != first {
 		t.Errorf("got %q, want %q (%+v)", c.First, first, c.Findings)
 	}
 }
 
-func TestSidewaysIsRefused(t *testing.T) {
+func TestSidewaysHasFindings(t *testing.T) {
 	shop := disk(t, "testdata/shop")
 	clean(t, check("src", ".", nil, shop))
 
 	// orders/otp may not use accounts/otp, and the father who may is named.
-	refused(t, check("src", "src/orders/otp", shop, with(shop, "src/orders/otp/code.ts", "import {valid} from '../../accounts/otp/code'\n")),
+	finding(t, check("src", "src/orders/otp", shop, with(shop, "src/orders/otp/code.ts", "import {valid} from '../../accounts/otp/code'\n")),
 		"src/orders/otp/code.ts, line 1: orders/otp points sideways to accounts/otp. Only accounts may use accounts/otp. Write what orders/otp needs in orders/otp.")
-	refused(t, check("src", "src/orders", shop, with(shop, "src/orders/otp/code.ts", "import '../index'\n")),
+	finding(t, check("src", "src/orders", shop, with(shop, "src/orders/otp/code.ts", "import '../index'\n")),
 		"src/orders/otp/code.ts, line 1: orders/otp points up to orders. A branch never uses what stands above it. Write what it needs in orders/otp.")
-	refused(t, check("src", ".", shop, with(shop, "src/main.ts", "import './orders/otp/code'\n")),
+	finding(t, check("src", ".", shop, with(shop, "src/main.ts", "import './orders/otp/code'\n")),
 		"src/main.ts, line 1: the root reaches past its own children to orders/otp. Only orders may use orders/otp.")
-	refused(t, check("src", "src/orders", shop, with(shop, "src/orders/index.ts", "import 'left-pad'\n")),
+	finding(t, check("src", "src/orders", shop, with(shop, "src/orders/index.ts", "import 'left-pad'\n")),
 		"src/orders/index.ts, line 1: The card of orders does not list the package left-pad.")
 
 	// The two copies of the code can change by themselves.
@@ -78,25 +78,25 @@ func TestSidewaysIsRefused(t *testing.T) {
 	}
 }
 
-func TestOutsideIsRefused(t *testing.T) {
+func TestOutsideHasFindings(t *testing.T) {
 	shop := disk(t, "testdata/shop")
 	const beside = ", but it lies outside orders, the branch of this work."
-	refused(t, check("src", "src/orders", shop, with(shop, "src/accounts/index.ts", "export {}\n")), "src/accounts/index.ts: This file was changed"+beside)
-	refused(t, check("src", "src/orders", shop, with(shop, "src/orders2.txt", "")), "src/orders2.txt: This file was added"+beside)
+	finding(t, check("src", "src/orders", shop, with(shop, "src/accounts/index.ts", "export {}\n")), "src/accounts/index.ts: This file was changed"+beside)
+	finding(t, check("src", "src/orders", shop, with(shop, "src/orders2.txt", "")), "src/orders2.txt: This file was added"+beside)
 	gone := with(shop, "src/orders/moved.ts", "export {}\n")
 	delete(gone, "src/accounts/otp/code.ts")
-	refused(t, check("src", "src/orders", shop, gone), "src/accounts/otp/code.ts: This file was deleted"+beside)
+	finding(t, check("src", "src/orders", shop, gone), "src/accounts/otp/code.ts: This file was deleted"+beside)
 	mode := maps.Clone(shop)
 	mode["src/accounts/index.ts"] = treeFile{id: shop["src/accounts/index.ts"].id, data: shop["src/accounts/index.ts"].data, mode: 0o111}
-	refused(t, check("src", "src/orders", shop, mode), "src/accounts/index.ts: This file was changed"+beside)
+	finding(t, check("src", "src/orders", shop, mode), "src/accounts/index.ts: This file was changed"+beside)
 	// Also private files and the folders of tools count.
-	refused(t, check("src", "src/orders", shop, with(shop, ".env", "A=1")), ".env: This file was added"+beside)
+	finding(t, check("src", "src/orders", shop, with(shop, ".env", "A=1")), ".env: This file was added"+beside)
 
 	// Agreed changes that were added when the work was joined are no trespass, but
 	// they have to fit the tree too.
 	worked := with(shop, "src/orders/index.ts", "export const n = 1\n")
 	clean(t, checkTree(TreeState{Folder: "src"}, "src/orders", shop, worked, with(worked, "src/main.ts", "import './orders'\n")))
-	if c := checkTree(TreeState{Folder: "src"}, "src/orders", shop, worked, with(worked, "src/accounts/index.ts", "import '../orders'\n")); !c.Refused {
+	if c := checkTree(TreeState{Folder: "src"}, "src/orders", shop, worked, with(worked, "src/accounts/index.ts", "import '../orders'\n")); !c.NeedsRepair() {
 		t.Error("a sideways import came in with the joining")
 	}
 }
@@ -110,19 +110,19 @@ func TestCards(t *testing.T) {
 		"names pay, which is no folder in it.":               `{"address":"orders","does":"Takes orders.","children":["otp","pay"]}`,
 		"has the unknown field owner.":                       `{"address":"orders","does":"Takes orders.","children":["otp"],"owner":"me"}`,
 	} {
-		refused(t, check("src", "src/orders", shop, with(shop, "src/orders/node.json", card)), "src/orders/node.json: The card of orders "+want)
+		finding(t, check("src", "src/orders", shop, with(shop, "src/orders/node.json", card)), "src/orders/node.json: The card of orders "+want)
 	}
-	refused(t, check("src", "src/orders", shop, with(shop, "src/orders/pay/pay.ts", "export {}\n")), "src/orders/node.json: The card of orders does not name its child pay.")
-	refused(t, check("src", "src/orders/otp", shop, with(shop, "src/orders/otp/node.json", `{"address":"orders/otp","does":"Checks codes.","children":[],"imports":["x"]}`)),
+	finding(t, check("src", "src/orders", shop, with(shop, "src/orders/pay/pay.ts", "export {}\n")), "src/orders/node.json: The card of orders does not name its child pay.")
+	finding(t, check("src", "src/orders/otp", shop, with(shop, "src/orders/otp/node.json", `{"address":"orders/otp","does":"Checks codes.","children":[],"imports":["x"]}`)),
 		"src/orders/otp/node.json: Only the card at the top of a branch lists packages: that of orders.")
 	bare := maps.Clone(shop)
 	delete(bare, "src/node.json")
-	if c := check("src", ".", shop, bare); !c.Refused || !strings.Contains(c.First, "The card of the root is gone.") {
+	if c := check("src", ".", shop, bare); !c.NeedsRepair() || !strings.Contains(c.First, "The card of the root is gone.") {
 		t.Errorf("the rules went away with a card: %+v", c)
 	}
 	link := maps.Clone(shop)
 	link["src/orders/link"] = treeFile{id: "../accounts", mode: fs.ModeSymlink}
-	if c := check("src", "src/orders", shop, link); !c.Refused || !strings.Contains(c.First, "This is a link.") {
+	if c := check("src", "src/orders", shop, link); !c.NeedsRepair() || !strings.Contains(c.First, "This is a link.") || !strings.Contains(c.Findings[0].Instead, "file itself") {
 		t.Errorf("%+v", c)
 	}
 	// The settings of tools lie above the root, and the root may use packages too.
@@ -158,7 +158,7 @@ func TestLanguages(t *testing.T) {
 				sideways++
 			}
 		}
-		if sideways != tc.sideways || unknown != tc.unknown || c.Refused != (sideways > 0) || c.Unclear != (sideways == 0 && unknown > 0) {
+		if sideways != tc.sideways || unknown != tc.unknown || c.NeedsRepair() != (sideways > 0) || c.Unclear != (sideways == 0 && unknown > 0) {
 			t.Errorf("%s: %+v", tc.file, c)
 		}
 	}
@@ -178,9 +178,9 @@ func TestOldBreaksStay(t *testing.T) {
 	if len(c.Findings) != 1 || !c.Findings[0].Existing || c.Findings[0].Line != 2 {
 		t.Error(c.Findings)
 	}
-	refused(t, check(".", "b", old, with(old, "b/x.js", "import '../a/old'")), "b/x.js, line 1: b points sideways to a. Only the root may use a. Write what b needs in b.")
+	finding(t, check(".", "b", old, with(old, "b/x.js", "import '../a/old'")), "b/x.js, line 1: b points sideways to a. Only the root may use a. Write what b needs in b.")
 	// The same wrong import once more is a new one.
-	if c := check(".", "a", old, with(old, "a/old.js", "import '../b/x'\nimport '../b/x'")); !c.Refused || len(c.Findings) != 2 || c.Findings[0].Line != 2 {
+	if c := check(".", "a", old, with(old, "a/old.js", "import '../b/x'\nimport '../b/x'")); !c.NeedsRepair() || len(c.Findings) != 2 || c.Findings[0].Line != 2 {
 		t.Error(c)
 	}
 	// Two changes that are right alone and wrong together.
@@ -189,7 +189,7 @@ func TestOldBreaksStay(t *testing.T) {
 	use := with(shop, "src/orders/index.ts", "import 'example.org/client'")
 	clean(t, check("src", ".", shop, alias))
 	clean(t, check("src", "src/orders", shop, use))
-	if c := check("src", "src/orders", alias, with(alias, "src/orders/index.ts", "import 'example.org/client'")); !c.Refused {
+	if c := check("src", "src/orders", alias, with(alias, "src/orders/index.ts", "import 'example.org/client'")); !c.NeedsRepair() {
 		t.Error(c)
 	}
 }
@@ -236,9 +236,29 @@ func TestConnectOldFolder(t *testing.T) {
 			if tc.file == "node.json" && firstNew(base, worker, with(joined, "extra/code.js", "export {}")) == "" {
 				t.Error("accepted a new folder without a card")
 			}
-			if tc.file == "screens/node.json" && !check(".", ".", base, joined).Refused {
+			if tc.file == "screens/node.json" && !check(".", ".", base, joined).NeedsRepair() {
 				t.Error("accepted a nested imports field outside a growing project")
 			}
 		})
+	}
+}
+
+func TestNamedFilesOnlyExtendScope(t *testing.T) {
+	shop := disk(t, "testdata/shop")
+	const file = "src/accounts/index.ts"
+	after := with(shop, file, "import '../orders'\n", "src/accounts/index.ts.bak", "copy")
+	before, now := snapshot(shop), snapshot(after)
+	got := guard.Check("src", "src/orders", before, now, now, false, file)
+	if len(got) != 2 || got[0].Kind != guard.Sideways || got[0].File != file || got[1].Kind != guard.Outside || got[1].File != file+".bak" {
+		t.Fatal(got)
+	}
+}
+
+func TestConnectExistingFolderWithoutCards(t *testing.T) {
+	base := map[string]treeFile{"main.js": text(""), "screens/ui.js": text("")}
+	worker := with(base, "screens/ui.js", "export function show() {}")
+	joined := with(worker, "main.js", "import {show} from './screens/ui.js'; show()")
+	if got := guard.Check(".", "screens", snapshot(base), snapshot(worker), snapshot(joined), true); len(got) != 0 {
+		t.Fatal(got)
 	}
 }

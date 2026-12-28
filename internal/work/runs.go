@@ -28,9 +28,19 @@ const runKind = "work-run"
 
 // kept is what the store has of a run.
 type kept struct {
-	JoinBase        string // destination used for the detached connection
-	JoinJob, Joined string // choice generation and detached commit
-	ConnectBranch   *bool  // nil while a connection is undecided
+	joinFindings    TreeFindings
+	joinUnclear     string
+	WorkerUnclear   string
+	WorkerBreaks    TreeFindings // findings already shown before choosing a connection
+	PriorFiles      []string     // paths named in earlier orders for this unmerged work
+	TaskFiles       []string     // exact file list given to this worker
+	PendingTree     *TreeChange  `json:",omitempty"` // combined result for the map after delivery
+	JoinLock        string       // held by the Marshal preparing this connection
+	JoinBase        string       // destination used for the detached connection
+	JoinJob, Joined string       // choice generation and detached commit
+	ConnectBranch   *bool        // nil while a connection is undecided
+	BuiltOn         string       // the commit of the user's branch that Run.Builds is about
+	JoinBuiltOn     string       // as BuiltOn for the connection, when it is not JoinBase
 	Scope           TreeHead
 	Owner           string // first run of the reservation, empty until admitted
 	Run
@@ -46,6 +56,8 @@ type kept struct {
 
 	ComparisonFailed                bool
 	ReviewID, ReviewTip, ReviewJoin string
+	MergeChat                       bool
+	MergeConversation               string // conversation waiting for a click in Tasks
 	ReviewConversation              string // tool conversation for a merge after review
 	PendingInto, PendingSource      string
 	Checkout                        deliver.Checkout
@@ -59,6 +71,10 @@ type kept struct {
 	Key      string            // names its session for the engine
 	AfterRun string            // as it was ordered
 
+	// When the words of the order were written, when this worker was ordered, and when the
+	// review was that is kept in Run. Zero: not known.
+	Said, Began, ReviewSaid time.Time `json:",omitzero"`
+
 	Reviewed    ReviewOrder // the last review as it was ordered
 	ReviewAgain bool        // it was cut off by the end of Marshal
 	ReviewTries int         // how often it has gone on by itself
@@ -69,6 +85,7 @@ type kept struct {
 }
 
 func (k *kept) accepted(into string) {
+	k.dropMergeWords()
 	if k.PendingSource != "" {
 		k.Commit = k.PendingSource
 	}
@@ -79,6 +96,7 @@ func (k *kept) accepted(into string) {
 func (k *kept) clearPending() {
 	k.PendingInto, k.PendingSource = "", ""
 	k.Checkout = deliver.Checkout{}
+	k.PendingTree = nil
 }
 
 // reconcile needs only the destination. Cleanup may have removed the source ref.
@@ -106,7 +124,7 @@ func (h *Head) reconcile(k kept) (kept, error) {
 	_, _, code := git(ctx, now.Top, "merge-base", "--is-ancestor", now.PendingSource, tip)
 	switch code {
 	case 0:
-		now.accepted(now.PendingInto)
+		h.finishPending(ctx, &now)
 		if err := h.save(now); err != nil {
 			return k, err
 		}
@@ -114,17 +132,24 @@ func (h *Head) reconcile(k kept) (kept, error) {
 	case 1:
 		if c := now.Checkout; c.Folder != "" {
 			if tip != c.Base {
-				return now, errors.New("The destination changed after an interrupted merge. Check the branch and staged files.")
+				now.clearPending()
+				now.Why = strings.TrimSpace(now.Why + " The destination changed after an interrupted merge. Check the branch and staged files.")
+				if err := h.save(now); err != nil {
+					return k, err
+				}
+				return now, nil
 			}
 			if !deliver.Has(ctx, git, now.Top, c.Base, c.Result) || !deliver.Has(ctx, git, now.Top, now.PendingSource, c.Result) {
 				return now, errors.New("Git could not verify the saved merge result.")
 			}
 			done, err := c.Finish(ctx, git, now.PendingInto)
-			if err != nil {
+			if errors.Is(err, deliver.LeftFiles) {
+				now.Why = strings.TrimSpace(now.Why + " " + err.Error())
+			} else if err != nil {
 				return now, err
 			}
 			if done {
-				now.accepted(now.PendingInto)
+				h.finishPending(ctx, &now)
 			} else {
 				now.clearPending()
 			}
@@ -160,8 +185,17 @@ func (h *Head) everyRun() ([]kept, error) {
 		if h.lost(k) {
 			k = h.settleLost(k)
 		}
+		if k.JoinJob != "" && k.Joined == "" && h.lostJoin(k) {
+			_, err = h.clearUnfinishedJoin(&k)
+			if err != nil {
+				return nil, err
+			}
+		}
 		if k.Reviewing && h.lostReview(k) {
 			k = h.settleReview(k)
+		}
+		if k.State == RunStopped && k.Commit != "" && k.Files == 0 {
+			k.Empty = true // one of an earlier version does not say so
 		}
 		all = append(all, k)
 	}
@@ -175,7 +209,7 @@ func (h *Head) everyRun() ([]kept, error) {
 // decision includes the review and replacement the user saw, but not transient
 // progress or the local file list, which travels separately with the click.
 func (k kept) decision() string {
-	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin, k.ConnectBranch, k.JoinJob, k.Joined, k.Scope, k.PendingSource, k.LocalBranch, k.Check})
+	data, _ := json.Marshal([]any{k.ID, k.State, k.Branch, k.Commit, k.Into, k.Newer, k.Next, k.ReviewID, k.Reviewing, k.ReviewTip, k.ReviewJoin, k.ConnectBranch, k.JoinJob, k.Joined, k.Scope, k.PendingSource, k.LocalBranch, k.Check, k.WorkerBreaks, k.Breaks, k.Unclear, k.Join, k.unbuilt()})
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
@@ -212,9 +246,14 @@ func (h *Head) runs(look bool) ([]Run, error) {
 			k.Why = refusal.Error()
 		}
 		k.CanUndoJoin = k.ConnectBranch != nil && k.State != RunAccepted && k.State != RunDeclined
+		k.connecting = k.CanUndoJoin && k.JoinJob != "" && k.Joined == ""
 		h.live(&k.Run)
-		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State != RunAccepted && k.State != RunDeclined && k.State != Running {
+		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State == RunFinished && k.Newer == "" && !k.Empty && len(k.Breaks) == 0 {
 			k.Connection = &Connection{Question: "Connect the branch?", Connect: "Connect the branch", Separate: "Keep separate"}
+		}
+		k.Why = k.whyUnbuilt()
+		if c := k.Connected; c != nil && k.State == RunFinished && k.Newer == "" && !k.connecting {
+			k.Why = strings.TrimSpace(k.Why + " " + c.words(k.Into))
 		}
 		k.Ordered = k.Choice
 		if k.Newer == "" && (k.State == RunFinished || k.State == RunStopped || k.State == RunFailed) {
@@ -226,11 +265,12 @@ func (h *Head) runs(look bool) ([]Run, error) {
 				k.Why = strings.TrimSpace(k.Why + " " + triedWords(all, k.ID))
 			}
 		}
-		if k.State == RunStopped && k.Commit != "" && k.Files == 0 {
-			k.Empty = true // one of an earlier version does not say so
-		}
 		k.Wants = wanted(all, k)
+		if len(k.Breaks) > 0 && k.Wants == WantsWord {
+			k.Repair = &RepairChoice{Accept: "Accept", Fix: "Fix again", Decline: "Decline"}
+		}
 		k.Reopens = k.State != Running && k.State != RunAccepted && k.reopens()
+		k.said, k.began, k.reviewSaid = k.Said, k.Began, k.ReviewSaid
 		runs = append(runs, k.Run)
 	}
 	sort.SliceStable(runs, func(a, b int) bool { return runs[a].Started.After(runs[b].Started) })
@@ -292,6 +332,22 @@ func (h *Head) live(r *Run) {
 	}
 }
 
+func (h *Head) lostJoin(k kept) bool {
+	h.mu.Lock()
+	mine := k.JoinLock == h.lock
+	h.mu.Unlock()
+	if !mine {
+		return !alive.Held(k.JoinLock)
+	}
+	j := h.job(k.JoinJob)
+	if j == nil {
+		return true
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.ended
+}
+
 // lostReview reports whether a run is saved as being reviewed and nobody does it.
 func (h *Head) lostReview(k kept) bool {
 	h.mu.Lock()
@@ -314,6 +370,7 @@ func (h *Head) settleReview(k kept) kept {
 		if now.Reviewing && now.ReviewLock == k.ReviewLock && h.lostReview(*now) {
 			now.Reviewing, now.ReviewWhy = false, "Marshal was closed while the review was running."
 			now.ReviewAgain = now.ReviewTries == 0
+			now.endMergeOrder()
 			settled = true
 		}
 		k = *now

@@ -6,10 +6,24 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/rework"
 )
+
+// FixAgain sends the displayed tree findings and optional words for one more turn.
+func (h *Head) FixAgain(ctx context.Context, run, decision, note string) <-chan Event {
+	if decision == "" {
+		return refuse(staleDecision.Error())
+	}
+	if k, err := h.ended(run); err == nil && k.Joined != "" && len(k.Breaks) > 0 {
+		if findings := k.connectionBreaks(k.Breaks); len(findings) > 0 {
+			return h.joinAt(ctx, run, decision, "Fix these findings in the connection:\n"+findings.Error()+"\n"+note)
+		}
+	}
+	return h.Rework(ctx, ReworkOrder{Run: run, decision: decision, Note: note, Same: true})
+}
 
 // Rework lets a new worker go on with the work of a run that has ended: with the
 // user's words, with what a review found, after a stop, with another engine, or to
@@ -40,6 +54,12 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 	if err != nil {
 		return nil, err
 	}
+	if o.decision != "" {
+		if k.decision() != o.decision || len(k.Breaks) == 0 || k.State == RunAccepted || k.State == RunDeclined || k.PendingSource != "" {
+			return nil, staleDecision
+		}
+		k.Decision = o.decision
+	}
 	if o.Engine.Engine == "" {
 		model, effort := o.Engine.Model, o.Engine.Effort
 		if o.Engine = k.Choice; model != "" {
@@ -60,11 +80,15 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 	if k.Branch == "" && k.From != "" {
 		// It was to go on with earlier work and never began, so that is still to do.
 		o.Mode = o.Terms.Mode // not that of the run before
-		o.Run, o.Note = k.From, cmp.Or(strings.TrimSpace(o.Note), k.Note)
+		told, _, _ := h.forEngine(k)
+		o.Run, o.Note = k.From, cmp.Or(strings.TrimSpace(o.Note), told.Note)
 		o.Findings, o.Solve = o.Findings || k.AskFindings, o.Solve || k.AskSolve
 		return h.retry(ctx, o, chat, seen)
 	}
-	order := BuildOrder{Origin: k.Origin, Task: k.Task, Engine: o.Engine, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, Terms: o.Terms, same: o.Same, account: o.Account}
+	order := BuildOrder{Origin: k.Origin, Task: k.Task, Engine: o.Engine, NotBefore: o.NotBefore, Then: o.Then, Talk: o.Talk, Terms: o.Terms, said: k.Said, same: o.Same, account: o.Account}
+	if k.Said.IsZero() { // not known, and surely not now
+		order.said = time.Unix(0, 0).UTC()
+	}
 	if k.State == RunStopped {
 		order.AfterRun = k.AfterRun // else what it waited for will not come any more
 	}
@@ -73,12 +97,16 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 	}
 	note := strings.TrimSpace(o.Note)
 	merged := k.State == RunAccepted
-	told := rework.Told{Merged: merged, CutOff: !merged && (k.State == RunStopped || k.State == RunFailed), Report: k.Report, Note: note}
-	if k.State == RunFailed && len(k.Join) > 0 {
-		told.Refusal = k.Why
+	words, _, _ := h.forEngine(k)
+	told := rework.Told{Merged: merged, CutOff: !merged && (k.State == RunStopped || k.State == RunFailed), Report: words.Report, Note: note}
+	if k.needsRepair() {
+		told.Refusal = cmp.Or(words.Why, h.refusedAnyhow())
+	}
+	if !merged && len(k.Breaks) > 0 {
+		told.Findings = []string{k.Breaks.Error()}
 	}
 	if o.Findings {
-		told.Findings = found(k.Run)
+		told.Findings = append(told.Findings, found(words.Run)...)
 		if len(told.Findings) == 0 && note == "" {
 			return nil, errors.New("Neither a review nor the tests have found anything wrong with this work.")
 		}
@@ -137,8 +165,7 @@ func (h *Head) follow(run, tip string, then Then, chat bool) {
 	}
 }
 
-// mergeAfter merges a run when its review found nothing; r is nil when the review
-// did not come to its end.
+// mergeAfter reports whether the work is ready for the user to accept.
 func (h *Head) mergeAfter(run string, r *Review, chat bool, approved approval) {
 	switch {
 	case r == nil:
@@ -146,12 +173,57 @@ func (h *Head) mergeAfter(run string, r *Review, chat bool, approved approval) {
 	case len(r.Findings) > 0:
 		h.followed(run, fmt.Sprintf("It was not merged, because the review found something (%d).", len(r.Findings)))
 	default:
-		if _, _, err := h.accept(context.Background(), run, "", chat, nil, &approved, ""); err != nil {
+		k, err := h.ended(run)
+		if err == nil {
+			err = approved.check(k)
+		}
+		if err == nil {
+			err = k.failedJoin()
+		}
+		conversation := k.Conversation
+		if approved.review != "" {
+			conversation = k.ReviewConversation
+		}
+		if err != nil {
 			h.followed(run, err.Error())
+			h.happened(about{what: "merge", run: run, title: k.Task.Title, chat: chat, terms: Terms{conversation: conversation}}, "failed: "+err.Error())
 			return
 		}
-		h.followed(run, "It was merged by itself, as you ordered.")
+		_ = h.requestMerge(k.Run, conversation, chat)
 	}
+}
+
+const acceptInTasks = "Choose Accept in Tasks to merge this work."
+
+// mergeOrderEnded is told with work whose review the end of Marshal cut off.
+const mergeOrderEnded = "Marshal was closed during the review, so your earlier order to merge no longer counts. Nothing is merged until you choose Accept in Tasks."
+
+// endMergeOrder ends an order to merge after a review that was cut off. The review can
+// run again, but only a new click merges the work.
+func (k *kept) endMergeOrder() {
+	if k.Reviewed.Merge {
+		k.Reviewed.Merge = false
+		k.Follow = mergeOrderEnded
+	}
+}
+
+// dropMergeWords takes away what is said of a merge once the user has decided.
+func (k *kept) dropMergeWords() {
+	if k.Follow == acceptInTasks || k.Follow == mergeOrderEnded {
+		k.Follow = ""
+	}
+}
+
+func (h *Head) requestMerge(r Run, conversation string, chat bool) error {
+	return h.updateRun(r.ID, func(k *kept) error {
+		if k.State != r.State || k.Commit != r.Commit {
+			return staleDecision
+		}
+		k.MergeChat = chat
+		k.MergeConversation = conversation
+		k.Follow = acceptInTasks
+		return nil
+	})
 }
 
 type approval struct{ review, tip string }
@@ -159,11 +231,11 @@ type approval struct{ review, tip string }
 func (a approval) check(k kept) error {
 	switch {
 	case k.State == RunDeclined || k.Newer != "" || k.Reviewing || k.ReviewID != a.review:
-		return errors.New("The decision changed, so the work was not merged automatically.")
+		return errors.New("The work changed. Check the latest version in Tasks.")
 	case k.ComparisonFailed || k.Met != "" && a.tip != k.Commit:
 		return errors.New(incomplete)
 	case len(k.Dropped) > 0:
-		return errors.New("It was not merged by itself, because it would take out lines that are in your branch.")
+		return errors.New("This work would remove lines from your branch. Review the changes before accepting it.")
 	case a.tip == "":
 		return errors.New("Git could not verify the work to merge.")
 	}

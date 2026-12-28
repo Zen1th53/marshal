@@ -40,17 +40,38 @@ type TreeStart struct {
 	Made []string // every new file, to be committed before a worker starts
 }
 
-// PlanTreeWith asks an engine for the first tree of a project without code. It comes
-// with the same events as CreateWith; the plan is TreePlan. After "Change the plan"
-// the user's next sentence comes here as the request, and the engine changes the plan.
-func (p *Project) PlanTreeWith(ctx context.Context, request string, who Worker) <-chan Event {
-	return p.stream(ctx, func(tell func(Event)) (Finished, string, error) {
-		s, err := p.Tree()
+// Check names below the top level only on request. A folder of notes can
+// accompany a new project. Recheck before writing in case code arrived meanwhile.
+func (p *Project) checkFirstTree(ctx context.Context) error {
+	s, err := p.Tree()
+	if err != nil {
+		return err
+	}
+	if s.Held {
+		return errors.New("This project already has a tree. You can grow a branch instead.")
+	}
+	return fs.WalkDir(os.DirFS(p.folder), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return Finished{}, "", err
+			return err
 		}
-		if !s.Empty {
-			return Finished{}, "", errors.New("this project has code or a tree already")
+		if d.IsDir() {
+			if name != "." && (strings.HasPrefix(d.Name(), ".") || files.Hidden(name+"/")) {
+				return fs.SkipDir
+			}
+		} else if files.Source(name) || d.Name() == tree.CardName {
+			return errors.New("This project already has code or a tree. You can study it instead.")
+		}
+		return ctx.Err()
+	})
+}
+
+// PlanTreeWith runs on an explicit request from the lead or the user.
+// It sends the same events as CreateWith. TreePlan returns the proposal.
+// After "Change the plan", pass the user's changes as the request.
+func (p *Project) PlanTreeWith(ctx context.Context, request string, who Worker) <-chan Event {
+	return p.streamOr(ctx, Event{Kind: KindFinished, Finished: Finished{ContinueChat: true}}, func(tell func(Event)) (Finished, string, error) {
+		if err := p.checkFirstTree(ctx); err != nil {
+			return Finished{}, "", err
 		}
 		who, ask := p.worker(who)
 		if ask == nil {
@@ -64,14 +85,27 @@ func (p *Project) PlanTreeWith(ctx context.Context, request string, who Worker) 
 			before = &old
 		}
 		var facts Finished
-		plan, err := tree.Draft(ctx, request, before, func(ctx context.Context, text string) (string, error) {
+		plan, err := tree.Draft(ctx, request, before, checkStarter, func(ctx context.Context, text string) (string, error) {
 			return p.reply(ctx, ask, text, &facts, pass)
 		})
 		if err != nil {
 			return Finished{}, "", err
 		}
+		if plan.Name == "" {
+			facts.ContinueChat = true
+			return facts, "", nil
+		}
 		return facts, "The first tree is planned.", store(p.treeFile("plan.json"), plan)
 	})
+}
+
+func checkStarter(files map[string]string) string {
+	all := map[string]treeFile{}
+	for file, data := range files {
+		all[file] = treeFile{data: data}
+	}
+	result := checkTree(TreeState{Folder: tree.Root}, ".", nil, all, all)
+	return result.First
 }
 
 // ErrNoPlan says that no first tree was planned.
@@ -105,19 +139,22 @@ func (p *Project) StartTree(ctx context.Context) (TreeStart, error) {
 	} else if err != nil {
 		return TreeStart{}, err
 	}
-	s, err := p.Tree()
-	if err != nil {
+	if err := p.checkFirstTree(ctx); err != nil {
 		return TreeStart{}, err
 	}
-	if !s.Empty {
-		return TreeStart{}, errors.New("this project has code or a tree already")
+	// Reserve the state before creating any project files. Until publication,
+	// a reopened project can still discover a tree from its root card.
+	state := treeKept{Folder: tree.Root, Choice: "Start this tree", Language: plan.Language, Starting: true}
+	if err := store(p.treeFile("tree.json"), state); err != nil {
+		return TreeStart{}, err
 	}
-	made, err := tree.Start(ctx, p.folder, plan)
+	made, err := tree.Start(ctx, p.folder, plan, checkStarter)
 	if err != nil {
 		return TreeStart{}, err
 	}
 	out := TreeStart{Made: made}
-	if err := store(p.treeFile("tree.json"), treeKept{Folder: tree.Root, Choice: "Start this tree", Language: plan.Language, Held: true}); err != nil {
+	state.Starting, state.Held = false, true
+	if err := store(p.treeFile("tree.json"), state); err != nil {
 		return out, err
 	}
 	if err := os.Remove(p.treeFile("plan.json")); err != nil {
@@ -135,7 +172,8 @@ type TreeGrowth struct {
 }
 
 // GrowBranch makes the folder and the card of a new branch, names it in the card of
-// its father and puts it on the map. Of the old files only cards change.
+// its father and puts it on the map. Of the old files only cards change. Does may be
+// the user's whole order: the card gets its first sentence.
 func (p *Project) GrowBranch(ctx context.Context, b TreeBranch) (TreeGrowth, error) {
 	p.growing.Lock()
 	defer p.growing.Unlock()
@@ -183,7 +221,7 @@ func (p *Project) GrowBranch(ctx context.Context, b TreeBranch) (TreeGrowth, err
 			return TreeGrowth{}, err
 		}
 	}
-	made, changed, err := tree.Grow(ctx, p.folder, fathers, tree.Branch{Name: path.Base(b.Address), Does: b.Does, Imports: b.Imports}, language)
+	made, changed, err := tree.Grow(ctx, p.folder, fathers, tree.Branch{Name: path.Base(b.Address), Does: tree.Sentence(b.Does), Imports: b.Imports}, language)
 	out := TreeGrowth{Made: made, Changed: changed}
 	if err != nil {
 		return out, err
@@ -274,12 +312,19 @@ func (p *Project) follow(ctx context.Context, title string) (Map, error) {
 		return ""
 	}
 	owner, ids := map[string]string{}, map[string]string{} // a file to its part; the folder of a card to its part
+	folderOwner := map[string]string{}
 	m := was.Map
 	m.Parts, m.Lines, m.Areas = nil, slices.Clone(m.Lines), slices.Clone(m.Areas)
 	at := map[string]int{}
 	for _, x := range was.Map.Parts {
 		for _, f := range x.Files {
 			owner[f] = x.ID
+			dir := path.Dir(f)
+			if prev, ok := folderOwner[dir]; ok && prev != x.ID {
+				folderOwner[dir] = ""
+			} else {
+				folderOwner[dir] = x.ID
+			}
 		}
 		at[x.ID] = len(m.Parts)
 		x.Files = nil
@@ -317,6 +362,17 @@ func (p *Project) follow(ctx context.Context, title string) (Map, error) {
 		dir, id := nearest(path.Dir(f.Path)), owner[f.Path]
 		if dir != "" && (dir != k.Folder || id == "" || strings.HasPrefix(id, "node-") || path.Base(f.Path) == tree.CardName) {
 			id = ids[dir]
+		} else if id == "" && f.Source {
+			// Without a card, inherit the closest folder's unambiguous owner.
+			for d := path.Dir(f.Path); ; d = path.Dir(d) {
+				if inherited, ok := folderOwner[d]; ok {
+					id = inherited
+					break
+				}
+				if d == "." {
+					break
+				}
+			}
 		}
 		if id != "" {
 			m.Parts[at[id]].Files = append(m.Parts[at[id]].Files, f.Path)
@@ -327,9 +383,13 @@ func (p *Project) follow(ctx context.Context, title string) (Map, error) {
 		return Map{}, err
 	}
 	if !first && revisions.Digest(m) == was.Digest {
-		return outward(was), nil
+		return p.withAccepted(outward(was))
 	}
-	saved, err := p.book.Save(m, was.Number, "Drawn from the cards of the tree", revisions.By{})
+	why := "Drawn from the cards of the tree"
+	if m.Limit != "" {
+		why += ". " + m.Limit
+	}
+	saved, err := p.book.Save(m, was.Number, why, revisions.By{})
 	if err != nil {
 		return Map{}, err
 	}
@@ -339,7 +399,7 @@ func (p *Project) follow(ctx context.Context, title string) (Map, error) {
 		}
 		saved.Accepted = true
 	}
-	return outward(saved), nil
+	return p.withAccepted(outward(saved))
 }
 
 // prune takes away parts that have no file left, and what pointed at them.
@@ -376,7 +436,7 @@ func (p *Project) followLinks(ctx context.Context, list *files.Tree, m *revision
 	for i, f := range list.Files {
 		paths[i] = f.Path
 	}
-	uses, _, err := p.scans.Read(ctx, paths, list.Each)
+	uses, problems, err := p.scans.Read(ctx, paths, list.Each)
 	if err != nil {
 		return err
 	}
@@ -388,6 +448,9 @@ func (p *Project) followLinks(ctx context.Context, list *files.Tree, m *revision
 	for _, u := range uses {
 		edges = append(edges, create.Use{From: u.From, To: u.To, Name: u.Name})
 	}
+	m.Limit = mapLimit(list.Files, problems)
+	m.Imports = nil
+	m.Exact = true
 	old := m.Lines
 	m.Lines = nil
 	seen := map[[2]string]bool{}
@@ -400,5 +463,5 @@ func (p *Project) followLinks(ctx context.Context, list *files.Tree, m *revision
 			m.Lines = append(m.Lines, l)
 		}
 	}
-	return ctx.Err()
+	return drawSplit(ctx, list, m)
 }

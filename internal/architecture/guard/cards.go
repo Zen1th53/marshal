@@ -101,6 +101,7 @@ func decode(data string, implicitRoot bool) (c card, wrong string) {
 // a branch grows there.
 func (s Snapshot) cards(root string, legacy map[string]bool, report func(Finding, string)) map[string]card {
 	say := func(file, text string) { report(Finding{Kind: Card, File: file, Text: text}, text) }
+	placement := func(file, text string) { report(Finding{Kind: Placement, File: file, Text: text}, text) }
 	cards, dirs := map[string]card{}, map[string]bool{root: true}
 	bad := map[string]bool{}
 	_, whole := s.Files[path.Join(root, cardName)] // the root has a card: all is one tree
@@ -109,17 +110,17 @@ func (s Snapshot) cards(root string, legacy map[string]bool, report func(Finding
 		switch {
 		case f.Foreign:
 		case !Valid(p):
-			say(p, "This name cannot be an address.")
+			placement(p, "This name cannot be an address.")
 		case !f.Mode.IsRegular():
 			if whole || within(dir, root) && s.carded(root, dir) {
-				say(p, "This is a link. In a tree one way leads to a file: put the file itself here.")
+				placement(p, "This is a link. In a tree one way leads to a file: put the file itself here.")
 			}
 		case within(dir, root):
 			for d := dir; !dirs[d]; d = path.Dir(d) {
 				dirs[d] = true
 			}
 		case whole && f.Source && !within(root, dir):
-			say(p, "This code lies outside the tree. Its root is "+root+".")
+			placement(p, "This code lies outside the tree. Its root is "+root+".")
 		}
 	}
 	for dir := range dirs {

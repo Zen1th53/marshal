@@ -4,11 +4,15 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/caches"
+	"github.com/Zen1th53/marshal/internal/work/connect"
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/language"
@@ -40,9 +44,21 @@ func TitleOf(t Task) string {
 	if title := strings.TrimSpace(t.Title); title != "" {
 		return title
 	}
-	first, _, _ := strings.Cut(strings.TrimSpace(t.Do), "\n")
+	first, rest, more := strings.Cut(strings.TrimSpace(t.Do), "\n")
+	for line := first; placeLine.MatchString(line); {
+		if !more {
+			return oneLine(first, 72) // it has nothing else
+		}
+		line, rest, more = strings.Cut(strings.TrimSpace(rest), "\n")
+		if !placeLine.MatchString(line) && strings.TrimSpace(line) != "" {
+			return oneLine(strings.TrimSpace(strings.TrimPrefix(line, "Does:")), 72)
+		}
+	}
 	return oneLine(first, 72)
 }
+
+// placeLine says where the work goes and not what it is. An order that a lead writes can begin so.
+var placeLine = regexp.MustCompile(`^\s*(?:Father|Parent|Folder|Address|Place|Branch|Card):\s*\S*\s*$`)
 
 // newWorker starts a worker. With from it goes on with the work of that run, and
 // is told what told says of it.
@@ -53,9 +69,17 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 	if task.Title == "" {
 		return nil, errors.New("This task has no text yet.")
 	}
-	held, rule, err := h.tree()
+	held, _, err := h.tree()
 	if err != nil {
 		return nil, err
+	}
+	if from == nil {
+		if o.said.IsZero() {
+			o.said = h.saidOf(task)
+		}
+		if !h.mayTellTask(task, o.said) {
+			return nil, errors.New(orderTooOld)
+		}
 	}
 	var scope TreeHead
 	if held {
@@ -75,9 +99,6 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 	o.Terms = o.Terms.in(o.Mode)
 	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk, account: o.account, terms: o.Terms}, func(ctx context.Context, j *job) Event {
 		j.scope = scope
-		if held {
-			j.treeRule = rule
-		}
 		return h.build(ctx, j, o, from, told, solve)
 	})
 }
@@ -116,7 +137,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		Run: Run{Origin: o.Origin, Conversation: o.Terms.conversation, ID: j.id, Task: task, Engine: choice.Engine, Model: choice.Model, Effort: choice.Effort, Mode: mode, Account: o.account, State: Running,
 			Started: time.Now(), Into: place.Branch, Note: told.Note, Base: place.Base},
 		Top: place.Top, Sub: place.Sub, Lock: lock, Choice: choice, Terms: o.Terms, AfterRun: o.AfterRun,
-		Language: h.languageOf(task),
+		Language: h.languageOf(task), Said: o.said, Began: j.began.UTC().Round(0),
 	}
 	if from != nil {
 		k.From, k.Top, k.Sub = from.ID, from.Top, from.Sub
@@ -172,6 +193,32 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	h.note(j.id, j.about, "started")
 	h.tell(j.about, "started")
 
+	// A memory can have been forgotten during the wait.
+	words, left, noted := h.forEngine(k)
+	if from == nil && left {
+		return h.endRun(k, Event{Kind: Failed, Text: orderTooOld})
+	}
+	if noted {
+		told.Note = ""
+	}
+	if from != nil {
+		before, _, silent := h.forEngine(*from)
+		if silent {
+			told.Report = ""
+			if told.Refusal != "" {
+				told.Refusal = h.refusedAnyhow()
+			}
+		}
+		for i, finding := range found(from.Run) {
+			if at := slices.Index(told.Findings, finding); at >= 0 {
+				told.Findings[at] = found(before.Run)[i]
+			}
+		}
+		if left || silent {
+			j.step("forgotten", workerNotTold, ActivityDone)
+		}
+	}
+
 	// The user's branch can have moved on during the wait.
 	mine, err := h.tipOf(whole, k.Top, k.Into)
 	if err != nil {
@@ -181,8 +228,11 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	k.Base = mine
 	if from != nil && !told.Merged {
 		_ = h.unsignEnded(whole, *from) // when it fails now, the end of this worker tries it again
-		if start, err = deliver.Tip(whole, git.Run, k.Top, from.Branch); err != nil {
+		if start, err = deliver.Tip(whole, deliver.Git(h.workers.Git), k.Top, from.Branch); err != nil {
 			return h.endRun(k, fail(err))
+		}
+		if from.Decision != "" && start != from.Commit {
+			return h.endRun(k, fail(deliver.SourceChanged))
 		}
 		k.Base = from.Base
 		k.Solve = from.Solve // marks that are left there are still to be solved
@@ -202,7 +252,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	place = workers.Place{Top: k.Top, Sub: k.Sub, Base: start}
 	folder, key := workers.Folder{}, ""
 	if o.same && from != nil && !told.Merged {
-		folder, key = h.reopen(whole, j, &k, from.ID, place, choice.Engine, o.account, task.Title)
+		folder, key = h.reopen(whole, j, &k, from.ID, place, choice.Engine, o.account, words.Task.Title)
 	}
 	if key == "" {
 		k.Path, k.Branch = "", ""
@@ -234,24 +284,84 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		}
 		k.Solve = append(slices.Clone(k.Solve), told.Conflict...)
 	}
+	beside, _ := h.besides()
+	k.TaskFiles = beside[task.ID].Files
+	if from != nil && !told.Merged {
+		k.TaskFiles = from.TaskFiles
+		if k.Scope.Folder != "" {
+			k.PriorFiles = from.orderedFiles()
+		}
+	}
 	env := caches.Make(folder.Work, folder.Path)
 	k.Caches = len(env) > 0
 	if err := h.save(k); err != nil {
 		return h.endRun(k, fail(err))
 	}
 
-	spoken := h.replyLanguage(k.Language)
-	text := brief(task, spoken) + h.besideText(task.ID)
+	spoken := h.replyLanguage(words.Language)
+	text := brief(words.Task, spoken) + h.besideText(k.TaskFiles)
 	if from != nil {
 		told.Own = k.Met != ""
 		text += rework.Brief(told)
 	}
+	checked := false
+	var sentBack TreeFindings
+	settle := func() {
+		checked = true
+		if k.Caches {
+			caches.Drop(folder.Work)
+		}
+		k.Commit, k.Breaks, k.Unclear = "", nil, ""
+		err = h.workers.Settle(whole, folder, task.Title)
+		if err != nil {
+			err = settleError(whole, folder.Path, err)
+		}
+		_ = h.unsign(whole, k) // when it fails, Accept tries it again and says so
+		h.measure(whole, &k)
+		if told.Met && k.Commit != "" && deliver.Has(whole, git.Run, k.Top, mine, k.Commit) {
+			k.Base = mine // what came in from the user is not this worker's change
+			h.measure(whole, &k)
+		}
+
+		if err == nil {
+			_, err = h.checkedTree(whole, &k, k.Base, k.Commit, false)
+		}
+	}
+	if k.Scope.Folder != "" && (from == nil || len(from.Breaks) == 0) {
+		j.repair = func(said string) string {
+			settle()
+			own := k.ownRequests(said)
+			if err != nil || len(k.Breaks) == 0 && len(own) == 0 || ctx.Err() != nil {
+				return ""
+			}
+			checked = false
+			if k.Caches {
+				caches.Make(folder.Work, folder.Path)
+			}
+			sentBack = k.Breaks
+			var orders []string
+			if len(k.Breaks) > 0 {
+				orders = append(orders, j.repairOrder(k.Breaks), orderedStays, connectionsStay)
+			}
+			if len(own) > 0 {
+				j.step("own", "Sent back to finish: "+own[0], ActivityDone)
+				orders = append(orders, "You asked for these edits with Join:, but the files are in your own folder and nobody else makes them. Make them yourself now, unless the user's order says not to:\n"+strings.Join(own, "\n"))
+			}
+			return strings.Join(orders, "\n")
+		}
+	}
+	if k.Scope.Folder != "" {
+		words.TaskFiles = k.TaskFiles
+		if !left && h.mayTell(k.Said, k.PriorFiles...) {
+			words.PriorFiles = k.PriorFiles
+		}
+		j.orderedFiles = words.orderedFiles()
+	}
+	j.branch = k.Branch
 	ended := h.mind(j)
 	report, last := h.converseFrom(ctx, j, earlier{key, rework.Again(told)}, Worker, folder.Work, choice, spoken, Message{Text: text}, env...)
 	ended()
-	if k.Caches {
-		caches.Drop(folder.Work)
-	}
+	j.repair = nil
 	j.mu.Lock()
 	k.Mode, k.Key, k.CutAt = cmp.Or(j.mode, k.Mode), j.key, j.cutAt
 	j.mu.Unlock()
@@ -270,15 +380,13 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		k.Why = j.why()
 		last.Text = k.Why
 	}
-	err = h.workers.Settle(whole, folder, task.Title)
-	if err != nil {
-		last = fail(settleError(whole, folder.Path, err))
+	if !checked {
+		settle()
 	}
-	_ = h.unsign(whole, k) // when it fails, Accept tries it again and says so
-	h.measure(whole, &k)
-	if told.Met && k.Commit != "" && deliver.Has(whole, git.Run, k.Top, mine, k.Commit) {
-		k.Base = mine // what came in from the user is not this worker's change
-		h.measure(whole, &k)
+	if err != nil {
+		last = Event{Kind: Failed, Text: err.Error(), Facts: last.Facts}
+	} else if gone := takenOut(sentBack, k.Breaks); gone != "" && last.Kind == Finished && !last.Stopped {
+		k.Why = strings.TrimSpace(k.Why + " " + gone)
 	}
 	k.Dropped, k.ComparisonFailed = h.missing(whole, k)
 	if marked, check := rework.Marked(whole, git.Run, k.Top, k.Commit, k.Solve); check != nil && last.Kind == Finished && !last.Stopped {
@@ -286,15 +394,16 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	} else if len(marked) > 0 && last.Kind == Finished && !last.Stopped {
 		last = Event{Kind: Failed, Text: marksLeft(marked), Facts: last.Facts}
 	}
-	if err == nil {
-		if _, check := h.checkedTree(whole, &k, k.Base, k.Commit, false); check != nil {
-			last = Event{Kind: Failed, Text: check.Error(), Facts: last.Facts}
-		}
-	}
 	if k.Unclear != "" {
 		j.step("tree", k.Unclear, ActivityDone)
 	}
+	last = k.finishRequests(last)
 	well := last.Kind == Finished && !last.Stopped
+	if well && !k.Empty && k.Commit != "" && k.buildable() { // before it is shown and can be merged
+		j.step("build", "Checks that your branch still builds with this work", ActivityStarted)
+		k.Builds, k.BuiltOn = h.wouldBuild(ctx, k, k.ID)
+		j.step("build", "Checks that your branch still builds with this work", ActivityDone)
+	}
 	if well && last.Text == "" {
 		last.Text = droppedWords(k.Dropped, k.Into)
 		if k.ComparisonFailed {
@@ -309,6 +418,58 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		}
 	}
 	return h.endRun(k, last)
+}
+
+// orderedStays goes with work that is sent back: what the user ordered is not for a check to undo.
+const orderedStays = "Where the user's order, or a later word of the user, asks for exactly what is found above, leave it as it is and say so at the end with its file. The user then decides about it. Put everything else right."
+
+// connectionsStay keeps what the work needs to be of use. The one who connects makes those edits.
+const connectionsStay = "The connections that you asked for before still count. Write Join: none needed only when the work is in use without them."
+
+// ownRequests are the edits that a worker asks for in its own folder. A connection is made in the
+// folder above, so nobody else makes them. Of the root's folder only the files directly in it are its own.
+func (k kept) ownRequests(report string) (own []string) {
+	folder := path.Clean(k.Scope.Folder)
+	for _, request := range joins(nil, report) {
+		file := connect.File(request)
+		if path.Dir(file) == folder || !k.Scope.root() && strings.HasPrefix(file, folder+"/") {
+			own = append(own, request)
+		}
+	}
+	return own
+}
+
+// takenOut tells the user what a worker changed only because its work was sent back. The line of a
+// finding can move in the repair. A finding about a reference is settled by taking it out, any
+// other one can as well be settled by adding what was missing.
+func takenOut(before, after TreeFindings) string {
+	var gone, right TreeFindings
+	for _, b := range before {
+		switch {
+		case slices.ContainsFunc(after, func(a TreeBreak) bool { return a.File == b.File && a.Rule == b.Rule }):
+		case strings.HasPrefix(b.Rule, "points ") || strings.Contains(b.Rule, " points "):
+			gone = append(gone, b)
+		default:
+			right = append(right, b)
+		}
+	}
+	say := func(all TreeFindings, end string) string {
+		if len(all) > 1 {
+			end += fmt.Sprintf(" The same goes for %d more.", len(all)-1)
+		}
+		return all[0].String() + " " + end
+	}
+	var told []string
+	if len(gone) > 0 {
+		told = append(told, say(gone, "That is not in the work any more.")+" If you ordered it, send the work back and say so.")
+	}
+	if len(right) > 0 {
+		told = append(told, say(right, "That is put right now."))
+	}
+	if len(told) == 0 {
+		return ""
+	}
+	return "Marshal sent this work back once: " + strings.Join(told, " ")
 }
 
 // stoppedBefore is the Why of a run that the user stopped while it waited for its start.
@@ -335,6 +496,9 @@ func (h *Head) register(k kept, from *kept) error {
 			return err
 		}
 		at := slices.IndexFunc(all, func(r kept) bool { return r.ID == from.ID })
+		if from.Decision != "" && (at < 0 || all[at].decision() != from.Decision || all[at].Newer != "") {
+			return staleDecision
+		}
 		if at < 0 || all[at].State != from.State {
 			return errors.New("This work changed. Check the latest version before sending it back.")
 		}
@@ -354,12 +518,12 @@ func (h *Head) tipOf(ctx context.Context, top, branch string) (string, error) {
 
 // measure notes what the worker's branch has now.
 func (h *Head) measure(ctx context.Context, k *kept) {
-	tip, err := deliver.Tip(ctx, git.Run, k.Top, k.Branch)
+	tip, err := deliver.Tip(ctx, deliver.Git(h.workers.Git), k.Top, k.Branch)
 	if err != nil {
 		return
 	}
 	k.Commit = tip
-	files, added, removed, err := deliver.Count(ctx, git.Run, k.Top, k.Base, tip)
+	files, added, removed, err := deliver.Count(ctx, deliver.Git(h.workers.Git), k.Top, k.Base, tip)
 	if err == nil {
 		k.Files, k.Added, k.Removed, k.Empty = files, added, removed, files == 0
 	}
@@ -371,11 +535,55 @@ func (k *kept) keepReport(report string) {
 	if k.Scope.Folder == "" {
 		return
 	}
-	for _, request := range joins(report) {
-		if !slices.Contains(k.Join, request) {
-			k.Join = append(k.Join, request)
-		}
+	first, second, again := strings.Cut(report, afterRepair)
+	k.Join = asksAnew(k.Join, first)
+	if !again {
+		return
 	}
+	asked := k.Join
+	k.Join = asksAnew(asked, second)
+	// Sent back for something else, a worker can take its requests back while nothing uses its work.
+	if len(k.Join) == 0 && !k.Scope.root() && !connect.InUse(k.folder().In(k.Sub), k.Scope.Folder) {
+		k.Join = asked
+	}
+}
+
+func (k *kept) finishRequests(last Event) Event {
+	if k.Empty || last.Stopped {
+		k.Join = nil
+		return last
+	}
+	if last.Kind != Finished || len(k.Join) == 0 {
+		return last
+	}
+	if own := k.ownRequests(afterReport(k.Report)); len(own) > 0 {
+		k.Why = strings.TrimSpace(k.Why + " The worker did not make an edit that its work needs, and nobody else makes it: " + strings.Join(own, "; ") + ". Send the work back for it, or the work may do nothing.")
+	}
+	k.Join = slices.DeleteFunc(k.Join, func(request string) bool { return !connect.ParentEdit(k.Scope.Folder, request) })
+	if len(k.Join) == 0 {
+		return last
+	}
+	project, edit, err := k.folder().In(k.Sub), "", error(nil)
+	k.Join = slices.DeleteFunc(k.Join, func(request string) bool { return connect.Missing(project, request) })
+	if len(k.Join) == 0 {
+		card := connect.CardEdit(project, k.Scope.Folder)
+		if card == "" {
+			k.Why = strings.TrimSpace(k.Why + " Marshal does not offer to connect this work, because the worker named a file that is not there.")
+			return last
+		}
+		k.Join = []string{card} // who connects can still find the file that is to use the branch
+	}
+	edit, err = connect.MissingEdit(project, k.Scope.Folder, k.Join)
+	if err != nil {
+		// Connecting cannot help where no file can use the branch.
+		k.Join = nil
+		k.Why = strings.TrimSpace(k.Why + " Nothing uses this work yet, and Marshal found no code file directly above " + k.Scope.Folder + " that could be connected to it.")
+		return last
+	}
+	if edit != "" {
+		k.Join = append(k.Join, edit)
+	}
+	return last
 }
 
 // mostReport is how much of a worker's report is kept, in bytes.
@@ -469,7 +677,8 @@ The task: ` + t.Title
 
 // createFolder records both names before worktree creation can leave either behind.
 func (h *Head) createFolder(ctx context.Context, k *kept, place workers.Place) (workers.Folder, error) {
-	plan := h.workers.Plan(ctx, place, k.ID, k.Task.Title)
+	words, _, _ := h.forEngine(*k) // an engine reads the name of the branch
+	plan := h.workers.Plan(ctx, place, k.ID, words.Task.Title)
 	k.Path, k.Branch = plan.Path, plan.Branch
 	if err := h.save(*k); err != nil {
 		k.Path, k.Branch = "", ""

@@ -151,3 +151,12 @@ func unfenced(text string) string {
 	}
 	return inside
 }
+
+// Code returns the reported exit code, including zero, or nil if unknown.
+func (o *Output) Code() *int {
+	if !o.exited {
+		return nil
+	}
+	code := o.exit
+	return &code
+}

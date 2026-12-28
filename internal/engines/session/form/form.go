@@ -155,11 +155,13 @@ func (f *field) choices(hidden bool) (labels []string) {
 }
 
 // Answer is the content of the reply when the choice with these numbers was made
-// for each question.
+// for each question. A skipped question has number -1.
 func (f *Form) Answer(chosen []int) map[string]any {
 	content := map[string]any{}
 	for i, number := range chosen {
-		content[f.fields[i].key] = f.fields[i].values[number]
+		if number != -1 {
+			content[f.fields[i].key] = f.fields[i].values[number]
+		}
 	}
 	return content
 }

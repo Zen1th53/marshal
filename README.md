@@ -15,7 +15,7 @@ of branches, map real imports, confirm one shared memory, and review isolated wo
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-informational)](#requirements)
 [![Status: stable](https://img.shields.io/badge/status-stable-brightgreen.svg)](https://marshal.blackhat.uz)
 
-**[Why Marshal](#why-marshal) · [Quick start](#quick-start) · [Architecture from code](#architecture-from-code) · [Scale and accuracy](#scale-and-accuracy) · [Known issues](docs/releases/1.1.0.md#known-issues-in-110) · [Documentation](docs/README.md)**
+**[Why Marshal](#why-marshal) · [Quick start](#quick-start) · [Architecture from code](#architecture-from-code) · [Scale and accuracy](#scale-and-accuracy) · [Documentation](docs/README.md)**
 
 </div>
 
@@ -29,9 +29,9 @@ unrelated breakage. Marshal gives every engine the same two things, kept under y
 
 - **Built as a strict tree.** One root wires branches together; parents use only their direct
   children, never sideways and never upward. Each folder carries a `node.json` card naming its
-  address, its one-line job, and its children. In an empty folder Marshal plans the root and
-  first branches on a card before writing anything (**Start this tree** or **Change the plan**);
-  in an existing project it studies nothing until you click **Study this project**, then proposes
+  address, its one-line job, and its children. When something is to be built in an empty folder,
+  a card shows the root and first branches before any is made (**Start this tree** or **Change
+  the plan**); in an existing project it studies nothing until you click **Study this project**, then proposes
   **Keep it a tree**, **Grow new features as new branches**, **Start a root and the first
   branches**, or **Leave it as it is**, with **Why this way?** and **Show tree breaks**,
   without touching old code.
@@ -40,8 +40,8 @@ unrelated breakage. Marshal gives every engine the same two things, kept under y
   and Svelte. The map is drawn in the Web window.
 - **Accepted and checked by you.** Drafts wait for **Accept**; **History** opens earlier
   revisions, and **Compare with the code** lists drift under **Problems**. Before any worker
-  branch merges, Marshal checks its changed files and imports and refuses out-of-branch edits
-  or sideways imports with exact file and line.
+  branch merges, Marshal checks its changed files and imports. A result that breaks the tree is
+  sent back once to be fixed, with exact file and line, and then you decide.
 - **Observed with real engines.** On 27 December 2026 on Linux (`amd64`), the map of `lefthook`
   was drawn 3 of 3 times with Claude Code and 2 of 2 times with Codex, with no import between
   two parts missing. With Claude Code 9 of 9 changed files, and with Codex 7 of 7 workers,
@@ -58,7 +58,7 @@ unrelated breakage. Marshal gives every engine the same two things, kept under y
 - **Controlled and forgettable.** Search, filter by kind, edit with wording history, choose
   what engines tell each other, and export or import as a file. After **Forget it**, no
   conversation from before that moment is passed to an engine again. What was already sent to a
-  provider cannot be taken back, and [two limits](docs/memory.md#what-forgetting-does) remain in 1.1.0.
+  provider cannot be taken back. [What forgetting does](docs/memory.md#what-forgetting-does)
 - **Local, with no secret redaction.** Memory stays on your computer and is saved as written.
   Keep passwords, API keys, and tokens out of memory text.
 
@@ -79,14 +79,14 @@ flowchart LR
 | | |
 | --- | --- |
 | **Three engines over ACP** | Claude Code, Codex, and Antigravity connect exclusively over the Agent Client Protocol, with no terminal scraping. |
-| **Two models in one thread** | Pair any ready lead model with a read-only adviser (Claude Code or Codex). Both replies stream side by side in a wide window, with **Let the lead act on this** and **Swap**. |
+| **Two models in one thread** | Pair any ready lead model with a read-only adviser (Claude Code or Codex). Both replies stand side by side in a wide window and stay so, with **Let the lead act on this** and **Swap**. |
 | **One click, two windows** | Work in the terminal window, the local Web window, or both at once on one live state. Every choice is one click, with no Confirm step before sending. |
 | **Isolated workers, clean commits** | Each worker builds in its own Git worktree (`~/.marshal-worktrees`) on a `marshal/...` branch, checked before **Accept**, with coding-tool attribution lines stripped from commit messages. |
 | **Your machine, your branch** | Marshal runs the engines you already installed, sends no usage telemetry, and only pushes when you ask. |
 
 ## What changed
 
-Each release is described in the [changelog](docs/CHANGELOG.md) and on the [releases page](https://github.com/Zen1th53/marshal/releases). 1.1.0 is a new Marshal; [Coming from 1.0.8](docs/from-1-0-8.md) says what is different. The faults we know of are listed under [Known issues in 1.1.0](docs/releases/1.1.0.md#known-issues-in-110); 1.1.1 follows.
+Each release is described in the [changelog](docs/CHANGELOG.md) and on the [releases page](https://github.com/Zen1th53/marshal/releases). 1.1.0 was a new Marshal; [Coming from 1.0.8](docs/from-1-0-8.md) says what is different.
 
 ## Quick start
 
@@ -106,8 +106,8 @@ Downloads the latest release for your platform, verifies its SHA-256 checksum ag
    files. Click **Open in browser** at the bottom right if you also want the Web window.
 2. Click the model name (Web) or **Model and effort** (terminal) to choose your engine, model,
    effort level, and permission mode (such as **Manual** or **Read-only**).
-3. Send your first message. In a folder without code Marshal plans your first tree before
-   writing files; in an existing project it offers **Study this project** or **Not now**. Answer
+3. Send your first message. In a folder without code it is answered like any other, and a plan
+   comes when something is to be built; in an existing project it offers **Study this project** or **Not now**. Answer
    permission or memory cards with one click.
 
 Opening Marshal does not read or index your project and leaves nothing in your project folder.
@@ -134,8 +134,8 @@ workers; interrupted work is offered again on restart.
 
 ## Architecture from code
 
-- **Build as a strict tree.** In an empty folder Marshal plans the root and first branches on
-  a card before writing anything. In an existing project, **Study this project** maps how
+- **Build as a strict tree.** When something is to be built in an empty folder, a card shows the
+  root and first branches before any is made; **Plan this as a tree** asks for it. In an existing project, **Study this project** maps how
   folders use each other, proposes the fitting path, and shows **Why this way?** and
   **Show tree breaks** without touching old code. New features grow as new branches after your
   click; one worker owns a branch at a time, and a second order for the same branch waits and
@@ -148,11 +148,13 @@ workers; interrupted work is offered again on restart.
   **Compare with the code** lists drift under **Problems**; from any part, **Ask the Marshal
   about this** or **Give it to a worker** passes on its exact files.
 - **Check before merge.** Before a worker's branch merges, Marshal checks every changed file
-  and import and refuses out-of-branch edits or sideways imports with exact file and line.
-  Imports Marshal cannot follow are flagged as unclear for your decision. When a new branch
-  needs changes in files outside it, **Connect the branch** lets an engine write them in the
-  worker's copy, or **Keep separate** leaves them out. Read the diff before **Accept**: it can
-  hold only the card of the folder above, and then [nothing calls the new code](docs/releases/1.1.0.md#known-issues-in-110).
+  and import. Out-of-branch edits and sideways imports are sent back once with exact file and
+  line; if the result still breaks a rule, you choose **Accept**, **Fix again** or **Decline**.
+  Files that you name in the order belong to the work. Imports Marshal cannot follow are
+  flagged as unclear for your decision. When a new branch has to be used from outside,
+  **Connect the branch** lets an engine write the card of the folder above and the call in the
+  worker's copy, or **Keep separate** leaves them out.
+  Read the diff before **Accept**.
 
 Exact import resolution covers **Go**, **Python**, **JavaScript**, **TypeScript**, **Vue**,
 and **Svelte**. The drawn map lives in the Web window; the terminal lists its parts
@@ -170,8 +172,8 @@ you ask.
    conversation. Messages send at once with no Confirm step; while a reply streams, further
    messages wait in order. When an engine needs permission, a card shows the file change or
    command and you answer with one click.
-2. **Plan or study the tree.** In a folder without code Marshal proposes the root and first branches
-   on a card before writing files. In an existing project, opt-in **Study this project** maps
+2. **Plan or study the tree.** When something is to be built in a folder without code, Marshal
+   shows the root and first branches on a card before it makes them. In an existing project, opt-in **Study this project** maps
    folder connections and proposes how to work without altering old code.
 3. **Build in isolated worktrees.** Workers run in separate Git worktrees under
    `~/.marshal-worktrees` on `marshal/...` branches from the latest commit, leaving your
@@ -185,11 +187,11 @@ you ask.
 
 Pair any ready lead model (Claude Code, Codex, or Antigravity) with a read-only adviser
 (Claude Code or Codex) in the same thread. Pick **to both** or either model beside Send; both
-replies stream side by side in a wide window and fold into one column when both are done. Below
+replies stand side by side in a wide window, also when both are done. Below
 the adviser's reply you can click **Let the lead act on this** or **Swap**. [Two models](docs/two-models.md)
 
 Marshal's **Auto** workflow and **Security** section are locked (**Soon**) and not enabled in
-1.1.0. Engines can still offer their own permission modes, including Auto.
+1.1.1. Engines can still offer their own permission modes, including Auto.
 
 ## Features
 
@@ -212,9 +214,10 @@ Marshal's **Auto** workflow and **Security** section are locked (**Soon**) and n
 
 ## Scale and accuracy
 
-A wider multi-repository accuracy benchmark has not been run on Marshal 1.1.0 yet. The figures
+A wider multi-repository accuracy benchmark has not been run on Marshal 1.1.1 yet. The figures
 below come from real engines on Linux (`amd64`) on 27 December 2026, with pre-release builds of
-1.1.0. They show what happened in these runs, not a rate to expect.
+1.1.0. They show what happened in these runs, not a rate to expect. In those
+builds a sideways import was refused; since 1.1.1 it is sent back to be fixed.
 
 | Check | Engine | Observed result | Build |
 | --- | --- | --- | --- |
@@ -271,7 +274,7 @@ restart, interrupted replies are offered again and interrupted workers appear as
 
 | Requirement | Details |
 | --- | --- |
-| Platform | Linux or macOS on `amd64` or `arm64`. Tried with real engines on Linux (`amd64`) only: Claude Code and Codex on 27 December 2026, Antigravity only with earlier builds of 1.1.0. No real engine has run on macOS yet, and nobody has tried Windows (WSL2). |
+| Platform | Linux or macOS on `amd64` or `arm64`. Tried with real engines on Linux (`amd64`) only: Claude Code and Codex on 27 December 2026, Antigravity only with early builds of 1.1.0. No real engine has run on macOS yet, and nobody has tried Windows (WSL2). |
 | Tools | Git. Node.js 22 or newer with npm for Claude Code or Codex (Marshal installs and upgrades their ACP adapters itself). Antigravity speaks built-in `agy acp` and does not need Node.js. |
 | Coding engine | At least one installed, signed-in CLI: Claude Code (`claude`), Codex (`codex`), or Antigravity (`agy`). |
 
@@ -296,12 +299,12 @@ Set these variables before `sh` to customise installation.
 | Variable | Effect | Default |
 | --- | --- | --- |
 | `MARSHAL_INSTALL_DIR` | Folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | Release tag to install, for example `v1.1.0` | Latest release |
+| `MARSHAL_VERSION` | Release tag to install, for example `v1.1.1` | Latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | Leave shell startup files alone and print the `PATH` line instead | Edit the file |
 
 ### Privacy and reports
 
-Marshal 1.1.0 sends **no usage telemetry**. Only optional **problem reports** and **crash
+Marshal 1.1.1 sends **no usage telemetry**. Only optional **problem reports** and **crash
 reports** can leave your computer, and only on release builds after you say yes (source and
 prerelease builds have no default report destination).
 
@@ -324,7 +327,7 @@ prerelease builds have no default report destination).
 - [Getting started](docs/getting-started.md) · [Installing by hand](docs/install.md) · [The two windows](docs/windows.md)
 - [Tree style](docs/tree.md) · [Project map](docs/map.md) · [Memory](docs/memory.md) · [Two models](docs/two-models.md)
 - [Engines and permissions](docs/engines.md) · [Workers](docs/workers.md) · [Settings](docs/settings.md) · [Troubleshooting](docs/troubleshooting.md)
-- [Changelog](docs/CHANGELOG.md) · [Release notes and known issues](docs/releases/1.1.0.md) · [Codebase tree rules](TREE.md)
+- [Changelog](docs/CHANGELOG.md) · [Release notes](docs/releases/1.1.1.md) · [Codebase tree rules](TREE.md)
 
 ## Contributing
 

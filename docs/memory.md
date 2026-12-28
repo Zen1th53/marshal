@@ -26,17 +26,25 @@ Open **Memory** in the Web window.
 
 ## What forgetting does
 
-**Forget it does more than its question says.** The same thing can have been said in other words, in another language or by the engine itself, and Marshal cannot recognise all of that. So from that click on, no engine is told anything that was said in this project before: not in a new conversation, not in one that you go on with, not in a copy, by no second model and not after a restart.
+The same thing can have been said in other words, in another language or by the engine itself, and Marshal cannot recognise all of that. So from the click on **Yes, forget it** Marshal tells no engine what was said in this project before: not in a new conversation, not in one that you go on with, not in a copy, by no second model and not after a restart.
 
 - You still see all your conversations. An engine that you go on with starts anew and knows only what you write from then on.
 - A worker that was open gets nothing more; click **Go on** and a new one takes over.
 - What was sent to a provider before cannot be taken back.
 - Bringing back a saved copy from before does not bring the forgotten memory back.
 
-Two limits remain in 1.1.0:
+- Orders and reports of work from before are not told to engines either.
+- Where earlier messages of a conversation are left out, a line in both windows says so.
+- Your other kept memories are still told, also when they share words with the forgotten one.
 
-- **Some memories that you kept are no longer told either,** though the page shows them as kept: those that share two neighbouring words with the forgotten one, and some that came from a file or from an older Marshal.
-- **The orders and reports of work from before can still carry the words,** when an engine looks at that work, reviews it or goes on with it.
+Two things can still carry the words:
+
+- **The standing requirements in Tasks** go with every plan and every worker, as you wrote them. If the forgotten fact stands there, take it out yourself.
+- **Your files and the history of Git.** An engine that works in the project can read both.
+
+**A kept memory that says only what you forgot** is not told to engines. Both windows name it. To have it told again, click **Tell engines again** beside it, or open it, change its words and save it.
+
+**A fact that you forgot can be kept again.** When it is proposed once more and you click **Keep**, engines are told it from then on.
 
 ## Moving memories between projects on the Web
 

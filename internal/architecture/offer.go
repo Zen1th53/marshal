@@ -68,14 +68,16 @@ type Launch struct {
 
 // Map is one revision of the map.
 type Map struct {
-	Revision int
-	Digest   string
-	Made     time.Time
-	Accepted bool
-	Title    string
-	Parts    []Part
-	Lines    []Line
-	Areas    []Area
+	AcceptedBreaks []AcceptedBreak
+	imports        map[string]string
+	Revision       int
+	Digest         string
+	Made           time.Time
+	Accepted       bool
+	Title          string
+	Parts          []Part
+	Lines          []Line
+	Areas          []Area
 }
 
 // DrawnBy is the engine and the model that drew a map, as the engine itself told it
@@ -94,6 +96,7 @@ type Part struct {
 type Line struct {
 	ID, From, To, Label string
 	Stated              bool // somebody said so; the code read does not show it
+	Package             bool // both parts are in one Go package, so it is a use inside it and no import
 }
 
 // Area is a named group of parts.
@@ -120,13 +123,14 @@ type Look struct {
 
 // Drawing is one level of the map, ready to be placed and drawn by a window.
 type Drawing struct {
-	Revision int
-	Digest   string
-	Title    string
-	Accepted bool
-	Parts    []Box
-	Lines    []Edge
-	Areas    []Group
+	AcceptedBreaks []AcceptedBreak
+	Revision       int
+	Digest         string
+	Title          string
+	Accepted       bool
+	Parts          []Box
+	Lines          []Edge
+	Areas          []Group
 }
 
 // Box is a part as it is drawn.
@@ -140,6 +144,7 @@ type Box struct {
 type Edge struct {
 	ID, From, To, Label string
 	Stated              bool
+	Package             bool // a use inside one Go package, no import
 }
 
 // Group is an area on this level, with the boxes that its parts are or lie in.
@@ -266,6 +271,7 @@ type Choice struct {
 
 // Finished has the facts of a reply.
 type Finished struct {
+	ContinueChat        bool // PlanTreeWith declined or skipped planning. Answer the message normally.
 	Engine, Model       string
 	TokensIn, TokensOut int // 0 when not known
 	Took                time.Duration

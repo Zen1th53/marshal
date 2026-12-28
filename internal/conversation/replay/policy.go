@@ -10,6 +10,9 @@ type Policy struct {
 	// Revision is a persistent nonempty value that changes on every Forget
 	// and whenever previously allowed context could become unsafe.
 	Revision string
+	// AllowText checks project context for forgotten wording without
+	// requiring a turn. It never authorizes a session or a history turn.
+	AllowText func(text string) bool
 	// Allow considers all sources together before shortening either side.
 	// Nil sources or a zero time indicate incomplete provenance.
 	Allow func(sources []string, oldest time.Time, texts ...string) bool
@@ -30,8 +33,15 @@ func (p Policy) May(turn, user, answer string) bool {
 
 // Text checks a block without reliable turn boundaries.
 func (p Policy) Text(text string) string {
-	if text != "" && p.May("", text, "") {
-		return text
+	if text == "" || p.Revision == "" || p.Allow == nil {
+		return ""
 	}
-	return ""
+	if p.AllowText != nil {
+		if !p.AllowText(text) {
+			return ""
+		}
+	} else if !p.May("", text, "") {
+		return ""
+	}
+	return text
 }

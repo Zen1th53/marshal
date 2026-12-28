@@ -43,6 +43,8 @@ func (r *root) treeOfWeb() web.TreeNeeds {
 				return r.answerStudy(a.Question, a.Choice)
 			case "choose":
 				return r.chooseTree(a.Version, a.Choice)
+			case "plan":
+				return r.planLast(a.Version, a.Conversation, a.Turn)
 			case "start":
 				return r.startTree(a.Version)
 			case "change":
@@ -63,7 +65,7 @@ func (r *root) treeOfWeb() web.TreeNeeds {
 
 func toWebTree(s standing) web.TreeState {
 	out := web.TreeState{Version: s.Version, Offer: web.TreeOffer{Show: s.Offer.Show, Text: s.Offer.Text, Study: s.Offer.Study, Later: s.Offer.Later},
-		Progress: s.Progress, Failure: s.Failure, Running: s.Running, Stale: s.StaleRun != "", StaleRun: s.StaleRun, CanGrow: s.Held, Chosen: s.Choice}
+		Progress: s.Progress, Failure: s.Failure, Running: s.Running, Stale: s.StaleRun != "", StaleRun: s.StaleRun, CanGrow: s.Held, CanPlan: s.Said, Chosen: s.Choice}
 	if q := s.Question; q != nil {
 		out.Question = &web.TreeQuestion{ID: q.ID, Text: q.Text, Reason: q.Reason, Plan: q.Plan,
 			Choices: convert(q.Choices, func(c architecture.Choice) web.TreeChoice { return web.TreeChoice{ID: c.ID, Label: c.Label} })}
@@ -95,10 +97,10 @@ func (r *root) treeOfTerminal() terminal.Tree {
 			r.lookAtTree(nil)
 			s := r.treeNow()
 			out := terminal.TreeState{Offer: terminal.StudyOffer{Text: s.Offer.Text, Study: s.Offer.Study, Later: s.Offer.Later, Show: s.Offer.Show},
-				Choice: s.Choice, Plan: toTerminalPlan(s.Plan)}
+				CanPlan: s.CanPlan, Choice: s.Choice, Plan: toTerminalPlan(s)}
 			if x := s.Study; x != nil {
 				p := x.Proposal
-				out.Study = &terminal.Study{Summary: p.Summary, Choice: p.Choice, Leave: p.Leave, Ask: p.Ask, Why: p.Why, Findings: findingsOf(x), Limits: x.Limits}
+				out.Study = &terminal.Study{Version: s.StudySince, Summary: p.Summary, Choice: p.Choice, Leave: p.Leave, Ask: p.Ask, Why: p.Why, Findings: findingsOf(x), Limits: x.Limits}
 			}
 			return out, nil
 		},
@@ -114,8 +116,8 @@ func (r *root) treeOfTerminal() terminal.Tree {
 			return some(context.Background(), events, func(e architecture.Event) (terminal.Event, bool) { return toTerminalStudy(ctx, e) })
 		},
 		Answer: func(_ context.Context, question, choice string) error { return r.answerStudy(question, choice) },
-		Choose: func(_ context.Context, choice string) error { return r.chooseTree(0, choice) },
-		Start:  func(context.Context) error { return r.startTree(0) },
+		Choose: func(_ context.Context, version int, choice string) error { return r.chooseTree(version, choice) },
+		Start:  func(_ context.Context, version int) error { return r.startTree(version) },
 		Suggest: func(ctx context.Context, feature, part string) (terminal.TreeSuggestion, error) {
 			s, err := r.suggestBranch(ctx, feature, part, 0)
 			return terminal.TreeSuggestion{Address: s.Address, Question: s.Question, Yes: s.Yes, No: s.No, Why: sentence(s.Why),
@@ -132,7 +134,7 @@ func (r *root) treeOfTerminal() terminal.Tree {
 		Join: func(_ context.Context, run, decision, join string, connect bool) error {
 			return r.joinBranch(run, decision, join, connect)
 		},
-		UndoJoin:    func(_ context.Context, run, decision string) error { return r.work.UndoJoin(run, decision) },
+		UndoJoin:    func(_ context.Context, run, decision string) error { return r.undoJoin(run, decision) },
 		ChoosePlace: r.choosePart,
 	}
 }
@@ -163,6 +165,9 @@ func (r *root) mapOfTerminal(_ context.Context, revision int) (terminal.TreeMap,
 		}
 	}
 	below("", 1)
+	for _, b := range m.AcceptedBreaks {
+		lines = append(lines, b.String())
+	}
 	out.Text = strings.Join(lines, "\n") + linksInWords(m)
 	all, err := r.mapped.History()
 	if err != nil {
@@ -177,11 +182,11 @@ func (r *root) mapOfTerminal(_ context.Context, revision int) (terminal.TreeMap,
 	return out, nil
 }
 
-func toTerminalPlan(p *architecture.TreePlan) *terminal.TreePlan {
-	if p == nil {
+func toTerminalPlan(s standing) *terminal.TreePlan {
+	if s.Plan == nil {
 		return nil
 	}
-	return &terminal.TreePlan{Text: p.Text, Start: p.Start, Change: p.Change}
+	return &terminal.TreePlan{Version: s.PlanSince, Text: s.Plan.Text, Start: s.Plan.Start, Change: s.Plan.Change}
 }
 
 func toTerminalStudy(ctx context.Context, e architecture.Event) (terminal.Event, bool) {
@@ -210,7 +215,7 @@ func toWebTreeCheck(c *keptCheck) *web.TreeCheck {
 	if c == nil {
 		return nil
 	}
-	return &web.TreeCheck{Refused: c.Refused, Unclear: c.Unclear, First: c.First, Limits: c.Limits,
+	return &web.TreeCheck{Fixing: c.Fixing, Refused: c.Refused, Unclear: c.Unclear, First: c.First, Limits: c.Limits,
 		Findings: convert(c.Findings, func(f checkFinding) web.TreeFinding { return web.TreeFinding(f) })}
 }
 
@@ -231,8 +236,8 @@ func (r *root) withPlan(one func(conversation.Event) terminal.Event) func(conver
 		}
 		switch {
 		case e.Kind == conversation.Finished && !e.Stopped:
-			if plan, err := r.mapped.TreePlan(); err == nil {
-				out.TreePlan, out.Text = toTerminalPlan(&plan), treePlanned
+			if plan := toTerminalPlan(r.treeNow()); plan != nil {
+				out.TreePlan, out.Text = plan, treePlanned
 			}
 		case e.Kind == conversation.Progress || e.Kind == conversation.Failed:
 			out.TreePlan = &terminal.TreePlan{}

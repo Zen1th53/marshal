@@ -68,7 +68,7 @@ Mac, delete only the folder `tree`: the folder above it can hold the data of an 
 
 ## Windows, through WSL2
 
-There is no Marshal for Windows itself. The program for Linux should run in WSL2. **Nobody has tried 1.1.0 there.**
+There is no Marshal for Windows itself. The program for Linux should run in WSL2. **Nobody has tried this version there.**
 
 1. In PowerShell as administrator: `wsl --install`, then start the computer anew.
 2. Install Git and your engine inside Linux, and Node.js 22 or newer with npm for Claude Code or Codex. Keep your projects there too, for example in `~/projects`.

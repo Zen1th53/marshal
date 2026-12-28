@@ -57,8 +57,13 @@ func (r *root) job(kind, what, named string, begin func() <-chan work.Event) <-c
 	return noted(r, kind, what, named, begin, endOfWork, func(why string) work.Event { return work.Event{Kind: work.Failed, Text: why} })
 }
 
+// isLeft says that a job ended because the user chose Not now before anything of it had begun.
+func isLeft(e work.Event) bool { return e.Kind == work.Failed && e.Text == leftForLater{}.Error() }
+
 func endOfWork(e work.Event) string {
 	switch {
+	case isLeft(e):
+		return "was left for later."
 	case e.Kind == work.Failed:
 		return "failed: " + e.Text
 	case e.Kind == work.Finished && e.Closed:
@@ -93,6 +98,7 @@ func (r *root) review(ctx context.Context, o work.ReviewOrder) <-chan work.Event
 // rework lets a worker go on from what a run has.
 func (r *root) rework(ctx context.Context, o work.ReworkOrder) <-chan work.Event {
 	r.placeSettled(o.Run) // the next worker gets a place of now
+	r.sayOfRun(o.Run, "")
 	return r.job("build", "Build", "Build"+named(r.titleOf(o.Run)), func() <-chan work.Event {
 		return r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Rework(ctx, o) })
 	})
@@ -238,9 +244,15 @@ func (r *root) decide(ctx context.Context, run, shown string, accept bool, own w
 	merged = r.savedRun(run).State == work.RunAccepted
 	r.merges.clicked(run, 1)
 	defer r.merges.clicked(run, -1)
+	// The compiler before a merge can take minutes, and closing Marshal does not wait for it. A merge
+	// that began comes to its end all the same.
+	ctx, end := context.WithCancel(ctx)
+	defer end()
+	defer context.AfterFunc(r.life, end)()
 	d, said, err = r.work.Decide(ofRun(ctx, run), run, shown, accept, own, files)
 	if err == nil || d.Into != "" {
 		r.placeSettled(run)
+		r.sayOfRun(run, "")
 	}
 	return d, said, merged, err
 }
@@ -285,7 +297,9 @@ func delivers[A any](r *root, do func() (A, error)) (out A, err error) {
 func (r *root) accept(ctx context.Context, run, shown, conversation string) (work.Delivery, error) {
 	return delivers(r, func() (work.Delivery, error) {
 		d, _, merged, err := r.decide(ctx, run, shown, true, "", nil)
-		r.noteMerge(run, conversation, merged, d, err)
+		if line := r.noteMerge(run, conversation, merged, d, err); line != "" {
+			r.before.tell(line) // the other window has heard nothing
+		}
 		return d, err
 	})
 }
@@ -297,7 +311,9 @@ func (r *root) acceptPast(ctx context.Context, run, shown, conversation string, 
 	d, err := delivers(r, func() (work.Delivery, error) {
 		d, words, merged, err := r.pastOwn(ctx, run, shown, files, aside)
 		said = words
-		r.noteMerge(run, conversation, merged, d, err)
+		if line := r.noteMerge(run, conversation, merged, d, err); line != "" {
+			r.before.tell(line)
+		}
 		return d, err
 	})
 	return d, said, err
@@ -375,6 +391,7 @@ func (r *root) mergedAlone(run, conversation string) {
 		return
 	}
 	r.beside.Go(func() {
+		r.sayOfRun(run, "")
 		k := r.savedRun(run)
 		if line := r.noteMerge(run, conversation, false, work.Delivery{Branch: k.Branch, Into: k.Into}, nil); line != "" {
 			r.before.tell(line)
@@ -448,7 +465,7 @@ func (r *root) decideMemory(id, choice string, do func() error) error {
 	if err == nil { // the notice tells how many wait
 		r.before.say(notice{id: earlierMemories})
 	}
-	return err
+	return r.thenWithheld(err)
 }
 
 // noteMemory does something with a memory. Its title is looked up before, because it can

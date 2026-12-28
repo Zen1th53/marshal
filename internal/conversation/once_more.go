@@ -62,7 +62,7 @@ func (h *Head) Leave(conversation, turn string) error {
 }
 
 func (h *Head) cutOff(conversation, turn string) (Turn, error) {
-	c, err := h.Open(conversation)
+	c, err := h.open(conversation)
 	if err != nil {
 		return Turn{}, err
 	}
@@ -139,7 +139,7 @@ func (h *Head) Copy(conversation, before string) (Copied, error) {
 	}
 	h.mu.Unlock()
 	var made Copied
-	first, err := h.Open(conversation)
+	first, err := h.open(conversation)
 	if err != nil {
 		return made, err
 	}

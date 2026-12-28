@@ -77,7 +77,7 @@ func (p *Project) TakeEarlier(ctx context.Context, m EarlierMap) (taken bool, er
 		out.Parts = append(out.Parts, revisions.Part{ID: x.ID, Name: x.Name, Does: x.Does, Parent: x.Parent, Files: x.Paths})
 	}
 	for _, x := range turned.Lines {
-		out.Lines = append(out.Lines, revisions.Line(x))
+		out.Lines = append(out.Lines, revisions.Line{ID: x.ID, From: x.From, To: x.To, Label: x.Label, Stated: x.Stated})
 	}
 	r, err := p.book.Save(out, 0, earlier.Why(m.Accepted, purpose, m.Rules, turned.Left), revisions.By{})
 	if errors.Is(err, ErrMapChanged) {

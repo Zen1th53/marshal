@@ -139,7 +139,7 @@ func (h *Head) List(ctx context.Context) ([]Group, error) {
 	for _, g := range found {
 		group := Group{Heading: g.Heading}
 		for _, s := range g.Settings {
-			if s.ID == choices.StatusLine {
+			if s.Kind == choices.Items {
 				group.Settings = append(group.Settings, arrangements(s))
 			}
 			one := setting(s)
@@ -192,7 +192,7 @@ func record(id string) string {
 func setting(s choices.Setting) Setting {
 	out := Setting{ID: s.ID, Title: s.Title, Why: s.Why, Kind: Kind(s.Kind), Words: s.Words,
 		Default: s.Default, From: From(s.From), PerProject: s.PerProject, Note: s.Note,
-		OwnText: s.ID == choices.TestCommand}
+		OwnText: s.ID == choices.TestCommand && !s.Recovery}
 	for _, p := range s.Parts {
 		part := Part{Title: p.Title, About: p.About}
 		for _, o := range p.Options {
@@ -200,7 +200,7 @@ func setting(s choices.Setting) Setting {
 		}
 		out.Parts = append(out.Parts, part)
 	}
-	if s.ID == choices.StatusLine {
+	if s.Kind == choices.Items {
 		items, _ := statusline.Read(s.Value)
 		for _, item := range items {
 			out.Items = append(out.Items, Item(item))

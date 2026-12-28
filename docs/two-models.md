@@ -2,7 +2,7 @@
 
 You can bring a second model into any conversation so that two models look at the same project together:
 
-- **The lead** is the Marshal of the conversation. It can edit files, run commands (within your chosen permission mode), and order workers. In a project that is [built as a tree](tree.md#work-in-a-tree) it is told to leave changes to workers.
+- **The lead** is the Marshal of the conversation. It can edit files, run commands (within your chosen permission mode), and order workers, also in a project that is [built as a tree](tree.md#work-in-a-tree).
 - **The second** only advises. It reads the project and answers beside the lead, but changes nothing.
 
 ![The Web window: Haiku leads on the left, Sonnet advises on the right, and both are writing](img/two-models.png)
@@ -32,7 +32,7 @@ Once there is a second model, a button beside **Send** says who gets your messag
 
 Each model is told what the other model said since its last reply, so they stay in sync even when you address only one for a turn.
 
-While both are writing, their replies stand side by side: the lead on the left, the second on the right. When both are done, they fold into one column, the lead first. (In 1.1.1 they will stay side by side.) In a narrow window they stand one below the other from the start.
+Their replies stand side by side: the lead on the left, the second on the right. They stay so when both are done, and also when you open the conversation again later. Only in a narrow window they stand one below the other, the lead first.
 
 While both are replying, each reply has its own **Stop** button so you can stop one while the other finishes, or stop both with **■** on the Web or **Stop** in the terminal. A Stop counts only for the reply it was shown with, never for the next one.
 

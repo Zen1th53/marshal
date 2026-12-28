@@ -2,6 +2,8 @@ package aside
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -96,5 +98,24 @@ func TestCommitRollbackLeavesNewStagingAlone(t *testing.T) {
 		if err == nil || updates != 2 || strings.Contains(err.Error(), "was undone") != (undo == 0) {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestUntrackedCopyCannotBeSavedWithStagedDeletion(t *testing.T) {
+	f := Files{Folder: t.TempDir(), Names: []string{"conf.local"}}
+	if err := os.WriteFile(filepath.Join(f.Folder, "conf.local"), []byte("local"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f.Git = func(_ context.Context, _ string, args ...string) (string, string, int) {
+		if args[0] == "check-ignore" {
+			return "", "", 1
+		}
+		if slices.Contains(args, "--cached") {
+			return "conf.local\x00", "", 0
+		}
+		return "", "", 0
+	}
+	if f.Fit(t.Context()) {
+		t.Fatal("saving would track the local copy again")
 	}
 }

@@ -371,3 +371,78 @@ func TestReplyLanguagePreference(t *testing.T) {
 		}
 	}
 }
+
+func TestEarlierConversationDoesNotChooseReplyOrMemoryLanguage(t *testing.T) {
+	const earlier = "Какое кодовое слово у наших ворот и у кого оно хранится?"
+	const message = "The spare key hangs behind the blue door, number 88. Remember this fact."
+	s := newStage()
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore(),
+		Previous: func(string, string) []Said {
+			return []Said{{Turn: "earlier", User: earlier, Reply: "Кодового слова у ворот я не знаю."}}
+		},
+	})
+	defer h.Close()
+	events := h.Take(t.Context(), Message{Engine: "claude", Model: "haiku", Text: message})
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	_, instruction, ok := strings.Cut(s.full[0], earlier)
+	if !ok {
+		t.Fatal("the earlier conversation is missing")
+	}
+	contains(t, instruction, "use the language of the latest user message", "Latin script", "The user's message:\n\n"+message,
+		"Earlier conversations do not set a language preference", "memory titles and notes in the same language as your reply")
+}
+
+func TestLeadInstructionsKeepFirstRequest(t *testing.T) {
+	s := newStage()
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore()})
+	defer h.Close()
+	const request = "What can you do in this empty folder?"
+	events := h.Take(context.Background(), Message{Text: request, Engine: "a"})
+	s.ends <- Event{Kind: Finished}
+	id := rest(t, events)[0].Conversation
+	prompt, message, ok := strings.Cut(s.full[0], "The user's message:\n\n")
+	if !ok || message != request || last(t, h, id).Text != request || strings.Contains(strings.ToLower(prompt), "plan") {
+		t.Fatalf("unexpected first request: %s", s.full[0])
+	}
+	contains(t, prompt, "change files and run commands yourself", "current permission mode",
+		"hire workers", "tools available to you", "large", "in parallel", "user asks", "way forward")
+}
+
+func TestLeadInstructionsFollowProjectTree(t *testing.T) {
+	s := newStage()
+	rules := ""
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore(), TreeProtocol: func() string { return rules }})
+	defer h.Close()
+	id := ""
+	say := func() string {
+		events := h.Take(context.Background(), Message{Conversation: id, Text: "Continue", Engine: "a"})
+		s.ends <- Event{Kind: Finished}
+		id = rest(t, events)[0].Conversation
+		return s.full[len(s.full)-1]
+	}
+	if got := say(); strings.Contains(got, "tree rules") {
+		t.Fatal(got)
+	}
+	rules = "Import only direct children."
+	contains(t, say(), rules)
+	if got := say(); strings.Contains(got, rules) {
+		t.Fatalf("unchanged rules repeated: %s", got)
+	}
+	rules = ""
+	contains(t, say(), "no longer apply")
+}
+
+func TestLeadGetsTreeRulesOnRetryAfterLimit(t *testing.T) {
+	s := newStage()
+	const rules = "Import only direct children."
+	h := connected(Needs{Engine: s.Engine, Store: memoryStore(), TreeProtocol: func() string { return rules }})
+	defer h.Close()
+	events := h.Take(context.Background(), Message{Text: "Build a shop", Engine: "a"})
+	s.ends <- Event{Kind: Failed, Text: "The limit is reached.", Limit: &Limit{}}
+	all := until(t, events, Asked)
+	must(t, h.Answer(all[0].Conversation, all[len(all)-1].Question.ID, "now"))
+	s.ends <- Event{Kind: Finished}
+	rest(t, events)
+	contains(t, s.full[1], rules)
+}

@@ -37,6 +37,7 @@ func (r *root) needsOfWork(state string) work.Needs {
 		Titles:        r.titlesOf,
 		Known:         r.knownFor,
 		ReplyLanguage: r.wishes,
+		MayTell:       r.mayTell,
 		Engines: func() []work.Named {
 			var all []work.Named
 			for _, e := range r.usable() {
@@ -53,6 +54,12 @@ func (r *root) needsOfWork(state string) work.Needs {
 			if h.What == "merge" && h.Text == "finished" && h.Run != "" {
 				r.mergedAlone(h.Run, h.Conversation)
 				return
+			}
+			if h.What == "join" {
+				r.connectedAgain(h)
+			}
+			if h.What == "decline" && h.Text == "finished" {
+				r.sayOfRun(h.Run, "")
 			}
 			r.noteOrdered(h)
 		},
@@ -100,7 +107,8 @@ func (r *root) needsOfWork(state string) work.Needs {
 		},
 	}
 	if r.mapped != nil {
-		needs.Resolve, needs.OpenWorker, needs.CheckTree, needs.FollowTree = r.resolve, r.openInBranch, r.checkTree, r.followTree
+		needs.BranchProtocol, needs.CanCheckTree = r.ownBranch, r.hasAcceptedMap
+		needs.Resolve, needs.OpenWorker, needs.CheckTree, needs.FollowTree, needs.AcceptedBreaks = r.resolve, r.openInBranch, r.checkTree, r.followTree, r.keepBreaks
 	}
 	if state != "" {
 		needs.WorkersFolder = filepath.Join(state, "worktrees")
@@ -130,7 +138,7 @@ func (r *root) openWorker(ctx context.Context, o work.Opening, tools []engines.T
 	if failure != nil {
 		return nil, &work.Failure{Text: failure.Text, Button: toWorkButton(failure.Button), Limit: toWorkLimit(failure.Limit), Gone: failure.Gone, AccountGone: failure.AccountGone}
 	}
-	return worker{s, o.Engine.Engine, account, revision}, nil
+	return worker{s, o.Engine.Engine, account, revision, o.Role}, nil
 }
 
 // placed gives a task back its place in the project's tree. The windows do not carry it: it
@@ -160,6 +168,7 @@ type worker struct {
 	account string // the one it was opened with, or empty for the usual one
 	// revision is what engines could be told when it was opened, see replayRevision.
 	revision string
+	role     work.Role
 }
 
 // conversationForWork is how a conversation goes on now, from its open session. It asks

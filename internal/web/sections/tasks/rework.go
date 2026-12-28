@@ -55,7 +55,7 @@ func (p *Page) Order(title, do string, with With) any {
 		return refused(errors.New(strings.TrimSpace("Nothing can be built yet. " + why)))
 	}
 	task := Task{Title: title, Do: do}
-	p.start(&job{kind: "build", title: name(task), with: with},
+	p.start(&job{kind: "build", retry: "build", order: task.Do, title: name(task), with: with},
 		func(ctx context.Context) <-chan Event { return p.needs.Build(ctx, task, with) })
 	return done()
 }
@@ -160,6 +160,12 @@ func (p *Page) anew(q request, begin func(ctx context.Context, note string, with
 		mode = of.name(cmp.Or(with.Mode, of.Now))
 	}
 	var note []string
+	if q.treeRepair {
+		if run.Decision != q.Decision || !run.treeChoice() {
+			return refused(errors.New("The tree check has changed. Look at Tasks again."))
+		}
+		note = append(note, strings.Join(run.Tree.breaks(), "\n"))
+	}
 	if words := strings.TrimSpace(q.Text); words != "" {
 		note = append(note, words)
 	}

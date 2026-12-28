@@ -170,6 +170,16 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	// By kept the page keeps what is written and not sent; id is another one each time a
 	// conversation is opened.
 	talking := fields{"id": t.page, "kept": t.kept, "oldest": from + 1, "queue": c.drawWaiting(t), "facts": facts}
+	// The page may have loaded turns from before this frame when nothing was forgotten yet.
+	var marked []string
+	for _, r := range t.turns[:from] {
+		if r.marked {
+			marked = append(marked, r.id)
+		}
+	}
+	if len(marked) > 0 {
+		talking["withheld"] = marked
+	}
 	if t.empty() && c.last.ID != "" {
 		talking["last"] = fields{"id": c.last.ID, "title": strings.Join(strings.Fields(c.last.Title), " ")}
 	}
@@ -423,9 +433,12 @@ func drawTurn(r *turn) map[string]any {
 		}
 		blocks = append(blocks, at)
 	}
-	t := fields{"id": r.id, "old": r.old, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
+	t := fields{"id": r.id, "kept": r.kept, "old": r.old, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
 	if len(r.after) > 0 {
 		t["after"] = r.after
+	}
+	if r.withheld {
+		t["withheld"] = true
 	}
 	if len(r.steps) > 0 {
 		t["steps"] = r.drawSteps()
@@ -449,7 +462,7 @@ func drawTurn(r *turn) map[string]any {
 	if r.goes() {
 		t["does"] = r.does()
 		if since := r.silent(); !since.IsZero() {
-			t["silentSince"] = stamp(since)
+			t["silentSince"], t["heard"] = stamp(since), r.heard
 			if r.processAlive != nil {
 				t["processAlive"] = *r.processAlive
 			}

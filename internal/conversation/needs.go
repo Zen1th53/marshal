@@ -29,7 +29,12 @@ func (h *Head) replay(engine string) Replay {
 // Needs is what this branch needs from outside. Every function must be set,
 // except those that say what happens without them.
 type Needs struct {
-	// ReplayFor returns fresh permission for each recipient, including the adviser.
+	// TreeProtocol returns the tree rules for the lead’s own changes. Return
+	// an empty string or leave it nil when the project is not held to a tree.
+	TreeProtocol func() string
+	// ReplayFor returns fresh permission for each recipient, including the adviser. It is
+	// also asked each time a window opens a conversation, so it has to be quick, and it may
+	// not call this head.
 	ReplayFor func(engine string) Replay
 	// Previous optionally selects earlier project turns for either voice.
 	// Keep turn IDs and omit titles. Supply these separately from KnownFor.
@@ -60,6 +65,7 @@ type Needs struct {
 	// the user chooses, so it has to be quick, and it may not call this head. It may be nil:
 	// then the effort stays open.
 	UsualEffort func(engine, model string) string
+	// With AllowText set, both introductions must already be filtered by memory.
 	// KnownFor is a text about the project, such as what is remembered of it, that every new
 	// engine session is told before the first message; "" for nothing. It is for one
 	// conversation and the engine whose session is told, so that it can leave out this

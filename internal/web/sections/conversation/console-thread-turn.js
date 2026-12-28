@@ -101,12 +101,15 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
     return globalThis.consoleMarks?.of?.(state) || {word: state};
   }
 
+  // Beside what the user said before a Forget. Only the user still sees it.
+  const noLongerTold = "This part is no longer told to engines.";
+
   function message(who, kind, text) {
     if (kind === "prompt") {
       const time = node("span", "ct-start");
       who.append(time);
       // What was pointed at on the map stands with the message that took it along.
-      const about = node("span", "ct-about");
+      const about = node("span", "ct-about"), withheld = node("span", "ct-withheld", noLongerTold);
       let of;
       const back = node("button", "ct-copy ct-again", "Begin anew from here");
       back.type = "button";
@@ -120,6 +123,8 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
         label(about, turn.about ? "About " + turn.about : "");
         if (turn.about && about.parentNode !== body.parentNode) body.after(about);
         else if (!turn.about) about.remove();
+        if (!turn.withheld) withheld.remove();
+        else if (!withheld.parentNode) body.parentNode.append(withheld);
       };
     }
     const {button, result} = copyButton("Copy", () => ({text: text()}));
@@ -171,7 +176,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
     return {toggle, render};
   }
 
-  return {footer, summary, note, message, tool, copyButton, transcript, outcome};
+  return {noLongerTold, footer, summary, note, message, tool, copyButton, transcript, outcome};
 }
 
 // The page's reader supplies the session header. Keep opaque row keys intact.

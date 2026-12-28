@@ -301,7 +301,9 @@ func TestLogsCountOnce(t *testing.T) {
 	b.run(`const host = document.createElement("div"); document.body.append(host);
 	  logs.mountConsoleLogs(host, {activity: [["build", "Build finished."], ["build", "Build started."], ["turn", "The turn failed: no.", "bad"], ["turn", "The turn took long.", "warn"]].map(([kind, text, tone], i) =>
 	    ({id: "l" + i, at: "2026-01-02T10:00:0" + i + "Z", last: "2026-01-02T10:00:0" + i + "Z", kind, text, tone: tone || ""}))});`)
-	b.says(`host.querySelectorAll("button").map(n => n.textContent).join("|")`, "Builds2", "Events2", "Workers0", "Warnings1", "Errors1")
+	if got := b.says(`host.querySelectorAll("button").map(n => n.textContent).join("|")`, "Builds2", "Events2", "Warnings1", "Errors1"); strings.Contains(got, "Workers") {
+		t.Errorf("no line is ever a worker's own, but the page counts them: %s", got) // they stand under Builds
+	}
 	b.calm()
 }
 

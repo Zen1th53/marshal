@@ -65,7 +65,7 @@ func (h *Head) Waiting() ([]Candidate, error) {
 		c := Candidate{Memory: shown(m), Choices: []Choice{{keep, "Keep"}, {drop, "Drop"}}}
 		if m.Replaces != "" {
 			if kept == nil {
-				_, kept, _ = h.notes(false) // one that cannot be read is not shown beside it
+				_, kept, _, _ = h.notes(false) // one that cannot be read is not shown beside it
 			}
 			if old, ok := kept[m.Replaces]; ok {
 				c.Replaces = &old
@@ -129,6 +129,18 @@ func (h *Head) EditSeen(id string, t Text, seen time.Time) error {
 	return h.book.Edit(id, t.Title, t.Body, string(t.Kind), seen)
 }
 
+// TellAgain carries out the click on a kept memory that is Withheld: engines are told it
+// from now on. seen is as in ChooseSeen.
+func (h *Head) TellAgain(id string, seen time.Time) error {
+	release, lockErr := h.beginChange()
+	if lockErr != nil {
+		return lockErr
+	}
+	defer release()
+
+	return h.book.Confirm(id, seen)
+}
+
 // ForgetNotice is shown after Forget succeeds.
 const ForgetNotice = "Marshal will not send this fact again, but it cannot take back what it already sent to a provider."
 
@@ -147,14 +159,14 @@ func (h *Head) Forget(id, why string, seen time.Time) error {
 // Search returns the kept memories that have all words of the text, the newest
 // first, and every kept memory for an empty text.
 func (h *Head) Search(text string) ([]Memory, error) {
-	kept, byID, err := h.notes(false)
+	kept, byID, _, err := h.notes(false)
 	return pick(recall.Search(kept, text), byID), err
 }
 
 // Recall returns the kept memories that fit a task or a question. Found.Text has
 // at most limit characters, and says so when more fit than it has room for.
 func (h *Head) Recall(task string, limit int) (Found, error) {
-	kept, byID, err := h.kept()
+	kept, byID, _, err := h.notes(true)
 	f := recall.ForTask(kept, task, limit)
 	return Found{Memories: pick(f.Memories, byID), Text: f.Text}, err
 }
@@ -171,8 +183,8 @@ func (h *Head) ForNewSession(limit int) (string, error) {
 // Introduction returns the same text as ForNewSession and the titles of
 // exactly the notes in that text, in order.
 func (h *Head) Introduction(limit int) (text string, titles []string, err error) {
-	kept, _, err := h.kept()
-	found := recall.Introduce(kept, err == nil, limit)
+	kept, whole, err := h.kept()
+	found := recall.Introduce(kept, whole && err == nil, limit)
 	for _, m := range found.Memories {
 		titles = append(titles, m.Title)
 	}
@@ -183,38 +195,41 @@ func (h *Head) Introduction(limit int) (text string, titles []string, err error)
 // advises: it says that this model can save nothing. It is right with the tools of
 // ToolsStartReading and without any.
 func (h *Head) ForSecond(limit int) (string, error) {
-	kept, _, err := h.kept()
-	return recall.IntroduceToSecond(kept, err == nil, limit), err
+	kept, whole, err := h.kept()
+	return recall.IntroduceToSecond(kept, whole && err == nil, limit), err
 }
 
-// kept returns the kept memories as recall takes them, and by ID as they are.
-func (h *Head) kept() ([]recall.Memory, map[string]Memory, error) {
-	return h.notes(true)
+// kept returns the kept memories that engines are told. whole is false when another one
+// is kept but withheld.
+func (h *Head) kept() (kept []recall.Memory, whole bool, err error) {
+	kept, _, whole, err = h.notes(true)
+	return kept, whole, err
 }
 
-func (h *Head) notes(forEngine bool) ([]recall.Memory, map[string]Memory, error) {
+// notes returns the kept memories as recall takes them, and by ID as they are: for an
+// engine without the withheld ones, for a window with all of them.
+func (h *Head) notes(forEngine bool) (kept []recall.Memory, byID map[string]Memory, whole bool, err error) {
 	if h.book == nil {
-		return nil, nil, errNotConnected
+		return nil, nil, false, errNotConnected
 	}
 	list, err := h.book.All(true)
-	var rules remember.Rules
-	if forEngine {
-		var bad error
-		rules, bad = h.book.Excluded()
-		if bad != nil {
-			return nil, nil, bad
-		}
+	rules, bad := h.book.Excluded()
+	if bad != nil && forEngine {
+		return nil, nil, false, bad
 	}
-	var kept []recall.Memory
-	byID := map[string]Memory{}
+	whole = true
+	byID = map[string]Memory{}
 	for _, m := range list {
-		if !rules.AllowsMemory(m) {
+		one := shown(m)
+		one.Withheld = bad != nil || !rules.AllowsMemory(m)
+		if one.Withheld && forEngine {
+			whole = false
 			continue
 		}
 		kept = append(kept, recall.Memory{ID: m.ID, Title: m.Title, Body: m.Body, Kind: m.Kind, Changed: m.Changed})
-		byID[m.ID] = shown(m)
+		byID[m.ID] = one
 	}
-	return kept, byID, err
+	return kept, byID, whole, err
 }
 
 func pick(found []recall.Memory, byID map[string]Memory) []Memory {

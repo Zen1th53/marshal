@@ -79,7 +79,7 @@ func (s *Session) SetMode(ctx context.Context, mode string) (Modes, error) {
 		case errors.As(err, &known):
 			return s.Modes(), known
 		case ctx.Err() != nil:
-			return s.Modes(), &Problem{Text: s.kind.title + " did not change its mode in time."}
+			return s.Modes(), &Problem{Text: s.kind.title + " did not confirm the mode change in time."}
 		case !s.Alive():
 			return s.Modes(), &Problem{Text: "This conversation with " + s.kind.title + " has ended."}
 		}

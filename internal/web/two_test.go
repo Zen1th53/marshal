@@ -676,3 +676,80 @@ func TestResendOnlyToTheSecond(t *testing.T) {
 		t.Fatal("also sent to the lead")
 	}
 }
+
+func TestFinishedColumns(t *testing.T) {
+	o := &pairs{}
+	n := o.needs()
+	_, p := openWith(t, n)
+	p.shows("conversation.facts.can.two", true)
+	p.says(p.press(fields{"action": "second", "value": "add"}), "done")
+	b, draw := drawn(t, p)
+	p.sendTo(o, "Compare")
+	o.say(words("Left", false), words("Right", true))
+	p.shows("thread.turns.0.second.state", "streaming")
+	draw()
+	o.say(finished(false), finished(true))
+	o.end()
+	p.shows("console.run", "ready")
+	draw()
+	style, err := fs.ReadFile(web.New().Describe().Nodes, "sections/conversation/pair/console-pair.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, wide, _ := strings.Cut(string(style), "@container (min-width:640px) {")
+	wide, _, _ = strings.Cut(wide, "\n}\n")
+	check := func(b *browser) {
+		t.Helper()
+		b.says(`document.querySelector(".ct-pair .ct-lead-column").textContent`, "Opus", "Left")
+		b.says(`document.querySelector(".ct-pair .ct-second-column").textContent`, "GPT", "Right")
+		b.says(`document.querySelectorAll(".ct-pair .ct-column").filter(c=>!c.hidden && c.querySelector(".ct-time")).length`, "2")
+		if b.says(`String(!!document.querySelector(".ct-split"))`) == "false" && !strings.Contains(wide, ".ct-pair:has(> .ct-lead-column:not([hidden])) { grid-template-columns:repeat(2,minmax(0,1fr)); }") {
+			t.Error("the finished replies stack in a wide conversation")
+		}
+	}
+	check(b)
+	reloaded, _ := drawn(t, p)
+	check(reloaded)
+	n.Conversation.Open = func(string) ([]web.Turn, error) {
+		return []web.Turn{{ID: "1", Text: "Compare", Engine: "claude", Model: "opus", Who: web.Both, State: web.TurnFinished, Reply: []web.Part{{Text: "Left"}}, Second: &web.Turn{Engine: "codex", Model: "gpt", State: web.TurnFinished, Reply: []web.Part{{Text: "Right"}}}}}, nil
+	}
+	_, again := openWith(t, n)
+	again.tell(fields{"action": "resume", "target": "kept-1"})
+	again.shows("thread.turns.0.second.blocks.0.text", "Right")
+	restarted, _ := drawn(t, again)
+	check(restarted)
+}
+
+func TestAdviserRetryKeepsLeadMode(t *testing.T) {
+	n, play, sent := scripted()
+	n.Conversation.Two = new(pairs).needs().Conversation.Two
+	n.Conversation.Engines = func(ctx context.Context) ([]web.Engine, error) {
+		all, err := modesOutside(sent).Conversation.Engines(ctx)
+		all[0].Models = append(all[0].Models, web.Model{ID: "sonnet", Name: "Sonnet"})
+		return all, err
+	}
+	n.Conversation.StartModes = func() map[string]string { return map[string]string{"claude": "auto"} }
+	_, p := openWith(t, n)
+	p.shows("conversation.facts.can.two", true)
+	p.says(p.press(fields{"action": "second", "value": "add"}), "done")
+	p.says(p.press(fields{"action": "model", "provider": "claude", "seat": "second", "value": "sonnet"}), "done")
+	p.says(p.press(fields{"action": "who", "value": "second"}), "done")
+	p.tell(fields{"action": "send", "text": "Any advice?"})
+	play <- web.Event{Kind: web.Progress, Second: true, SilentFor: time.Minute, Text: "Waiting for the first word…"}
+	f := p.shows("thread.turns.0.second.does", "Waiting for the first word")
+	p.says(p.press(fields{"action": "resend", "turn": at(f, "conversation.facts.turn.id")}), "done")
+	p.shows("thread.turns.1.second.state", "running")
+	play <- web.Event{Kind: web.ModeChanged, Mode: "plan", Second: true}
+	play <- words("I agree.", true)
+	play <- finished(true)
+	p.shows("console.run", "ready")
+	check := func() {
+		t.Helper()
+		if mode := at(p.json("GET", "/api/board", nil), "conversation.facts.mode.current"); mode != "auto" {
+			t.Errorf("lead mode is %v", mode)
+		}
+	}
+	check()
+	p.talk("/api/conversation", map[string]any{"action": "new"})
+	check()
+}

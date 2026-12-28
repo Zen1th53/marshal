@@ -35,6 +35,7 @@ type root struct {
 	life     context.Context   // ends when the root closes
 	end      context.CancelFunc
 	beside   sync.WaitGroup // what is done beside the turns, and ends with life
+	joining  sync.Map       // the runs that a click connects now
 	marks    sync.Mutex     // one look at the user's folder at a time
 	gate     gate           // counts what the windows have begun, and lets nothing begin while Marshal is being removed
 	removals moved          // tells the terminal window when a removal begins or was refused
@@ -94,10 +95,13 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 	h.install.Connect(r.needsOfInstall())
 	h.conversation.Connect(r.needsOfConversation())
 	r.branches.connected()
+	r.lookAtTree(nil)
 	r.followTurns()
 	r.beside.Go(r.followModes)
 	r.before.over, r.before.left = make(chan struct{}), make(chan struct{})
 	r.tellKept()
+	r.askMoved()
+	r.tellWithheld()
 	go r.readEarlier() // it can take a while, and only the windows' notices wait for it
 	if r.window, err = h.web.Serve(port, r.needsOfWeb()); err != nil {
 		r.close()

@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"strings"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/reply"
 )
@@ -73,7 +72,7 @@ func (live *running) replied() []reply.Part {
 
 // repeats is what the engine is told when it, or another one, had the message before.
 func (live *running) repeats(p Replay, t Turn) string {
-	if live.arrived != "" && p.Check(append([]string{live.turn}, t.sources()...), time.Time{}, t.Text, live.arrived) {
+	if live.arrived != "" && p.Check(append([]string{live.turn}, t.sources()...), live.sent, t.Text, live.arrived) {
 		return reply.Limited(live.arrived)
 	}
 	if live.again {

@@ -27,7 +27,7 @@ func TestChatLooksThingsUp(t *testing.T) {
 			return "Finding: low | a.txt:1 | short"
 		case strings.HasPrefix(text, "You plan"):
 			return "Task: Alpha\nHead: alpha\nDo: a"
-		case strings.Contains(text, "Endless"):
+		case strings.Contains(text, "The task: Endless"):
 			<-stop
 		}
 		put(t, folder, "a.txt", "two\n")
@@ -172,6 +172,9 @@ func TestChatOrders(t *testing.T) {
 	if got, bad := tool("work_build", `{"order":"Make chat.txt","then_review":true,"reviewer":"codex","then_merge":true}`); bad || !strings.Contains(got, "id is") {
 		t.Error(got)
 	}
+	until(t, "the worker", func() bool { runs, _ := b.SavedRuns(); return len(runs) == 1 })
+	runs, _ := b.SavedRuns()
+	acceptReady(t, b.Head, runs[0].ID)
 	until(t, "the merge", func() bool { runs, _ := b.Runs(); return len(runs) == 1 && runs[0].State == RunAccepted })
 	if got, bad := tool("work_wait", `{}`); bad || !strings.Contains(got, "merged into trunk") {
 		t.Error(got)
@@ -292,7 +295,8 @@ func TestOrdersAboutNamedWork(t *testing.T) {
 		t.Errorf("%+v with %q", c, tested)
 	}
 	has("work_put_aside", named(two.ID), "kept on the branch "+two.Branch)
-	has("work_merge", named(one.ID), "“One” is now in trunk")
+	has("work_merge", named(one.ID), "Accept in Tasks")
+	acceptReady(t, w.Head, one.ID)
 	select {
 	case e := <-merged:
 		if e.Run != one.ID || e.Conversation != "two" {

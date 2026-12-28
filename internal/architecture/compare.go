@@ -136,16 +136,27 @@ func stateOf(list []files.File) string {
 }
 
 func (p *Project) compare(ctx context.Context, m revisions.Map, commit string) ([]problems.Finding, string, error) {
-	list, uses, unread, err := p.code(ctx, commit)
+	tree, err := p.files(ctx, commit)
 	if err != nil {
 		return nil, "", err
 	}
-	var in conform.Input
+	list, uses, unread, err := scanCode(ctx, tree)
+	if err != nil {
+		return nil, "", err
+	}
+	in := conform.Input{Exact: m.Exact, Split: m.Split}
+	if m.Split { // an older map says nothing about these
+		inside, _, err := scanSplit(ctx, tree, owners(m.Parts))
+		if err != nil {
+			return nil, "", err
+		}
+		uses = append(uses, inside...)
+	}
 	for _, x := range m.Parts {
 		in.Parts = append(in.Parts, conform.Part{ID: x.ID, Name: x.Name, Parent: x.Parent, Files: x.Files})
 	}
 	for _, x := range m.Lines {
-		in.Lines = append(in.Lines, conform.Line{ID: x.ID, From: x.From, To: x.To, Stated: x.Stated})
+		in.Lines = append(in.Lines, conform.Line{ID: x.ID, From: x.From, To: x.To, Stated: x.Stated, Package: x.Package})
 	}
 	for _, f := range list {
 		in.Files = append(in.Files, conform.File{Path: f.Path, Source: f.Source, Other: f.Source && !links.Reads(f.Path) && !links.UsesNothing(f.Path)})

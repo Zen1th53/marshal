@@ -79,10 +79,12 @@
 
 /* Keep the whole heading below the menu button on narrow screens. */
 @media (max-width:959px) {
-  #console-shell[data-sections="sheet"] :is(#console-section,#console-map) { margin-top:44px; }
+  #console-shell[data-sections="sheet"] :is(#console-section,#console-map,#console-health,#console-logs) { margin-top:44px; }
 }
 @media (max-width:820px) {
-  #console-shell[data-sections="sheet"]:not([data-start]) .console-column { padding-top:48px; }
+  /* It stays below that button also when the page is scrolled. */
+  #console-shell[data-sections="sheet"]:not([data-start]) #console-chat { margin-top:44px; }
+  #console-shell[data-sections="sheet"]:not([data-start]) .console-column { padding-top:4px; }
 }
 #console-shell #console-nav[data-mode="sheet"] .cn-opener {
   position:absolute; z-index:24; left:0; top:0; box-sizing:border-box; width:44px; height:44px; background:var(--bg); border-radius:var(--radius); padding:0;

@@ -23,7 +23,7 @@ type Head struct {
 	mu       sync.Mutex
 	sessions map[Session]*open
 	known    map[key]*facts
-	modes    map[key]Modes // as a session told them last
+	modes    map[key]Modes // from fresh sessions that can lead
 	looks    map[key]*look
 	doing    map[string]work    // see doing.go
 	coming   map[string]*coming // see beside.go

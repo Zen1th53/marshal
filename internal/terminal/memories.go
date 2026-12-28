@@ -58,6 +58,7 @@ func (w *window) openMemories() {
 		}
 		for _, m := range all {
 			rows = append(rows, item(m.Title, kindName(m.Kind), func() { w.openMemory(m) }))
+			rows = append(rows, w.withheldMemory(p, m, width)...)
 		}
 		if read && len(all) == 0 {
 			say := "Nothing is remembered yet."
@@ -77,6 +78,30 @@ func (w *window) openMemories() {
 			return func() { all, read = got, true }, err
 		}
 	}
+}
+
+func (w *window) withheldMemory(p *page, m Remembered, width int) []row {
+	if !m.Withheld {
+		return nil
+	}
+	rows := words("Engines are not told this, because it may repeat something you forgot.", screen.Quiet, 0, width)
+	tell := w.needs.Memory.TellAgain
+	if tell == nil {
+		return rows
+	}
+	return append(rows, push("Tell engines again", func() {
+		if p.waiting {
+			return
+		}
+		w.load(p, "", func() (func(), error) {
+			err := tell(m.ID, m.Changed)
+			return func() {
+				if err == nil && w.page == p {
+					w.openMemories()
+				}
+			}, err
+		})
+	}))
 }
 
 // openCandidate shows one that waits, with its choices.
@@ -112,7 +137,9 @@ func (w *window) openMemory(m Remembered) {
 				if err != nil {
 					return
 				}
-				w.notice = "It is forgotten."
+				w.behind, w.stale = true, true
+				w.catchUp()
+				w.notice = "Forgotten. Earlier messages in this project will no longer go to engines."
 				if w.page == p {
 					w.openMemories()
 				}
@@ -135,9 +162,12 @@ func (w *window) openMemory(m Remembered) {
 		rows = append(append(rows, gap()), words(m.Body, screen.Normal, 0, width)...)
 		rows = append(rows, gap())
 		if sure {
-			rows = append(rows, words("Marshal will not know this any more. It cannot be brought back.", screen.Normal, 0, width)...)
+			const warning = "Marshal will stop sending engines this memory and all earlier messages from every conversation in this project. " +
+				"You can still see your conversations. Marshal cannot take back what it already sent to providers. You cannot undo this."
+			rows = append(rows, words(warning, screen.Normal, 0, width)...)
 			return append(rows, push("Keep it", func() { sure, p.sheet.field, w.moved = false, nil, w.now() }), push("Yes, forget it", forget))
 		}
+		rows = append(rows, w.withheldMemory(p, m, width)...)
 		if n.EditSeen != nil {
 			rows = append(rows, push("Change it", func() { w.writeMemory(&m, func() { w.openMemory(m) }) }))
 		}

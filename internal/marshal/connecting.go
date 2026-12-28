@@ -4,11 +4,14 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io/fs"
+	"os"
 	"os/user"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/work"
@@ -28,6 +31,52 @@ func connectionOf(k work.Run, connects map[string]bool) (id, text string, writes
 		return "", "", writes
 	}
 	return "join-" + k.Decision, strings.Join(k.Join, "\n"), false
+}
+
+// alsoNeeds adds to what is said of finished work the changes that its worker asks for in the files
+// of another branch. Mostly no connection makes them, so the user has to know before the work is accepted.
+func (r *root) alsoNeeds(k work.Run) work.Run {
+	if k.State != work.RunFinished || k.Task.Head == "" || k.Newer != "" || r.mapped == nil {
+		return k
+	}
+	state, err := r.mapped.Tree()
+	if err != nil || !state.Held {
+		return k
+	}
+	own := path.Join(state.Folder, k.Task.Head)
+	var made []string // the connection did change these, and its own sentence says so
+	if c := k.Connected; c != nil && c.Failed == "" {
+		made = append(slices.Clone(c.Also), c.Allowed...)
+	}
+	var files []string
+	for line := range strings.Lines(k.Report) {
+		request, ok := strings.CutPrefix(strings.TrimSpace(line), "Join:")
+		file, change, _ := strings.Cut(strings.TrimSpace(request), " ")
+		file = strings.Trim(file, "`:")
+		if ok && strings.TrimSpace(change) != "" && path.Ext(file) != "" && fs.ValidPath(file) && !slices.Contains(files, file) && !slices.Contains(made, file) &&
+			path.Dir(file) != path.Dir(own) && !strings.HasPrefix(file, own+"/") && !r.namesFirstCard(own, file) {
+			files = append(files, file)
+		}
+	}
+	if len(files) > 0 {
+		otherwise := "a part of this work may do nothing"
+		if wouldNotBuild(k) {
+			otherwise = "the project does not build with this work"
+		}
+		k.Why = strings.TrimSpace(k.Why + " The worker also asks for a change in " + strings.Join(files, " and ") + ", which belongs to another branch. Marshal does not make it by itself: order it too, or " + otherwise + ". What is to change stands at the end of the report.")
+	}
+	return k
+}
+
+// namesFirstCard says whether file is the card above a father without a card. Connecting the branch
+// gives the father its first one, and names it there.
+func (r *root) namesFirstCard(own, file string) bool {
+	father := path.Dir(own)
+	if father == "." || file != path.Join(path.Dir(father), "node.json") {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(r.opened.Folder, filepath.FromSlash(father), "node.json"))
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // connects are the runs whose connection is being written.
@@ -50,40 +99,73 @@ func (r *root) joinBranch(run, decision, shown string, connect bool) error {
 	if !connect {
 		return r.work.AnswerJoin(run, decision, false)
 	}
-	first := make(chan work.Event, 1)
-	r.beside.Go(func() { r.connect(run, decision, first) })
-	select {
-	case e := <-first:
-		if e.Kind == work.Failed && e.Job == "" { // it did not begin
-			return errors.New(e.Text)
-		}
-	case <-time.After(time.Second): // the engine is being opened
-	}
-	return nil
+	begins := newBeginning()
+	r.beside.Go(func() { r.connect(run, decision, begins) })
+	return begins.wait()
 }
 
 // connect lets an engine write the connection. It is a job of its own, which does not end with
 // a page, and both windows are told how it ended.
-func (r *root) connect(run, decision string, first chan<- work.Event) {
+func (r *root) connect(run, decision string, begins *beginning) {
 	title := r.titleOf(run)
 	what := "The branch" + named(title)
+	r.joining.Store(run, true)
+	defer r.joining.Delete(run)
+	began := false
 	for e := range r.job("build", "Connection", "Connection"+named(title), func() <-chan work.Event {
 		return r.work.JoinTreeAt(ofRun(r.untilClosed(r.life), run), run, decision)
 	}) {
 		if e.Job != "" {
+			if !began { // a click on an earlier version begins nothing, and what was said stays true
+				began = true
+				r.sayOfRun(run, "")
+			}
 			r.begun.add(e.Job)
 		}
-		select {
-		case first <- e:
-		default:
-		}
+		heard := begins.hears(e)
 		switch {
-		case e.Job == "" || e.Closed:
+		case e.Closed || e.Job == "" && heard:
 		case e.Kind == work.Failed:
-			r.before.tell(what + " was not connected. " + sentence(e.Text))
+			r.sayOfRun(run, what+" was not connected. "+sentence(e.Text))
+		case e.Job == "":
 		case e.Kind == work.Finished && !e.Stopped:
-			r.before.tell(what + " is connected. Look at the changes, then accept the work.")
+			r.sayConnected(run)
 		}
+	}
+}
+
+func (r *root) sayConnected(run string) {
+	r.sayOfRun(run, connectedNews(r.savedRun(run)))
+}
+
+func connectedNews(k work.Run) string {
+	if len(k.Breaks) > 0 {
+		return "The connection of" + named(k.Task.Title) + " still breaks a rule of the tree. Choose on its card."
+	}
+	if k.Connected != nil && k.Connected.Built == work.CheckFailed {
+		return "The branch" + named(k.Task.Title) + " is connected, but the project does not build with it. Read on its card what broke before you choose."
+	}
+	if k.Connected != nil && k.Connected.Again {
+		return "The branch" + named(k.Task.Title) + " was connected again, because " + k.Into + " had changed. Nothing of it is merged yet: look at the changes, then accept the work once more."
+	}
+	return "The branch" + named(k.Task.Title) + " is connected. Look at the changes, then accept the work."
+}
+
+// connectedAgain tells how a connection goes on that the work branch writes again by itself,
+// because an Accept found that it no longer fits. A click on Connect tells of its own.
+func (r *root) connectedAgain(h work.Happening) {
+	if _, clicked := r.joining.Load(h.Run); clicked || h.Run == "" {
+		return
+	}
+	why, failed := strings.CutPrefix(h.Text, "failed: ")
+	switch {
+	case h.Text != "started" && r.before.textOf("run/"+h.Run) != "": // a click has just told it
+	case failed:
+		r.sayOfRun(h.Run, "The branch"+named(h.Title)+" was not connected. "+sentence(why))
+	case h.Text == "finished":
+		r.beside.Go(func() { r.sayConnected(h.Run) }) // it reads the runs, and Happened must not wait
+	default:
+		r.sayOfRun(h.Run, "")
 	}
 }
 
@@ -94,7 +176,7 @@ func (r *root) choosePart(ctx context.Context, run, shown, part string) error {
 	if err != nil {
 		return plainly(err)
 	}
-	at, err := r.mapped.ResolvePlace(ctx, architecture.Selection{Kind: "part", ID: part, Revision: m.Revision, Digest: m.Digest}, "")
+	at, err := r.resolvePlace(ctx, architecture.Selection{Kind: "part", ID: part, Revision: m.Revision, Digest: m.Digest}, "")
 	if err != nil {
 		return plainly(err)
 	}
@@ -104,9 +186,15 @@ func (r *root) choosePart(ctx context.Context, run, shown, part string) error {
 	return r.placeAgain(ctx, shownRun{run, shown}, at.Reference)
 }
 
-// isPlaceOf says whether the work of a run was made in this place.
+// isPlaceOf says whether the work of a run was made in this place, or was ordered with it: a
+// branch that was grown for the work is not on the map before the work is accepted.
 func (r *root) isPlaceOf(run string, at architecture.Pointed) bool {
-	return slices.Contains(at.Branches, r.savedRun(run).Task.Head)
+	t := r.savedRun(run).Task
+	was, known := r.chosenAs(t.Reference)
+	return slices.ContainsFunc(at.Branches, func(b string) bool {
+		return b == t.Head || known && slices.Contains(was.Branches, b) ||
+			!known && (b == "." || strings.HasPrefix(t.Head, b+"/")) // an engine named it, so it is a branch above
+	})
 }
 
 // shownRun is a run in the version that a window showed beside a click.
@@ -120,8 +208,29 @@ func (r *root) placeAgain(ctx context.Context, of shownRun, reference string) er
 	}
 	r.places.moved(of.decision, now)
 	r.placeSettled(of.run)
-	r.before.tell("The place of" + named(r.titleOf(of.run)) + " is chosen again. Accept the work now.")
+	r.sayOfRun(of.run, "The place of"+named(r.titleOf(of.run))+" is chosen again. Accept the work now.")
 	return nil
+}
+
+// sayOfRun tells what is to be done next with the work of a run. It takes the place of what was
+// said of it before, and an empty text takes that back.
+func (r *root) sayOfRun(run, text string) {
+	id := "run/" + run
+	if r.before.isAway(id) || text == "" && r.before.textOf(id) != "" { // each is news, also after the user has closed the one before
+		r.before.say(notice{id: id})
+	}
+	if text != "" {
+		r.before.say(notice{id: id, text: text})
+	}
+}
+
+// undoJoin is the click on "Choose again".
+func (r *root) undoJoin(run, decision string) error {
+	err := r.work.UndoJoin(run, decision)
+	if err == nil {
+		r.sayOfRun(run, "")
+	}
+	return err
 }
 
 // placeSettled takes the warning about the place of a run away.

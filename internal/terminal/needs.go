@@ -336,6 +336,7 @@ type News struct {
 
 // Message is what the user sends and where it goes.
 type Message struct {
+	PlanTree   bool // the user chose to plan this message as a first tree
 	ChangePlan bool
 	Text       string
 	Files      []File
@@ -497,6 +498,7 @@ type Conversation struct {
 
 // Past is one message of a conversation that was opened again.
 type Past struct {
+	Withheld bool // on the user message, engines are no longer told this turn
 	FromUser bool
 	At       time.Time
 	Text     string       // of the user; a reply has its Pieces
@@ -732,6 +734,8 @@ type Work struct {
 	Diff      func(ctx context.Context, run string) (Diff, error)
 	Accept    func(ctx context.Context, run, decision, conversation string) (Delivery, error)
 	Decline   func(ctx context.Context, run, decision string) (Delivery, error)
+	// FixAgain sends this version and its findings to the same worker once.
+	FixAgain func(ctx context.Context, run, decision, words string) error
 	// AcceptPast is Accept for a run with InTheWay: these files of the user are first
 	// committed or, with aside, put aside. files are those that the user has seen on the page.
 	// When another one is in the way by now, nothing is done, the error says so, and InTheWay
@@ -837,6 +841,8 @@ type Work struct {
 // Said is something that Marshal has to say and that belongs to no reply. It stands on a card
 // until the user puts it away.
 type Said struct {
+	// Forgotten marks the explanation after Forget. Show it before older notices.
+	Forgotten bool
 	// ID names it, so that it can change: the next one with this ID takes its place, and one
 	// with Gone takes it away, because it is not true any more. What the user has put away
 	// does not come back by a change, but it can after a Gone. "" for one that never changes.
@@ -974,9 +980,9 @@ const (
 
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
-	Conversation   string // conversation that ordered the work, empty for work outside a conversation
-	Decision       string // opaque version of the work shown with a choice
-	TreeCheck      *TreeCheck
+	Conversation   string     // conversation that ordered the work, empty for work outside a conversation
+	Decision       string     // opaque version of the work shown with a choice
+	TreeCheck      *TreeCheck // with RunRunning, Refused and First describe the repair in progress
 	Connections    []TreeJoin
 	CanUndoJoin    bool
 	Joining        bool // the connection is still being written
@@ -1095,8 +1101,9 @@ type Memory struct {
 	Add func(title, body, kind string) error
 
 	// All that follows may be nil. why may be "".
-	EditSeen func(id, title, body, kind string, seen time.Time) error
-	Forget   func(id, why string, seen time.Time) error
+	EditSeen  func(id, title, body, kind string, seen time.Time) error
+	Forget    func(id, why string, seen time.Time) error
+	TellAgain func(id string, seen time.Time) error
 	// History is what happened to a memory, the oldest first. BringBack gives it the
 	// Before of the step with this At again.
 	History   func(id string) ([]MemoryStep, error)
@@ -1178,6 +1185,7 @@ type SavedCopy struct {
 // Remembered is a memory that is kept. Its kind is "decision", "fact",
 // "preference" or "warning".
 type Remembered struct {
+	Withheld        bool
 	ID, Title, Body string
 	Kind            string
 	By              string // who proposed it, in a word for the user, or ""

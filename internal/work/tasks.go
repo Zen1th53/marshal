@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/language"
 	"github.com/Zen1th53/marshal/internal/work/order"
@@ -39,7 +40,7 @@ func (h *Head) AddTask(t Task) (Task, error) {
 	if t.Title == "" {
 		return t, errors.New("This task has no text yet.")
 	}
-	t.ID = newID()
+	t.ID, t.Said = newID(), now()
 	return t, h.changeTasks(func(tasks []Task) ([]Task, error) { return append(tasks, t), nil })
 }
 
@@ -54,9 +55,23 @@ func (h *Head) ChangeTask(t Task) error {
 		if at < 0 {
 			return nil, errNoTask
 		}
+		t.Said = writtenAt([]Task{tasks[at]}, t)
 		tasks[at] = t
 		return tasks, nil
 	})
+}
+
+// writtenAt is when the words of a changed task were written: now, unless some of them
+// stand in one of the old tasks. Then it is as old as that one.
+func writtenAt(old []Task, t Task) time.Time {
+	at := now()
+	for _, o := range old {
+		same := t.Title == o.Title || t.Do != "" && t.Do == o.Do || t.Done != "" && t.Done == o.Done
+		if same && o.Said.Before(at) {
+			at = o.Said
+		}
+	}
+	return at
 }
 
 // DropTask takes one task out of the list. Work that was built for it stays, and
@@ -184,16 +199,16 @@ func (h *Head) arranged(list []Planned) error {
 }
 
 // besideText is what a worker is told beside its task.
-func (h *Head) besideText(task string) string {
+func (h *Head) besideText(files []string) string {
 	text := ""
-	if all, _ := h.besides(); len(all[task].Files) > 0 {
-		text += "\nChange only these files, and say at the end when that was not enough: " + strings.Join(all[task].Files, ", ")
+	if len(files) > 0 {
+		text += "\nChange only these files, and say at the end when that was not enough: " + strings.Join(files, ", ")
 	}
 	if command := h.testCommand(); command != "" {
 		text += "\nThe project's tests are run with: " + command
 	}
 	g, _ := h.Goal()
-	return text + g.notes()
+	return text + h.toldNotes(g)
 }
 
 func (h *Head) testCommand() string { return strings.TrimSpace(h.rules().TestCommand) }

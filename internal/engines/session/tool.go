@@ -141,7 +141,7 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 			if !known {
 				one.began = time.Now() // until now it was only being written
 			}
-			t.tell(Event{Kind: Activity, ID: one.id, Text: label, State: Started, Helper: one.helper, Of: one.of})
+			t.tell(one.activity(Started))
 			if !known {
 				s.watch(t, one)
 			}
@@ -189,15 +189,41 @@ func (s *Session) tellOf(t *turn, held []*tool) {
 		one.shown, one.known, one.label = true, one.says(), s.words(one)
 		one.said = one.known && s.whole(one)
 		t.order, t.apart = append(t.order, one), true
-		t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: Started, Helper: one.helper, Of: one.of})
+		t.tell(one.activity(Started))
 		s.watch(t, one)
 	}
+}
+
+// Server tools can have arbitrary arguments and results. Codex also
+// labels some exec_command calls as reads or searches.
+func (o *tool) runsCommand() bool {
+	if o.approval || o.input["server"] != nil || o.input["serverName"] != nil ||
+		o.name == antigravity.ToolCall || strings.HasPrefix(o.name, "mcp__") {
+		return false
+	}
+	switch o.name {
+	case "exec_command", "Bash", "PowerShell", "run_command":
+		return true
+	}
+	return o.kind == "execute" || o.kind == "" && o.name == "" && o.rawCommand() != ""
+}
+
+func (o *tool) activity(state string) Event {
+	e := Event{Kind: Activity, ID: o.id, Text: o.label, State: state, Helper: o.helper, Of: o.of}
+	if o.runsCommand() {
+		e.Command = o.rawCommand()
+		if state != Started {
+			e.Code = o.out.Code()
+		}
+	}
+	return e
 }
 
 // end is the last event of a call: with what a command printed, and with why it
 // failed, as far as the engine tells.
 func (o *tool) end(state string) Event {
-	e := Event{Kind: Activity, ID: o.id, Text: o.label, State: state, Took: o.took(), Helper: o.helper, Of: o.of}
+	e := o.activity(state)
+	e.Took = o.took()
 	printed, cut := o.out.Text()
 	printed = mask.Secrets(printed)
 	runs := o.command() != "" || o.kind == "execute" && o.name != antigravity.ToolCall
@@ -295,11 +321,21 @@ func (o *tool) path() string { return o.text("file_path", "path", "Path", "noteb
 
 // command is what a call runs, or "" when the engine does not tell.
 func (o *tool) command() string {
-	if command := o.text("command", "cmd", "CommandLine", "command_line"); command != "" {
-		if o.bare != nil {
-			return o.bare(command)
+	if o.bare != nil {
+		if line := o.commandLine(); line != "" {
+			return o.bare(line)
 		}
-		return command
+	}
+	return o.rawCommand()
+}
+
+func (o *tool) commandLine() string {
+	return o.text("command", "cmd", "CommandLine", "command_line")
+}
+
+func (o *tool) rawCommand() string {
+	if line := o.commandLine(); line != "" {
+		return line
 	}
 	for _, name := range []string{"command", "cmd"} {
 		if list, ok := o.input[name].([]any); ok {
@@ -359,7 +395,7 @@ func (o *tool) words(folder string, easy func(tool, title string) string) string
 		server, tool, _ := antigravity.Used(o.input)
 		return oneLine(first(server, "A tool server")+": "+first(tool, "a tool"), limit)
 	case o.command() != "":
-		return "Run " + first(plain(o.command(), limit), "a command")
+		return "Run " + first(plain(mask.Secrets(o.command()), limit), "a command")
 	case o.kind == "edit" && files != "":
 		return oneLine("Change "+files, limit)
 	case o.kind == "delete" && files != "":

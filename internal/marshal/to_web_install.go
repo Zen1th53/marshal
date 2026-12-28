@@ -23,7 +23,7 @@ func (r *root) installOfWeb() web.InstallNeeds {
 		},
 		SaveIdentity: r.work.SaveIdentity,
 		Folders: func() ([]web.Folder, error) {
-			all, err := r.project.Recent()
+			all, err := r.folders()
 			return convert(all, func(p project.Recent) web.Folder { return web.Folder{Path: p.Folder, Name: p.Name, Opened: p.Opened} }), err
 		},
 		FoldersIn: func(folder string) (web.FoldersInside, error) {
@@ -55,6 +55,11 @@ func (r *root) installOfWeb() web.InstallNeeds {
 		ReportFile: r.install.BugReportFile,
 		SendReport: func(ctx context.Context, id string) web.Outcome { return web.Outcome(r.install.SendBugReport(ctx, id)) },
 		Changed:    r.install.Changed,
+		Moved: func() (string, bool) {
+			was, ask := r.movedFrom()
+			return was.Folder, ask
+		},
+		AnswerMoved: r.answerMoved,
 		Crashed: func(ctx context.Context) (*web.CrashQuestion, *web.Outcome) {
 			q, o := r.install.Crashed(ctx)
 			if q == nil {

@@ -34,7 +34,11 @@ type Map struct {
 }
 
 // Line joins two parts.
-type Line struct{ ID, From, To, Label string }
+type Line struct {
+	ID, From, To, Label string
+	Stated              bool
+	Package             bool // both parts are in one Go package
+}
 
 // Use is one use between two files.
 type Use struct {
@@ -42,6 +46,8 @@ type Use struct {
 	Line int
 	Name string
 	To   []string
+
+	Package bool // between files of one Go package
 }
 
 // Place is an exact place.
@@ -217,7 +223,7 @@ func along(m Map, l Line, uses []Use, owner map[string]Part) []Place {
 	var out []Place
 	for _, u := range uses {
 		from, ok := owner[u.From]
-		if !ok || !within(parent, from.ID, []string{l.From}) {
+		if !ok || u.Package != l.Package || !within(parent, from.ID, []string{l.From}) {
 			continue
 		}
 		for _, to := range u.To {
@@ -243,13 +249,20 @@ func write(m Map, s Selection, parts []Part, crossed []Line, found Places) strin
 		fmt.Fprintf(&b, "The user chose the part %q on the project's map.\n", names[s.ID])
 	case "line":
 		fmt.Fprintf(&b, "The user chose the line from %q to %q on the project's map.\n", names[crossed[0].From], names[crossed[0].To])
+		if crossed[0].Stated {
+			b.WriteString("This connection is stated. The code does not show it.\n")
+		}
 	default:
 		b.WriteString("The user chose an area on the project's map.\n")
 		for i, l := range crossed {
 			if i == 0 {
 				b.WriteString("Lines in it:\n")
 			}
-			fmt.Fprintf(&b, "- %q uses %q", names[l.From], names[l.To])
+			if l.Stated {
+				fmt.Fprintf(&b, "- %q is said to use %q (stated, the code does not show it)", names[l.From], names[l.To])
+			} else {
+				fmt.Fprintf(&b, "- %q uses %q", names[l.From], names[l.To])
+			}
 			if l.Label != "" {
 				b.WriteString(": " + l.Label)
 			}

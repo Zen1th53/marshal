@@ -91,7 +91,10 @@ type outgoing struct {
 // the reading goroutine, so it is never seen before a message the engine wrote
 // first. When the connection ends without a reply, then is not called.
 func (c *Client) Start(ctx context.Context, method string, params any, then func(json.RawMessage, error)) error {
-	_, err := c.start(ctx, method, params, then, nil)
+	id, err := c.start(ctx, method, params, then, nil)
+	if err != nil {
+		c.forget(id)
+	}
 	return err
 }
 
@@ -115,9 +118,6 @@ func (c *Client) start(ctx context.Context, method string, params any, then func
 		return true
 	}
 	err := c.write(ctx, outgoing{ID: strconv.AppendInt(nil, id, 10), Method: method, Params: params}, register)
-	if err != nil {
-		c.forget(id)
-	}
 	return id, err
 }
 
@@ -134,6 +134,8 @@ func (c *Client) Call(ctx context.Context, method string, params any) (json.RawM
 
 // CallWhile checks still just before writing. If supplied, apply consumes a
 // successful reply on the reader before any later notifications can overtake it.
+// A write can finish after ctx ends, so apply stays registered until the reply
+// arrives or the connection closes.
 func (c *Client) CallWhile(ctx context.Context, method string, params any, still func() bool, apply func(json.RawMessage) error) (json.RawMessage, error) {
 	type reply struct {
 		result json.RawMessage
@@ -146,7 +148,9 @@ func (c *Client) CallWhile(ctx context.Context, method string, params any, still
 		}
 		got <- reply{result, err}
 	}, still)
-	defer c.forget(id)
+	if apply == nil {
+		defer c.forget(id)
+	}
 	if err != nil {
 		return nil, err
 	}

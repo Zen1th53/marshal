@@ -56,14 +56,66 @@ type Rules struct {
 	excluded Exclusions
 	unknown  time.Time
 	ids      map[string]bool
+	forgets  []forgotten
+	told     Exclusions // what the kept notes say that engines are told
 }
 
-// AllowsMemory applies the same source checks to other notes in engine context.
+type forgotten struct {
+	at       time.Time
+	excluded Exclusions
+}
+
+// AllowsMemory reports whether engines are told a kept note. The user kept it, so it is
+// withheld only when it comes from a forgotten turn, says a forgotten code or nothing but a
+// forgotten wording, or has an untraced engine source. A later decision to keep it takes
+// precedence.
 func (r Rules) AllowsMemory(m Memory) bool {
-	if len(r.ids) == 0 {
+	decided := m.decided()
+	for _, f := range r.forgets {
+		if decided.After(f.at) {
+			continue
+		}
+		if len(m.Sources) == 0 || slices.Contains(m.Sources, "unknown") {
+			if m.By != byUser && !m.confirmedImport() {
+				return false
+			}
+		}
+		if slices.ContainsFunc(m.Sources, func(key string) bool { return f.excluded[key] }) ||
+			f.excluded.holds(m.Body) || f.excluded.codeIn(m.Title) || f.excluded.codeIn(m.Body) {
+			return false
+		}
+	}
+	return true
+}
+
+// An import has no source turn. Its missing source does not disqualify a
+// correction the user approved. History always keeps the first and last steps.
+func (m Memory) confirmedImport() bool {
+	if len(m.Past) == 0 || (m.Past[0].What != past.FromFile && m.Past[0].What != past.TakenOver) {
+		return false
+	}
+	switch m.Past[len(m.Past)-1].What {
+	case past.Kept, past.Replaced, past.Changed, past.BroughtBack:
 		return true
 	}
-	return !slices.Contains(m.Sources, "unknown") && r.allowsKeys(m.Sources, m.Oldest, m.Title, m.Body)
+	return false
+}
+
+// byUser is Memory.By of a note that the user wrote or brought along.
+const byUser = "user"
+
+// decided is when the user last said yes to what a note says. What came from an older
+// Marshal came without a click.
+func (m Memory) decided() time.Time {
+	if len(m.Past) == 0 { // it was saved before there was a history
+		return m.Changed
+	}
+	for _, s := range slices.Backward(m.Past) {
+		if s.What != past.Proposed && s.What != past.TakenOver {
+			return s.At
+		}
+	}
+	return time.Time{}
 }
 
 // Revision changes on Forget and stays stable when the visible list is pruned.
@@ -92,7 +144,7 @@ func (r Rules) allowsKeys(keys []string, oldest time.Time, texts ...string) bool
 		}
 	}
 	for _, text := range texts {
-		if r.excluded.matches(text) {
+		if r.repeats(text) {
 			return false
 		}
 	}
@@ -108,29 +160,37 @@ func (r *Rules) merge(id string, at time.Time, saved Exclusions) {
 			linked = linked || strings.HasPrefix(key, "turn:")
 		}
 	}
-	if !linked || saved["unknown"] {
-		if at.IsZero() {
-			at = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
-		}
-		if at.After(r.unknown) {
-			r.unknown = at
-		}
+	if at.IsZero() {
+		at = undated
+	}
+	r.forgets = append(r.forgets, forgotten{at, saved})
+	if (!linked || saved["unknown"]) && at.After(r.unknown) {
+		r.unknown = at
 	}
 }
+
+// undated stands for the time of a Forget that is not known: nothing is later.
+var undated = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
 
 func digest(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
 }
 
+func split(text string) []string {
+	return strings.FieldsFunc(text, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.Is(unicode.So, r)
+	})
+}
+
+func numbered(word string) bool { return strings.ContainsFunc(word, unicode.IsNumber) }
+
 // Keep word pairs, numbers and longer words. A short word counts on its
 // own when it is the whole title, body or reply.
 func scan(text string, visit func(string, bool) bool) bool {
-	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.Is(unicode.So, r)
-	})
+	words := split(strings.ToLower(text))
 	for i, w := range words {
-		standalone := len(words) == 1 || utf8.RuneCountInString(w) >= 6 || strings.IndexFunc(w, unicode.IsNumber) >= 0
+		standalone := len(words) == 1 || utf8.RuneCountInString(w) >= 6 || numbered(w)
 		if visit(w, standalone) || i > 0 && visit(words[i-1]+" "+w, true) {
 			return true
 		}
@@ -169,10 +229,49 @@ func (m *Memory) include(earlier Exclusions, steps []past.Step) {
 	}
 }
 
-func (e Exclusions) matches(text string) bool {
+// repeats reports whether a text has something of a forgotten wording. What a kept note
+// says too is no sign of it, because engines are told that note.
+func (r Rules) repeats(text string) bool {
 	return scan(text, func(part string, standalone bool) bool {
-		return e[digest(part)] || standalone && e[digest("short:"+part)]
+		word, short := digest(part), digest("short:"+part)
+		return (r.excluded[word] || standalone && r.excluded[short]) && !r.told[word] && !r.told[short]
 	})
+}
+
+// holds reports whether a text says nothing but these wordings.
+func (e Exclusions) holds(text string) bool {
+	words := false
+	return !scan(text, func(part string, _ bool) bool {
+		words = true
+		return !e[digest(part)] && !e[digest("short:"+part)]
+	}) && words
+}
+
+// shortestCode is how many letters and digits a code has at least. A shorter number, as in
+// "3 days", says nothing of a forgotten note.
+const shortestCode = 4
+
+// codeIn reports whether a text says a code of these wordings, among whatever other words: a
+// word with a number, together with what is written before it without a space, as in KEY-12,
+// or with other numbers in a row, as in 90 123 45 67; or a long word in capitals.
+func (e Exclusions) codeIn(text string) bool {
+	before, size := "", 0 // the word before, and the length of the forgotten part that ends there
+	for _, field := range strings.Fields(text) {
+		for i, written := range split(field) {
+			w := strings.ToLower(written)
+			together := i > 0 || numbered(before) && numbered(w)
+			if !together || !e[digest(before+" "+w)] {
+				size = 0
+			}
+			size += utf8.RuneCountInString(w)
+			capitals := written != w && written == strings.ToUpper(written) && utf8.RuneCountInString(w) >= 6
+			if (numbered(w) && size >= shortestCode || capitals) && e[digest(w)] {
+				return true
+			}
+			before = w
+		}
+	}
+	return false
 }
 
 // Excluded returns the fingerprints without exposing the removed bodies.
@@ -182,15 +281,17 @@ func (b *Book) Excluded() (Rules, error) {
 	if err != nil {
 		return Rules{}, err
 	}
-	e := Rules{excluded: Exclusions{}, ids: map[string]bool{}}
+	e := Rules{excluded: Exclusions{}, ids: map[string]bool{}, told: Exclusions{}}
 	drops := map[string]bool{}
 	for _, g := range gone {
 		if !g.Forgotten {
 			drops[g.ID] = true
 			continue
 		}
-		e.excluded.add(g.Title, "")
-		e.merge(g.ID, g.At, g.Excluded)
+		saved := Exclusions{}
+		maps.Copy(saved, g.Excluded)
+		saved.add(g.Title, "")
+		e.merge(g.ID, g.At, saved)
 	}
 	records, err := b.Store.List(archiveKind)
 	if err != nil {
@@ -214,6 +315,15 @@ func (b *Book) Excluded() (Rules, error) {
 			return Rules{}, errDamagedGone
 		}
 		e.merge(r.Key, saved.At, saved.Excluded)
+	}
+	if len(e.ids) == 0 {
+		return e, nil
+	}
+	kept, _ := b.All(true) // one that cannot be read is not told either
+	for _, m := range kept {
+		if e.AllowsMemory(m) {
+			e.told.add(m.Title, m.Body)
+		}
 	}
 	return e, nil
 }

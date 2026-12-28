@@ -98,6 +98,10 @@ func TestModeOfAnOrder(t *testing.T) {
 	events := w.Rework(waiting, ReworkOrder{Run: one.ID, Mode: plan})
 	until(t, "the wait", func() bool { return len(w.Jobs()) == 1 && w.Jobs()[0].Waits != "" })
 	id := w.Jobs()[0].ID
+	until(t, "the saved run", func() bool { // a job is told of before its run is saved
+		runs, _ := w.SavedRuns()
+		return slices.ContainsFunc(runs, func(r Run) bool { return r.ID == id })
+	})
 	if j, r := w.Jobs()[0], w.run(id); j.Mode != plan || r.Mode != plan {
 		t.Errorf("%+v %+v", j, r)
 	}

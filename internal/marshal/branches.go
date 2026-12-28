@@ -32,9 +32,11 @@ type branches struct {
 	mu       sync.Mutex
 	shown    standing
 	watching map[chan struct{}]bool
-	stop     context.CancelFunc // of the study that runs, or nil
+	stop     context.CancelFunc // of the study or the first plan that runs, or nil
+	runs     string             // which of the two
 	fresh    bool               // the study is shown in the conversation, not only in Architecture
-	changing bool               // the next message changes the plan of the first tree
+	wants    []planWant         // messages that go to the plan of the first tree
+	onPage   bool               // the next message from the page changes that plan
 	planned  string             // the conversation whose last message went to the plan
 	orderer  string             // the conversation whose engine ordered work last
 	asks     map[string]chan string
@@ -45,13 +47,17 @@ type branches struct {
 // restart.
 type standing struct {
 	Version          int
+	PlanSince        int // the version since which the plan is as it is
+	StudySince       int // and the proposal of the study, with what was chosen
 	Offer            architecture.StudyOffer
 	Progress         string
 	Failure          string
-	Running          bool   // a study
+	Running          bool   // a study, or the plan of the first tree
 	StaleRun         string // the run whose chosen place changed, until the user chooses it again
 	Held             bool
 	Choice           string
+	CanPlan          bool // a first tree can be planned, see treeCanBePlanned
+	Said             bool // and the user has said something that it can be planned for
 	Question         *architecture.Question
 	Study            *architecture.Study
 	Saved            bool // the study is not of now
@@ -64,6 +70,9 @@ type standing struct {
 const (
 	treeKind   = "tree"
 	treeFirst  = "first"      // firstWork
+	treePassed = "passed"     // the text of a plan that the user has put off for the code that came meanwhile
+	treeWish   = "wish"       // planWish
+	treeBegun  = "begun"      // begunTree
 	treeGrows  = "grows"      // growing
 	treeCommit = "commit"     // uncommitted
 	checkKind  = "tree-check" // keptCheck, by the run or by the commit
@@ -73,8 +82,9 @@ const (
 // firstWork is the request of a new project, until its tree is there and the request went
 // to the engine.
 type firstWork struct {
-	Message conversation.Message
-	Plan    *architecture.TreePlan // once its tree is made: the card stays until the request is sent
+	Message  conversation.Message
+	Plan     *architecture.TreePlan // once its tree is made: the card stays until the request is sent
+	Starting *startingTree          // while its tree is made
 }
 
 // growing is a branch that was suggested and waits for the click.
@@ -136,6 +146,7 @@ func (r *root) openTree() {
 	if r.mapped == nil {
 		return
 	}
+	_ = r.dropTree(treeWish) // the reply in which it was said was cut off
 	if state, err := r.mapped.Tree(); err == nil {
 		b.fresh = state.Choice == ""
 	}
@@ -157,6 +168,15 @@ func (r *root) lookAtTree(change func(*standing)) {
 	}
 	b := &r.branches
 	b.mu.Lock()
+	opened := b.opened
+	b.mu.Unlock()
+	said := false
+	fits, _ := r.treeCanBePlanned()
+	if fits && opened {
+		_, _, err := r.lastSaid()
+		said = err == nil
+	}
+	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.shown
 	if change != nil {
@@ -167,7 +187,15 @@ func (r *root) lookAtTree(change func(*standing)) {
 		now.Failure = cmp.Or(now.Failure, "Marshal cannot read how this project is built. "+sentence(err.Error()))
 	}
 	now.Held, now.Choice = state.Held, state.Choice
-	now.Offer, _ = r.mapped.OfferStudy()
+	now.CanPlan = err == nil && fits
+	now.Said = said && now.CanPlan
+	if now.Offer = (architecture.StudyOffer{}); !fits { // there is no code to study
+		now.Offer, _ = r.mapped.OfferStudy()
+	}
+	if state.Held && !state.Studied && state.Choice == startOfTree && now.Offer.Study != "" {
+		// Marshal has made it itself and does not ask, but only a study lets the user leave the tree
+		now.Offer.Show, now.Offer.Text = false, "Marshal keeps this project as a tree. A study compares its folders with the rules, and then you can also leave the tree."
+	}
 	if b.stop != nil {
 		now.Offer.Show = false
 	}
@@ -183,9 +211,14 @@ func (r *root) lookAtTree(change func(*standing)) {
 	var first firstWork
 	if there, _ := r.keptTree(treeFirst, &first); there && first.Plan != nil {
 		now.Plan = first.Plan
-	} else if state.Empty { // also while the next message is to change it: the user reads it until then
+	} else if there && first.Starting != nil && state.Held { // Marshal ended while it was made
+		now.Plan = &first.Starting.Plan
+	} else if !state.Held && state.Choice == "" && b.stop == nil { // also while the next message is to change it: the user reads it until then
+		var passed string
 		if plan, err := r.mapped.TreePlan(); err == nil {
-			now.Plan = &plan
+			if put, _ := r.keptTree(treePassed, &passed); fits || !put || passed != plan.Text {
+				now.Plan = &plan
+			}
 		}
 	}
 	var g growing
@@ -196,6 +229,12 @@ func (r *root) lookAtTree(change func(*standing)) {
 		return
 	}
 	now.Version = b.shown.Version + 1
+	if !reflect.DeepEqual(now.Plan, b.shown.Plan) {
+		now.PlanSince = now.Version
+	}
+	if !reflect.DeepEqual(now.Study, b.shown.Study) || now.Choice != b.shown.Choice {
+		now.StudySince = now.Version
+	}
 	if now.Held != b.shown.Held && b.opened { // the tools of an open engine are those of before
 		r.beside.Go(func() {
 			if r.conversation.Unprepare() {
@@ -270,22 +309,63 @@ func (r *root) clicked(version int, do func(ctx context.Context, now standing) e
 	return err
 }
 
+// deferStudy also puts off a plan that cannot be started any more, because code has come.
 func (r *root) deferStudy(version int) error {
-	return r.clicked(version, func(context.Context, standing) error { return r.mapped.DeferStudy() })
+	return r.clicked(version, func(_ context.Context, now standing) error {
+		if now.Plan != nil && !now.Held && !now.CanPlan {
+			if err := r.keepTree(treePassed, now.Plan.Text); err != nil {
+				return err
+			}
+		}
+		return r.mapped.DeferStudy()
+	})
 }
+
+// sinceShown is the present version when what a window showed still stands: other things may
+// have changed since, and the click counts all the same.
+func (r *root) sinceShown(version int, since func(standing) int) int {
+	b := &r.branches
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if version != 0 && version >= since(b.shown) && version < b.shown.Version {
+		return b.shown.Version
+	}
+	return version
+}
+
+func planSince(s standing) int  { return s.PlanSince }
+func studySince(s standing) int { return s.StudySince }
 
 // studyTree studies the project until it is done, or ctx or stopStudy ends it. The events
 // are for a window that follows by itself; the state has them all.
 func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan architecture.Event, error) {
+	return r.besideTree(ctx, "Study", "The project is studied.", func(ctx context.Context) <-chan architecture.Event {
+		return r.mapped.StudyWith(ctx, r.workerNamed(who))
+	}, func(architecture.Event) string {
+		r.branches.mu.Lock()
+		defer r.branches.mu.Unlock()
+		r.branches.fresh = true
+		return ""
+	})
+}
+
+// besideTree lets an engine study the project or plan its first tree, one at a time, and shows
+// how it goes. done is the line at its end; kept is asked before that, and says when it
+// came to nothing after all.
+func (r *root) besideTree(ctx context.Context, what, done string, begin func(context.Context) <-chan architecture.Event, kept func(architecture.Event) string) (<-chan architecture.Event, error) {
 	b := &r.branches
 	ctx, cancel := context.WithCancel(ctx)
 	b.mu.Lock()
 	if b.stop != nil {
+		running := b.runs
 		b.mu.Unlock()
 		cancel()
-		return nil, errors.New("The project is being studied already.")
+		if running == "Study" {
+			return nil, errors.New("The project is being studied already.")
+		}
+		return nil, errors.New("The first tree is being planned already.")
 	}
-	b.stop = cancel
+	b.stop, b.runs = cancel, what
 	b.mu.Unlock()
 	context.AfterFunc(r.life, cancel)
 	r.lookAtTree(func(s *standing) { s.Running, s.Progress, s.Failure, s.StaleRun = true, "", "", "" })
@@ -303,7 +383,7 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 		defer close(out)
 		defer cancel()
 		defer over() // nothing reads the project after Marshal has closed it
-		for e := range r.notedMap(ctx, "Study", func() <-chan architecture.Event { return r.mapped.StudyWith(ctx, r.workerNamed(who)) }) {
+		for e := range r.notedMap(ctx, what, func() <-chan architecture.Event { return begin(ctx) }) {
 			ended, failure := false, ""
 			switch e.Kind {
 			case architecture.KindProgress:
@@ -320,6 +400,7 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 				})
 			case architecture.KindFinished:
 				ended = true
+				failure = kept(e)
 			case architecture.KindFailed:
 				ended = true
 				if e.Text = sentence(e.Text); ctx.Err() == nil {
@@ -329,15 +410,14 @@ func (r *root) studyTree(ctx context.Context, who architecture.Worker) (<-chan a
 			if ended {
 				b.mu.Lock()
 				b.stop = nil
-				b.fresh = b.fresh || e.Kind == architecture.KindFinished
 				b.mu.Unlock()
 				r.lookAtTree(func(s *standing) {
 					s.Running, s.Question, s.Failure = false, nil, failure
 					s.Progress = "Stopped."
-					if e.Kind == architecture.KindFinished {
-						s.Progress = "The project is studied."
-					} else if failure != "" {
+					if failure != "" {
 						s.Progress = ""
+					} else if e.Kind == architecture.KindFinished {
+						s.Progress = done
 					}
 				})
 			}
@@ -416,7 +496,7 @@ func (r *root) answerStudy(question, choice string) error {
 
 // chooseTree is the click on one of the two buttons of the proposal.
 func (r *root) chooseTree(version int, choice string) error {
-	return r.clicked(version, func(ctx context.Context, _ standing) error {
+	return r.clicked(r.sinceShown(version, studySince), func(ctx context.Context, _ standing) error {
 		if err := r.commitTree(ctx); err != nil {
 			return err
 		}
@@ -449,66 +529,19 @@ func (r *root) commitTree(ctx context.Context) error {
 	return r.dropTree(treeCommit)
 }
 
-// changePlan lets the next message change the plan of the first tree.
-func (r *root) changePlan(version int) error {
-	return r.clicked(version, func(_ context.Context, now standing) error {
-		var first firstWork
-		if there, _ := r.keptTree(treeFirst, &first); now.Plan == nil || there && first.Plan != nil {
-			return errors.New("This tree is started already. Write what you want changed in it.")
-		}
-		r.expectChange()
-		return nil
-	})
-}
-
-func (r *root) expectChange() {
-	r.branches.mu.Lock()
-	defer r.branches.mu.Unlock()
-	r.branches.changing = true
-}
-
-// startTree is the click on "Start this tree": the folders and their cards, their commit,
-// and then the request that the tree was planned for. What failed is tried again by the
-// same click; nothing is done twice.
-func (r *root) startTree(version int) error {
-	return r.clicked(version, func(ctx context.Context, now standing) error {
-		var first firstWork
-		if _, err := r.keptTree(treeFirst, &first); err != nil {
-			return err
-		}
-		if first.Plan == nil {
-			plan, err := r.mapped.TreePlan()
-			if err != nil {
-				return err
-			}
-			made, err := r.mapped.StartTree(ctx)
-			if len(made.Made) == 0 && err != nil {
-				return err
-			}
-			first.Plan = &plan
-			if bad := r.keepTree(treeFirst, first); bad != nil {
-				return errors.New("The tree is there, but Marshal could not remember your request. Write it again.")
-			}
-			if err := r.commitMade(ctx, made.Made, nil, err); err != nil {
-				return err
-			}
-		} else if err := r.commitTree(ctx); err != nil {
-			return err
-		}
-		if err := r.sendFirst(first.Message); err != nil {
-			return errors.New("The tree is there, but your request was not sent. " + sentence(err.Error()))
-		}
-		return r.dropTree(treeFirst)
-	})
-}
-
 // sendFirst sends the request of a new project once more, now that its tree is there, in
-// the conversation where it was said. It does nothing when that was done already.
-func (r *root) sendFirst(m conversation.Message) error {
+// the conversation where it was said. It does nothing when that was done already. The engine is
+// told with it what was made, see withStarted.
+func (r *root) sendFirst(m conversation.Message, plan *architecture.TreePlan) error {
 	if strings.TrimSpace(m.Text) == "" && len(m.Files) == 0 {
 		return nil // a plan that nobody asked for here
 	}
 	m.Text = strings.TrimSpace("Start this tree.\n\n" + m.Text)
+	if plan != nil {
+		if err := r.keepTree(treeBegun, begunTree{m.Text, *plan}); err != nil {
+			return err
+		}
+	}
 	c, err := r.conversation.Open(m.Conversation)
 	if err != nil { // it was deleted meanwhile
 		m.Conversation = ""
@@ -578,16 +611,26 @@ func (r *root) growSuggested(version int, with work.EngineChoice) error {
 
 // growAndBuild makes a branch, and gives it to a worker with the words that it was grown for.
 func (r *root) growAndBuild(ctx context.Context, address, words string, with work.EngineChoice) error {
+	name := work.TitleOf(work.Task{Do: words}) // by its lines: the first can say only where it goes
+	first, _, _ := strings.Cut(strings.TrimSpace(words), "\n")
 	words = strings.Join(strings.Fields(words), " ")
-	head, err := r.grow(ctx, address, words)
+	does := words
+	if name != work.TitleOf(work.Task{Do: first}) {
+		does = name
+	}
+	head, err := r.grow(ctx, address, does)
 	if err != nil {
 		return err
 	}
 	if usual := r.usualWorker(""); usual.Engine != "" {
 		with = work.EngineChoice{} // Settings say who works
 	}
+	task := work.Task{Head: head.Address, Reference: head.Reference, Title: words}
+	if name != words { // the work has a short name, and the worker gets all of it
+		task.Title, task.Do = name, words
+	}
 	r.beside.Go(func() {
-		for e := range r.build(r.untilClosed(r.life), work.BuildOrder{Origin: "architecture", Task: work.Task{Head: head.Address, Reference: head.Reference, Title: words}, Engine: with}) {
+		for e := range r.build(r.untilClosed(r.life), work.BuildOrder{Origin: "architecture", Task: task, Engine: with}) {
 			if e.Job != "" {
 				r.begun.add(e.Job)
 			}

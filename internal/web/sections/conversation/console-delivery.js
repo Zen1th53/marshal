@@ -369,6 +369,11 @@ function createConsoleDelivery(thread, host) {
       return frame;
     }
     join(frame.thread.turns || []);
+    if (talk.withheld && past.some(t => !t.withheld)) {
+      const marked = new Set(talk.withheld);
+      past = past.map(t => marked.has(t.id) && !t.withheld ? {...t, withheld: true} : t);
+      shown = [...past, ...live];
+    }
     older.hidden = !!begins || !(talk.oldest > 1 || past.length);
     if (!begins && past.length >= pastLimit) {
       older.hidden = true;

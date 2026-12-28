@@ -227,7 +227,7 @@ func TestRemoveMarshal(t *testing.T) {
 	  globalThis.removeApp = () => press(settingsPane, "Remove Marshal from this computer")
 	  removeApp(); press(settingsPane, "Keep Marshal"); removeApp()`)
 	draw()
-	b.says("settingsPane.textContent", "Remove Marshal from this computer?", "local reports")
+	b.says("settingsPane.textContent", "Remove Marshal from this computer?", "local reports", "Your project and conversations stay")
 	if attempts.get() != 0 {
 		t.Fatal("removed before confirmation")
 	}
@@ -278,4 +278,22 @@ func TestChoosePlaceAgain(t *testing.T) {
 	default:
 		t.Fatal("no place chosen")
 	}
+}
+
+func TestSuggestionKeepsTheMessage(t *testing.T) {
+	n := newOutside().needs()
+	n.Conversation.Send = func(context.Context, web.Message) <-chan web.Event {
+		out := make(chan web.Event, 1)
+		out <- web.Event{Kind: web.Finished}
+		close(out)
+		return out
+	}
+	_, p := openWith(t, n)
+	b, draw := drawn(t, p)
+	draw()
+	b.run(`const input=document.querySelector(".cc-input");
+ input.value="My idea"; input.dispatchEvent(new Event("input",{bubbles:true}));
+ press(document.querySelector("#console-starts"),"Plan the next feature with me")`)
+	b.says("input.value", "My idea", "Plan the next feature with me")
+	b.says(`String(requests.filter(x=>x.includes('"action":"send"')).length)`, "0")
 }

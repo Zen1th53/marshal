@@ -99,18 +99,17 @@ func TestGoneAccountInTheTerminalWindow(t *testing.T) {
 }
 
 // Two models of the played engine: the choice beside Send says who gets the message and stays,
-// both write side by side, and when they are done one reply stands below the other.
+// both write side by side, and stay so when they are done.
 func TestTwoVoicesInTheTerminalWindow(t *testing.T) {
 	g, _, _ := inTerminal(t, t.TempDir(), t.TempDir())
 	g.sees("Ready")
-	g.click("[ Not now ]") // the offer to study the project takes its place on the screen
-	g.click("[ Model and effort ]")
-	g.click("Add a second model")
-	g.click("Played Middle")
-	g.click("[ Close ]")
-	g.click("[ to both")
-	g.click("[ only Played Middle ]")
-	g.sees("[ only Played Middle ▾ ]")
+	g.pressesAway("[ Not now ]") // the offer to study the project takes its place on the screen
+	g.pressesTo("[ Model and effort ]", "Add a second model")
+	g.pressesTo("Add a second model", "Two models answer")
+	g.pressesTo("Played Middle", "● Played Middle")
+	g.pressesAway("[ Close ]")
+	g.pressesTo("[ to both", "[ only Played Middle ]")
+	g.pressesTo("[ only Played Middle ]", "[ only Played Middle ▾ ]")
 	g.writes("Hello there", "[ Send ]")
 	g.sees("You said: Hello there")
 	g.sees("[ Let the lead act on this ]")
@@ -118,31 +117,27 @@ func TestTwoVoicesInTheTerminalWindow(t *testing.T) {
 		t.Fatalf("not only the second, or the choice is forgotten:\n%s", all)
 	}
 
-	g.click("[ only Played Middle ▾ ]")
-	g.click("to both ]")
-	g.sees("[ to both ▾ ]")
+	g.pressesTo("[ only Played Middle ▾ ]", "to both ]")
+	g.pressesTo("to both ]", "[ to both ▾ ]")
 	g.writes("Make a todo list", "[ Send ]")
-	one := func(both bool) func() bool {
-		return func() bool {
-			beside := false
-			for _, row := range strings.Split(g.shown(), "\n") {
-				beside = beside || strings.Contains(row, "Played Large · the lead") && strings.Contains(row, "Played Middle · the second")
-			}
-			return beside == both
-		}
+	beside := func() bool {
+		return slices.ContainsFunc(strings.Split(g.shown(), "\n"), func(row string) bool {
+			return strings.Contains(row, "Played Large · the lead") && strings.Contains(row, "Played Middle · the second")
+		})
 	}
-	g.waits("both side by side", one(true))
+	g.waits("both side by side", beside)
 	g.waits("steps of both side by side", func() bool { return strings.Contains(g.shown(), "To do (Played Played Large)") })
-	g.waits("one below the other", func() bool {
-		return one(false)() && strings.Count(g.shown(), "All steps are done") == 2
+	g.waits("both done, still side by side", func() bool {
+		return beside() && strings.Count(g.shown(), "All steps are done") == 2
 	})
 }
 
 // The page of the played engine does the same: the choice reaches the right voice and stays, and
 // both write at the same time.
 func TestTwoVoicesOnThePage(t *testing.T) {
-	r, p := playedHere(t, filepath.Join(t.TempDir(), "walk.play"))
-	defer r.close()
+	script, folder, state := filepath.Join(t.TempDir(), "walk.play"), t.TempDir(), t.TempDir()
+	r, p := playedIn(t, script, folder, state)
+	defer func() { r.close() }()
 	f := p.until("the played engine", func(f frame) bool { return f.Conversation.Facts.Model.Current != "" && f.Marshal.Provider == "played" })
 	p.press(f, map[string]any{"action": "second", "value": "add"})
 	f = p.until("the second", func(f frame) bool { return drawn(f).Conversation.Facts.Second != nil })
@@ -164,4 +159,23 @@ func TestTwoVoicesOnThePage(t *testing.T) {
 	if _, turn = p.both("both ends", 2); turn.text() == "" || turn.Second == nil || turn.Second.text() == "" {
 		t.Fatalf("not both: %+v %+v", turn, turn.Second)
 	}
+	// Both are there with their own words and models on a page that is loaded anew, and after a restart.
+	whole := func(p *page, id string) {
+		t.Helper()
+		p.conversation(p.shows("the page", func(f frame) bool { return f.Conversation.ID != "" }), "resume", id)
+		p.until("both replies again", func(f frame) bool {
+			all := drawn(f).Thread.Turns
+			return len(all) == 2 && !all[1].Absent && all[1].Second != nil && all[1].text() == turn.text() && all[1].Second.text() == turn.Second.text() &&
+				strings.Contains(f.raw, "Played Large") && strings.Contains(f.raw, "Played Middle")
+		})
+	}
+	all, err := r.conversation.Conversations()
+	if err != nil || len(all) != 1 {
+		t.Fatal(all, err)
+	}
+	id := all[0].ID
+	whole(visit(t, r), id)
+	r.close()
+	r, p = playedIn(t, script, folder, state)
+	whole(p, id)
 }

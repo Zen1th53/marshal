@@ -98,7 +98,7 @@ func (h *Head) discardSecond(conversation string) {
 
 // prepareOld is PrepareFor for a conversation that is there. It needs choosing.
 func (h *Head) prepareOld(m Message) {
-	c, err := h.Open(m.Conversation)
+	c, err := h.open(m.Conversation)
 	if err != nil {
 		return
 	}

@@ -421,7 +421,7 @@ func (s *Session) begin(ctx context.Context) error {
 		}
 	}
 	// Last, because a model can bring a mode of its own.
-	if s.order.Mode != "" {
+	if s.order.Mode != "" && s.Current(Mode) != s.order.Mode {
 		if err := s.Choose(ctx, Mode, s.order.Mode); err != nil {
 			var no *Problem
 			if s.order.Advises && errors.As(err, &no) {

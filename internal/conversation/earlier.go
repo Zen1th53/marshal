@@ -11,7 +11,7 @@ func (h *Head) earlier(conversation, turn string, isNew bool) ([]Turn, error) {
 	if isNew {
 		return nil, nil
 	}
-	c, err := h.Open(conversation)
+	c, err := h.open(conversation)
 	var all []Turn
 	for _, t := range c.Turns {
 		if t.ID != turn {
@@ -71,6 +71,13 @@ func tookOver(from left, earlier []Turn, m Message, whole bool) string {
 		line += shorterHistory
 	}
 	return line
+}
+
+func privacyNotice(count int) string {
+	if count == 1 {
+		return "Marshal left out 1 earlier message to protect your privacy."
+	}
+	return fmt.Sprintf("Marshal left out %d earlier messages to protect your privacy.", count)
 }
 
 const shorterHistory = "Marshal shortened the conversation to fit the engine’s limit."

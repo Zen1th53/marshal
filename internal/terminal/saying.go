@@ -48,12 +48,18 @@ func (w *window) takeSaid(s Said) {
 		return
 	default:
 		at = len(w.notices)
-		if s.Opens == SaidBranch {
-			if other := slices.IndexFunc(w.notices, func(o Said) bool { return o.Opens != SaidBranch }); other >= 0 {
+		if s.Forgotten {
+			at = 0
+		} else if s.Opens == SaidBranch {
+			if other := slices.IndexFunc(w.notices, func(o Said) bool { return !o.Forgotten && o.Opens != SaidBranch }); other >= 0 {
 				at = other
 			}
 		}
 		w.notices = slices.Insert(w.notices, at, s)
+	}
+	if !gone && s.Forgotten {
+		w.behind, w.stale = true, true
+		w.catchUp()
 	}
 	if p := w.page; !gone && s.Opens == SaidBranch && p != nil && p.sheet != nil && p.sheet.branchReady != nil {
 		if p.waiting {

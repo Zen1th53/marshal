@@ -219,3 +219,37 @@ export function drawer(root, label, closed) {
   });
   return {node, inside, open, close, get shown() { return !node.hidden; }};
 }
+
+// Each editor keeps its unsent words in this tab, even without browser storage.
+const unsent = new Map();
+export function sectionDraft(folder, section, ...fields) {
+  const key = "marshal-section-draft-" + JSON.stringify([folder, section, ...fields]);
+  return {
+    read() {
+      if (unsent.has(key)) return unsent.get(key);
+      try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+    },
+    keep(value) {
+      if (value == null) unsent.delete(key); else unsent.set(key, value);
+      try {
+        if (value == null) sessionStorage.removeItem(key);
+        else sessionStorage.setItem(key, JSON.stringify(value));
+      } catch { /* The page still has the words. */ }
+    }
+  };
+}
+
+// Keep the words for each run when a review or a changed decision replaces its row.
+export function repairNotes(host) {
+  const notes = new Map();
+  for (const input of host.querySelectorAll(".tree-note-input")) {
+    if (!input.closest("[data-leaving]")) notes.set(input.dataset.run, input.value);
+  }
+  return id => {
+    const label = "Optional note for the worker";
+    const input = make("input", "tree-note-input", null, {placeholder: label, "aria-label": label});
+    input.dataset.run = id;
+    input.value = notes.get(id) || "";
+    return input;
+  };
+}

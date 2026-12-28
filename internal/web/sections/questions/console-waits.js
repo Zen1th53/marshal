@@ -1,11 +1,25 @@
 // What waits for the user in other places stands here together, first what holds
 // an engine up. Work and memory decisions can be made on their cards.
 import "./console-ask.js";
-import {make, press, rows, plural, ago, choices} from "./console-places.js";
+import {make, press, reading, repairNotes, rows, plural, ago, choices} from "./console-places.js";
 import {engineName, modelName, levelName} from "./console-engines.js";
 
 const buttons = {chat: "Open the conversation", tasks: "Open in Tasks", architecture: "Open Architecture", memory: "Open Memory"};
 const few = 3;
+
+// shortened(words, kind, text, lines) puts a text there, a long one with its first lines until
+// it is opened. The styles of its kind cut it at as many lines. all is the text drawn already.
+function shortened(words, kind, text, lines = 3, all = make("span", kind, text)) {
+  words.append(all);
+  if (text.length <= 44 * lines && text.split("\n").length <= lines) return;
+  all.classList.add("cw-long");
+  words.append(press("Show all", b => {
+    const expanded = b.getAttribute("aria-expanded") !== "true";
+    b.setAttribute("aria-expanded", String(expanded));
+    b.textContent = expanded ? "Show less" : "Show all";
+    all.classList.toggle("cw-long", !expanded);
+  }, "cv-act quiet", {"aria-expanded": "false"}));
+}
 
 // The proposed worker stays unchanged until an option is pressed. The selection
 // belongs to this question alone, even when two orders have the same words.
@@ -14,18 +28,7 @@ function worker(words, w) {
   const order = at < 0 ? w.text : w.text.slice(0, at).trimEnd();
   const who = at < 0 ? "" : w.text.slice(at + "Who does it: ".length);
   const [proposed, note] = who.split(/\s+(?=It works on a branch of its own)/, 2);
-  const description = make("span", "cw-order", order);
-  words.append(description);
-  if (order.length > 130 || order.split("\n").length > 3) {
-    const toggle = press("Show all", b => {
-      const expanded = b.getAttribute("aria-expanded") !== "true";
-      b.setAttribute("aria-expanded", String(expanded));
-      b.textContent = expanded ? "Show less" : "Show all";
-      description.classList.toggle("cw-long", !expanded);
-    }, "cv-act quiet", {"aria-expanded": "false"});
-    description.classList.add("cw-long");
-    words.append(toggle);
-  }
+  shortened(words, "", order);
   const summary = make("span", w.change ? "cw-who" : ""), options = make("div", "cv cw-options");
   words.append(summary, options);
   if (w.reason) words.append(make("span", "", w.reason));
@@ -58,10 +61,12 @@ function worker(words, w) {
 
 // The actions use the same run and fields as Tasks, including the review and
 // the reason an earlier Accept could not finish.
-function result(words, w) {
+function result(words, w, repairNote) {
   const {run, can} = w, actions = [];
   if (!run) return actions;
   if (run.dropped) words.append(make("span", "", "Rewrites or removes your lines in " + plural(run.dropped, "file") + "."));
+  const unbuilt = run.unbuilt && !run.joining && (!run.join || run.canUndoJoin); // else the connection may be what is missing
+  if (unbuilt) words.append(make("b", "cw-body", "If you accept this as it is, " + (run.into || "your branch") + " does not build any more."));
   const add = (label, action, fields) => actions.push({label, action, fields});
   const goes = can.goon && (!run.next || run.cut || run.held);
   const tree = run.tree;
@@ -70,7 +75,8 @@ function result(words, w) {
     if (tree.Unclear && !tree.Refused) words.append(make("b", "", "Not checked"));
     if (first) words.append(make("span", "cw-body", first));
     const more = make("div");
-    const rest = (tree.Findings || []).filter(f => f.Text !== first || f.Existing);
+    for (const line of run.breaks || []) if (line !== first) words.append(make("p", "cw-body", line));
+    const rest = (tree.Findings || []).filter(f => f.Existing || f.Text !== first && (!tree.Refused || f.Unknown));
     for (const [title, findings] of [
       ["", rest.filter(f => !f.Existing && !f.Unknown)],
       [tree.Unclear && !tree.Refused ? "" : "Not checked", rest.filter(f => !f.Existing && f.Unknown)],
@@ -87,8 +93,18 @@ function result(words, w) {
     }, "cv-act quiet", {"aria-expanded": "false"}));
     for (const limit of tree.Limits || []) words.append(make("small", "tree-note", limit));
   }
+  // What is not in the work, or what it still needs, has to be known before it is accepted.
+  const told = [run.state === "finished" && run.why, run.sentBack].filter(Boolean).join("\n");
+  if (told) shortened(words, "cw-body cw-back", told, 10);
+  if (run.connected) {
+    words.append(make("b", "", run.unconnected ? "The engine that was to connect it says" : "The engine that connected it says"));
+    const said = reading(run.connected);
+    said.classList.add("cw-body", "cw-back");
+    shortened(words, "", run.connected, 10, said);
+  }
   if (run.joining) words.append(make("span", "cw-body", "Connecting the branch…"));
   if (run.join) words.append(make("span", "cw-body", run.join));
+  if (w.failure) words.append(make("span", "cw-body", w.failure));
   if (run.canUndoJoin) add("Choose again", "undojoin");
   else if (run.join && !run.joining && !tree?.Refused) {
     add("Connect the branch", "joinbranch", {question: run.joinID, on: true});
@@ -96,6 +112,18 @@ function result(words, w) {
   }
   if (run.refused && run.refused !== tree?.First) words.append(make("span", "", run.refused));
   if (run.conflict?.length) words.append(make("span", "", "Conflicts in " + run.conflict.join(", ")));
+  const broken = tree?.Refused && run.yours && !run.joining && !run.cut && !run.held;
+  if (broken && can.fixtree) {
+    const note = repairNote(run.id);
+    words.append(note);
+    add("Fix again", "fixtree", {get text() { return note.value; }});
+  }
+  // Whoever misses something that they ordered says so here.
+  if (goes && run.repaired && !broken) {
+    const note = repairNote(run.id);
+    words.append(note);
+    add("Send it back, I ordered it", "goon", {get text() { return ("I ordered what was taken out when this work was sent back. Put it back and leave it in. " + note.value).trim(); }});
+  }
   if (goes && (run.conflict?.length || /conflict marks/.test(run.refused))) add("Let a worker repair it", "goon", {repair: true});
   if (run.reviewWhy) words.append(make("span", "", "Review incomplete. " + run.reviewWhy));
   if (run.reviewed) {
@@ -104,6 +132,10 @@ function result(words, w) {
     if (goes && run.findings) add("Send back with findings", "goon", {findings: true});
   }
   const finished = run.state === "finished";
+  if (!broken && !run.cut && !run.held && run.state === "failed") {
+    if (goes) add("Go on", "goon");
+    if (can.build) add("Build it anew", "again");
+  }
   if (run.cut || run.held) {
     if (w.waiting && can.goonafter) add("Go on after the limit resets", "goonafter");
     if (goes && !w.waiting && !(run.cut && !run.branch)) add("Go on", "goon");
@@ -113,18 +145,20 @@ function result(words, w) {
     }
     if (can.build) add("Build it anew", "again");
   }
-  if (can.accept && !run.joining && !tree?.Refused && (!run.join || run.canUndoJoin) && !run.empty && (finished || run.branch)) {
+  if (can.accept && !run.joining && (!tree?.Refused || broken) && (!run.join || run.canUndoJoin) && !run.empty && (broken || finished || run.branch)) {
     if (run.myFiles?.length) words.append(make("span", "", "Your uncommitted changes are in " + run.myFiles.join(", ")));
     if (run.inWay && run.myFiles?.length && can.settle) {
       add("Commit my changes, then accept", "settle", {on: false, files: run.myFiles});
       add("Put my changes aside, then accept", "settle", {on: true, files: run.myFiles});
     }
-    add(!finished ? "Accept what is there" : run.into ? "Accept into " + run.into : "Accept", "accept");
+    add(broken ? "Accept" : !finished ? "Accept what is there" : run.into ? "Accept into " + run.into : "Accept", "accept");
   }
   if (can.decline) add("Decline", "decline");
   if (can.review && !run.reviewing) add(run.reviewed ? "Review again" : "Review", "review");
-  // What can be accepted as it stands is offered first, as in Tasks.
-  const accept = finished && !run.conflict?.length && !run.inWay ? actions.findIndex(a => a.action === "accept") : -1;
+  // What can be accepted as it stands is offered first, as in Tasks. Work that would leave the
+  // branch not building is not.
+  if (unbuilt) for (const a of actions) a.plain = ["accept", "settle", "decline", "review"].includes(a.action);
+  const accept = (broken || finished) && !unbuilt && !run.conflict?.length && !run.inWay ? actions.findIndex(a => a.action === "accept") : -1;
   if (accept > 0) actions.unshift(...actions.splice(accept, 1));
   return actions;
 }
@@ -135,11 +169,12 @@ export function mountWaits(slot, open, choose) {
   const box = make("section", "cw-box", null, {"aria-label": "Waits for you"});
   const title = make("h2"), list = make("ul"), more = press("", () => { all = !all; paint(); }, "cv-act quiet");
   // A conversation needs its room: beside it the list scrolls inside itself (see the
-  // styles). Over the card of a question, which is answered first, it is one line until
-  // it is opened; on a phone too, unless something in it holds a worker up.
+  // styles). Over the card of a question, or beside one about the tree, which are answered
+  // first, it is one line until it is opened. Otherwise tree findings and connection choices
+  // stand open.
   const fold = press("", () => { shown = !shown; paint(); }, "cv-act quiet cw-fold"), phone = matchMedia("(max-width:719px)");
   box.append(title, fold, list, more);
-  let waits = [], all = false, shown = false, lead = "", talking = false, card = false, folded = false, now = 0;
+  let waits = [], all = false, shown = false, lead = "", talking = false, card = false, tree = false, folded = false, now = 0;
   phone.addEventListener?.("change", paint);
   function paint() {
     if (!waits.length) return box.remove();
@@ -149,9 +184,12 @@ export function mountWaits(slot, open, choose) {
     title.textContent = [asks && plural(asks, "question waits", "questions wait") + (away ? " in another place" : " for your answer"), rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     // The heading of the page says the same already.
     title.hidden = !(asks && rest) && /(in another place|in other places|for your answer|for your word)\.$/.test(lead);
-    const compact = phone.matches && talking && !card && asks > 0 && waits.length > 1;
-    const folds = talking && (phone.matches ? card || !asks : card && !waits.some(w => w.run?.tree || w.run?.join)), what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (!asks ? " for your word" : away ? " in another place" : " for you");
-    if (folds !== folded) [folded, shown] = [folds, false];
+    const decision = waits.some(w => w.run?.tree || w.run?.join || w.run?.sentBack || w.run?.connected || w.run?.unbuilt || w.run?.state === "finished" && w.run.why);
+    const first = card || tree;
+    const compact = !decision && phone.matches && talking && !first && asks > 0 && waits.length > 1;
+    const folds = talking && (first || !decision && phone.matches && !asks);
+    const what = (waits.length === 1 ? "what waits" : "the " + waits.length + " things that wait") + (!asks ? " for your word" : away ? " in another place" : " for you");
+    if (folds !== folded) [folded, shown] = [folds, list.contains(document.activeElement)]; // what is being written stays
     if (folds) title.hidden = true; // the button says it
     fold.hidden = !folds;
     fold.textContent = (shown ? "Hide " : "Show ") + what;
@@ -159,13 +197,14 @@ export function mountWaits(slot, open, choose) {
     list.hidden = folds && !shown;
     const limit = compact ? 1 : talking ? waits.length : Math.max(few, asks);
     // Folding a worker must preserve the choices made on its start card.
+    const repairNote = repairNotes(list);
     rows(list, all || talking ? waits : waits.slice(0, limit), w => JSON.stringify(w), w => {
       const li = make("li"), words = make("div"), name = make("b", "", w.name || "Without a title");
       words.append(name);
       const asked = !w.start && make("span", "", consoleAsk.brief(w.text));
       const selected = w.start && worker(words, w);
       if (!w.start && !w.run?.tree?.Refused && !w.run?.join) words.append(asked);
-      const answers = w.choices || result(words, w);
+      const answers = w.choices || result(words, w, repairNote);
       const called = ": " + (w.name || "Without a title"), here = choose && answers.length;
       if (w.choices?.length && !w.start) {
         if (w.replaces) asked.textContent += " It takes the place of “" + w.replaces + "”.";
@@ -193,7 +232,7 @@ export function mountWaits(slot, open, choose) {
               issue.scrollIntoView?.({block: "nearest"});
             }
           });
-        }, i ? "cv-act" : "cv-act first", {"aria-label": label + called});
+        }, i || c.plain ? "cv-act" : "cv-act first", {"aria-label": label + called});
         button.disabled = !!w.run?.busy;
         return button;
       }) : [];
@@ -227,9 +266,23 @@ export function mountWaits(slot, open, choose) {
     more.textContent = all ? "Show fewer" : "Show all " + waits.length;
   }
   // page tells what its heading says, whether a conversation stands over the box,
-  // whether the card of a question does, and what time it is.
+  // whether the card of a question does or the tree asks one, and what time it is.
   return {update(next, page) {
     const work = page?.work;
+    const repairs = (work?.jobs || []).filter(j => j.fixing);
+    let lines = slot.querySelector(".tree-repairs");
+    if (!repairs.length) lines?.remove();
+    else {
+      if (!lines) {
+        lines = make("div", "tree-repairs");
+        slot.append(lines);
+      }
+      rows(lines, repairs, j => JSON.stringify([j.id, j.fixing]), j => {
+        const line = make("div", "tree-actions tree-note");
+        line.append(make("span", "", j.fixing), press("Stop", b => choose(b, {place: "tasks", id: j.id}, {action: "stop"}), "cv-act quiet"));
+        return line;
+      });
+    }
     if (!next?.length) all = shown = false;
     waits = (next || []).map(w => {
       if (w.place !== "tasks") return w;
@@ -242,10 +295,12 @@ export function mountWaits(slot, open, choose) {
       const run = work?.runs?.find(r => r.id === w.id);
       const waiting = run?.held && Date.parse(run.limit?.until) > (page?.now || Date.now());
       const alternatives = run?.held ? Object.keys(page?.engines || {}).filter(id => id !== (run.limit?.engine || run.engine)) : [];
-      return {...w, run, waiting, alternatives, can: work?.can || {}};
+      // The last try to connect the branch did not succeed, and it waits for another one.
+      const tried = run?.joinID && !run.joining && (work?.jobs || []).find(j => j.kind === "join" && j.run === w.id);
+      return {...w, run, waiting, alternatives, failure: tried?.state === "failed" && !run.why?.includes(tried.failure) && tried.failure, can: work?.can || {}};
     });
     lead = page?.lead || "";
-    [talking, card, now] = [!!page?.talking, !!page?.card, page?.now || Date.now()];
+    [talking, card, tree, now] = [!!page?.talking, !!page?.card, !!page?.tree, page?.now || Date.now()];
     paint();
   }};
 }

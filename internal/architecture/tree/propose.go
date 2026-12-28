@@ -18,6 +18,6 @@ const Growing = proposal.Grow
 func Divides(sources []string) string { return proposal.Root(sources) }
 
 // Propose makes the proposal from what a study found below root.
-func Propose(root string, sources []string, breaks []Link, links, unknown int) Proposal {
-	return proposal.Build(root, sources, breaks, links, unknown)
+func Propose(root string, sources []string, breaks []Link, links, unknown int, held bool) Proposal {
+	return proposal.Build(root, sources, breaks, links, unknown, held)
 }

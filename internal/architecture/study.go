@@ -3,6 +3,7 @@ package architecture
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/architecture/files"
 	"github.com/Zen1th53/marshal/internal/architecture/guard"
+	"github.com/Zen1th53/marshal/internal/architecture/links"
 	"github.com/Zen1th53/marshal/internal/architecture/tree"
 )
 
@@ -36,6 +38,9 @@ func (p *Project) OfferStudy() (StudyOffer, error) {
 	reply, err := os.ReadFile(file)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return StudyOffer{}, err
+	}
+	if string(reply) == "undrawn" {
+		return StudyOffer{Text: "The study is saved, but the map could not be drawn.", Study: "Study again", Later: "Not now", Show: true}, nil
 	}
 	if string(reply) == "stopped" {
 		return StudyOffer{Text: "The study stopped.", Study: "Study again", Later: "Not now", Show: true}, nil
@@ -68,7 +73,7 @@ func (p *Project) markOffer(state string) error {
 
 // TreeProposal is the one way that Marshal proposes after a study.
 type TreeProposal struct {
-	Shape           string   // "tree", "tangled" or "flat"
+	Shape           string   // "tree", "tangled", "flat" or "unknown"
 	Root            string   // the folder below which the project divides, "." for its own
 	Folders         []string // the main folders there, each a branch if it were a tree
 	Alone           []string // those of them that no wrong link touches
@@ -76,7 +81,7 @@ type TreeProposal struct {
 	Unknown         int      // places that could not be followed
 	Knots           []TreeKnot
 	Summary         string // what Marshal proposes
-	Choice, Leave   string // the two buttons, for ChooseTree
+	Choice, Leave   string // Choice is empty when only Leave is available
 	Ask, Why        string // the button that asks why, and what it opens; Why is never shown unasked
 }
 
@@ -89,7 +94,7 @@ type TreeKnot struct {
 
 // Study is what one study of the project found.
 type Study struct {
-	Revision int           // the map that was drawn with it
+	Revision int           // zero when the study succeeded without a map
 	Findings []TreeFinding // every wrong link with its line, then what could not be followed
 	Limits   []string      // what no reading of imports can tell
 	Proposal TreeProposal
@@ -104,9 +109,10 @@ func (p *Project) StudyWith(ctx context.Context, who Worker) <-chan Event {
 		if err := p.markOffer("answered"); err != nil {
 			return Finished{}, "", err
 		}
+		failure := "stopped"
 		defer func() {
-			if err != nil && ctx.Err() != nil {
-				_ = p.markOffer("stopped")
+			if err != nil {
+				err = errors.Join(err, p.markOffer(failure))
 			}
 		}()
 		say, _ := lines(tell)
@@ -115,29 +121,42 @@ func (p *Project) StudyWith(ctx context.Context, who Worker) <-chan Event {
 		if err != nil {
 			return Finished{}, "", err
 		}
-		facts, _, err := p.create(ctx, "", who, tell)
-		if err != nil {
-			return Finished{}, "", err
+		facts, _, drawErr := p.create(ctx, "", who, tell)
+		if ctx.Err() != nil {
+			return Finished{}, "", ctx.Err()
 		}
 		now, err := files.Folder(ctx, p.folder)
 		if err != nil {
 			return Finished{}, "", err
 		}
-		if same, err := state.Matches(ctx, now); err != nil {
+		if same, err := state.Matches(ctx, now, readable); err != nil {
 			return Finished{}, "", err
 		} else if !same {
-			return Finished{}, "", errors.New("the project's files changed while it was studied; study it again")
+			if drawErr == nil {
+				return Finished{}, "", errors.New("the project's files changed while it was studied; study it again")
+			}
+			found, _, err = p.read(ctx)
+			if err != nil {
+				return Finished{}, "", err
+			}
 		}
-		m, err := p.Map()
-		if err != nil {
-			return Finished{}, "", err
+		if drawErr == nil {
+			m, err := p.Map()
+			if err != nil {
+				return Finished{}, "", err
+			}
+			found.Revision = m.Revision
 		}
 		if err := ctx.Err(); err != nil {
 			return Finished{}, "", err
 		}
-		found.Revision = m.Revision
+
 		if err := store(p.treeFile("study.json"), found); err != nil {
 			return Finished{}, "", err
+		}
+		if drawErr != nil {
+			failure = "undrawn"
+			return facts, "", errors.New("I saved the study but could not draw the map. " + drawErr.Error())
 		}
 		return facts, "The project is studied.", nil
 	})
@@ -154,16 +173,31 @@ func (p *Project) read(ctx context.Context) (Study, *files.Tree, error) {
 	if err != nil {
 		return Study{}, nil, err
 	}
-	var code []string
+	var code, unsupported []string
+	importFiles := 0
 	for _, f := range list.Files {
 		if f.Source && !foreign(f.Path) {
 			code = append(code, f.Path)
+			if links.UsesNothing(f.Path) && !all[f.Path].unread {
+				continue
+			}
+			importFiles++
+			if !followed(f.Path) || all[f.Path].unread {
+				unsupported = append(unsupported, path.Ext(f.Path))
+			}
 		}
 	}
 	if len(code) == 0 {
 		return Study{}, nil, errors.New("the project has no code yet")
 	}
 	root := tree.Divides(code)
+	kept, err := p.kept()
+	if err != nil {
+		return Study{}, nil, err
+	}
+	if kept.Held {
+		root = kept.Folder
+	}
 	found, links := guard.Directions(root, snapshot(all))
 	var breaks []tree.Link
 	unknown := 0
@@ -174,7 +208,12 @@ func (p *Project) read(ctx context.Context) (Study, *files.Tree, error) {
 			unknown++
 		}
 	}
-	x := tree.Propose(root, code, breaks, links, unknown)
+	x := tree.Propose(root, code, breaks, links, unknown, kept.Held)
+	if len(unsupported)*2 > importFiles {
+		slices.Sort(unsupported)
+		x.Shape, x.Choice, x.Ask, x.Why = "unknown", "", "", ""
+		x.Summary = fmt.Sprintf("I could not check imports in %d of %d files that may use project code (%s), so I cannot tell whether this project is a tree.", len(unsupported), importFiles, strings.Join(slices.Compact(unsupported), ", "))
+	}
 	s := Study{Findings: treeFindings(found), Limits: limits(all, func(string) bool { return true })}
 	s.Proposal = TreeProposal{Shape: x.Shape, Root: x.Root, Folders: x.Folders, Alone: x.Alone, Sources: x.Sources, Breaks: x.Breaks, Unknown: x.Unknown,
 		Summary: x.Summary, Choice: x.Choice, Leave: x.Leave, Ask: x.Ask, Why: x.Why}
@@ -215,7 +254,7 @@ func (p *Project) ChooseTree(ctx context.Context, choice string) (state TreeStat
 	if err != nil {
 		return TreeState{}, nil, err
 	}
-	if choice != s.Proposal.Choice && choice != s.Proposal.Leave {
+	if choice == "" || choice != s.Proposal.Choice && choice != s.Proposal.Leave {
 		return TreeState{}, nil, errors.New("this is not one of the choices of the proposal")
 	}
 	k := treeKept{Folder: s.Proposal.Root, Choice: choice, Held: choice != s.Proposal.Leave}

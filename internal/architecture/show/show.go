@@ -22,6 +22,7 @@ type Part struct {
 type Line struct {
 	ID, From, To, Label string
 	Stated              bool
+	Package             bool
 }
 
 // Area is a named group of parts.
@@ -56,6 +57,9 @@ func Draw(m Map, inside string) (Drawing, error) {
 	}
 	// box is the part of this level that a part is or lies in, or "".
 	box := func(id string) string {
+		if id == inside {
+			return id
+		}
 		for ; parts[id].ID != ""; id = parts[id].Parent {
 			if parts[id].Parent == inside {
 				return id
@@ -81,6 +85,13 @@ func Draw(m Map, inside string) (Drawing, error) {
 	}
 	for _, l := range m.Lines {
 		if from, to := box(l.From), box(l.To); from != "" && to != "" && from != to {
+			if inside != "" && (from == inside || to == inside) {
+				if _, ok := at[inside]; !ok {
+					p := parts[inside]
+					at[inside] = len(d.Parts)
+					d.Parts = append(d.Parts, Box{ID: inside, Name: p.Name + " itself", Does: p.Does, Files: p.Files})
+				}
+			}
 			l.From, l.To = from, to
 			d.Lines = append(d.Lines, l)
 		}
@@ -88,7 +99,7 @@ func Draw(m Map, inside string) (Drawing, error) {
 	for _, a := range m.Areas {
 		here := Area{ID: a.ID, Name: a.Name}
 		for _, id := range a.Parts {
-			if b := box(id); b != "" && !slices.Contains(here.Parts, b) {
+			if b := box(id); b != "" && b != inside && !slices.Contains(here.Parts, b) {
 				here.Parts = append(here.Parts, b)
 			}
 		}

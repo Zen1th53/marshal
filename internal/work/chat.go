@@ -28,7 +28,7 @@ const (
 )
 
 // ToolsFor says how the engine of one conversation gets the tools with which it orders
-// work here: it plans, builds, reviews, tests and merges when the user says so. program is
+// work here: it plans, builds, reviews, tests and offers work for acceptance. program is
 // the absolute path of this same program, which has to call ServeTools with its arguments.
 // Workers and reviewers must not get these tools.
 //
@@ -112,19 +112,19 @@ func (h *Head) ToolTitle(tool string) string {
 
 const guideStart = "With these tools you order work in this project for the user: other engines plan, build, review and test it, each beside the user's folder on a branch of its own. "
 const guide = guideStart +
-	"Find the place before changing code. Send every change, even a small one, through the checked work path. Keep project files read-only yourself. Use tree_find and give work_build one head per task and the lookup reference. " + guideEnd
+	"You can edit files and run commands yourself within your permission mode. Hire workers for large or parallel tasks or when the user asks. Find the place with tree_find before changing code. For workers give work_build one head per task and the lookup reference. " + guideEnd
 const guideEnd = "Before a worker starts, the user may be asked with a card; then nothing runs until the user chooses Start. When you have started something, name the engine, the model and the permission mode that the answer tells you. " +
 	"Do exactly what the user ordered and nothing beyond it: never merge, put aside, stop or drop anything that the user did not ask for. " +
-	"Work takes minutes or hours. Starting it returns at once; the user sees it in Marshal's own window. When the user orders several steps, such as build, review and then merge, give them all with the start by its arguments, and do not wait. " +
+	"Only the user can merge work by clicking Accept in Tasks. Work takes minutes or hours. Starting it returns at once; the user sees it in Marshal's own window. When the user orders several steps, such as build, review and then merge, give them all with the start by its arguments, and do not wait. " +
 	"Work that is to begin after another piece is merged gets that piece's id as after_run and can be ordered at once: for “review it, merge it, then build the next” call work_review with then_merge, and work_build with after_run. " +
 	"Use work_wait only when you have to know the result to go on. The ids are for these tools; do not tell them to the user, name the task instead. " +
 	"Questions of workers are answered by the user with a click, not by you."
 
 func (h *Head) tools() []tools.Tool {
 	if h.needs.Engines == nil {
-		return h.toolsWith(nil)
+		return h.carefully(h.toolsWith(nil))
 	}
-	return h.toolsWith(h.needs.Engines())
+	return h.carefully(h.toolsWith(h.needs.Engines()))
 }
 
 func (h *Head) toolsWith(engines []Named) []tools.Tool {
@@ -140,7 +140,7 @@ func (h *Head) toolsWith(engines []Named) []tools.Tool {
 	then := []tools.Argument{
 		{Name: "then_review", Kind: tools.Yes, About: "Let the result be reviewed by itself. Only when the user ordered a review too."},
 		reviewer,
-		{Name: "then_merge", Kind: tools.Yes, About: "Merge the result by itself; after a review only when it found nothing. Only when the user ordered the merge too."},
+		{Name: "then_merge", Kind: tools.Yes, About: "Ask the user to accept the result in Tasks. Only when the user ordered the merge too."},
 	}
 	head := tools.Argument{Name: "head", About: "One tree address from lookup, or . for the root."}
 	reference := tools.Argument{Name: "reference", About: "The pinned reference returned by lookup, unchanged."}
@@ -189,15 +189,15 @@ func (h *Head) toolsWith(engines []Named) []tools.Tool {
 			About: "Gives a running worker the user's words. Its answer stands in the worker's own window; work_wait and work_status show what it wrote at its end."},
 		{Name: "work_review", Title: "Let work be reviewed", Run: h.toolReview, Arguments: with([]tools.Argument{run,
 			{Name: "own", Kind: tools.Yes, About: "Review what is changed in the user's own folder and in no commit yet, instead of a piece of work."},
-			{Name: "then_merge", Kind: tools.Yes, About: "Merge the work by itself when nothing was found. Only when the user ordered the merge too."}}),
+			{Name: "then_merge", Kind: tools.Yes, About: "Ask the user to accept the work after a clean review. Only when the user ordered the merge too."}}),
 			About: "Lets a fresh engine session look at finished work, or at the user's own changes."},
 		{Name: "work_test", Title: "Run the project's tests", Run: h.toolCheck, Arguments: []tools.Argument{run,
 			{Name: "branch", Kind: tools.Yes, About: "Test the user's own branch as it is committed, instead of a piece of work."}},
 			About: "Runs the project's tests on finished work, or on the user's branch after a merge."},
 		{Name: "work_changes", Title: "Look at the changes", Reads: true, Run: h.toolChanges, Arguments: []tools.Argument{run},
 			About: "Shows which files and lines finished work has changed."},
-		{Name: "work_merge", Title: "Merge the work", Run: h.toolMerge, Arguments: []tools.Argument{run},
-			About: "Merges finished work into the user's branch. Only when the user ordered it."},
+		{Name: "work_merge", Title: "Ask to merge the work", Run: h.toolMerge, Arguments: []tools.Argument{run},
+			About: "Shows where the user can accept finished work. Only a click on Accept merges it. Only when the user ordered it."},
 		{Name: "work_put_aside", Title: "Put the work aside", Run: h.toolDecline, Arguments: []tools.Argument{run},
 			About: "Leaves finished work out of the user's branch; its own branch stays. Only when the user ordered it."},
 		{Name: "work_pause", Title: "Pause a worker", Run: h.toolPause, Arguments: []tools.Argument{run,
@@ -247,7 +247,7 @@ func begun(ctx context.Context, j *job, err error, sentence string) (string, err
 	defer j.mu.Unlock()
 	switch {
 	case j.terms.ask && !j.agreed:
-		sentence = "Nothing has started yet. Tell the user the worker card offers Start and Not now. Start approves this order. Do not order it again, do it yourself or wait for it."
+		sentence = "Nothing has started yet. Tell the user the worker card offers Start and Not now. Start approves this order. Avoid starting duplicate work."
 	case j.what == "build" && j.ended:
 		sentence = "The worker order has ended. Check work_status for its result."
 	case j.what == "build" && j.paused:
@@ -519,11 +519,11 @@ func (h *Head) toolMerge(ctx context.Context, c tools.Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	d, _, err := h.accept(ctx, r.ID, "", true, nil, nil, r.Decision)
-	if err != nil {
+	conversation, _ := ctx.Value(conversationKey{}).(string)
+	if err := h.requestMerge(r, conversation, true); err != nil {
 		return "", err
 	}
-	return "The work on “" + r.Task.Title + "” is now in " + d.Into + ".", nil
+	return "“" + r.Task.Title + "” is waiting. " + acceptInTasks, nil
 }
 
 func (h *Head) toolDecline(ctx context.Context, c tools.Call) (string, error) {
@@ -608,7 +608,7 @@ func waitsForWord(r Run) bool {
 
 // pick finds the run a call means. Without an id it must be the only one that fits.
 func (h *Head) pick(c tools.Call, fits func(Run) bool) (Run, error) {
-	runs, err := h.Runs()
+	runs, err := h.toldRuns(true)
 	if err != nil {
 		return Run{}, err
 	}

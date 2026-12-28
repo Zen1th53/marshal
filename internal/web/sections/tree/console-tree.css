@@ -9,7 +9,7 @@
 .tree-actions strong:empty { display:none; }
 .tree-card p { white-space:pre-wrap; margin:4px 0; }
 .tree-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:8px; }
-.tree-card button, .tree-card input {
+.tree-slot > button, .tree-card button, .tree-card input {
   max-width:100%; min-height:var(--ctl); padding:6px 11px; border-radius:var(--radius-sm);
   background:var(--panel-2); color:var(--text); border:1px solid var(--line-2);
   font:500 13px/1.4 var(--sans); white-space:normal;
@@ -22,3 +22,8 @@
 .tree-error { color:var(--red); }
 .tree-progress, .tree-note, .tree-details { color:var(--muted); }
 .tree-details { border-left:2px solid var(--accent); margin-top:10px; padding-left:12px; }
+.tree-repairs { max-height:18dvh; overflow:auto; font-size:14px; overflow-wrap:anywhere; }
+.tree-note-input { min-width:0; max-width:100%; padding:6px; color:var(--text); background:var(--bg); border:1px solid var(--line-2); border-radius:var(--radius-sm); }
+.tree-breaks:not(:empty) { flex:none; max-width:860px; margin:0 auto; max-height:18dvh; overflow:auto; white-space:pre-line; overflow-wrap:anywhere; padding:8px 0; color:var(--warn); }
+/* Beside a conversation it is one line, or a question that leaves the reply its room. */
+.console-column:has(.ct-list > li) .tree-card { max-height:min(30dvh,20rem); }

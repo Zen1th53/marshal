@@ -1,5 +1,69 @@
 # Changelog
 
+## 1.1.1
+
+Repairs what 1.1.0 did wrong, and leaves more to you.
+
+Changed:
+
+- The model you talk with may always change files itself, under its permission mode, also in a project that is built as a tree. It is told the rules of the tree there, and so is everyone it hires: workers, planners, reviewers and the engine that connects a branch.
+- A first message in an empty folder is answered like any other. The plan of a first tree comes only when something is to be built and the model asks for it, or when you click **Plan this as a tree**. A folder that holds only documents counts as empty.
+- A worker's result that breaks a rule of the tree is no longer refused. Marshal sends it back once to be fixed, and you can stop that. If it still breaks a rule, you choose **Accept**, **Fix again** or **Decline**. The map keeps a note of what you accepted.
+- Files and folders that you name in an order belong to that work, wherever they are in the project. They also decide which branch gets the work.
+- When a worker asks for a change in the branch beside it, its card says so before you accept.
+- The replies of two models stay side by side when both are done.
+- When a connection leaves a Go or TypeScript project that does not build, Marshal sends it back to the engine once. If it still does not build, the card shows the error before you accept, and you decide.
+- Finished work is compiled before you decide, in Go and in TypeScript with `tsc`. When your branch would not build with it, the card says so with the first error, at its beginning when the worker asks for nothing else, and on the Web **Accept** is no longer the bright button. You can still accept. When your branch has moved on since, Marshal compiles again at your **Accept**; if the work would now break it, nothing is merged until you accept once more.
+- After a review was cut off by closing Marshal, an earlier order to merge does not go on by itself. Click **Accept**.
+
+Fixed:
+
+- After **Forget it**, a part of the map that you picked before goes to the engine with your next message again.
+- Words that you typed on **Tasks**, on **Memory** or beside the map are still there when you leave the section and come back.
+- A project whose folder was renamed or moved opens with its conversations and memories. When Marshal cannot be sure, the page asks with a button for each answer.
+- **Connect the branch** writes the card of the folder above and the call that uses the new code, also in an old folder that has no card yet, and says so when the call is missing. In JavaScript, TypeScript and Python a call by an imported name counts too. It is not asked when nothing has to be connected.
+- When a second connected worker no longer fits after the first was accepted, Marshal writes its connection again by itself.
+- The question before **Forget it** says all that it does. Afterwards both windows mark the parts of a conversation that engines are not told any more. Orders and reports of older work are not told to them either; the standing requirements in **Tasks** still are.
+- Kept memories that only share words with a forgotten one are still told. One that says only what you forgot, or that holds a forgotten code, is marked, with the button **Tell engines again**.
+- **Start this tree** goes on where it was when Marshal ended in the middle of it, and leaves your own files out of its commit.
+- **Change the plan** takes the next message of that conversation only, and **Plan this as a tree** plans what is on the screen.
+- Marshal does not offer by itself to study a tree that it has just made, nor a folder without code. The button for it stays on **Architecture**, where you can also leave the tree.
+- A connection that you ask the map to add stays when you change the map again. One that is left out is named with the reason.
+- Both windows show the line about a merge that no conversation ordered.
+- One cause for which the permission mode could change by itself, when a message is sent again with a second model, is repaired.
+- On Linux, **Start this tree** no longer fails when Codex has left an empty `.git` folder in or above the project.
+- A reply that you end with **Stop and send again** is marked as stopped by you, not as cut off by closing Marshal.
+- **Connect the branch** no longer refuses right work when the folder above gets its first card and the card above that has to name it, when a branch only hands on data, or when a card names the new branch by its whole address. The engine that connects does not get the order of the worker any more, which could forbid just what it had to do.
+- The card of a connected branch shows what the engine that connected it said and whether the project still builds, on the Web and in the terminal, also when the work breaks a rule of the tree. It counts the files that the connection changed.
+- Marshal says that a project still builds only when the languages that changed were compiled. Otherwise the card names the language that was not checked.
+- **Connect the branch** accepts a branch that is connected already and says that nothing had to be changed. A second connection no longer throws out the call of the first. When a connection fails, the reason stays on the card, with what the engine wrote about it. A connection is not refused because the engine laid out a card in another way; when it changed a file that nobody asked for, the card names that file.
+- When your branch changed after a connection, Marshal makes the connection again at your **Accept**. The card and the conversation now say so, and that nothing is merged until you accept once more.
+- A request of a worker that nobody else can carry out is sent back to that worker, or named on the card. Before, it was dropped without a word. A worker makes the changes in its own folder itself, and no call is added for a folder that the project uses already.
+- A new folder that you name in an order is offered as the place for the work, also when the order begins with its path, such as “price/gift-wrap: …”, or with a line “Father: …” and a line “Folder: …”.
+- **Grow this branch** takes a name with a hyphen, except in Python. New branches are called after their subject, without the language or the folder above.
+- Work whose order begins with the place it goes to is called by what it does, no longer by “Father: …”.
+- **Tasks** no longer says that a project has no Git repository, or no commit, after **Start this tree** made them.
+- **Connect the branch** leaves out what tests and tools leave behind, such as `__pycache__`, and names it on the card, where it refused the connection before. The engine may bring the line on the card of the folder above up to date. When a branch gives a function other inputs, the calls that the compiler names may change too, and the card lists them before you accept.
+- A branch counts as connected also when the folder above puts the name of the file together in its code.
+- A question that an engine asks and does not wait for stays until you answer it, while it works or connects a branch.
+- A worker is told to run the tree check only where you accepted a map. Marshal checks the work itself in any case.
+- A file that you name at the beginning of an order decides its branch, also when the map does not list that file yet.
+- The line that Marshal makes a connection again goes away when that has ended.
+- An order that you close with **Not now** is left for later. **Tasks**, **Activity** and **Logs** no longer count it as an error.
+- **Stop and send again** is offered on the Web also when a reply stands still in the middle.
+- The terminal counts the files and lines of connected work as the Web does.
+- On the map no frame of an area lies over another one.
+- When your own changes are in the way of a merge, the card says it once.
+- A reply is shown as finished only when Marshal takes the next message. Before, a message sent at that moment could be refused with “The Marshal is still answering your last message.”
+- **Grow this branch** starts the worker also when the engine had named the place where it looked. Before, that click was answered with “This place changed. Choose it again.”
+- After **Start this tree** the engine is told which folders were made and in which language.
+- A question where work belongs can be closed with **Not now**, and the place whose code fits the wish is among the choices.
+- Work that is sent back keeps what you ordered on purpose, and you decide about it. If something was taken out, the card says what, and on the Web **Send it back, I ordered it** asks for it again. Work that came back unchanged says so. Only the latest version of a work can be accepted, also after you stopped its repair.
+- Beside a conversation one card and the newest notice stand open, so that the reply and a waiting question always have room, also on a phone.
+- The map shows uses between parts of one Go package as lines of their own, and counts accepted breaks of the tree among its problems.
+- A long order is the task of the worker, and no longer the name of the work in every line about it.
+- Words typed under **Report a problem** stay until you send them. In a narrow window titles and long rows are whole again.
+
 ## 1.1.0
 
 Released 2026-12-27. A new Marshal: one conversation in the browser and in the terminal, and every choice one mouse click. Its known faults are listed under [Known issues in 1.1.0](releases/1.1.0.md#known-issues-in-110).

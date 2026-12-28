@@ -1,6 +1,6 @@
 # Coming from 1.0.8
 
-1.1.0 is a new Marshal. It can read much of what 1.0.8 kept of a project, and it changes nothing in 1.0.8's own files. Its own data goes into a [separate folder](troubleshooting.md#where-marshal-keeps-its-state).
+Since 1.1.0 Marshal is a new program. It can read much of what 1.0.8 kept of a project, and it changes nothing in 1.0.8's own files. Its own data goes into a [separate folder](troubleshooting.md#where-marshal-keeps-its-state).
 
 Before you install it, deliver any Auto run that you want to keep, and close 1.0.8 in every project. Claude Code and Codex now need Node.js 22 or newer with npm; tmux is not needed any more.
 
@@ -32,4 +32,4 @@ Close Marshal, then install 1.0.8 again:
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | MARSHAL_VERSION=v1.0.8 sh
 ```
 
-It needs tmux 3.3a or newer and finds its old data again. Conversations from 1.1.0 stay with 1.1.0.
+It needs tmux 3.3a or newer and finds its old data again. Conversations of the new Marshal stay with it.

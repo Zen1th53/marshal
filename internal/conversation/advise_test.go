@@ -148,11 +148,18 @@ func TestWhatTheSecondCanPromiseIsToldBefore(t *testing.T) {
 // tool that it does not have.
 func TestEachHearsOnlyWhatIsForIt(t *testing.T) {
 	d := newDuo()
+	const protocol = "Only import direct children. This keeps branches independent."
+	d.TreeProtocol = func() string { return protocol }
 	d.KnownFor = func(string, string) string { return "call memory_remember" }
 	d.KnownForSecond = func(string, string) string { return "prices are in cents" }
 	h := connected(d.Needs)
 	events, id, lead, second := d.begun(t, h, "How?")
-	text, _ := d.got(t, "second b", 1)
+	text, _ := d.got(t, "lead a", 1)
+	contains(t, text, "your own changes", protocol, "call memory_remember")
+	text, _ = d.got(t, "second b", 1)
+	if strings.Contains(text, protocol) || strings.Contains(text, "hire workers") {
+		t.Fatalf("lead instructions sent to adviser: %s", text)
+	}
 	if contains(t, text, "prices are in cents", "none of the tools"); strings.Contains(text, "memory_remember") {
 		t.Fatal(text)
 	}

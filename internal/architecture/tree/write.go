@@ -12,6 +12,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Card is the node.json of a folder.
@@ -54,8 +56,9 @@ the way from the root to the folder.
 4. Give every new folder a card and name it in the card of its father.
 5. The card at the top of a branch lists the packages of others that the branch
    uses, in "imports". So does the card of the root.
-6. Whoever works on a branch changes only its folder and what lies below it.
-   Connections elsewhere are made when the work is joined.
+6. An agent assigned to a branch may change its contents and the extra files named in the order.
+   Ask for a connection if the parent needs edits outside that scope.
+   Connect a new branch through its parent's card and the smallest call or registration.
 `
 
 func ruleText(root string) string {
@@ -68,15 +71,16 @@ func ruleText(root string) string {
 type starter map[string]string
 
 func (s starter) add(dir, language, address, does string) {
-	name := path.Base(address)
+	name := strings.ReplaceAll(path.Base(address), "-", "_") // a folder may have a hyphen, a package may not
 	first := address == ""
+	line := "// Address: " + address
 	if first {
-		name = "main"
+		name, line = "main", "// Address:" // nothing after it, not even a space
 	}
 	put := func(file, text string) { s[path.Join(dir, file)] = text }
 	switch strings.ToLower(language) {
 	case "go":
-		put("doc.go", "// "+does+"\n//\n// Address: "+address+"\npackage "+name+"\n")
+		put("doc.go", "// "+does+"\n//\n"+line+"\npackage "+name+"\n")
 		if first {
 			put("main.go", "package main\n\nfunc main() {}\n")
 		}
@@ -103,7 +107,15 @@ const Root = "src"
 
 // Start writes the first tree of a plan into a folder without code, and returns the
 // new files.
-func Start(ctx context.Context, folder string, p Plan) ([]string, error) {
+func Start(ctx context.Context, folder string, p Plan, check func(map[string]string) string) ([]string, error) {
+	s := initial(p)
+	if wrong := check(s); wrong != "" {
+		return nil, errors.New(wrong)
+	}
+	return s.write(ctx, folder, Root)
+}
+
+func initial(p Plan) starter {
 	s := starter{"TREE.md": ruleText(Root)}
 	root := Card{Does: p.Does, Children: []string{}}
 	s.add(Root, p.Language, "", p.Does)
@@ -118,24 +130,34 @@ func Start(ctx context.Context, folder string, p Plan) ([]string, error) {
 	if strings.EqualFold(p.Language, "go") {
 		s["go.mod"] = "module project\n\ngo 1.22\n"
 	}
-	return s.write(ctx, folder, Root)
+	return s
 }
 
 // Crown gives the folders that are there already one root: a card that names them,
 // and the rules. No file that was there is changed.
 func Crown(ctx context.Context, folder, root, does string, children []string) ([]string, error) {
-	return starter{
-		"TREE.md":                 ruleText(root),
+	s := starter{
 		path.Join(root, CardName): Card{Does: does, Children: append([]string{}, children...)}.text(),
-	}.write(ctx, folder, "")
+	}
+	if _, err := os.Lstat(path.Join(folder, "TREE.md")); errors.Is(err, fs.ErrNotExist) {
+		s["TREE.md"] = ruleText(root)
+	} else if err != nil {
+		return nil, err
+	}
+	return s.write(ctx, folder, "")
 }
 
 // Grow makes a new folder under a father. Fathers go from the direct one up to the
 // root. The direct one names the child when it has a card, and the packages go into
 // the card at the top of the branch. made are new files, changed the cards.
 func Grow(ctx context.Context, folder string, fathers []Place, b Branch, language string) (made, changed []string, err error) {
-	if len(fathers) == 0 || !NameFits(b.Name) || !oneLine(b.Does) {
-		return nil, nil, errors.New("A new branch needs a father, a folder name and one line on what it does.")
+	if len(fathers) == 0 || !oneLine(b.Does) {
+		return nil, nil, errors.New("A new branch needs a father and one line on what it does.")
+	}
+	if plain := strings.ReplaceAll(b.Name, "-", "_"); !NameFits(plain) {
+		return nil, nil, fmt.Errorf("A new branch cannot be named %s. A name has small letters, digits, _ and -, begins with a letter and is no word of a programming language.", b.Name)
+	} else if plain != b.Name && strings.EqualFold(language, "python") {
+		return nil, nil, fmt.Errorf("Python cannot import a folder named %s. Name the branch %s.", b.Name, plain)
 	}
 	father := fathers[0]
 	dir, address := path.Join(father.Folder, b.Name), path.Join(father.Address, b.Name)
@@ -197,6 +219,56 @@ func Grow(ctx context.Context, folder string, fathers []Place, b Branch, languag
 		changed = append(changed, file)
 	}
 	return made, changed, nil
+}
+
+// Sentence is the first sentence of an order that says something. A card says what its
+// branch does; what the worker is told besides that is for the worker alone.
+func Sentence(order string) string {
+	order = strings.TrimSpace(order)
+	for at, r := range order {
+		if !strings.ContainsRune(".!?", r) {
+			continue
+		}
+		end := at + 1
+		for _, closing := range []string{`"`, "'", ")", "”", "’", "»"} {
+			if strings.HasPrefix(order[end:], closing) {
+				end += len(closing)
+				break
+			}
+		}
+		rest := order[end:]
+		next := strings.TrimLeftFunc(rest, unicode.IsSpace)
+		if len(next) == len(rest) || !begins(next) || !tells(order[:end]) {
+			continue
+		}
+		word := order[strings.LastIndexFunc(order[:at], unicode.IsSpace)+1 : at]
+		if r == '.' && len(word) < 6 && strings.Contains(word, ".") {
+			continue // short for something, such as e.g.
+		}
+		return order[:end]
+	}
+	return order
+}
+
+// begins reports whether a text starts like a sentence: with a capital, with something
+// quoted, or with the name of a file or of something in the code.
+func begins(text string) bool {
+	first, _ := utf8.DecodeRuneInString(text)
+	if unicode.IsLetter(first) && !unicode.IsLower(first) || strings.ContainsRune("`\"'“‘«([", first) {
+		return true
+	}
+	word := strings.Fields(text)[0]
+	if number := strings.TrimRight(word, ".)"); number != word && strings.Trim(number, "0123456789") == "" {
+		return true // the next one of a list
+	}
+	word = strings.TrimRight(word, ".,:;!?")
+	return unicode.IsLetter(first) && strings.ContainsAny(word, "/_.")
+}
+
+// tells reports whether a text has more than one word; a number or a greeting has not.
+func tells(text string) bool {
+	words := slices.DeleteFunc(strings.Fields(text), func(word string) bool { return !strings.ContainsFunc(word, unicode.IsLetter) })
+	return len(words) > 1
 }
 
 // ReadCard reads a card whole. A field that is not known is an error, because

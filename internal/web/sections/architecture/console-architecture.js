@@ -1,4 +1,5 @@
 import "./console-ask.js";
+import {sectionDraft} from "./console-places.js";
 import "./console-reading.js"; // for the plan in a question, which console-ask.js shows
 
 function element(tag, text, attrs = {}, svg = false) {
@@ -30,9 +31,6 @@ function camera(canvas, layout, moved, how = {}) {
   const pad = 28;
   const width = layout.width + pad, height = layout.height + pad;
   let x, y, zoom, drag, pinch, frame, swallow = false, glide = 0;
-  // How the drawing came to stand as it does: "open", "fit" or, once the
-  // reader moved it, "".
-  let settled = "";
   const fingers = new Map();
   const bound = (n, extent) => Math.max(0, Math.min(extent, n));
   const clamp = z => Math.max(0.5, Math.min(16, z));
@@ -42,7 +40,6 @@ function camera(canvas, layout, moved, how = {}) {
     moved?.({ x: cx - w / 2, y: cy - h / 2, width: w, height: h, zoom: z, scale: Math.min(box.width / w, box.height / h) });
   }
   function move(cx, cy, z = zoom, soft = false) {
-    settled = "";
     const from = { x, y, zoom };
     x = bound(cx, layout.width);
     y = bound(cy, layout.height);
@@ -59,7 +56,6 @@ function camera(canvas, layout, moved, how = {}) {
   }
   function fit(soft) {
     move(layout.width / 2, layout.height / 2, 1, soft);
-    settled = "fit";
   }
   function actual(soft = false) {
     const box = canvas.getBoundingClientRect();
@@ -182,23 +178,10 @@ function camera(canvas, layout, moved, how = {}) {
     event.preventDefault();
     event.stopPropagation();
   };
-  // Opens a drawing no smaller than can be read: from its first part when
-  // the whole of it would not fit.
-  function open(least) {
-    const box = canvas.getBoundingClientRect(), all = Math.min(box.width / width, box.height / height);
-    if (all > 0 && all < least && layout.nodes.length) {
-      const z = Math.min(16, least / all), first = layout.nodes.reduce((a, b) => b.x < a.x ? b : a);
-      move(first.x - pad / 2 + box.width / least / 2, first.y + first.height / 2, z);
-    }
-    settled = "open";
-  }
   fit();
-  return { fit, actual, scale, layout, move, open, position: () => ({ x, y, zoom, settled }),
-    restore(position) { move(position.x, position.y, position.zoom); settled = position.settled || ""; },
-    // The room changed. What nobody moved is laid out anew, the rest keeps its place.
-    resized(least) {
-      if (settled === "open") { fit(); open(least); } else paint(x, y, zoom);
-    },
+  return { fit, actual, scale, layout, move, position: () => ({ x, y, zoom }),
+    restore(position) { move(position.x, position.y, position.zoom); },
+    resized() { paint(x, y, zoom); },
     // Where a box of the drawing stands, in pixels from the canvas' corner.
     place(at) {
       const box = canvas.getBoundingClientRect(), k = 1 / units(box);
@@ -365,7 +348,8 @@ export function architecture(root, actions = {}) {
   let nodes = new Map(), diagrams = new Map(), lines = [];
   let focusOn = "", query = "", results, opened = "", returning = false, returnText = "", drawn, drawnAs = "", finder, slides = false;
   let talkBox = null, besideEngine = ""; // the open talk beside a part, and who builds
-  const besideWords = new Map(); // by part, what is being written
+  let changes;
+  const besideWords = id => sectionDraft(projectOf(lastFrame), "map", "part", id);
   let picked = "", logic = "", mode = "parts"; // mode: "parts" | "logic"
   let severity = "", kindFilter = "", statusFilter = "";
   let sideTab = ""; // "" | "info" | "compare" | "region" | "revisions" | "look" | "area:<id>"
@@ -387,6 +371,17 @@ export function architecture(root, actions = {}) {
   // A step or a connection by the name a person reads.
   const nameOf = id => logic ? snapshot.logic.labels?.[id] || id : snapshot?.parts?.[id]?.name || id;
   const ends = id => logic ? snapshot.logic.ends?.[id] && { from: snapshot.logic.ends[id][0], to: snapshot.logic.ends[id][1] } : snapshot.connections?.[id];
+  // Inside a part, a box with its ID stands for the files that belong to no part in it. It
+  // has a name of its own there, and nothing to open.
+  const ownFiles = id => !logic && view === "sub:" + id && snapshot?.own?.[id] || null;
+  const titleOf = id => ownFiles(id)?.name || nameOf(id);
+  const opens = id => ownFiles(id) ? "" : areaView(id);
+  const innerParts = id => (snapshot.layouts?.["sub:" + id]?.nodes || []).filter(n => n.id !== id).length;
+  // The lines between its own files and the parts in it are told inside it only.
+  const linksOf = id => {
+    const within = new Set((snapshot.layouts?.["sub:" + id]?.edges || []).map(e => e.id)), own = !!ownFiles(id);
+    return Object.entries(snapshot.connections || {}).filter(([edge, c]) => (c.from === id || c.to === id) && within.has(edge) === own);
+  };
   const areaView = id => snapshot.layouts?.["sub:" + id]?.nodes?.length ? "sub:" + id : "";
   const logicLinksOf = id => (snapshot?.logic?.links?.[id] || []).filter(name => logicViews().includes(name));
 
@@ -431,6 +426,10 @@ export function architecture(root, actions = {}) {
   function update(frame, next, beside = live) {
     const previous = document.activeElement;
     const focusKey = (panel.contains(previous) || head.contains(previous) || bands.contains(previous)) && previous.getAttribute("aria-label");
+    if (!changes) {
+      changes = sectionDraft(projectOf(frame), "map", "changes");
+      returnText = changes.read() || "";
+    }
     lastFrame = frame;
     live = beside || {};
     if (returning && !next) returning = false;
@@ -439,7 +438,7 @@ export function architecture(root, actions = {}) {
     snapshot = next;
     nodes = new Map();
     diagrams = new Map();
-    for (const name of layouts()) for (const node of snapshot.layouts[name].nodes) diagrams.set(node.id, name);
+    for (const name of layouts()) for (const node of snapshot.layouts[name].nodes) if (name !== "sub:" + node.id) diagrams.set(node.id, name);
     const cmpRef = live.compare?.ref || "";
     compareDiff = live.compare?.snapshot && snapshot ? diffSnapshots(live.compare.snapshot, snapshot) : null;
     if (cmpRef && cmpRef !== lastCompareRef) {
@@ -569,6 +568,7 @@ export function architecture(root, actions = {}) {
     if (index && !index.finished && !index.failed) bandIn(host, "note", [index.text || "Reading the code", index.total ? index.done + " of " + index.total : ""].filter(Boolean).join(" · "));
     if (index?.failed) bandIn(host, "stop", index.text || "The code could not be read.", ...(actions.index ? [button("Read the code again", event => actions.index(event.currentTarget), { "aria-label": "Read the code again" })] : []));
     if (!job) return;
+    const seen = actions.saidSeen ? [button("Close", event => actions.saidSeen(event.currentTarget), { "aria-label": "Close this line" })] : [];
     if (job.state === "running") {
       const last = consoleAsk.title((job.steps || []).at(-1)?.title);
       if (small) bandIn(host, "note", [job.part ? "Reading what happens in " + job.part : "The next revision is being drawn", live.draws, job.progress || (job.thinking ? "Thinking" : last)].filter(Boolean).join(" · "), button("Stop", event => actions.stop(event.currentTarget), { "aria-label": job.part ? "Stop reading" : "Stop drawing" }));
@@ -576,7 +576,9 @@ export function architecture(root, actions = {}) {
       const ask = q && consoleAsk.read(q.text, q.plan);
       if (q) bandIn(host, "stop", ask.lead, ...consoleAsk.show(ask), ...(q.reason ? [element("p", "The engine says: " + q.reason, { class: "ca-muted" })] : []), ...(q.choices || []).map(c => button(c.label, event => actions.answer(q.id, c.id, event.currentTarget), { "aria-label": c.label })));
     } else if (job.state === "same") {
-      bandIn(host, "note", job.said || "The engine read the project again and drew the same map, so there is no new revision." + (snapshot?.revision ? " Revision " + snapshot.revision + " stays." : ""));
+      bandIn(host, "note", [job.said || "The engine read the project again and drew the same map, so there is no new revision." + (snapshot?.revision ? " Revision " + snapshot.revision + " stays." : ""), job.last].filter(Boolean).join(" "), ...seen);
+    } else if (job.state === "finished") {
+      bandIn(host, "note", [job.said, job.last].filter(Boolean).join(" "), ...seen);
     } else if (job.state === "failed") {
       const more = [];
       if (job.button?.title && /^https?:\/\//.test(job.button.address || "")) more.push(element("a", job.button.title, { href: job.button.address, target: "_blank", rel: "noreferrer noopener" }));
@@ -1021,7 +1023,7 @@ export function architecture(root, actions = {}) {
         if (!svg.isConnected || svg !== canvas || now === size) return;
         size = now;
         hidePeek();
-        lens.resized(0.58);
+        lens.resized();
       });
       watcher.observe(svg);
     }
@@ -1044,7 +1046,7 @@ export function architecture(root, actions = {}) {
         class: "ca-edge", style: "--at:" + (edge.points[0][0] / later * 8 + 2).toFixed(1),
         "data-change": connection && !logic && changeOf(edge.id) || "",
         "data-problem": edgeProblems.length ? worstSeverity(edgeProblems) : "",
-        "aria-label": connection ? nameOf(connection.from) + " to " + nameOf(connection.to) + (connection.stated ? ", added by the engine" : "") : edge.caption || edge.id
+        "aria-label": connection ? titleOf(connection.from) + " to " + titleOf(connection.to) + (connection.stated ? ", added by the engine" : "") : edge.caption || edge.id
       });
       // A thin line is hard to hit: a wide one, unseen, takes the press.
       const hit = shape("path", { d, class: "ca-hit" });
@@ -1080,14 +1082,14 @@ export function architecture(root, actions = {}) {
       for (const [who, n] of lanes) svg.append(shape("text", { class: "ca-kind", x: n.x, y: n.y - 16 }, who));
     }
     for (const node of layout.nodes) {
-      const { id, x, y, width, height } = node, part = logic ? null : snapshot.parts?.[id], area = logic ? "" : areaView(id), title = nameOf(id);
+      const { id, x, y, width, height } = node, part = logic ? null : snapshot.parts?.[id], area = logic ? "" : opens(id), title = titleOf(id);
       const change = logic ? "" : changeOf(id);
       const foundProblems = logic ? [] : problemsOf(id), bad = foundProblems.length;
       const fns = logic ? [] : functionsOf(id);
       const partLogic = logic ? [] : logicLinksOf(id);
       const about = [
         change,
-        area ? count(snapshot.layouts[area].nodes.length, "part") + " inside" : "",
+        area ? count(innerParts(id), "part") + " inside" : "",
         bad ? count(bad, "problem") : "",
         fns.length ? count(fns.length, "function") : "",
         partLogic.length ? count(partLogic.length, "logic diagram") : ""
@@ -1096,7 +1098,7 @@ export function architecture(root, actions = {}) {
       const body = shape("g", { class: "ca-body", style: "--at:" + (x / later * 8).toFixed(1) });
       const text = 19, limit = Math.max(3, Math.floor((width - 22) / 10.4));
       const short = (words, n) => words.length > n ? words.slice(0, n - 1) + "…" : words;
-      const under = logic ? snapshot.logic.kinds?.[id] || "" : area ? count(snapshot.layouts[area].nodes.length, "part") : "";
+      const under = logic ? snapshot.logic.kinds?.[id] || "" : area ? count(innerParts(id), "part") : "";
       if (area) body.append(shape("rect", { class: "ca-under", x: 6, y: 6, width, height, rx: 12 }));
       body.append(shape("rect", { class: "ca-box", width, height, rx: 12 }),
         ...twoLines(title, limit).map((words, i, all) => shape("text", { x: width / 2, y: height / 2 + (under ? 1 : text / 3) + (all.length > 1 ? i * 22 - 11 : 0), "text-anchor": "middle" }, short(words, limit))));
@@ -1163,8 +1165,6 @@ export function architecture(root, actions = {}) {
     choose(null, "", true);
     if (chosen || line) choose(chosen, line);
     frameMode();
-    // No name on the map is smaller than eleven pixels when it opens.
-    if (!position) lens.open?.(0.58);
     find();
   }
 
@@ -1272,36 +1272,55 @@ export function architecture(root, actions = {}) {
     framing = false;
     if (touched.length) gather(touched); else { choose(selected, picked, true); frameMode(); }
   }
-  // An area is a frame around its parts, under everything else. Where a part of
-  // something else would stand inside it, that frame would lie: then the area has
-  // several frames with its name, as few as hold its own parts alone.
-  function framesOf(mine, nodes) {
-    const around = some => {
-      const x = Math.min(...some.map(n => n.x)) - 16, y = Math.min(...some.map(n => n.y)) - 34;
-      return { x, y, width: Math.max(...some.map(n => n.x + n.width)) + 16 - x, height: Math.max(...some.map(n => n.y + n.height)) + 16 - y };
+  // An area is a frame around its parts, under everything else. No frame lies over another
+  // one or over a part that is not in it. So every part begins with a narrow frame of its own,
+  // for which the layout leaves room, and those of one area are joined where nothing else
+  // stands between them: an area has as few frames with its name as that allows.
+  function framesOf(areas, all) {
+    const over = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    const around = (parts, top, bottom) => {
+      const x = Math.min(...parts.map(n => n.x)) - 16, y = Math.min(...parts.map(n => n.y)) - top;
+      return { x, y, width: Math.max(...parts.map(n => n.x + n.width)) + 16 - x, height: Math.max(...parts.map(n => n.y + n.height)) + bottom - y, name: top === 34 ? 20 : 17 };
     };
-    const alone = some => {
-      const { x, y, width, height } = around(some);
-      return !nodes.some(n => !mine.includes(n) && n.x < x + width && n.x + n.width > x && n.y < y + height && n.y + n.height > y);
+    const narrow = parts => around(parts, 24, 6);
+    // A part named in two areas stands in the first.
+    const free = new Set(all);
+    let frames = areas.flatMap(area => all.filter(n => area.parts.includes(n.id) && free.delete(n)).map(n => ({ area, parts: [n], at: narrow([n]) })));
+    // What of the same area comes to stand in the joined frame belongs in it.
+    const joined = some => {
+      for (;;) {
+        const at = narrow(some.flatMap(f => f.parts)), met = frames.filter(f => !some.includes(f) && over(f.at, at));
+        if (met.some(f => f.area !== some[0].area) || [...free].some(n => over(n, at))) return false;
+        if (!met.length) { frames = frames.map(f => f === some[0] ? { area: f.area, parts: some.flatMap(f => f.parts), at } : f).filter(f => !some.includes(f)); return true; }
+        some = [...some, ...met];
+      }
     };
-    if (alone(mine)) return [around(mine)];
-    const groups = [];
-    for (const n of mine) {
-      const near = groups.find(g => alone([...g, n]));
-      if (near) near.push(n);
-      else groups.push([n]);
+    for (const area of areas) {
+      const mine = () => frames.filter(f => f.area === area);
+      if (mine().length < 2 || joined(mine())) continue;
+      for (let again = true; again;) {
+        const now = mine();
+        again = now.some((f, i) => now.slice(i + 1).some(g => joined([f, g])));
+      }
     }
-    return groups.filter(alone).map(around);
+    for (const f of frames) {
+      const wide = around(f.parts, 34, 16);
+      if (!frames.some(g => g !== f && over(g.at, wide)) && ![...free].some(n => over(n, wide))) f.at = wide;
+    }
+    return frames;
   }
   function drawAreas(svg, layout) {
-    for (const area of areasHere()) {
-      const mine = layout.nodes.filter(n => area.parts.includes(n.id));
+    const areas = areasHere(), all = framesOf(areas, layout.nodes);
+    for (const area of areas) {
       const pick = () => gather(area.parts, area);
-      const frames = framesOf(mine, layout.nodes);
-      for (const [i, { x, y, width, height }] of frames.entries()) {
+      const frames = all.filter(f => f.area === area);
+      for (const [i, { at: { x, y, width, height, name: line } }] of frames.entries()) {
         const g = shape("g", { class: "ca-group", role: "button", tabindex: i ? -1 : 0, "aria-label": "Area " + area.name });
-        g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("text", { x: x + 12, y: y + 20 }, area.name + (frames.length > 1 ? " " + (i + 1) + "/" + frames.length : "")));
+        // The name ends with its frame: the next one begins there. A letter takes 7 pixels or so.
+        const place = frames.length > 1 ? " " + (i + 1) + "/" + frames.length : "", name = cutTo(area.name, Math.floor((width - 24) / 7.2) - place.length);
+        g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("text", { x: x + 12, y: y + line }, name + place));
         if (frames.length > 1) g.append(shape("title", {}, area.name + " is one area. It is drawn in " + frames.length + " places, because other parts stand between its own."));
+        else if (name !== area.name) g.append(shape("title", {}, area.name));
         g.onclick = pick;
         g.onkeydown = event => { if (event.key !== "Enter" && event.key !== " ") return; event.preventDefault(); event.stopPropagation(); pick(); };
         svg.append(g);
@@ -1371,7 +1390,7 @@ export function architecture(root, actions = {}) {
   }
   const cutTo = (text, most) => { const one = String(text || "").replace(/\s+/g, " ").trim(); return one.length > most ? one.slice(0, most - 1).trimEnd() + "…" : one; };
   function peekPart(card, id) {
-    card.append(element("b", nameOf(id)));
+    card.append(element("b", titleOf(id)));
     if (logic) {
       const says = [snapshot.logic.actors?.[id], snapshot.logic.kinds?.[id]].filter(Boolean).join(" · ");
       if (says) card.append(element("p", says));
@@ -1379,11 +1398,11 @@ export function architecture(root, actions = {}) {
       if (out.length) card.append(element("small", "leads to " + out.join(", ")));
       return;
     }
-    const purpose = snapshot.parts?.[id]?.purpose, all = Object.values(snapshot.connections || {});
+    const purpose = snapshot.parts?.[id]?.purpose, all = linksOf(id).map(([, c]) => c);
     if (purpose) card.append(element("p", cutTo(purpose, 170)));
     const bad = problemsOf(id).length, fns = functionsOf(id).length, steps = logicLinksOf(id).length;
     card.append(element("small", [
-      areaView(id) && count(snapshot.layouts[areaView(id)].nodes.length, "part") + " inside",
+      opens(id) && count(innerParts(id), "part") + " inside",
       all.filter(c => c.to === id).length + " in, " + all.filter(c => c.from === id).length + " out",
       changeOf(id), bad && count(bad, "problem"), fns && count(fns, "function"), steps && "logic drawn"
     ].filter(Boolean).join(" · ")));
@@ -1513,9 +1532,12 @@ export function architecture(root, actions = {}) {
   // goes with the revision of the map that is on screen.
   function askButton(host, label, place, text = "Ask the Marshal about this", cls = "ca-ask", words = "") {
     if (!live.canAsk || !actions.ask || !place) return;
-    const item = button(null, event => actions.ask({ parts: [], lines: [], ...place, name: label, words }, event.currentTarget,
-      place.kind === "part" && !words ? besideWords.get(place.id) : ""),
-      { "aria-label": text + ": " + label, title: "It goes with your next message", class: cls });
+    const item = button(null, async event => {
+      const saved = place.kind === "part" && !words ? besideWords(place.id) : null;
+      const draft = saved?.read() || "";
+      const moved = await actions.ask({ parts: [], lines: [], ...place, name: label, words }, event.currentTarget, draft);
+      if (moved && draft && saved.read() === draft) saved.keep(null);
+    }, { "aria-label": text + ": " + label, title: "It goes with your next message", class: cls });
     const icon = shape("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", class: "ca-icon" });
     icon.append(shape("path", { d: "M2.500 3.500h11v7.500H7L4 13.500V11H2.500z" }));
     item.append(icon, element("span", text));
@@ -1761,16 +1783,17 @@ export function architecture(root, actions = {}) {
 
   // A problem whose place is not on the map.
   function drawArea(host, areaId) {
-    topic(host, areaId || "Whole contract", () => controls.querySelector?.('[aria-label="Revision details"]') || canvas);
+    topic(host, areaId || "The whole project", () => controls.querySelector?.('[aria-label="Revision details"]') || canvas);
     if (areaId) askButton(host, areaId, { kind: "part", id: areaId });
     if (areaId) copyLink(host, areaId);
+    for (const f of problemsOf(areaId)) problem(host, f, areaId);
   }
 
   function drawReturn(host) {
     host.append(element("h2", "What should be different"), element("p", (live.draws ? live.draws + ", as in the open conversation," : "The Marshal") + " reads it and draws the next revision. You accept it before it counts."));
     const text = element("textarea", null, { "aria-label": "What should be different", maxlength: 8000, rows: 5, placeholder: "What should be different?" });
     const send = button("Draw it anew", event => actions.comment(text.value.trim(), event.currentTarget), { "aria-label": "Draw it anew", class: "ca-accept" });
-    const ready = () => { returnText = text.value; send.disabled = !text.value.trim(); };
+    const ready = () => { returnText = text.value; changes.keep(returnText || null); send.disabled = !text.value.trim(); };
     text.value = returnText;
     text.oninput = ready;
     ready();
@@ -1782,8 +1805,8 @@ export function architecture(root, actions = {}) {
   }
 
   function drawPart(host, id) {
-    const detail = snapshot.parts?.[id];
-    topic(host, nameOf(id), () => nodes.get(id)?.group);
+    const detail = snapshot.parts?.[id], own = ownFiles(id);
+    topic(host, titleOf(id), () => nodes.get(id)?.group);
     askButton(host, nameOf(id), { kind: "part", id });
     if (live.grow) host.append(button("Grow a branch", () => {
       if (slides) clear();
@@ -1792,9 +1815,10 @@ export function architecture(root, actions = {}) {
     drawTalk(host, id);
     if (changeOf(id)) host.append(element("p", changeOf(id) === "new" ? "New in this map" : cap1(changeOf(id)) + " in this map", { class: "ca-badge" }));
     if (detail?.purpose) host.append(element("p", detail.purpose));
-    if (areaView(id)) {
+    if (own) host.append(element("p", "The files of " + nameOf(id) + " that belong to no part in it.", { class: "ca-muted" }));
+    if (opens(id)) {
       const areaActs = element("div", null, { class: "ca-part-acts" });
-      areaActs.append(button("Open its " + count(snapshot.layouts[areaView(id)].nodes.length, "part"), () => go(areaView(id), true), { "aria-label": "Open " + nameOf(id), class: "ca-accept" }));
+      areaActs.append(button("Open its " + count(innerParts(id), "part"), () => go(areaView(id), true), { "aria-label": "Open " + nameOf(id), class: "ca-accept" }));
       host.append(areaActs);
     }
     const steps = logicLinksOf(id);
@@ -1823,7 +1847,7 @@ export function architecture(root, actions = {}) {
       }
     }
 
-    const links = Object.entries(snapshot.connections || {});
+    const links = linksOf(id);
     for (const [name, source, destination] of [["Receives from", "to", "from"], ["Sends to", "from", "to"]]) {
       const found = links.filter(([, c]) => c[source] === id);
       if (!found.length) continue;
@@ -1838,8 +1862,10 @@ export function architecture(root, actions = {}) {
     }
 
     const facts = element("dl");
-    if (detail?.parent && diagrams.has(detail.parent)) facts.append(element("dt", "Inside"), element("dd", nameOf(detail.parent)));
-    if (detail?.file_count) facts.append(element("dt", "Files"), element("dd", String(detail.file_count)));
+    if (own) facts.append(element("dt", "Inside"), element("dd", nameOf(id)));
+    else if (detail?.parent && diagrams.has(detail.parent)) facts.append(element("dt", "Inside"), element("dd", nameOf(detail.parent)));
+    const files = own ? own.file_count : detail?.file_count;
+    if (files) facts.append(element("dt", "Files"), element("dd", String(files)));
     if (facts.children.length) host.append(facts);
     if (!layerOn("logic") && steps.length) {
       heading(host, "How it works");
@@ -1887,7 +1913,7 @@ export function architecture(root, actions = {}) {
     const box = element("div", null, { class: "ca-beside" }), said = element("div", null, { role: "log", "aria-label": "Talk about " + nameOf(id) }), key = "part:" + id;
     const words = element("textarea", null, { "aria-label": "Words about " + nameOf(id), rows: 2, maxlength: 8000, placeholder: "Ask about it, or say what a worker should do" });
     const place = () => ({ kind: "part", id, name: nameOf(id), words: words.value.trim() }), acts = element("div", null, { class: "ca-picks" });
-    const sent = d => { if (d) { besideWords.delete(id); words.value = ""; ready(); } };
+    const sent = d => { if (d) { words.value = ""; ready(); } };
     const ask = actions.talk && button("Ask here", event => actions.talk(place(), event.currentTarget).then(sent), { "aria-label": "Ask here about " + nameOf(id) });
     const give = actions.order && button("Give it to a worker", event => actions.order({ ...place(), engine: besideEngine }, event.currentTarget).then(d => {
       sent(d);
@@ -1895,10 +1921,10 @@ export function architecture(root, actions = {}) {
     }), { "aria-label": "Give this work on " + nameOf(id) + " to a worker" });
     const told = element("p", "", { class: "ca-muted", role: "status" });
     function ready() {
-      if (words.value) besideWords.set(id, words.value); else besideWords.delete(id);
+      besideWords(id).keep(words.value || null);
       for (const b of [ask, give]) if (b) b.disabled = !words.value.trim();
     }
-    words.value = besideWords.get(id) || "";
+    words.value = besideWords(id).read() || "";
     words.oninput = ready;
     acts.append(...[ask, give].filter(Boolean));
     box.append(said, words, acts);
@@ -1947,7 +1973,7 @@ export function architecture(root, actions = {}) {
 
   // One connection: who sends, who receives, what goes over it and how it is known.
   function drawLine(host, id) {
-    const c = ends(id), title = nameOf(c.from) + " → " + nameOf(c.to), change = changeOf(id);
+    const c = ends(id), title = titleOf(c.from) + " → " + titleOf(c.to), change = changeOf(id);
     topic(host, title, () => lines.find(l => l.id === id)?.g);
     const facts = element("dl");
     const fact = (name, value) => { if (value) facts.append(element("dt", name), element("dd", value)); };
@@ -1960,7 +1986,7 @@ export function architecture(root, actions = {}) {
       fact("How it is known", c.stated ? "Stated, not proved by the code" : "Read from the code");
     }
     heading(host, "Between");
-    for (const key of [c.from, c.to]) row(host, nameOf(key), logic ? snapshot.logic.actors?.[key] || "" : snapshot.parts?.[key]?.purpose || "", () => nodes.has(key) ? choose(key) : reveal(key));
+    for (const key of [c.from, c.to]) row(host, titleOf(key), logic ? snapshot.logic.actors?.[key] || "" : snapshot.parts?.[key]?.purpose || "", () => nodes.has(key) ? choose(key) : reveal(key));
     if (facts.children.length) host.append(facts);
     if (logic) return;
     if (snapshot.proposal) changeButton(host, id);
@@ -2062,7 +2088,7 @@ export function architecture(root, actions = {}) {
     return true;
   }
 
-  function returned() { returning = false; returnText = ""; if (lastFrame) redraw(); }
+  function returned() { returning = false; returnText = ""; changes.keep(null); if (lastFrame) redraw(); }
 
   // The view closes: the map gives the window back and remembers its place.
   function leave() {

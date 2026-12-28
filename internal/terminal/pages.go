@@ -346,6 +346,9 @@ func (w *window) put(conversation string, past []Past) {
 		at := w.clock(m.At)
 		if m.FromUser {
 			k.name(w.addYou(k, m.Text, m.Files, at), m.Turn)
+			if m.Withheld {
+				w.add(k, screen.Entry{Kind: screen.Facts, Text: "This part is no longer told to engines."})
+			}
 			continue
 		}
 		// The same steps as for a reply that is coming, at another time.
@@ -415,6 +418,9 @@ func (w *window) put(conversation string, past []Past) {
 		}
 		if first < len(k.entries) && !named { // only the first piece carries the time
 			k.entries[first].At = at
+		}
+		if m.BySecond {
+			k.markColumns(first - 1)
 		}
 		k.turn, k.trouble = nil, false
 	}

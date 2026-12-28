@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -79,8 +80,11 @@ func (r *root) hear(e conversation.News) {
 	}
 	ours := n.waited[e.Turn]
 	if e.Kind == conversation.NewsEnded {
-		r.talks.lookAgain()                       // what the engine changed just at the end
-		r.beside.Go(func() { r.lookAtTree(nil) }) // it can have written the first files
+		r.talks.lookAgain() // what the engine changed just at the end
+		r.beside.Go(func() {
+			r.wishedPlan(e.Conversation)
+			r.lookAtTree(nil) // it can have written the first files
+		})
 	}
 	switch e.Kind {
 	case conversation.NewsAsked, conversation.NewsAnswered, conversation.NewsWithdrawn, conversation.NewsEnded:
@@ -156,6 +160,34 @@ func (r *root) stopReply(id, turn string, who conversation.Seat) error {
 	return nil
 }
 
+// takeFromPage is take for the page. It ends a request by leaving it, as with "Stop and send
+// again"; that is a click of the user as long as Marshal itself is not being closed.
+func (r *root) takeFromPage(ctx context.Context, m conversation.Message) <-chan conversation.Event {
+	own, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	in, out := r.take(own, m), make(chan conversation.Event)
+	go func() {
+		defer close(out)
+		defer cancel()
+		id, turn, left := m.Conversation, "", ctx.Done()
+		for {
+			select {
+			case e, more := <-in:
+				if !more {
+					return
+				}
+				id, turn = cmp.Or(e.Conversation, id), cmp.Or(e.Turn, turn)
+				out <- e
+			case <-left:
+				left = nil
+				if r.life.Err() != nil || turn == "" || r.stopReply(id, turn, "") != nil {
+					cancel()
+				}
+			}
+		}
+	}()
+	return out
+}
+
 // questions are those that wait in any conversation, with the conversation's title.
 func (r *root) questions() ([]waitingQuestion, error) {
 	r.heard.mu.Lock()
@@ -226,6 +258,13 @@ func (r *root) sendAgain(id, turn string) error {
 	defer r.gate.leave()
 	r.heard.mu.Lock()
 	defer r.heard.mu.Unlock()
+	if c, err := r.conversation.Open(id); err == nil {
+		for _, t := range c.Turns { // the place it was about is as old as the message
+			if t.ID == turn && t.About != "" && oldestOf(append([]string{t.ID}, t.Sources...)).After(r.lastForgotten()) {
+				r.makes(t.About)
+			}
+		}
+	}
 	err := r.conversation.SendAgain(id, turn)
 	if err == nil {
 		r.heard.again[id] = true
@@ -236,16 +275,11 @@ func (r *root) sendAgain(id, turn string) error {
 // workNow tells the engine of a conversation how the work is, and nothing while there
 // is none.
 func (r *root) workNow() string {
-	tree := r.leadsTree()
 	tasks, err := r.work.Tasks()
 	runs, bad := r.work.SavedRuns()
 	if err != nil || bad != nil || len(tasks) == 0 && len(runs) == 0 {
-		return r.makes(tree)
+		return ""
 	}
 	text, _ := r.work.Digest()
-	text = r.withoutForgotten(text)
-	if tree != "" && text != "" {
-		tree += "\n\n"
-	}
-	return r.makes(tree + text)
+	return r.makes(r.withoutForgotten(text))
 }

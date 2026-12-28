@@ -7,20 +7,27 @@ import (
 
 // Needs is what this branch needs from outside.
 type Needs struct {
-	// Tree reads the current project choice and its instruction. Without
+	// Tree reads the current project choice and the complete architecture protocol. Without
 	// this connection, ordinary projects keep their original workflow.
 	Tree func() (held bool, rule string, err error)
+	// BranchProtocol describes the worker boundary using the project tree protocol.
+	BranchProtocol func(folder, card string, orderedFiles []string) string
 	// Resolve finds one pre-created head, preserving any pinned reference.
 	// Return ErrBranchDeferred only for an explicit choice to postpone growth.
 	Resolve func(context.Context, Task) (TreeHead, error)
 	// OpenWorker rechecks the reference in the actual copy, binds lookup to it
-	// and confines all writes, including shell commands, to TreeHead.Folder.
-	// Refuse the session if these conditions cannot be met.
+	// and gives the worker the permissions selected for its isolated copy.
 	OpenWorker func(context.Context, Opening, TreeHead) (Session, error)
 	// CheckTree checks the entire diff against the folder and tree rules.
 	// At delivery also verify the reference against the current target.
-	// Return a sentence for an unclear result and an error for a refusal.
+	// Return a sentence for unclear results, TreeFindings for rule breaks,
+	// and other errors only when the check itself could not be completed.
 	CheckTree func(context.Context, TreeChange) (unclear string, err error)
+	// CanCheckTree reports whether a worker's own tree check can say something: there is an
+	// accepted map to compare the code with. Without it no worker is told to run that check.
+	CanCheckTree func() bool
+	// AcceptedBreaks records the violations present in an accepted merge.
+	AcceptedBreaks func(context.Context, TreeChange, TreeFindings) error
 	// FollowTree refreshes the map after delivery, including merges ordered in chat.
 	FollowTree func(context.Context) error
 	Engine     Engine
@@ -54,6 +61,12 @@ type Needs struct {
 	// Known is what an engine should know before it starts, for example the kept
 	// memories that fit the task. It is put into the message as it is.
 	Known func(task string) string
+	// MayTell reports whether an engine may be told words of earlier work now: an order, a
+	// report, a review, a failure. said is when the oldest of them was written, zero when
+	// that is not known. It is asked each time anew, from any goroutine, must not wait and
+	// must not call this head. False leaves these words out and keeps the rest. Return
+	// false when the permission cannot be read. Without it everything may be told.
+	MayTell func(said time.Time, texts ...string) bool
 	// ReplyLanguage returns the current kept preference for replies, or empty.
 	// It is independent of which memories match the task.
 	ReplyLanguage func() string
@@ -384,6 +397,8 @@ type Task struct {
 	Title     string
 	Do        string // what is to be done
 	Done      string // how one sees that it is done
+	// Said is when these words were written. It is kept with the task list; leave it empty.
+	Said time.Time `json:",omitzero"`
 }
 
 // TaskState is how far a task of the list is.
@@ -438,21 +453,23 @@ type BuildOrder struct {
 	AfterRun string
 	Terms    Terms // leave it empty
 
-	same    bool   // see ReworkOrder.Same
-	account string // see ReworkOrder.Account
+	said    time.Time // when the words of the task were written, for work that goes on
+	same    bool      // see ReworkOrder.Same
+	account string    // see ReworkOrder.Account
 }
 
 // Then is what follows by itself when a worker has finished well.
 type Then struct {
 	Review   bool
 	Reviewer EngineChoice
-	Merge    bool  // after a review only when it found nothing
+	Merge    bool  // offer Accept after the work or a clean review
 	Terms    Terms // of the review; leave it empty
 }
 
 // ReworkOrder lets a new worker go on with the work of a run that has ended. It
 // starts from what is there. After a merge it starts from the user's branch.
 type ReworkOrder struct {
+	decision string
 	Run      string
 	Note     string // what the user wants changed; may be empty
 	Findings bool   // give it what the last review and the last check found
@@ -482,7 +499,7 @@ type ReviewOrder struct {
 	Run    string
 	Engine EngineChoice
 	Mode   Mode  // as PlanOrder.Mode
-	Merge  bool  // merge the work afterwards when nothing was found
+	Merge  bool  // offer Accept after a clean review
 	Terms  Terms // leave it empty
 }
 
@@ -498,16 +515,27 @@ const (
 	RunDeclined RunState = "declined" // its branch is kept
 )
 
+// RepairChoice labels the actions for a result with tree violations.
+type RepairChoice struct{ Accept, Fix, Decline string }
+
 // Run is one worker with its task. Its ID is the Job of its events.
 type Run struct {
-	Origin       string // ordering page or window, empty for older runs
-	Conversation string // ordering conversation for merge notices, empty for work started outside chat
+	connecting bool // a connection is in progress in a live Marshal
+	// When the words were written; see kept.
+	said, began, reviewSaid time.Time
+	leftOut                 bool   // words are left out of it for an engine
+	Origin                  string // ordering page or window, empty for older runs
+	Conversation            string // ordering conversation for merge notices, empty for work started outside chat
 
-	Decision    string      `json:"-"` // opaque version returned by Runs and SavedRuns for Decide
-	Unclear     string      // what the tree check could not establish
-	CanUndoJoin bool        `json:"-"` // the window can offer to choose again
-	Connection  *Connection // pending choice for Join, nil once answered
-	Join        []string    // requests for the joiner, separate from the worker's changes
+	Decision    string        `json:"-"` // opaque version returned by Runs and SavedRuns for Decide
+	Repair      *RepairChoice `json:"-"`
+	Breaks      TreeFindings  // rule violations in the displayed result
+	Unclear     string        // what the tree check could not establish
+	CanUndoJoin bool          `json:"-"` // the window can offer to choose again
+	Connection  *Connection   // pending choice for Join, nil once answered
+	Builds      *Built        // whether the user's branch still builds with the work alone, nil when not compiled; Why begins with its sentence when it does not, and Connected says it of a connection
+	Connected   *Connected    // what the last try to connect came to, nil before one
+	Join        []string      // requests for the joiner, separate from the worker's changes
 	ID          string
 	Task        Task
 	Engine      string       // for the screen once the engine has told its name, before that as in Ordered
@@ -585,6 +613,21 @@ type Run struct {
 	Silent   bool      // longer without a sign of life than Rules.Silent
 	Talk     bool      // it waits for the user's words after each answer; see Head.Talk
 	Paused   bool      // the user has paused it; Waits says so too. See Head.Pause
+}
+
+// Connected is what the last try to connect a branch came to. Show it before an Accept: a
+// connection is made by an engine, which can say itself what it left open.
+type Connected struct {
+	Failed  string     // why nothing was connected; of the rest only Said can be there then
+	Said    string     // what the engine that was to connect it wrote at the end, as plain text; after a failure mostly its reason
+	Same    bool       // the project had the connection already, so nothing was changed
+	Again   bool       // an Accept found that the destination had changed, and Marshal made the connection again by itself
+	Also    []string   // files that no request names; they would not build without their change, as the compiler said
+	Allowed []string   // files that the user let the engine change when it asked during the connection
+	Left    []string   // what a tool had left behind in the project, such as a cache; it is no part of the connection
+	Built   CheckState // whether the project with the connection still builds; passed only when all code of the change was compiled
+	Why     string     // one sentence about Built; empty when it builds
+	Output  string     // what the compiler printed when it does not
 }
 
 // CheckState is how the tests ended.

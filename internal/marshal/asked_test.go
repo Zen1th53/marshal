@@ -229,7 +229,7 @@ func TestTwoFathersFit(t *testing.T) {
 	asked := false
 	for last = range window.Work.Build(t.Context(), terminal.Task{Title: "prices", Do: "prices"}, terminal.Choice{}) {
 		if last.Kind == terminal.Question && !last.Withdrawn {
-			if asked = true; !strings.Contains(last.Text, "Where does “prices” belong?") || len(last.Choices) != 2 {
+			if asked = true; !strings.Contains(last.Text, "Where does “prices” belong?") || len(last.Choices) != 3 || !last.Choices[2].No { // the third closes the question
 				t.Fatalf("%+v", last)
 			}
 			if err := window.Work.AnswerJob(last.Job, last.QuestionID, last.Choices[0].ID); err != nil {

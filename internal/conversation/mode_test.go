@@ -179,3 +179,54 @@ func TestSilentModeChangeBetweenReplies(t *testing.T) {
 		}
 	}
 }
+
+func TestAdviserRetryKeepsLeadMode(t *testing.T) {
+	d := newDuo()
+	// The lead starts in Auto without a click. A resumed adviser starts in Plan.
+	d.StartMode = nil
+	d.Engine.Reads = func(string) Reading { return Reading{Modes: d.modes, Holds: true} }
+	open := d.Engine.OpenTelling
+	d.Engine.OpenTelling = func(ctx context.Context, c EngineChoice, tell func(string)) (Session, error) {
+		if c.PermissionMode == "" && !c.Advises {
+			c.PermissionMode = "auto"
+		}
+		return open(ctx, c, tell)
+	}
+	h := connected(d.Needs)
+	events := h.Take(t.Context(), Message{
+		Text:   "What is our gate code word, and who keeps it? Say where you know it from.",
+		Engine: "claude", Model: "haiku",
+		Second: &Voice{Engine: "claude", Model: "sonnet"},
+	})
+	_, lead := d.got(t, "lead claude", 1)
+	d.got(t, "second claude", 1)
+	lead.reply("I don't know the gate code word or who keeps it.")
+	first := until(t, events, VoiceEnded)[0]
+	h.Close()
+	rest(t, events)
+
+	h = connected(d.Needs)
+	defer h.Close()
+	id := first.Conversation
+	if got := last(t, h, id).PermissionMode; got != "auto" {
+		t.Errorf("before retry: %q", got)
+	}
+	must(t, h.SendAgain(id, first.Turn))
+	sent, adviser := d.got(t, "second claude", 2)
+	contains(t, sent, "second claude in plan", "Give your advice anew")
+	adviser.reply("I have no source for either one.")
+	eventually(t, "advice is saved", func() bool {
+		now := last(t, h, id)
+		return now.ID != first.Turn && now.State == TurnFinished
+	})
+	c, err := h.Open(id)
+	must(t, err)
+	if got := c.GoesOn.PermissionMode; got != "auto" {
+		t.Errorf("after adviser retry: %q", got)
+	}
+	events = h.Take(t.Context(), Message{Engine: "claude", Model: "haiku", Text: "Remember this fact."})
+	sent, next := d.got(t, "lead claude", 2)
+	next.reply("I proposed a note.")
+	rest(t, events)
+	contains(t, sent, "lead claude in auto")
+}

@@ -394,7 +394,7 @@ func (p *page) shows(what string, ok func(frame) bool) frame {
 // until waits for a frame that was not taken yet.
 func (p *page) until(what string, ok func(frame) bool) frame {
 	p.t.Helper()
-	end, last := time.After(10*time.Second), frame{}
+	end, last := time.After(patience), frame{}
 	for {
 		select {
 		case f, open := <-p.frames:
@@ -681,9 +681,10 @@ func walk(t *testing.T, old, new string) string {
 }
 
 // The temporary folders of the tests are made in one of their own, because a start of Marshal
-// clears what a killed one left there. Its path is short, as that of a socket has to be.
+// clears what a killed one left there. Its path is short, as that of a socket has to be. It is
+// not in /tmp, where the sandbox of another program can put an empty .git for a moment.
 func TestMain(m *testing.M) {
-	folder, err := os.MkdirTemp("/tmp", "mr-")
+	folder, err := os.MkdirTemp("/var/tmp", "mr-")
 	if err != nil {
 		panic(err)
 	}

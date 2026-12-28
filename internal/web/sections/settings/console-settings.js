@@ -38,7 +38,7 @@ export function mountConsoleView(slot, board) {
         removing = false;
         showRemoval();
       }, "cv-act"));
-      removal.append(make("h2", "", removeLabel + "?"), make("p", "cs-note", "This removes the program and deletes its local reports."), actions);
+      removal.append(make("h2", "", removeLabel + "?"), make("p", "cs-note", "This removes the program and deletes its local reports. Your project and conversations stay on this computer."), actions);
       keep.focus();
     } else {
       removal.append(press(removeLabel, () => { confirming = true; showRemoval(); }, "cs-quiet"));

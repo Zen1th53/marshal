@@ -275,7 +275,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		if empty { // a copy that goes back to the beginning
-			c, err := h.Open(m.Conversation)
+			c, err := h.open(m.Conversation)
 			if err != nil {
 				return Event{Kind: Failed, Text: err.Error()}
 			}
@@ -389,17 +389,18 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool,
 prepare:
 	attempts++
 	policy := h.replay(m.Engine)
-	if !maySend(policy, live, m) || live.continuing && !policy.May(live.turn, toSaid(Turn{Text: m.Text, Files: m.Files}).User, "") {
-		return reply.Result{Failure: withheld}
-	}
-	turn.ReplayRevision = policy.Revision
-	choice := choiceOf(m, policy)
 	earlier, err := h.earlier(m.Conversation, live.turn, isNew)
 	if err != nil {
 		return reply.Result{Failure: err.Error()}
 	}
+	if !maySend(policy, live, m, earlier, live.continuing) {
+		return reply.Result{Failure: withheld}
+	}
+	turn.ReplayRevision = policy.Revision
+	choice := choiceOf(m, policy)
 	origin := originFor(policy, originOf(m, earlier))
 	from := h.resume(earlier, origin, m, policy)
+	original := earlier
 	earlier = toldOnce(historyFor(policy, earlier), m)
 	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, from, func(line string) {
 		if line != "" {
@@ -412,7 +413,7 @@ prepare:
 	if err != nil {
 		return failed(err)
 	}
-	// Remember the engine's default on this session without making it a user choice.
+	// Check the lead's mode before sending.
 	if modes := h.needs.Engine.Modes; modes != nil {
 		now := modes(s.Handle).Now
 		if s.Mode == "" {
@@ -443,7 +444,7 @@ prepare:
 	introducing := !s.Introduced
 	known, before := "", ""
 	if introducing && h.needs.KnownFor != nil {
-		known = policy.Text(h.needs.KnownFor(m.Conversation, m.Engine))
+		known = introduction(policy, h.needs.KnownFor(m.Conversation, m.Engine))
 	}
 	var notes []string
 	if introducing {
@@ -454,7 +455,7 @@ prepare:
 			told = origin.tell(first, told)
 		}
 		before, whole = reply.Before(told, contextSize(earlier, m))
-		sentence := tookOver(live.from, earlier, m, whole)
+		sentence := tookOver(live.from, original, m, whole)
 		switch {
 		case origin != nil && !s.KnowsFirst:
 			sentence = strings.TrimSpace(sentence + " " + origin.unknown(first))
@@ -475,7 +476,14 @@ prepare:
 	if !introducing {
 		missed = h.missed(SeatLead, earlier)
 	}
-	front := inFront(compose.State(s.Told, work), missed, live.repeats(policy, *turn), policy.Text(m.About))
+	rules := ""
+	if h.needs.TreeProtocol != nil {
+		rules = h.needs.TreeProtocol()
+	}
+	front := inFront(voice.TreeRules(s.TreeRules, rules), compose.State(s.Told, work), missed, live.repeats(policy, *turn), m.aboutFor(policy))
+	if !introducing && !s.Noted {
+		front = inFront(voice.LeadWork, front)
+	}
 	if !s.Noted && h.needs.Engine.Notes != nil {
 		for _, sentence := range h.needs.Engine.Notes(s.Handle) {
 			if sentence != "" {
@@ -491,6 +499,11 @@ prepare:
 			goto prepare
 		}
 		return reply.Result{Failure: withheld}
+	}
+	if omitted := len(original) - len(earlier); introducing && omitted > 0 {
+		line := privacyNotice(omitted)
+		notes = append(notes, line)
+		live.tell(Event{Kind: Note, Text: line})
 	}
 	s.Noted = true
 	word := firstWord{tell: live.tell}
@@ -517,7 +530,11 @@ prepare:
 				text = voice.Introduce(known, before, front, m.Text)
 				s.Introduced = true
 			}
+			s.TreeRules = rules
 			s.Told = work
+			// Keep the lead's actual mode even when it started in the engine's
+			// default. Another session may report a different default later.
+			turn.PermissionMode = s.Mode
 			live.replies(s.Handle, s.Mode, m, policy.Revision)
 			heard := live.silence.Lead.Begin(h.processProbe(s.Handle))
 			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{ReplayRevision: policy.Revision, Text: text, Files: m.Files})
@@ -595,6 +612,7 @@ func (h *Head) used(of *session.Keeper, conversation string, s *session.Session,
 			s.Failures++
 		}
 		s.Told = ""
+		s.TreeRules = ""
 		if introducing { // the engine may never have read it
 			s.Introduced = false
 		}

@@ -23,17 +23,13 @@ Marshal looks for `claude`, `codex`, and `agy` on your `PATH`.
 - If an engine says **Installed, but not signed in**, click **Sign in**, **Sign in to ...** or **How to sign in to ...**, whichever is shown, and sign in with your own account. Then click **Check it again** (in the terminal: **Look at ... now**).
 - Right after startup, Marshal asks installed engines for their model lists and may wait several seconds before every model appears.
 
-## The first answer in a new folder takes long
-
-In a folder without code, Marshal first asks the engine for the plan of a program, also when you ask a simple question. With Codex that took 29 to 69 seconds, and meanwhile a message in a second conversation fails with “A map of this project is being drawn already, or a part of it is being read. Send your message again.” Wait for the first answer, then send the second message again.
-
 ## An engine is silent
 
-The page says how long the engine has not answered and whether it still runs. Click **Stop and send again** on the Web or in the terminal. The network or the provider can be slow too.
+The page says how long the engine has not answered and whether it still runs, also when a reply stands still in the middle. Click **Stop and send again** on the Web or in the terminal. The network or the provider can be slow too.
 
 ## An engine does not know what I kept
 
-After **Forget it**, engines are told nothing that was said before, and some other kept memories are held back too. See [What forgetting does](memory.md#what-forgetting-does). What an engine has to know now, tell it in your message.
+After **Forget it**, engines are told nothing that was said before, and a kept memory that says only what you forgot is held back too. Click **Tell engines again** beside it on **Memory**. See [What forgetting does](memory.md#what-forgetting-does). What an engine has to know now, tell it in your message.
 
 ## A usage limit is reached
 
@@ -53,14 +49,18 @@ If you chose an account under **Settings → Account of an engine** and it is go
 
 In a project that is [built as a tree](tree.md), the files that you chose for a worker changed after you chose them. Open **Architecture** on the Web, click the part again and then **Ask the Marshal about this**. In the terminal click **Open the map** and then the part. Then accept the work.
 
-## The result of a worker was refused because of the tree
+## The result of a worker breaks the tree
 
-The sentence names the file and the line that reaches into another branch, or the file outside the worker's own branch. On **Tasks**, **Send it back** lets a worker go on from what is there, and **Decline** puts the work aside. If you studied this project and do not want it held to a tree any more, choose **Leave it as it is** on **Architecture**.
+Marshal has sent it back once, and it still breaks a rule. The card names each file and line that reaches into another branch, and each file outside the worker's own branch. **Accept** takes the work as it is, **Fix again** sends it back once more, and **Decline** puts it aside. If you studied this project and do not want it held to a tree any more, choose **Leave it as it is** on **Architecture**.
+
+## “Marshal could not find a new call or registration”
+
+An engine was to connect a branch, but Marshal found nothing that uses the new code. The reason stays on the card. Click **Connect the branch** again. If the call is there and Marshal does not recognise it, which can happen outside Go, click **Keep separate**, accept the work, and order the call as work of its own.
 
 ## Another Marshal or an older 1.0.8 Marshal is still open
 
-- **Another 1.1.0 Marshal in the same folder:** the second one does not start. It says **Marshal is already open in this folder, in another window or terminal.** and prints a link to the page of the first one. Go on there, or close the first one and start again.
-- **A 1.0.8 Marshal still open in the same folder:** 1.1.0 shows **An older Marshal has this folder open too.** and holds back taking in 1.0.8's branches until you close 1.0.8. Close 1.0.8 completely before switching.
+- **Another Marshal in the same folder:** the second one does not start. It says **Marshal is already open in this folder, in another window or terminal.** and prints a link to the page of the first one. Go on there, or close the first one and start again.
+- **A 1.0.8 Marshal still open in the same folder:** Marshal shows **An older Marshal has this folder open too.** and holds back taking in 1.0.8's branches until you close 1.0.8. Close 1.0.8 completely before switching.
 
 ## Where Marshal keeps its state
 
@@ -75,7 +75,7 @@ Worker Git worktrees live in `~/.marshal-worktrees`. To use a separate state fol
 
 Workers add branches and worktrees to your repository. Your branch changes when you accept work or when a merge ordered in the conversation succeeds. The lead can edit your files directly. Before clicking [**Prepare**](workers.md#before-the-first-worker), check which files Git ignores. Marshal creates a repository if needed and makes the first commit with all files Git includes.
 
-*(Note for macOS: on the default case-insensitive macOS disk, `~/Library/Application Support/Marshal` is the same parent folder as 1.0.8's `~/Library/Application Support/marshal`. If you ever delete 1.1.0's data, delete only the `tree` subfolder so you do not delete 1.0.8's data.)*
+*(Note for macOS: on the default case-insensitive macOS disk, `~/Library/Application Support/Marshal` is the same parent folder as 1.0.8's `~/Library/Application Support/marshal`. If you ever delete the new Marshal's data, delete only the `tree` subfolder so you do not delete 1.0.8's data.)*
 
 To back up or restore Marshal’s project data, see [Saved copies](settings.md#saved-copies).
 

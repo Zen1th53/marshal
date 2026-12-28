@@ -33,9 +33,10 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 			return err
 		},
 		EditSeen: func(id, title, body, kind string, seen time.Time) error {
-			return r.memory.EditSeen(id, memory.Text{Title: title, Body: body, Kind: memory.Kind(kind)}, seen)
+			return r.thenWithheld(r.memory.EditSeen(id, memory.Text{Title: title, Body: body, Kind: memory.Kind(kind)}, seen))
 		},
-		Forget: r.forgetMemory,
+		TellAgain: func(id string, seen time.Time) error { return r.thenWithheld(r.memory.TellAgain(id, seen)) },
+		Forget:    r.forgetMemory,
 		History: func(id string) ([]web.MemoryStep, error) {
 			all, err := r.memory.History(id)
 			return convert(all, func(s memory.Step) web.MemoryStep {
@@ -46,7 +47,7 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 				return out
 			}), err
 		},
-		BringBack: r.memory.BringBack,
+		BringBack: func(id string, at time.Time) error { return r.thenWithheld(r.memory.BringBack(id, at)) },
 		Gone: func() ([]web.MemoryGone, error) {
 			all, err := r.memory.Gone()
 			return convert(all, func(g memory.Gone) web.MemoryGone {
@@ -63,7 +64,10 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 				return web.MemoryInFile{ID: m.ID, Title: m.Title, Body: m.Body, Kind: string(m.Kind), Made: m.Made, Known: m.Known}
 			}), err
 		},
-		TakeFromFile: r.memory.TakeFromFile,
+		TakeFromFile: func(content []byte, ids []string) (int, error) {
+			n, err := r.memory.TakeFromFile(content, ids)
+			return n, r.thenWithheld(err)
+		},
 		NotTold: func() ([]web.MemoryHidden, error) {
 			all, err := r.memory.NotTold()
 			return convert(all, func(h memory.Hidden) web.MemoryHidden {
@@ -78,5 +82,5 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 
 func toWebMemory(m memory.Memory) web.Memory {
 	return web.Memory{ID: m.ID, Title: m.Title, Body: m.Body, Kind: string(m.Kind), By: string(m.By),
-		Conversation: m.Conversation, Made: m.Made, Changed: m.Changed}
+		Conversation: m.Conversation, Made: m.Made, Changed: m.Changed, Withheld: m.Withheld}
 }

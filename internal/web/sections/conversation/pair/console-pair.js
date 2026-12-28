@@ -127,7 +127,7 @@ globalThis.consolePair = (() => {
 
     // state: {facts, usable, online, picked, setting}
     function update({facts, usable, online, picked, setting}) {
-      const s = facts?.second, model = s && called(s.model.options, s.model.current, id => s.model.name || names()?.modelName(id)), level = s && called(s.level.options, s.level.current, names()?.levelName);
+      const s = facts?.second, model = s && (s.model.name || called(s.model.options, s.model.current, names()?.modelName)), level = s && called(s.level.options, s.level.current, names()?.levelName);
       chip.hidden = who.hidden = !s;
       if (!s) return;
       const engine = names()?.engineName(s.provider) || s.provider;
@@ -139,7 +139,7 @@ globalThis.consolePair = (() => {
         pick.setAttribute("aria-label", (kind === "model" ? "Second model: " + engine + " " : "Thinking level of the second model: ") + (words || "not known yet"));
       }
       off.disabled = !usable;
-      const lead = called(facts.model?.options, facts.model?.current, id => facts.model?.name || names()?.modelName(id));
+      const lead = facts.model?.name || called(facts.model?.options, facts.model?.current, names()?.modelName);
       put(choices.lead, "only " + (lead || "lead"));
       put(choices.second, "only " + (model || "second"));
       const selected = picked || facts.who || "both";

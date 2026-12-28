@@ -813,8 +813,10 @@ func TestLiveColumns(t *testing.T) {
 		t.Fatal(g.text())
 	}
 	w.take(w.main, tt, Event{Kind: Finished, Facts: Facts{TokensOut: 11}})
+	check("", 110, true)
 	w.end(w.main, tt)
-	check("finished", 120, false)
+	check("finished", 120, true)
+	check("", 109, false)
 
 	// The shorter reply and its Stop stay visible, even after the other fills the screen.
 	tt = &turn{cancel: func() {}, since: w.now()}
@@ -829,5 +831,27 @@ func TestLiveColumns(t *testing.T) {
 	w.screen.Scroll(100)
 	if text := draw("", 120); !strings.Contains(text, "Where should we put") || !strings.Contains(text, "Newest") {
 		t.Fatal(text)
+	}
+}
+
+func TestSavedColumns(t *testing.T) {
+	_, needs, _, _ := two()
+	lead := Choice{EngineID: "one", ModelID: "large"}
+	text := frame(needs, 110, 40, func(w *window) {
+		w.engines, _, _ = needs.Engines(context.Background())
+		w.show("c2", []Past{
+			{FromUser: true, Text: "Where?", Choice: lead, Second: swift},
+			{By: swift, BySecond: true, Pieces: inOne("By the fence."), Facts: Facts{TokensOut: 14}},
+			{By: lead, Pieces: inOne("At the gate."), Facts: Facts{TokensOut: 11}},
+			{FromUser: true, Text: "When?", Choice: lead, Second: swift},
+			{By: lead, Pieces: inOne("At dawn.")},
+			{By: swift, BySecond: true, Pieces: inOne("At noon.")},
+		})
+	})
+	for _, pair := range [][2]string{{"At the gate.", "By the fence."}, {"11 tokens out", "14 tokens out"}, {"At dawn.", "At noon."}} {
+		left, right := strings.Index(text, pair[0]), strings.Index(text, pair[1])
+		if left < 0 || right <= left || strings.Contains(text[left:right], "\n") {
+			t.Fatalf("expected %q side by side:\n%s", pair, text)
+		}
 	}
 }

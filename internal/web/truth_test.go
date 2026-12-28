@@ -375,4 +375,26 @@ func TestTheDefaultHasAName(t *testing.T) {
 	play <- web.Event{Kind: web.Finished, Facts: web.Facts{Engine: "claude", Model: "Default (recommended)"}}
 	p.shows("thread.turns.0.state", "complete")
 	p.shows("thread.turns.0.model", "Opus 5.6")
+	b, _ := drawn(t, p)
+	if got := b.says(`document.querySelector("#console-composer").textContent`, "Opus 5.6"); strings.Contains(got, "recommended") {
+		t.Errorf("under the message box stands %q", got)
+	}
+}
+
+// Of two models the one that advises is called by its name too.
+func TestTheDefaultHasANameBesideAnother(t *testing.T) {
+	t.Parallel()
+	o := &pairs{}
+	needs := o.needs()
+	needs.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
+		return []web.Engine{{ID: "claude", Model: "haiku", Models: []web.Model{{ID: "default", Name: "Default (recommended)", Meaning: "Opus 5.6 · For hard work"}, {ID: "opus", Name: "Opus 5.6"}, {ID: "haiku", Name: "Haiku 5.5"}}}}, nil
+	}
+	_, p := openWith(t, needs)
+	p.shows("conversation.facts.model.current", "haiku")
+	p.says(p.press(fields{"action": "second", "value": "add", "provider": "claude", "target": "default"}), "done")
+	p.shows("conversation.facts.second.model.current", "default")
+	b, _ := drawn(t, p)
+	if got := b.says(`document.querySelector("#console-composer").textContent`, "Haiku 5.5", "Opus 5.6"); strings.Contains(got, "recommended") {
+		t.Errorf("under the message box stands %q", got)
+	}
 }

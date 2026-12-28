@@ -153,7 +153,7 @@ func (g *glass) shown() string {
 
 func (g *glass) waits(what string, is func() bool) {
 	g.t.Helper()
-	for end := time.Now().Add(20 * time.Second); !is(); time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(patience); !is(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			g.t.Fatalf("never came: %s\n%s", what, g.shown())
 		}
@@ -178,6 +178,32 @@ func (g *glass) click(text string) {
 	x, y, _ := g.find(text)
 	at := ";" + strconv.Itoa(x+utf8.RuneCountInString(text)/2) + ";" + strconv.Itoa(y)
 	_, _ = io.WriteString(g.keys, "\x1b[<0"+at+"M\x1b[<0"+at+"m")
+}
+
+// presses clicks as a user does: again, when nothing came of it. The window takes no click in the
+// moment after its buttons moved, and on a slow computer they can move after the button was seen.
+func (g *glass) presses(text, what string, came func() bool) {
+	g.t.Helper()
+	for range 10 {
+		g.click(text)
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if came() {
+				return
+			}
+		}
+	}
+	g.t.Fatalf("pressed 10 times, and never came: %s\n%s", what, g.shown())
+}
+
+func (g *glass) pressesTo(text, seen string) {
+	g.t.Helper()
+	g.presses(text, seen, func() bool { _, _, is := g.find(seen); return is })
+}
+
+// pressesAway clicks a button that goes when it is pressed.
+func (g *glass) pressesAway(text string) {
+	g.t.Helper()
+	g.presses(text, "the end of "+text, func() bool { _, _, is := g.find(text); return !is })
 }
 
 // inTerminal runs the whole program in a repository, with its terminal window and the played

@@ -29,6 +29,7 @@ type State struct {
 	Offer                   Offer
 	Progress, Failure       string
 	Running, Stale, CanGrow bool
+	CanPlan                 bool   // the current conversation has an order for a first tree
 	StaleRun                string // run whose place must be chosen again
 	Question                *Question
 	Study                   *Study
@@ -72,6 +73,7 @@ type Action struct {
 	Version, Revision                   int
 	Kind, Question, Choice, Words, Part string
 	Engine, Model, Effort               string
+	Conversation, Turn                  string // saved message shown when planning
 }
 
 type Page struct {
@@ -169,6 +171,8 @@ func (s State) offers(a Action) bool {
 		return false
 	}
 	switch a.Kind {
+	case "plan":
+		return a.Conversation != "" && a.Turn != "" && s.CanPlan && s.Plan == nil && s.Suggestion == nil && s.Question == nil
 	case "study":
 		return s.Offer.Study != "" || s.Study != nil
 	case "later":
@@ -181,8 +185,10 @@ func (s State) offers(a Action) bool {
 		return s.CanGrow && s.Suggestion == nil && strings.TrimSpace(a.Words) != ""
 	case "father":
 		return s.Suggestion != nil && has(s.Suggestion.Choices)
-	case "grow", "cancel":
+	case "grow":
 		return s.Suggestion != nil && len(s.Suggestion.Choices) == 0
+	case "cancel":
+		return s.Suggestion != nil
 	}
 	return false
 }

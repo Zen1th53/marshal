@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"debug/buildinfo"
 	"errors"
 	"fmt"
 	"os"
@@ -32,6 +33,12 @@ type Updater struct {
 
 // Capture the program once, even if another project opens after an update.
 var launched = replace.Capture(os.Executable())
+
+// isMarshal says whether a file is a program built from this repository.
+var isMarshal = func(path string) bool {
+	info, err := buildinfo.ReadFile(path)
+	return err == nil && info.Path == "github.com/Zen1th53/marshal/cmd/marshal"
+}
 
 func New(current, api, pages string, wanted func() bool) *Updater {
 	return &Updater{Current: current, API: api, Pages: pages, Wanted: wanted, program: launched}
@@ -163,7 +170,13 @@ func (u *Updater) install(ctx context.Context, version string, line func(string)
 	u.mu.Lock()
 	u.placed = version
 	u.mu.Unlock()
-	line("The version you had is kept as " + kept + ".")
+	told := "The version you had is kept as " + kept + "."
+	// After an earlier update without a restart, the version that still runs is
+	// one of the older ones, so they stay until an update after the next start.
+	if placed == "" && place.DropOlder(kept, isMarshal) {
+		told += " Versions kept by earlier updates were removed."
+	}
+	line(told)
 	return nil
 }
 

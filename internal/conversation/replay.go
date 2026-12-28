@@ -26,10 +26,14 @@ func permitted(p Replay, t Turn, oldest time.Time) bool {
 	return p.Check(append([]string{t.ID}, t.sources()...), oldest, words.User, words.Reply)
 }
 
+func permittedImport(p Replay, s Said) bool {
+	return p.Check(append([]string{s.Turn}, s.Sources...), s.Oldest, s.User, s.Reply)
+}
+
 func importsFor(p Replay, before []Said) []Said {
 	var allowed []Said
 	for _, s := range before {
-		if p.Check(append([]string{s.Turn}, s.Sources...), s.Oldest, s.User, s.Reply) {
+		if permittedImport(p, s) {
 			allowed = append(allowed, s)
 		}
 	}
@@ -41,18 +45,26 @@ func importsFor(p Replay, before []Said) []Said {
 func sourceDates(turns []Turn) map[string]time.Time {
 	dates := make(map[string]time.Time, len(turns))
 	for _, t := range turns {
-		oldest := t.Facts.Sent
-		if !t.QueuedAt.IsZero() {
-			oldest = t.QueuedAt
-		}
-		for _, id := range t.sources() {
-			if at := dates[id]; at.Before(oldest) {
-				oldest = at
+		// A waiting message enters the conversation when its turn starts.
+		oldest := oldestSource(dates, t.Sources, t.Facts.Sent)
+		dates[t.ID] = oldest
+		// Additions are stored inside this turn, not as earlier turns.
+		for _, part := range t.Reply {
+			if part.Added != nil {
+				dates[part.Added.ID] = oldest
 			}
 		}
-		dates[t.ID] = oldest
 	}
 	return dates
+}
+
+func oldestSource(dates map[string]time.Time, ids []string, oldest time.Time) time.Time {
+	for _, id := range ids {
+		if at := dates[id]; at.Before(oldest) {
+			oldest = at
+		}
+	}
+	return oldest
 }
 
 func historyFor(p Replay, turns []Turn) []Turn {
@@ -68,27 +80,58 @@ func historyFor(p Replay, turns []Turn) []Turn {
 	return allowed
 }
 
+// markWithheld marks what historyFor and importsFor leave out.
+func markWithheld(p Replay, c *Conversation) {
+	mark := func(before []Said) {
+		for i := range before {
+			before[i].Withheld = !permittedImport(p, before[i])
+		}
+	}
+	mark(c.Before)
+	dates := sourceDates(c.Turns)
+	for i := range c.Turns {
+		t := &c.Turns[i]
+		mark(t.Before)
+		t.Withheld = t.State != TurnRunning && !permitted(p, *t, dates[t.ID])
+	}
+}
+
 func originFor(p Replay, o *Origin) *Origin {
-	if o != nil && p.May("", o.Title, "") {
+	if o == nil || p.May("", o.Title, "") {
 		return o
+	}
+	// A safe title does not make the native session safe to reopen.
+	if title := p.Text(o.Title); title != "" {
+		copy := *o
+		copy.Session = ""
+		return &copy
 	}
 	return nil
 }
 
-const withheld = "This earlier message could not be shared with the engine, so Marshal did not send it."
+// Memory supplies its own filtered introduction. Older policies without
+// a separate wording check still require permission for unsourced text.
+func introduction(p Replay, known string) string {
+	if p.AllowText == nil {
+		return p.Text(known)
+	}
+	return known
+}
 
-func maySend(p Replay, live *running, m Message) bool {
-	if !live.queued && len(m.Sources) == 0 {
+const withheld = "Marshal could not reuse this message, possibly because you forgot a memory — you can send your request as a new message."
+
+func maySend(p Replay, live *running, m Message, earlier []Turn, continuing bool) bool {
+	if !continuing && len(m.Sources) == 0 {
 		return true
 	}
 	words := toSaid(Turn{Text: m.Text, Files: m.Files})
 	ids := slices.Clone(m.Sources)
-	if live.queued {
+	if live.queued || continuing {
 		ids = append(ids, live.turn)
 	}
-	oldest := live.queuedAt
+	oldest := live.sent
 	if len(m.Sources) > 0 {
-		oldest = time.Time{}
+		oldest = oldestSource(sourceDates(earlier), m.Sources, oldest)
 	}
 	return p.Check(ids, oldest, words.User, "")
 }
@@ -97,7 +140,7 @@ func maySend(p Replay, live *running, m Message) bool {
 // Read at dispatch for the recipient. Titles and native sessions have no
 // reliable source turn. Open and Conversations remain for the windows.
 func (h *Head) ForEngine(conversation, engine string) ([]Said, error) {
-	c, err := h.Open(conversation)
+	c, err := h.open(conversation)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +182,7 @@ func (h *Head) linkSources(m *Message) error {
 	if !advice && len(m.Sources) == 0 {
 		return nil
 	}
-	c, err := h.Open(m.Conversation)
+	c, err := h.open(m.Conversation)
 	if err != nil {
 		return err
 	}
@@ -164,4 +207,13 @@ func (h *Head) linkSources(m *Message) error {
 		}
 	}
 	return nil
+}
+
+// A named selection belongs to the user's current message. Unnamed
+// context can include an earlier question, and retries reuse stored text.
+func (m Message) aboutFor(p Replay) string {
+	if len(m.Sources) == 0 && m.AboutName != "" {
+		return m.About
+	}
+	return p.Text(m.About)
 }

@@ -10,7 +10,7 @@ import (
 // error says in one sentence why not, with the files of a conflict. Nothing was
 // merged then, except when Delivery.Into is set: only the note about it failed. A run that was declined can still be accepted.
 func (h *Head) Accept(ctx context.Context, run string) (Delivery, error) {
-	d, _, err := h.accept(ctx, run, "", false, nil, nil, "")
+	d, _, err := h.accept(ctx, run, "", false, nil, "")
 	return d, err
 }
 
@@ -24,7 +24,7 @@ func (h *Head) AcceptPast(ctx context.Context, run string, own OwnWay, shown []s
 	if own != OwnCommit && own != OwnAside {
 		return Delivery{}, "", errors.New("Marshal does not know what to do with your changes.")
 	}
-	return h.accept(ctx, run, own, false, slices.Clone(shown), nil, "")
+	return h.accept(ctx, run, own, false, slices.Clone(shown), "")
 }
 
 // Decline leaves the user's branch as it is. The run's branch is kept and named, and is

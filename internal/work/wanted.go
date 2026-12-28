@@ -17,7 +17,7 @@ const (
 func wanted(all []kept, k kept) Wanted {
 	switch {
 	case k.Newer != "":
-	case k.State == RunFinished && !k.Empty:
+	case k.canDecide():
 		return WantsWord
 	case k.State == RunFailed && (k.AccountGone || k.Limit != nil) && !slices.ContainsFunc(all, k.takenUp):
 		if k.AccountGone {
@@ -33,6 +33,20 @@ func wanted(all []kept, k kept) Wanted {
 		return WantsCut
 	}
 	return ""
+}
+
+// canDecide reports whether this result would need a decision if it were
+// the latest version. A tree violation can leave even stopped work ready
+// to accept, repair or decline.
+func (k kept) canDecide() bool {
+	if k.Empty {
+		return false
+	}
+	if k.State == RunFinished {
+		return true
+	}
+	return (k.State == RunStopped || k.State == RunFailed) && len(k.Breaks) > 0 &&
+		k.Branch != "" && k.Limit == nil && !k.AccountGone && !k.Closed
 }
 
 // takenUp reports whether another run goes on with this one or does its task anew. One

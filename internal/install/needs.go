@@ -7,6 +7,10 @@ type Needs struct {
 	// Folder is the absolute path of a folder of the user, not of a project. The
 	// traces of crashes and the reports that are not sent are kept in it.
 	Folder string
+	// CountAddress is the build's server origin for anonymous counts. Empty disables them.
+	CountAddress string
+	// CountEnabled reads the Settings switch. A missing reader disables sending.
+	CountEnabled func() bool
 	// ReportAddress is the server for reports, without a path. Empty means that
 	// nothing is sent and reports are only written to Folder.
 	ReportAddress string

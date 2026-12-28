@@ -8,10 +8,18 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/web"
+	"github.com/Zen1th53/marshal/internal/work"
 )
 
 // playing is trees.play with some of its lines changed, for the project that is open.
 func (w *wood) playing(changes ...string) {
+	w.Helper()
+	w.nextPlay(changes...)
+	w.restart()
+}
+
+// nextPlay is playing for the engines that are started from now on.
+func (w *wood) nextPlay(changes ...string) {
 	w.Helper()
 	plain, err := os.ReadFile("trees.play")
 	if err != nil {
@@ -29,68 +37,106 @@ func (w *wood) playing(changes ...string) {
 		w.Fatal(err)
 	}
 	w.Setenv("MARSHAL_PLAYED_ENGINE", script)
-	w.restart()
 }
 
-// A real worker asked to be connected by the card of its own folder, a new one or a change of the
-// one that is there. Both are connections, and the work is merged with them.
-func TestBranchIsConnectedByACard(t *testing.T) {
-	const writes = "  edit: main.js\n    | import './screens/shop.js'\n    | import './screens/counter.js'\n"
-	const file, card = "screens/node.json", `{"address":"screens","does":"Shows the shop and gives refunds.","children":[]}`
-	for name, before := range map[string]string{
-		"a new file":        "",
-		"a file of its own": `{"address":"screens","does":"Shows the shop.","children":[]}`,
-	} {
+// What a worker asks for and what cannot make its code run is no wish to be connected: "none
+// needed", and the card of its own folder, which it writes itself. The work is merged at once.
+func TestNothingToConnectIsNotAsked(t *testing.T) {
+	for name, asked := range map[string]string{"none needed": "none needed.", "its own card": "screens/node.json says what is new"} {
 		t.Run(name, func(t *testing.T) {
-			w := plant(t, tangled)
-			if before != "" {
-				w.write(file, before+"\n")
-				w.commit()
-			}
-			w.click(w.study(), "choose", map[string]any{"choice": "Grow new features as new branches"})
-			w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow })
+			w := keptAsTree(t)
 			w.playing("    head: refunds\n", "    head: screens\n", "  edit: refunds/index.js\n", "  edit: screens/refunds.js\n",
-				"  say: Refunds are there.\n", "  say\n    | Refunds are there.\n    |\n    | Join: "+file+" says what is new\n",
-				writes, "  edit: "+file+"\n    | "+card+"\n")
+				"  say: Refunds are there.\n", "  say\n    | Refunds are there.\n    |\n    | Join: "+asked+"\n")
 			w.say("Please refund")
 			k := w.run("the work", "Give refunds", finished)
-			if !strings.Contains(k.Join, file) || k.JoinID == "" || w.read(file) == card+"\n" {
-				t.Fatalf("not asked: %+v", k)
+			if on := w.onGlass(k); k.JoinID != "" || k.Join != "" || len(on.Connections) != 0 {
+				t.Fatalf("asked: %+v %+v", k, on.Connections)
 			}
-			if why := w.connects(k, true); why != "" {
-				t.Fatal(why)
-			}
-			w.p.until("the news of it", rawHas("is connected. Look at the changes, then accept the work."))
-			k = w.run("the connected work", "Give refunds", chosenOnce)
-			if why := w.accept(k); why != "" || !w.has("screens/refunds.js") || w.read(file) != card+"\n" {
-				t.Fatalf("%q %q", why, w.read(file))
+			if why := w.accept(k); why != "" || !w.has("screens/refunds.js") {
+				t.Fatalf("not merged: %q", why)
 			}
 		})
 	}
 }
 
-// Work that reaches sideways is not offered to be connected, in neither window, and the one who
-// goes on with it is told why it was refused.
+// The discount of the walks: a branch below an old folder that has no card, in Go. Connecting
+// writes the card of the father and the call that uses the branch, and both are merged.
+func TestDiscountIsConnectedInAnOldFolder(t *testing.T) {
+	const price = "package price\n\nfunc Total(n int) int { return n * 350 }\n"
+	const uses = "package price\n\nimport \"example.org/shop/price/discount\"\n\nfunc Total(n int) int { return discount.Off(n * 350) }\n"
+	const card = `{"address":"price","does":"Works out what a customer pays.","children":["discount"]}`
+	const root, rootAfter = `{"address":"","does":"Runs the shop.","children":[]}`, `{"address":"","does":"Runs the shop.","children":["price"]}`
+	for name, asked := range map[string]string{"the call": "price/price.go call the discount from Total", "the card": "price/node.json list the discount",
+		"below a root with a card": "price/price.go call the discount from Total"} { // it names the old folder as soon as that has a card
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{
+				"go.mod":         "module example.org/shop\n\ngo 1.24\n",
+				"main.go":        "package main\n\nimport \"example.org/shop/web\"\n\nfunc main() { web.Serve() }\n",
+				"web/web.go":     "package web\n\nimport \"example.org/shop/price\"\n\nfunc Serve() { println(price.Total(2)) }\n",
+				"price/price.go": price,
+				"store/store.go": "package store\n\nimport \"example.org/shop/web\"\n\nvar Serve = web.Serve\n",
+			}
+			above := ""
+			if strings.HasPrefix(name, "below") {
+				files["node.json"] = root
+				above = "  wait: 200ms\n  edit: node.json\n    | " + rootAfter + "\n"
+			}
+			w := plant(t, files)
+			w.playing(`{"id":"start","name":"Start","does":"Starts the shop.","files":["main.js"]}`, `{"id":"start","name":"Start","does":"Starts the shop.","files":["main.go","go.mod","store/"]}`,
+				`"files":["screens/"]`, `"files":["web/"]`, `"files":["lists/"]`, `"files":["price/"]`,
+				"    head: refunds\n", "    head: price/discount\n",
+				"  edit: refunds/index.js\n    | export const refunds = []\n", "  edit: price/discount/discount.go\n    | package discount\n    |\n    | func Off(n int) int { return n * 9 / 10 }\n",
+				"  say: Refunds are there.\n", "  say\n    | The discount is there.\n    |\n    | Join: "+asked+"\n",
+				"  edit: main.js\n    | import './screens/shop.js'\n    | import * as screens from './screens/counter.js'\n    | open(screens)\n  wait: 200ms\n  edit: node.json\n    | {\"does\":\"Runs the shop.\",\"children\":[\"screens\"]}\n",
+				"  edit: price/node.json\n    | "+card+"\n  wait: 200ms\n  edit: price/price.go\n    | "+strings.ReplaceAll(strings.TrimSpace(uses), "\n", "\n    | ")+"\n"+above)
+			w.click(w.study(), "choose", map[string]any{"choice": "Grow new features as new branches"})
+			w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow })
+			k := w.ordersRefunds()
+			if !strings.Contains(k.Join, "price/node.json") || !strings.Contains(k.Join, "price/price.go") {
+				t.Fatalf("not both are asked: %+v", k)
+			}
+			if why := w.connects(k, true); why != "" {
+				t.Fatal(why)
+			}
+			k = w.isConnected("Give refunds")
+			if k.Tree != nil && k.Tree.Refused {
+				t.Fatalf("the connection breaks the tree: %+v", k.Tree)
+			}
+			if why := w.accept(k); why != "" || w.read("price/node.json") != card+"\n" || w.read("price/price.go") != uses {
+				t.Fatalf("%q %q %q", why, w.read("price/node.json"), w.read("price/price.go"))
+			}
+			if above != "" && w.read("node.json") != rootAfter+"\n" {
+				t.Errorf("the card of the root is %q", w.read("node.json"))
+			}
+		})
+	}
+}
+
+// Work that reaches sideways is not offered to be connected before the user has taken it as it is.
 func TestSidewaysWorkIsNotConnected(t *testing.T) {
 	w := keptAsTree(t)
 	const there = "  say: The basket is there.\n"
 	w.playing(there, "  say\n    | The basket is there.\n    |\n    | Join: main.js calls the basket\n")
 	w.click(w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow }), "suggest", map[string]any{"words": "basket"})
 	w.click(w.tree("the suggestion", func(s web.TreeState) bool { return s.Suggestion != nil }), "grow", nil)
-	const sideways = "basket points sideways to lists"
-	k := w.run("the refused work", "basket", func(k web.Run) bool { return k.State == web.RunFailed && strings.Contains(k.Why, sideways) })
+	k := w.broken()
 	if on := w.onGlass(k); k.JoinID != "" || k.Join != "" || len(on.Connections) != 0 {
 		t.Fatalf("connecting is offered: %+v %+v", k, on.Connections)
 	}
-	if why := w.accept(k); why == "" {
-		t.Fatal("merged all the same")
+	// The first Accept takes the break. The connection is asked only then, with its buttons.
+	if why := w.accept(k); !strings.Contains(why, "Choose whether to connect the branch") {
+		t.Fatalf("%q", why)
 	}
-	soonTrue(t, "the start of the other worker", func() bool { // the page hears of the end a little later
-		return w.p.ask("/api/do", map[string]any{"section": "work", "action": "goon", "id": k.ID})["status"] == "done"
-	})
-	soonTrue(t, "the reason with the worker that goes on", func() bool {
-		return strings.Contains(w.heard.message("The previous work failed."), "basket/index.js, line 1: "+sideways)
-	})
+	k = w.later("the question about the connection", "basket", asksAgain)
+	if on := w.onGlass(k); len(on.Connections) != 1 {
+		t.Fatalf("not in the terminal: %+v", on)
+	}
+	if why := w.connects(k, false); why != "" {
+		t.Fatal(why)
+	}
+	if why := w.accept(w.later("the choice", "basket", chosenOnce)); why != "" {
+		t.Fatalf("not merged: %s", why)
+	}
 }
 
 // A feature is put where the code for it is, in a project with a Go part and a site in
@@ -145,8 +191,91 @@ func (w *wood) ordersRefunds() web.Run {
 	return w.run("the refunds", "Give refunds", finished)
 }
 
+// A change that the worker needs in the files of another branch cannot be connected. The card says
+// so before the work is accepted, in both windows.
+func TestNeighbourChangeIsNamed(t *testing.T) {
+	w := keptAsTree(t)
+	w.playing("  say: Refunds are there.\n", "  say\n    | Refunds are there.\n    |\n    | Join: lists/old/kept.js exports the old goods\n")
+	k := w.ordersRefunds()
+	const want = "The worker also asks for a change in lists/old/kept.js, which belongs to another branch."
+	if on := w.onGlass(k); !strings.Contains(k.Why, want) || !strings.Contains(on.Why, want) {
+		t.Fatalf("%q, in the terminal %q", k.Why, on.Why)
+	}
+	if why := w.accept(k); why != "" {
+		t.Fatal(why)
+	}
+}
+
+// The card above a father without a card is no other branch's change: connecting the branch gives the
+// father its first card and names it there. Once the father has a card, nobody makes that change.
+func TestFirstCardOfTheFatherIsNotAskedOfTheUser(t *testing.T) {
+	w := keptAsTree(t)
+	k := work.Run{State: work.RunFinished, Task: work.Task{Head: "lists/own"}, Report: "Done.\n\nJoin: node.json lists the folder lists"}
+	if why := w.r.alsoNeeds(k).Why; why != "" {
+		t.Error(why)
+	}
+	w.write("lists/node.json", `{"address":"lists","does":"Keeps lists.","children":["own"]}`)
+	if why := w.r.alsoNeeds(k).Why; !strings.Contains(why, "a change in node.json") {
+		t.Errorf("not named: %q", why)
+	}
+}
+
+// What the connection has changed is not asked of the user, and work that breaks the build is not
+// said to do nothing only.
+func TestWhatAlsoNeedsAChangeIsSaidTruly(t *testing.T) {
+	w := keptAsTree(t)
+	k := work.Run{State: work.RunFinished, Task: work.Task{Head: "lists/own"}, Report: "Done.\n\nJoin: web/web.go Pass 0 to Total."}
+	if why := w.r.alsoNeeds(k).Why; !strings.Contains(why, "a change in web/web.go") || !strings.Contains(why, "may do nothing") {
+		t.Error(why)
+	}
+	k.Builds = &work.Built{State: work.CheckFailed, Why: "The project does not build with this work: web/web.go:7:40: x."}
+	if why := w.r.alsoNeeds(k).Why; !strings.Contains(why, "or the project does not build with this work") {
+		t.Error(why)
+	}
+	k.Connected = &work.Connected{Failed: "The engine ended."}
+	if why := w.r.alsoNeeds(k).Why; !strings.Contains(why, "or the project does not build with this work") {
+		t.Error("after a connection that failed: ", why)
+	}
+	k.Connected = &work.Connected{Built: work.CheckPassed, Also: []string{"web/web.go"}}
+	if why := w.r.alsoNeeds(k).Why; why != "" {
+		t.Error("asked for what is done: ", why)
+	}
+}
+
+// A worker is told to run the tree check only where there is an accepted map to compare with.
+func TestAWorkerChecksTheTreeOnlyWithAnAcceptedMap(t *testing.T) {
+	w := keptAsTree(t)
+	if maps, err := w.r.mapped.History(); err != nil || w.r.hasAcceptedMap() {
+		t.Fatal("nobody has accepted a map: ", maps, err)
+	}
+	m, err := w.r.mapped.Map()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.r.mapped.Accept(m.Revision, m.Digest); err != nil {
+		t.Fatal(err)
+	}
+	if !w.r.hasAcceptedMap() {
+		t.Error("the accepted map is not found")
+	}
+}
+
 // connected is true when no engine writes the connection any more.
 func connected(k web.Run) bool { return chosenOnce(k) && !k.Joining && k.JoinID != "" }
+
+// isConnected waits until the engine has written the connection, and tells at once why it did not.
+func (w *wood) isConnected(title string) web.Run {
+	w.Helper()
+	return w.later("the connected work", title, func(k web.Run) bool {
+		if why := w.r.before.textOf("run/" + k.ID); strings.Contains(why, "was not connected") {
+			w.Fatal(why)
+		}
+		return connected(k)
+	})
+}
+
+// bothChildren is the card of the project's root once both branches are connected there.
+const bothChildren = `{"does":"Runs the shop.","children":["screens","refunds"]}`
 
 const asksForRefunds = "  say\n    | Refunds are there.\n    |\n    | Join: main.js calls the refunds\n"
 
@@ -154,10 +283,10 @@ const asksForRefunds = "  say\n    | Refunds are there.\n    |\n    | Join: main
 // second is connected after the first was merged, on the file as it is by then.
 func TestConnectedAfterTheProjectMoved(t *testing.T) {
 	w := keptAsTree(t)
-	const shop, counter, refunds = "import './screens/shop.js'\n", "import './screens/counter.js'\n", "import './refunds/index.js'\n"
+	const shop, counter, refunds = "import './screens/shop.js'\n", "import * as screens from './screens/counter.js'\nopen(screens)\n", "import * as refunds from './refunds/index.js'\nopen(refunds)\n"
 	w.playing("  say: Refunds are there.\n", asksForRefunds,
 		"when it begins: Connect the branch at", "when it begins: Connect the branch at refunds\n  edit: main.js\n    | "+
-			strings.ReplaceAll(strings.TrimSpace(shop+counter+refunds), "\n", "\n    | ")+"\n  say: The start calls the refunds now.\n\nwhen it begins: Connect the branch at")
+			strings.ReplaceAll(strings.TrimSpace(shop+counter+refunds), "\n", "\n    | ")+"\n  wait: 200ms\n  edit: node.json\n    | "+bothChildren+"\n  say: The start calls the refunds now.\n\nwhen it begins: Connect the branch at")
 	order := w.at("screens")
 	order["action"], order["words"] = "order", "Add a counter"
 	if got := w.p.ask("/api/do", order); got["status"] != "done" {
@@ -177,10 +306,54 @@ func TestConnectedAfterTheProjectMoved(t *testing.T) {
 		if why := w.connects(k, true); why != "" {
 			t.Fatal(why)
 		}
-		k = w.later("the connected work", one.title, connected)
+		k = w.isConnected(one.title)
 		if why := w.accept(k); why != "" || w.read("main.js") != one.main {
 			t.Fatalf("%s: %q %q", one.title, why, w.read("main.js"))
 		}
+	}
+}
+
+// Two workers are connected before the first Accept. When the second connection does not fit any
+// more, it is written again without a click, both windows say so, and both are in at the end.
+func TestTwoConnectedBeforeTheFirstAccept(t *testing.T) {
+	w := keptAsTree(t)
+	const shop, counter, refunds = "import './screens/shop.js'\n", "import * as screens from './screens/counter.js'\nopen(screens)\n", "import * as refunds from './refunds/index.js'\nopen(refunds)\n"
+	w.playing("  say: Refunds are there.\n", asksForRefunds,
+		"when it begins: Connect the branch at", "when it begins: Connect the branch at refunds\n  edit: main.js\n    | "+
+			strings.ReplaceAll(strings.TrimSpace(shop+counter+refunds), "\n", "\n    | ")+"\n  wait: 200ms\n  edit: node.json\n    | "+bothChildren+"\n  say: The start calls the refunds now.\n\nwhen it begins: Connect the branch at")
+	order := w.at("screens")
+	order["action"], order["words"] = "order", "Add a counter"
+	if got := w.p.ask("/api/do", order); got["status"] != "done" {
+		t.Fatalf("%v", got)
+	}
+	w.run("the counter", "counter", finished)
+	w.ordersRefunds()
+	for _, title := range []string{"counter", "Give refunds"} {
+		if why := w.connects(w.run("the question", title, asksAgain), true); why != "" {
+			t.Fatal(why)
+		}
+		w.isConnected(title)
+	}
+	if why := w.accept(w.run("the first", "counter", connected)); why != "" {
+		t.Fatal(why)
+	}
+	k := w.run("the second", "Give refunds", connected)
+	if why := w.accept(k); why != "" {
+		if !strings.Contains(why, "Marshal started to make the connection again") {
+			t.Fatal(why)
+		}
+		shown := k.Decision
+		k = w.later("the connection written again", "Give refunds", func(k web.Run) bool { return connected(k) && k.Decision != shown })
+		if on := w.onGlass(k); on.Decision != k.Decision || !on.CanUndoJoin {
+			t.Fatalf("not in the terminal: %+v", on)
+		}
+		w.p.until("the news of it", rawHas("The branch of “Give refunds” is connected. Look at the changes"))
+		if why := w.accept(k); why != "" {
+			t.Fatal(why)
+		}
+	}
+	if got := w.read("main.js"); got != shop+counter+refunds {
+		t.Fatalf("%q", got)
 	}
 }
 
@@ -215,16 +388,48 @@ func TestBranchIsConnectedByACardAboveIt(t *testing.T) {
 	const file, card = "screens/node.json", `{"address":"screens","does":"Shows the shop.","children":["refunds"]}`
 	w.playing("    head: refunds\n", "    head: screens/refunds\n", "  edit: refunds/index.js\n", "  edit: screens/refunds/index.js\n",
 		"  say: Refunds are there.\n", "  say\n    | Refunds are there.\n    |\n    | Join: "+file+" add the child refunds\n",
-		"  edit: main.js\n    | import './screens/shop.js'\n    | import './screens/counter.js'\n", "  edit: "+file+"\n    | "+card+"\n")
+		"  edit: main.js\n    | import './screens/shop.js'\n    | import * as screens from './screens/counter.js'\n    | open(screens)\n  wait: 200ms\n  edit: node.json\n    | {\"does\":\"Runs the shop.\",\"children\":[\"screens\"]}\n",
+		"  edit: "+file+"\n    | "+card+"\n  wait: 200ms\n  edit: screens/shop.js\n    | import '../lists/goods.js'\n    | import * as refunds from './refunds/index.js'\n    | open(refunds)\n")
 	k := w.ordersRefunds()
-	if !strings.Contains(k.Join, file) || k.JoinID == "" {
+	// A card alone calls nothing, so what is asked names the file that is to use the branch too.
+	if !strings.Contains(k.Join, file) || !strings.Contains(k.Join, "screens/shop.js") || k.JoinID == "" {
 		t.Fatalf("not asked: %+v", k)
 	}
 	if why := w.connects(k, true); why != "" {
 		t.Fatal(why)
 	}
-	k = w.later("the connected work", "Give refunds", connected)
-	if why := w.accept(k); why != "" || !w.has("screens/refunds/index.js") || w.read(file) != card+"\n" {
+	k = w.isConnected("Give refunds")
+	if why := w.accept(k); why != "" || !w.has("screens/refunds/index.js") || w.read(file) != card+"\n" || !strings.Contains(w.read("screens/shop.js"), "./refunds/index.js") {
 		t.Fatalf("%q %q", why, w.read(file))
+	}
+}
+
+// A connection that the user asked for stays on the map when the next wish says nothing of it.
+func TestAskedConnectionStaysOnTheMap(t *testing.T) {
+	w := plant(t, grown)
+	draw := func(words, name, link string) (stated []string) {
+		w.nextPlay(`"name":"Screens"`, `"name":"`+name+`"`, `"lines":[{"from":"start","to":"screens","label":"opens the shop"}]`, `"areas":[]`+link)
+		before, _ := w.r.mapped.Map()
+		w.p.do("map", "create", map[string]any{"words": words})
+		soonTrue(t, "the map after "+words, func() bool {
+			m, err := w.r.mapped.Map()
+			if err != nil || m.Revision == before.Revision {
+				return false
+			}
+			stated = nil
+			for _, l := range m.Lines {
+				if l.Stated {
+					stated = append(stated, l.From+" "+l.To)
+				}
+			}
+			return true
+		})
+		return stated
+	}
+	if got := draw("Show that the lists are printed by the screens", "Screens", `,"links":[{"from":"lists","to":"screens","label":"are printed by"}]`); len(got) != 1 {
+		t.Fatalf("%q", got)
+	}
+	if got := draw("Call the screens Front", "Front", ""); len(got) != 1 {
+		t.Fatalf("it is gone: %q", got)
 	}
 }

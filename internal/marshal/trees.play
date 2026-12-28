@@ -1,5 +1,6 @@
 # The engine of the tests about projects that are built as a tree. Each reply is the least
-# that Marshal can go on with. The format is described in engines/played/script.
+# that Marshal can go on with. The format is described in engines/played/script. Two edits in one
+# folder have a moment between them: a folder that is still held counts as busy.
 
 speed: 1ms
 model: large | Played Large | Plays every part
@@ -28,11 +29,19 @@ when it begins: Divide this software project into the parts
     | {"id":"lists","name":"Lists","does":"Keeps the goods.","files":["lists/"]}],
     | "lines":[{"from":"start","to":"screens","label":"opens the shop"}]}
 
+when it begins: Fix these tree violations
+  wait: 600ms
+  say: I leave it as it is.
+
 when it begins: Connect the branch at
   wait: 600ms
   edit: main.js
     | import './screens/shop.js'
-    | import './screens/counter.js'
+    | import * as screens from './screens/counter.js'
+    | open(screens)
+  wait: 200ms
+  edit: node.json
+    | {"does":"Runs the shop.","children":["screens"]}
   say: The start calls the counter now.
 
 when it begins: You review the work of somebody else.
@@ -53,6 +62,16 @@ when: start
     head: accounts
     order: Keep customers by their name
   say: A worker keeps the customers now.
+
+when: small
+  call: marshal-plan plan_tree
+    order: Make a small shop
+  say: The card comes now.
+
+when: yourself
+  edit: lists/own.js
+    | export const own = 1
+  say: I wrote it myself.
 
 when: refund
   call: marshal-work work_build
@@ -78,6 +97,14 @@ when: basket
     | import '../lists/goods.js'
     | export const basket = []
   say: The basket is there.
+
+when: goods
+  edit: lists/goods.js
+    | export const goods = ['apple']
+  wait: 200ms
+  edit: screens/goods.js
+    | export const goods = 1
+  say: The goods are there.
 
 when: refunds
   edit: refunds/index.js

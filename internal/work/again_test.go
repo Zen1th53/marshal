@@ -359,7 +359,7 @@ func TestReworkThatNeverBegan(t *testing.T) {
 	}
 }
 
-// What was ordered to follow follows by itself: a merge only after a clean review.
+// A clean review leaves the merge for the user.
 func TestFollow(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
 	answer := "Finding: low | a | bad"
@@ -377,6 +377,28 @@ func TestFollow(t *testing.T) {
 		t.Error("merged in spite of a finding")
 	}
 	answer = "No findings."
-	b.read(b.Rework(ctx, ReworkOrder{Run: run.ID, Note: "Better", Then: then}))
+	_, next := b.last(b.Rework(ctx, ReworkOrder{Run: run.ID, Note: "Better", Then: then}))
+	acceptReady(t, b.Head, next.ID)
 	until(t, "the merge", func() bool { return b.run(run.ID).State == RunAccepted })
+}
+
+func acceptReady(t *testing.T, h *Head, id string) {
+	t.Helper()
+	var r Run
+	until(t, "merge choice", func() bool {
+		runs, _ := h.SavedRuns()
+		for _, one := range runs {
+			if one.ID == id {
+				r = one
+				return strings.Contains(r.Follow, "Accept")
+			}
+		}
+		return false
+	})
+	if r.State != RunFinished {
+		t.Fatal(r.State)
+	}
+	if _, _, err := h.Decide(t.Context(), id, r.Decision, true, "", nil); err != nil {
+		t.Fatal(err)
+	}
 }

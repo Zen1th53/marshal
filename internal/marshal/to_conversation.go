@@ -31,6 +31,7 @@ func (r *root) needsOfConversation() conversation.Needs {
 		KnownFor:       r.known,
 		KnownForSecond: r.knownForSecond,
 		Work:           r.workNow,
+		TreeProtocol:   r.protocolOfLead,
 		ReplayFor:      r.replayFor,
 		TakeOver:       r.takeOver,
 		Tell: func(sentence string) {
@@ -57,7 +58,7 @@ func (r *root) titlesFor(engine, account, model string) (engineTitle, modelTitle
 		engineTitle = e.Title
 		for _, m := range slices.Concat(e.Soon.List, e.Models.List, r.engines.Known(engine, cmp.Or(account, r.accounts()[engine])).List) {
 			if m.ID == model {
-				modelTitle = m.Name
+				modelTitle = cmp.Or(m.Runs, m.Name) // the usual one is called after what it stands for
 			}
 		}
 	}
@@ -181,7 +182,7 @@ func (r *root) engineOfConversation() conversation.Engine {
 		Add: func(ctx context.Context, s conversation.Session, m conversation.EngineMessage) error {
 			var failure *engines.Failure
 			if !r.ifStill(m.ReplayRevision, func() { failure = r.engines.Add(ctx, s.(*talk).session, toEngineMessage(m)) }) {
-				return errors.New(forgottenMeanwhile)
+				return errors.New(r.whyNotSent(forgottenMeanwhile))
 			}
 			if failure != nil && failure.Uncertain {
 				return conversation.ErrUnconfirmed

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/web"
@@ -50,6 +51,14 @@ otherwise
 // slowly opens Marshal with the slow played engine, as its start does, without a page.
 func slowly(t *testing.T, folder, state string) (*root, *openings) {
 	t.Helper()
+	e := slowEngine(t)
+	r := beginWith(t, e, folder, state)
+	r.beside.Go(r.openEarly) // as in root.show
+	return r, e
+}
+
+func slowEngine(t *testing.T) *openings {
+	t.Helper()
 	script := filepath.Join(t.TempDir(), "slow.play")
 	if err := os.WriteFile(script, []byte(slowPlay), 0o600); err != nil {
 		t.Fatal(err)
@@ -60,9 +69,7 @@ func slowly(t *testing.T, folder, state string) (*root, *openings) {
 	e.StartWith(func(program string, _ []string, _ string, _ []string) (engines.Process, error) {
 		return nil, errors.New("nothing may start here: " + program)
 	})
-	r := beginWith(t, e, folder, state)
-	r.beside.Go(r.openEarly) // as in root.show
-	return r, e
+	return e
 }
 
 // chats are the sessions that were opened in the user's folder.
@@ -92,6 +99,15 @@ func (o *openings) opens(t *testing.T, folder string, n int) {
 // new start of the engine and without a word of one.
 func (p *page) firstWord(f frame, text string, turns int) frame {
 	p.t.Helper()
+	f, took := p.replyTime(f, text, turns)
+	if took > playedWord+soon {
+		p.t.Errorf("%q: the first word came after %v", text, took)
+	}
+	return f
+}
+
+func (p *page) replyTime(f frame, text string, turns int) (frame, time.Duration) {
+	p.t.Helper()
 	began := time.Now()
 	p.say(f, text)
 	var first time.Time
@@ -112,10 +128,10 @@ func (p *page) firstWord(f frame, text string, turns int) frame {
 	})
 	took := first.Sub(began)
 	p.t.Logf("%q: the first word came after %v", text, took)
-	if first.IsZero() || took > playedWord+soon {
-		p.t.Errorf("%q: the first word came after %v", text, took)
+	if first.IsZero() {
+		p.t.Errorf("%q: no first word", text)
 	}
-	return f
+	return f, took
 }
 
 func usesModel(model string) func(frame) bool {
@@ -126,17 +142,79 @@ func (r *root) modelsRead() bool {
 	return slices.ContainsFunc(r.engines.Engines(), func(e engines.Engine) bool { return e.Name == "played" && e.Models.Read })
 }
 
+// Observe completed preparations and the session that actually receives the message.
+// A slow page can take longer than an engine start even when no start was needed.
+type modelWatch struct {
+	t *testing.T
+	*openings
+	steps chan modelStep
+}
+
+type modelStep struct {
+	action, model string
+	session       engines.Session
+}
+
+func (e *modelWatch) record(action string, s engines.Session) {
+	model, _ := e.Chosen(s)
+	select {
+	case e.steps <- modelStep{action, model, s}:
+	default:
+		e.t.Error("too many engine operations")
+	}
+}
+
+func (e *modelWatch) OpenTelling(ctx context.Context, o engines.Order, say func(string)) (engines.Session, *engines.Failure) {
+	s, failed := e.openings.OpenTelling(ctx, o, say)
+	if failed == nil {
+		e.record("opened", s)
+	}
+	return s, failed
+}
+
+func (e *modelWatch) SetModel(ctx context.Context, s engines.Session, model, effort string) (engines.Modes, *engines.Failure) {
+	modes, failed := e.Head.SetModel(ctx, s, model, effort)
+	if failed != nil {
+		e.record("change failed", s)
+	} else {
+		e.record("changed", s)
+	}
+	return modes, failed
+}
+
+func (e *modelWatch) SetMode(ctx context.Context, s engines.Session, mode string) (engines.Modes, *engines.Failure) {
+	e.record("changing mode", s)
+	return e.Head.SetMode(ctx, s, mode)
+}
+
+func (e *modelWatch) Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event {
+	e.record("sent", s)
+	return e.Head.Send(ctx, s, m)
+}
+
+func (e *modelWatch) expect(t *testing.T, action, model string, session engines.Session) engines.Session {
+	t.Helper()
+	got := next(t, e.steps)
+	if got.action != action || got.model != model || session != "" && got.session != session {
+		t.Fatalf("wanted %s %s on %q, got %+v", action, model, session, got)
+	}
+	return got.session
+}
+
 // The waiting engine follows a model that is not the usual one, without a new start, and keeps
 // it when a setting is changed before the message. The next new conversation begins with it too.
 func TestFirstWordOfAnotherModel(t *testing.T) {
-	r, e := slowly(t, t.TempDir(), t.TempDir())
+	e := &modelWatch{t, slowEngine(t), make(chan modelStep, 16)}
+	r := beginWith(t, e, t.TempDir(), t.TempDir())
+	r.beside.Go(r.openEarly)
 	defer r.close()
 	p := visit(t, r)
 	f := p.until("the models", usesModel("large"))
-	e.opens(t, r.opened.Folder, 1)
+	first := e.expect(t, "opened", "large", "")
 	f = p.pickModel(f, "small")
-	time.Sleep(playedChange + soon)
-	f = p.firstWord(f, "one", 1)
+	e.expect(t, "changed", "small", first)
+	f, _ = p.replyTime(f, "one", 1)
+	e.expect(t, "sent", "small", first)
 	if all := e.chats(r.opened.Folder); all[0].Model != "" || len(all) > 2 || len(all) == 2 && all[1].Model != "small" { // the second one waits for the next new conversation
 		t.Errorf("the engine was started again for the model: %+v", all)
 	}
@@ -149,20 +227,20 @@ func TestFirstWordOfAnotherModel(t *testing.T) {
 		t.Errorf("work would go on with %+v", now)
 	}
 
-	e.opens(t, r.opened.Folder, 2) // the one for the next new conversation
+	second := e.expect(t, "opened", "small", "") // the one for the next new conversation
 	p.conversation(f, "new", "")
 	f = p.until("a new conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 && usesModel("small")(f) })
 	f = p.pickModel(f, "third")
-	time.Sleep(playedChange + soon)
+	e.expect(t, "changed", "third", second)
 	if err := r.settings.Set(t.Context(), "appearance", "dark"); err != nil {
 		t.Fatal(err)
 	}
-	e.opens(t, r.opened.Folder, 3)
+	third := e.expect(t, "opened", "third", "")
 	if all := e.chats(r.opened.Folder); all[2].Model != "third" {
 		t.Errorf("after a change of a setting it was opened for %+v", all[2])
 	}
-	time.Sleep(playedChange) // an opening with a model sets it
-	p.firstWord(f, "two", 1)
+	p.replyTime(f, "two", 1)
+	e.expect(t, "sent", "third", third)
 }
 
 // A message two seconds after Marshal started finds the engine open, though the models are
@@ -219,7 +297,7 @@ func TestFirstWordOfAReopenedConversation(t *testing.T) {
 	p.conversation(f, "resume", p.conversation(f, "sessions", "").Sessions[0].ID)
 	f = p.until("the conversation", func(f frame) bool { return len(f.Thread.Turns) == 1 && usesModel("small")(f) })
 	e.opens(t, r.opened.Folder, 2)
-	time.Sleep(playedChange) // an opening with a model sets it
+	time.Sleep(2 * playedChange) // the opening sets its model and the mode it was in
 	p.firstWord(f, "two", 2)
 	resumed := 0
 	for _, o := range e.chats(r.opened.Folder) {
@@ -270,7 +348,7 @@ func TestFirstWordInTheTerminal(t *testing.T) {
 	e.opens(t, r.opened.Folder, 1)
 	needs.GetReady(t.Context(), small)
 	e.opens(t, r.opened.Folder, 2)
-	time.Sleep(playedChange)
+	time.Sleep(2 * playedChange) // as above
 	say(needs, small)
 }
 
@@ -398,5 +476,34 @@ func TestLongSilenceIsTold(t *testing.T) {
 	visit(t, r).until("the same on another page", rawHas(`"processAlive":true`))
 	if f = p.until("the reply", ended(1)); strings.Contains(f.raw, `"processAlive"`) {
 		t.Fatal("still told after the reply")
+	}
+}
+
+// The page stops a silent reply by leaving its request. That is the user's click, and the message
+// does not say afterwards that Marshal was closed.
+func TestReplyLeftByThePageIsStopped(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "silent.play")
+	play := strings.Replace(slowPlay, "otherwise\n  wait: 300ms\n", "otherwise\n  wait: 4s\n", 1)
+	if play == slowPlay || os.WriteFile(script, []byte(play), 0o600) != nil {
+		t.Fatal("no script")
+	}
+	r, p := playedHere(t, script)
+	defer r.close()
+	p.until("the played engine", func(f frame) bool { return f.Conversation.Facts.Model.Current == "large" })
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	id := ""
+	for e := range r.needsOfWeb().Conversation.Send(ctx, web.Message{Text: "Hello"}) {
+		if id == "" && e.Conversation != "" && e.Turn != "" {
+			id = e.Conversation
+			leave()
+		}
+	}
+	c, err := r.conversation.Open(id)
+	if err != nil || len(c.Turns) != 1 {
+		t.Fatal(c, err)
+	}
+	if said := c.Turns[0]; said.State != conversation.TurnStopped || said.EndedByMarshal || said.CutOff || said.Engine == "" {
+		t.Fatalf("%+v", said)
 	}
 }

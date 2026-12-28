@@ -137,7 +137,8 @@ type question struct {
 type turn struct {
 	original     *Message // only while following a message sent by this window
 	resend       bool
-	silentSince  time.Time
+	silentSince  time.Time // when the engine's silence began, as Marshal told it last; its next sign ends that
+	sign         time.Time // when it gave its last sign
 	processAlive *bool
 
 	after    []string
@@ -168,6 +169,9 @@ type turn struct {
 	thinking bool   // the engine thinks now
 	heard    bool   // something of the engine's own has come
 	real     string // the model behind the engine's entry for its default
+	withheld bool   // engines are no longer told it
+	marked   bool   // that was heard only after the turn had been read
+	forgot   bool   // something was forgotten while its reply ran
 	untimed  bool   // nobody told how long it took
 	second   *turn  // the reply of the second model
 	advises  bool   // it is such a reply
@@ -770,17 +774,21 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 	delete(c.replying, t)
 	c.keepEnd(t, r)
 	// Wait for the old sender to close before starting another turn.
-	if r.resend && r.original != nil && (r.absent || !r.heard && r.state != "complete") &&
-		(r.second == nil || !r.second.heard && r.second.state != "complete") && c.ctx.Err() == nil {
+	if r.resend && r.original != nil && (r.absent || r.state != "complete") &&
+		(r.second == nil || r.second.state != "complete") && c.ctx.Err() == nil {
 		message := *r.original
 		message.Conversation = t.kept
 		c.startMessage(t, message, r.with)
 	}
 	r.original = nil
 	c.nudge()
+	id, forgot := t.kept, r.forgot
 	c.mu.Unlock()
 	c.askProject()
 	c.changed()
+	if forgot && c.ctx.Err() == nil {
+		c.RefreshRemarks(id)
+	}
 	if c.ended != nil {
 		c.ended()
 	}
@@ -848,7 +856,9 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		}
 	}
 	r.think(event, c.number("part"))
-	r.heard = r.heard || r.tells(event)
+	if r.signs(event) {
+		r.heard, r.sign, r.silentSince, r.processAlive = true, time.Now(), time.Time{}, nil
+	}
 	switch event.Kind {
 	case TextPiece:
 		if event.Text == "" {
@@ -1425,7 +1435,7 @@ func (r *turn) refuse() bool {
 }
 
 func (c *Chat) keptTurn(k Turn) *turn {
-	r := &turn{after: slices.Clone(k.After), id: c.number("turn"), kept: k.ID, old: k.ID == "", prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
+	r := &turn{after: slices.Clone(k.After), withheld: k.Withheld, id: c.number("turn"), kept: k.ID, old: k.ID == "", prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
 		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, limited: k.Limited, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
 		r.finished, r.untimed = k.Facts.Sent.Add(k.Facts.Duration), k.Facts.Duration <= 0

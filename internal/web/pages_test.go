@@ -2,8 +2,12 @@ package web_test
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/web"
 )
 
 // section mounts one section on a page that is not drawn. What it asks for
@@ -141,10 +145,68 @@ func TestMemoryPage(t *testing.T) {
 	b.run(`press(slot, "Edit"); const area = slot.querySelector("textarea"); area.value = "Use spaces."; area.oninput(); show({memory: {...kept, version: 3}})`)
 	b.run(`press(slot, "Save")`)
 	b.last(`"edit"`, `"id":"m1"`, `"body":"Use spaces."`, `"kind":"preference"`)
-	b.run(`press(slot, "Forget it"); press(slot, "Yes, forget it")`)
+	b.run(`press(slot, "Forget it")`)
+	b.says(`slot.querySelector(".me-why").textContent`, "will not send this to any engine again", "Marshal also stops sending engines what was said in this project before now, in every conversation.", "Your conversations stay", "cannot take back", "provider", "Yes, forget it", "Keep it")
+	b.run(`press(slot, "Yes, forget it")`)
 	b.last(`"delete"`, `"m1"`)
+	b.says(`slot.textContent`, "Forgotten. Earlier messages in this project will no longer go to engines.")
+	if got := b.says(`slot.textContent`); strings.Contains(got, "rest of the project") {
+		t.Errorf("the page promises too much: %s", got)
+	}
 	b.run(`press(slot, "Add a memory"); slot.querySelector(".me-edit input").value = "T"; const words = slot.querySelector(".me-edit textarea"); words.value = "B"; words.oninput(); slot.querySelector('.me-edit [data-id="warning"]').click(); press(slot, "Propose it")`)
 	b.last(`"propose"`, `"title":"T"`, `"kind":"warning"`)
+	b.calm()
+}
+
+// A kept memory that engines are not told says why, and one press tells it again.
+func TestWithheldMemory(t *testing.T) {
+	needs := newOutside().needs()
+	changed := time.Date(2026, 1, 2, 9, 0, 0, 123456789, time.UTC)
+	var told kept[bool]
+	needs.Memory = web.MemoryNeeds{
+		Waiting: func() ([]web.Candidate, error) { return nil, nil },
+		Search: func(string) ([]web.Memory, error) {
+			return []web.Memory{{ID: "m1", Title: "Port", Body: "It listens on 80.", Kind: web.MemoryFact, Changed: changed, Withheld: !told.get()},
+				{ID: "m2", Title: "Tabs", Body: "Use tabs.", Kind: web.MemoryPreference, Changed: changed}}, nil
+		},
+		TellAgain: func(id string, seen time.Time) error {
+			if id != "m1" || !seen.Equal(changed) {
+				return errors.New("It was changed since you saw it.")
+			}
+			told.set(true)
+			return nil
+		},
+	}
+	_, p := openWith(t, needs)
+	board := p.shows("places.memory.can.tellagain", true)
+	p.says(p.do("memory", "tellagain", fields{"id": "m1", "seen": "2026-01-02T08:00:00Z"}), "refused", "changed since")
+
+	const why = "Engines are not told this, because it may repeat something you forgot."
+	b := newBrowser(t)
+	b.section("memory", "console-memory.js")
+	read := func() {
+		t.Helper()
+		entries, _ := json.Marshal(p.json("GET", "/api/places/memory?find=", nil))
+		place, _ := json.Marshal(at(board, "places.memory"))
+		b.run(`answers["/api/places/memory"] = ` + string(entries) + `; show({memory: ` + string(place) + `})`)
+	}
+	read()
+	b.says(`slot.querySelector(".me-body").textContent.split("`+why+`").length`, "2")
+	b.says(`slot.querySelectorAll(".me-card").find(c => c.textContent.includes("Port")).textContent`, why, "Tell engines again")
+	b.run(`press(slot, "Open Port")`)
+	b.says(`slot.querySelector(".pl-inside").textContent`, why, "Tell engines again")
+	b.run(`press(slot, "Tell engines again: Port")`)
+	b.last(`"memory","tellagain",{"id":"m1","seen":"2026-01-02T09:00:00.123456789Z"}`)
+	version := at(p.json("GET", "/api/board", nil), "places.memory.version")
+	p.says(p.do("memory", "tellagain", fields{"id": "m1", "seen": changed}), "done")
+	board = p.json("GET", "/api/board", nil)
+	if at(board, "places.memory.version") == version {
+		t.Fatal("the page is not told to read the memories again")
+	}
+	read()
+	if got := b.says(`slot.textContent`, "Port"); strings.Contains(got, why) || strings.Contains(got, "Tell engines again") {
+		t.Errorf("it still says %s", got)
+	}
 	b.calm()
 }
 
@@ -166,6 +228,18 @@ func TestReportPage(t *testing.T) {
 	b.run(`press(slot, "Send it")`)
 	b.last(`"send",{"id":"p1"}`)
 	b.says(`slot.textContent`, "It was sent.")
+
+	// What is typed stays when another place is opened, until it is sent.
+	b.run(`globalThis.type = (what, text) => { const n = slot.querySelector(what); n.value = text; n.oninput?.(); };
+	  globalThis.again = () => { page.dispose(); page = made.mountConsoleView(slot, board); show({install}); };
+	  type("textarea", "It lost my words"); type('input[autocomplete="email"]', "reach me"); again()`)
+	b.says(`slot.querySelector("textarea").value + "|" + slot.querySelector('input[autocomplete="email"]').value`, "It lost my words|reach me")
+	b.run(`press(slot, "Show the report")`)
+	b.run(`press(slot, "Send it")`)
+	b.run(`again()`)
+	if left := b.run(`slot.querySelector("textarea").value`).String(); left != "" {
+		t.Errorf("what was sent is still there: %s", left)
+	}
 
 	// Where a report was written is said once.
 	b.run(`replies.send = {status: "done", outcome: {sentence: "It was written to /tmp/r.json.", sent: false, file: "/tmp/r.json"}}; slot.querySelector("textarea").value = "It stopped"; slot.querySelector('input[autocomplete="email"]').value="reach me"; press(slot, "Show the report")`)
@@ -333,4 +407,24 @@ func editReplacement(t *testing.T, early bool) {
 	b.says(`slot.querySelector("textarea").value`, "19:00")
 	b.run(`const area=slot.querySelector("textarea"); area.value="19:15"; area.oninput(); press(slot,"Save")`)
 	b.last(`"edit"`, `"id":"hours"`, `"body":"19:15"`, `"seen":"2026-01-02T06:24:00Z"`)
+}
+
+func TestWideMapOpensInFull(t *testing.T) {
+	nodes := []any{}
+	parts := fields{}
+	for _, part := range []struct {
+		name string
+		x    int
+	}{{"Hooks", 0}, {"Reports", 2250}} {
+		nodes = append(nodes, fields{"id": part.name, "x": part.x, "y": 0, "width": 150, "height": 60})
+		parts[part.name] = fields{"name": part.name}
+	}
+	layout := fields{"width": 2400, "height": 200, "nodes": nodes, "edges": []any{}}
+	m := fields{"layouts": fields{"architecture": layout}, "groups": fields{}, "connections": fields{}, "parts": parts, "revision": 1, "digest": "one"}
+	b := mountMap(t, m, fields{"places": fields{"map": fields{"ready": true, "state": "map"}}})
+	if !b.run(`const bounds = slot.querySelector(".ca-canvas").getAttribute("viewBox").split(" ").map(Number);
+		bounds[0] <= 0 && bounds[0] + bounds[2] >= 2400`).ToBoolean() {
+		t.Fatal("the opening view cuts off part of the map")
+	}
+	b.calm()
 }

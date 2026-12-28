@@ -107,12 +107,13 @@ func TestModes(t *testing.T) {
 func TestAnotherMode(t *testing.T) {
 	for engine, instead := range map[string]string{"claude": "acceptEdits", "antigravity": "accept-edits"} {
 		h, f := headWith(t, engine, nil)
+		f.mode = "default" // Selecting Auto requires a change on both engines.
 		f.instead, f.legacyOpts = instead, engine == "antigravity"
 		s, failed := h.OpenTelling(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Mode: "auto"}, nil)
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}
-		if notes := h.Notes(s); h.Modes(s).Now != instead || len(notes) != 1 || !strings.Contains(notes[0], "did not take the mode Auto and is in Accept edits instead.") {
+		if notes := h.Notes(s); h.Modes(s).Usual != "default" || h.Modes(s).Now != instead || len(notes) != 1 || !strings.Contains(notes[0], "did not take the mode Auto and is in Accept edits instead.") {
 			t.Errorf("%s: %+v, %q", engine, h.Modes(s), notes)
 		}
 		if now, failed := h.SetMode(context.Background(), s, "plan"); failed != nil || now.Now != instead {
@@ -187,5 +188,65 @@ func TestPlanAnswers(t *testing.T) {
 	seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), func(Question) string { return "Yes, and use auto mode" })
 	if got != "auto" {
 		t.Errorf("the engine got %v", got)
+	}
+}
+
+func TestPlanStaysWithItsSession(t *testing.T) {
+	for _, order := range []Order{{Advises: true}, {Resume: "e1"}, {Resume: "e1", Copy: true}} {
+		h, f := headWith(t, "claude", nil)
+		f.mode = "plan"
+		order.Engine, order.Folder = "claude", t.TempDir()
+		s, failed := h.OpenTelling(t.Context(), order, nil)
+		if failed != nil {
+			t.Fatal(failed.Text)
+		}
+		if got := h.Modes(s).Now; got != "plan" {
+			t.Errorf("session mode = %q, want plan", got)
+		}
+		if got := h.Engines()[0].Modes; got.Usual != "auto" || got.Told {
+			t.Errorf("adviser %t, resume %q, copy %t changed new conversations to %q (told %t)", order.Advises, order.Resume, order.Copy, got.Usual, got.Told)
+		}
+	}
+}
+
+func TestResumeKeepsCurrentModeWithoutSettingItAgain(t *testing.T) {
+	h, f := headWith(t, "claude", nil)
+	s, failed := h.OpenTelling(t.Context(), Order{Engine: "claude", Folder: t.TempDir(), Resume: "e1", Mode: "auto"}, nil)
+	if failed != nil {
+		t.Fatal(failed.Text)
+	}
+	if got := h.Modes(s).Now; got != "auto" || slices.Contains(f.chosen, "mode=auto") {
+		t.Errorf("resumed in %q with requests %q", got, f.chosen)
+	}
+}
+
+func TestNewConversationAfterAnAdviser(t *testing.T) {
+	h, _ := headWith(t, "claude", nil)
+	folder := t.TempDir()
+	open := func(order Order) Session {
+		t.Helper()
+		order.Engine, order.Folder = "claude", folder
+		s, failed := h.OpenTelling(t.Context(), order, nil)
+		if failed != nil {
+			t.Fatal(failed.Text)
+		}
+		return s
+	}
+
+	lead := open(Order{})
+	anew(h, "claude", func(f *fake) { f.mode = "plan" })
+	adviser := open(Order{Advises: true, Model: "haiku"})
+	if got := h.Modes(adviser).Now; got != "plan" {
+		t.Fatalf("adviser is in %q, want plan", got)
+	}
+	offered := h.Engines()[0].Modes
+	if !offered.Told || offered.Usual != "auto" {
+		t.Fatalf("after advice the usual mode is %q (told %t), want confirmed auto", offered.Usual, offered.Told)
+	}
+
+	anew(h, "claude", func(f *fake) { f.mode = "auto" })
+	next := open(Order{Mode: offered.Usual})
+	if first, second := h.Modes(lead).Now, h.Modes(next).Now; first != "auto" || second != "auto" {
+		t.Errorf("lead modes are %q and %q, want auto in both conversations", first, second)
 	}
 }

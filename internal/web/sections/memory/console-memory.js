@@ -2,7 +2,7 @@
 // user's word stands first and is answered on its card with one press; the rest
 // stands in groups by its kind. Its text is untrusted: textContent only.
 import {engineName} from "./console-engines.js";
-import {make, press, drawing, plural, ago, moment, heading, choices, rows, scene, waiting, drawer, copyLink} from "./console-places.js";
+import {sectionDraft, make, press, drawing, plural, ago, moment, heading, choices, rows, scene, waiting, drawer, copyLink} from "./console-places.js";
 
 const kinds = {decision: ["Decisions", "Decision"], preference: ["Preferences", "Preference"], fact: ["Facts", "Fact"], warning: ["Warnings", "Warning"]};
 const kindOf = e => kinds[e.kind] ? e.kind : "fact";
@@ -21,11 +21,12 @@ export function mountConsoleView(slot, board) {
   const add = press("Add a memory", () => { record = null; open = ""; mode = "new"; draft = {title: "", body: "", kind: "fact"}; side.open(add); paintRecord(); side.inside.querySelector("input")?.focus(); }, "pl-edge");
   head.side.append(add);
   const bands = make("div"), body = make("div", "me-body"), beside = make("div", "me-do me-beside");
-  root.append(bands, body, beside);
+  const notice = make("div", "", "", {role: "status"});
+  root.append(notice, bands, body, beside);
   const side = drawer(root, "One memory", () => { open = ""; record = pending = null; mode = ""; paint(); });
 
   let state = null, offline = false, now = Date.now(), entries = [], phase = "loading", trouble = "", wanted = "", asked = 0, timer = null, gone = false;
-  let open = "", record = null, pending = null, mode = "", kind = "", draft = null, wish = "", drawn = "";
+  let folder, open = "", record = null, pending = null, mode = "", kind = "", draft = null, wish = "", drawn = "";
   let engines = [], steps = null, file = null; // the engines of the window; the history of the open memory; a file that is looked at
   // An answered card keeps its place with its answer until the next look, so
   // that the next card's button does not slide under a second click.
@@ -48,13 +49,13 @@ export function mountConsoleView(slot, board) {
         record = keptCopy(pending);
         if (record) { pending = null; mode = ""; past(record.id); }
         else if (!query && !state.waiting?.some(w => w.id === pending.e.id)) side.close(false);
-      } else if (record && mode !== "edit") {
+      } else if (record && mode !== "edit" && mode !== "forget") {
         const still = entries.find(e => e.id === record.id) || (state.waiting || []).find(e => e.id === record.id);
         if (still) record = still;
         else if (list && !query) side.close(false);
       }
       paint();
-      if (record && mode !== "edit") paintRecord();
+      if (record && mode !== "edit" && mode !== "forget") paintRecord();
     };
     return board.get("/api/places/memory?find=" + encodeURIComponent(query)).then(r => r.ok && r.d.entries ? done(r.d.entries, r.d.trouble) : done(null, r.d?.text || r.d?.trouble), () => done(null, "Marshal is not answering."));
   }
@@ -131,7 +132,7 @@ export function mountConsoleView(slot, board) {
     top.append(make("b"), make("span", "me-text"));
     const foot = make("footer");
     foot.append(make("span", "me-from"), make("span", "me-acts"));
-    box.append(top, foot);
+    box.append(top, make("p", "me-withheld"), foot);
     return box;
   }
   function paintCard(node, e, waits) {
@@ -143,13 +144,19 @@ export function mountConsoleView(slot, board) {
     set(top.children[0], e.title || "A memory");
     set(top.children[1], e.body || "");
     set(node.querySelector(".me-from"), [waits && e.replaces ? "takes the place of “" + (e.replaces.title || "a memory") + "”" + (e.replaces.body ? " — " + e.replaces.body : "") : "", waits ? kinds[kindOf(e)][1] : "", by(e), ago(e.changed || e.made, now)].filter(Boolean).join(" · "));
-    const acts = node.querySelector(".me-acts"), done = settled.get(e.id), key = done ? "=" + done.text : waits ? JSON.stringify([e.choices, can("choose"), e.changed, e.replaces?.id, e.replaces?.changed]) : "";
+    set(node.querySelector(".me-withheld"), !waits && e.withheld ? withheld : "");
+    const acts = node.querySelector(".me-acts"), done = settled.get(e.id), key = done ? "=" + done.text : waits ? JSON.stringify([e.choices, can("choose"), e.changed, e.replaces?.id, e.replaces?.changed]) : retold(e) ? "+" + e.changed : "";
     if (acts.dataset.key === key) return;
     acts.dataset.key = key;
     acts.replaceChildren();
     if (done) acts.append(make("span", "me-said", done.text));
     else if (waits && can("choose")) acts.append(...answers(e));
+    else if (!waits && retold(e)) acts.append(tellAgain(e));
   }
+  // A kept memory that engines are not told, and the press that ends that.
+  const withheld = "Engines are not told this, because it may repeat something you forgot.";
+  const retold = e => !!e.withheld && can("tellagain");
+  const tellAgain = e => press("Tell engines again", b => send(b, "tellagain", {id: e.id, seen: e.changed}).then(d => { if (d && !gone) load(true); }), "pl-edge", {"aria-label": "Tell engines again: " + e.title});
   const answers = e => (e.choices || []).map((c, i) => press(c.label, b => answer(b, e, c), i ? "pl-edge" : "pl-main", {"aria-label": c.label + ": " + e.title}));
 
   // ---- one memory
@@ -173,7 +180,7 @@ export function mountConsoleView(slot, board) {
     return tell("history&id=" + encodeURIComponent(id)).then(d => {
       if (!d || gone || record?.id !== id) return;
       steps = {id, all: d.steps, trouble: d.trouble, version: state.version};
-      if (mode !== "edit" && mode !== "new") paintRecord();
+      if (mode !== "edit" && mode !== "forget" && mode !== "new") paintRecord();
     });
   }
   const tell = what => board.get("/api/places/memory?what=" + what).then(r => r.d?.status === "done" ? r.d : (board.feedback("bad", r.d?.text || "This could not be read."), null), () => (board.feedback("bad", "Marshal is not answering."), null));
@@ -288,7 +295,9 @@ export function mountConsoleView(slot, board) {
     }
     host.append(make("p", "me-state me-is-" + (waits ? "waits" : "confirmed"), waits ? "Waits for your word" : kinds[kindOf(e)][1]), make("h2", "", e.title || "A memory"), make("p", "me-words", e.body || ""));
     if (waits && e.replaces) host.append(make("h3", "", "It takes the place of"), make("p", "me-words", [e.replaces.title, e.replaces.body].filter(Boolean).join("\n")));
+    if (!waits && e.withheld) host.append(make("p", "me-withheld", withheld));
     const acts = make("div", "me-do");
+    if (!waits && retold(e)) acts.append(tellAgain(e));
     if (waits && can("choose")) acts.append(...answers((state.waiting || []).find(w => w.id === e.id)));
     if (!waits && can("edit")) acts.append(press("Edit", () => { mode = "edit"; draft = {title: e.title || "", body: e.body || "", kind: kindOf(e), seen: e.changed}; paintRecord(); host.querySelector("textarea").focus(); }, "pl-edge"));
     if (!waits && can("delete")) acts.append(press("Forget it", () => { mode = mode === "forget" ? "" : "forget"; paintRecord(); }, "pl-edge", {"aria-expanded": String(mode === "forget")}));
@@ -296,7 +305,19 @@ export function mountConsoleView(slot, board) {
     host.append(acts);
     if (mode === "forget") {
       const box = make("div", "me-why"), why = make("input", "cv-find", null, {type: "text", "aria-label": "Why, if you want to say", placeholder: "Why, if you want to say"});
-      box.append(make("p", "", "It cannot be brought back."), why, press("Yes, forget it", b => send(b, "delete", {id: e.id, why: why.value.trim(), seen: e.changed}).then(d => { if (d) { side.close(false); load(); } }), "pl-main"), press("Keep it", () => { mode = ""; paintRecord(); }, "pl-edge"));
+      const forget = press("Yes, forget it", async b => {
+        const done = await send(b, "delete", {id: e.id, why: why.value.trim(), seen: e.changed});
+        if (!done || gone) return;
+        side.close(false);
+        load(true);
+        const line = make("p", "", "Forgotten. Earlier messages in this project will no longer go to engines.");
+        notice.replaceChildren(line);
+        setTimeout(() => line.remove(), 6000);
+      }, "pl-main");
+      box.append(
+        make("p", "", "Marshal will not send this to any engine again, even from earlier conversations. Marshal also stops sending engines what was said in this project before now, in every conversation. Your conversations stay, and you still see everything."),
+        make("p", "", "Marshal cannot take back what it already sent to a provider. You cannot undo this."),
+        why, forget, press("Keep it", () => { mode = ""; paintRecord(); }, "pl-edge"));
       host.append(box);
     }
     host.append(make("h3", "", "Where it comes from"));
@@ -322,10 +343,13 @@ export function mountConsoleView(slot, board) {
     "taken over": "It comes from an older Marshal", "from a file": "It comes from a file"})[s.what] || "Changed";
   function paintForm(host) {
     const fresh = mode === "new", e = record;
+    const saved = sectionDraft(folder, "memory", mode, e?.id);
+    draft = saved.read() || draft;
     const title = make("input", "", null, {"aria-label": "Title", placeholder: "Title"}), text = make("textarea", "", null, {"aria-label": "Text", rows: 9, placeholder: "What should be remembered?"}), what = make("div");
     title.value = draft.title;
     text.value = draft.body;
     const save = press(fresh ? "Propose it" : "Save", b => send(b, fresh ? "propose" : "edit", {id: e?.id, title: title.value.trim(), body: text.value.trim(), kind: draft.kind, seen: draft.seen}).then(d => {
+      if (d) saved.keep(null);
       if (!d || gone) return;
       if (fresh) return side.close();
       mode = "";
@@ -334,14 +358,15 @@ export function mountConsoleView(slot, board) {
       load();
       past(e.id);
     }), "pl-main");
-    const check = () => {
+    const check = (changed = true) => {
       Object.assign(draft, {title: title.value, body: text.value});
+      if (changed) saved.keep({...draft});
       save.disabled = !title.value.trim() || !text.value.trim() || !fresh && title.value.trim() === e.title && text.value.trim() === e.body && draft.kind === kindOf(e);
     };
-    const pick = id => { if (id) draft.kind = id; choices(what, "What it is", Object.keys(kinds).map(k => ({id: k, name: kinds[k][1]})), draft.kind, pick); check(); };
+    const pick = id => { if (id) draft.kind = id; choices(what, "What it is", Object.keys(kinds).map(k => ({id: k, name: kinds[k][1]})), draft.kind, pick); check(!!id); };
     title.oninput = text.oninput = check;
     const acts = make("div", "me-do"), form = make("div", "me-edit");
-    acts.append(save, press(fresh ? "Close" : "Leave it as it was", () => { if (fresh) return side.close(); mode = ""; paintRecord(); }, "pl-edge"));
+    acts.append(save, press(fresh ? "Close" : "Leave it as it was", () => { saved.keep(null); if (fresh) return side.close(); mode = ""; paintRecord(); }, "pl-edge"));
     form.append(title, text, what, acts);
     host.append(make("h2", "", fresh ? "A new memory" : "Change this memory"), form);
     pick("");
@@ -353,6 +378,7 @@ export function mountConsoleView(slot, board) {
   };
   return {
     update(frame, view) {
+      folder = frame.folder;
       state = frame.places?.memory;
       engines = Object.keys(frame.settings?.engines || {});
       offline = !!view.offline;
@@ -363,7 +389,7 @@ export function mountConsoleView(slot, board) {
       drawn = key;
       paint();
       // Words that are being typed stay.
-      if (record && mode !== "edit" && mode !== "new") paintRecord();
+      if (record && mode !== "edit" && mode !== "forget" && mode !== "new") paintRecord();
     },
     open(id) { wish = id; paint(); },
     dispose() { gone = true; clearTimeout(timer); root.remove(); }

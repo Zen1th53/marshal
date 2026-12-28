@@ -245,7 +245,10 @@ func (h *Head) try(ctx context.Context, who key, o session.Order, without string
 	}
 	if !o.Look {
 		h.reach.worked(o.Engine, launch.Version)
-		h.offers(who, o.Folder, talk.Modes())
+		// Advisers and earlier conversations can start in a mode of their own.
+		if !o.Advises && o.Resume == "" {
+			h.offers(who, o.Folder, talk.Modes())
+		}
 		h.told(who, o, talk)
 	}
 	release := sync.OnceFunc(launch.Release)
@@ -413,10 +416,10 @@ func event(e session.Event, who key) Event {
 	case session.Thinking:
 		return Event{Kind: KindThinking, Thinking: Thinking{On: e.On, Text: e.Text}}
 	case session.Activity:
-		return Event{Kind: KindActivity, Activity: Activity{ID: e.ID, Title: e.Text, State: State(e.State), Took: e.Took,
+		return Event{Kind: KindActivity, Activity: Activity{ID: e.ID, Command: e.Command, Code: e.Code, Title: e.Text, State: State(e.State), Took: e.Took,
 			Output: e.Printed, Cut: e.Cut, Why: e.Why, Change: e.Change, Declined: e.Declined, Helper: e.Helper, Of: e.Of}}
 	case session.Question:
-		q := Question{ID: e.ID, Withdrawn: e.Withdrawn, Text: e.Text, Reason: e.Reason, Plan: e.Plan, Form: e.Form}
+		q := Question{ID: e.ID, About: e.About, Withdrawn: e.Withdrawn, Text: e.Text, Reason: e.Reason, Plan: e.Plan, Form: e.Form}
 		for _, c := range e.Choices {
 			q.Choices = append(q.Choices, Choice{ID: c.ID, Label: c.Name, No: c.No})
 		}

@@ -40,7 +40,7 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 	if strings.TrimSpace(o.Text) == "" && len(o.Files) == 0 {
 		return nil, errors.New("There is no order to plan yet.")
 	}
-	held, rule, err := h.tree()
+	held, _, err := h.tree()
 	if err != nil {
 		return nil, err
 	}
@@ -53,6 +53,9 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 		if len(open) == 0 {
 			return nil, errors.New("There is no open task to change.")
 		}
+		if err = h.mayPlan(open); err != nil {
+			return nil, err
+		}
 	}
 	return h.begin(ctx, about{what: "plan", title: oneLine(o.Text, 80), chat: chat, terms: o.Terms.in(o.Mode)}, func(ctx context.Context, j *job) Event {
 		choice, err := h.chosenFor(j, Planner, o.Engine)
@@ -62,7 +65,7 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 		g, _ := h.Goal()
 		spoken := language.Of(o.Text)
 		reply := h.replyLanguage(spoken)
-		text := plan.Brief(o.Text, reply.Ask(), held, rule) + g.notes()
+		text := plan.Brief(o.Text, reply.Ask(), held) + h.toldNotes(g)
 		if change {
 			text += goal.Change(plan.Write(toPlan(open)))
 		}
@@ -97,6 +100,12 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 				task.Reference = scope.Reference
 			} else {
 				task.Head, task.Reference = "", ""
+			}
+			task.Said = j.began.UTC().Round(0)
+			for _, old := range open { // the new plan was made of their words
+				if old.Said.Before(task.Said) {
+					task.Said = old.Said
+				}
 			}
 			resolved = append(resolved, task)
 		}
@@ -181,6 +190,9 @@ func (h *Head) addTasks(list []Task, spoken language.Language) error {
 	var ids []string
 	for _, t := range list {
 		t.ID = newID()
+		if t.Said.IsZero() {
+			t.Said = now()
+		}
 		ids = append(ids, t.ID)
 		tasks = append(tasks, t)
 	}
@@ -219,7 +231,9 @@ func (h *Head) keepTasks(list []plan.Task, revision string) ([]Task, error) {
 				reference = ids[0].Reference
 			}
 		}
-		tasks = append(tasks, Task{ID: id, Reference: reference, Head: t.Head, Title: t.Title, Do: t.Do, Done: t.Done})
+		task := Task{ID: id, Reference: reference, Head: t.Head, Title: t.Title, Do: t.Do, Done: t.Done}
+		task.Said = writtenAt(old, task)
+		tasks = append(tasks, task)
 	}
 	if err := h.storeTasks(tasks); err != nil {
 		return nil, err
