@@ -728,7 +728,7 @@ export function mountConsoleView(slot, board) {
   function deliver(b, action, run, more) {
     return send(b, action, {id: run.id, decision: run.decision, ...more}).then(d => {
       if (!d) return;
-      told = action !== "decline" ? "“" + run.title + "” is in " + (d.delivery?.into || run.into || "your branch") + " now." + (d.text ? " " + d.text : "") : "“" + run.title + "” was declined." + " Your own files stay as they were." + (d.delivery?.branch ? " What the worker made is kept: open it under “Built before”." : "");
+      told = action !== "decline" ? "“" + run.title + "” is in " + (d.delivery?.into || run.into || "your branch") + " now." + (d.text ? " " + d.text : "") : "“" + run.title + "” was declined. " + (d.delivery?.note || "Your own files stay as they were.") + (d.delivery?.branch ? " What the worker made is kept: open it under “Built before”." : "");
       paint();
     });
   }
