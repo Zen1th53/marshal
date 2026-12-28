@@ -8,8 +8,8 @@ Changed:
 
 - With a second model, a message goes out **with the adviser**, where it said **to both**. The two no longer answer side by side at the same time: the adviser first tells the lead what matters, then the lead begins with that in hand. So the lead begins later than before, and there is no separate second answer. For one, choose **only** the second model beside **Send**.
 - **discuss with the adviser**, beside **Send**, asks for a discussion of that one message: the lead first tells its adviser whether it agrees, what it will do and what it has against the advice, and is told to change nothing before the answer. After that message the choice from before is back.
-- The lead can also ask its adviser something, or object, without that click. When they still do not agree before the work, it waits for one click: **Go the lead's way** or **Go the adviser's way**.
-- Your order stands above the advice, and both models are told so. When the adviser says that something you ordered should not be done, or was left out, you are asked with one click: **Do what I ordered**, or **Go the adviser's way** before the work and **Leave it as it is** after it.
+- The lead can also ask its adviser something, or object, without that click. When they still do not agree before the work, it waits for one click: **Go the lead's way** or **Go the adviser's way**. The adviser is told what you chose when it looks at the result, and is asked to object only where the work itself is wrong or not as you decided.
+- Your order stands above the advice, and both models are told so. When the adviser says that something you ordered should not be done, or was left out, you are asked with one click: **Do what I ordered**, or **Go the adviser's way** before the work and **Leave it as it is** after it. Before the work the question quotes what the adviser is against.
 - When the adviser agrees and names one small thing that is still missing, the lead does it in the same reply.
 - When the lead has changed something or given orders to workers, the adviser looks at the result. If it objects, the lead repairs it or says why not, and the adviser looks once more. It does not see yet what workers make of the orders.
 - The plan of a first tree is made by the lead alone.
@@ -23,12 +23,12 @@ Changed:
 Fixed:
 
 - An order that begins with “Grow the branch …”, or with the path of a new branch, asks once where the branch grows. Before, the same question could come a second time.
-- Finished work can be accepted after a new branch was ordered in your own branch meanwhile. Before, the first **Accept** was refused with “The work changed since this choice was shown”. When your branch and the work together do break a rule of the tree, the card says that your branch has changed, and **Fix again** brings the new commits to the worker.
+- Finished work can be accepted after a new branch was ordered in your own branch meanwhile. Before, the first **Accept** was refused with “The work changed since this choice was shown”. It can also be accepted when its worker and the new branch both changed the card of the same folder: the card then keeps both. When your branch and the work together do break a rule of the tree, the card says that your branch has changed, and **Fix again** brings the new commits to the worker.
 - An **Accept** that merges nothing yet says so on the card, with what it still needs and what was found in the work. **Activity** and **Logs** say that it has to wait, and no longer that the merge failed.
 - “This conversation is no longer here.” no longer comes for a new conversation whose first message is still being saved, for example when you choose a model or open it in another window right then. 1.1.1 had this fault too.
 - When Codex falls silent for minutes in the middle of a sentence and then writes its reply anew, the broken part is taken away, in both windows and after a restart. A part that ended with a full stop, and the report of a worker, can still stand there twice.
 - A worker that solves a conflict with work you accepted before is told to keep what both orders ask for. Where a part of the order gave way, the card says so before you accept.
-- After **Forget it** during a reply, a line says that the result was not shown to the adviser.
+- After **Forget it** during a reply, a line says that the result was not shown to the adviser. When Marshal held a message back because of it, the page no longer offers to go on with one of the two models.
 - A branch in Go counts as connected also when the code above it calls the methods of its type. A type that nothing calls is still no connection.
 - A branch in Python counts as connected with every usual form of import, such as `from tools import stars`, when the name is used.
 - **Connect the branch** keeps the inputs of a function that the worker had already changed, and brings the calls along. When it cannot, the card says what can help.
