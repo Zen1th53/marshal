@@ -430,6 +430,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		}
 	}
 	t.writing = false
+	ended := t.over // an exchange has ended, so what is said now is something else
 	switch e.Kind {
 	case TextPiece, Thinking, Activity, Question:
 		t.over = false
@@ -440,7 +441,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		w.exchange(k, t, e.Exchange)
 	case TextPiece:
 		t.writing, t.thinking = true, false
-		if last := len(k.entries) - 1; last >= 0 && k.entries[last].Kind == screen.Reply && t.began {
+		if last := len(k.entries) - 1; last >= 0 && k.entries[last].Kind == screen.Reply && t.began && !ended {
 			k.entries[last].Text += e.Text
 			k.entries[last].Rev++
 		} else if strings.TrimSpace(e.Text) != "" {

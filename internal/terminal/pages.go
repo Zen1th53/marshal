@@ -382,10 +382,6 @@ func (w *window) put(conversation string, past []Past) {
 			case strings.TrimSpace(p.Text) != "":
 				t.no = false
 				w.add(k, screen.Entry{Kind: screen.Reply, Text: p.Text})
-				// The lead writes to the adviser in one piece; what follows is something else.
-				if t.open.Kind == KindToAdviser {
-					w.closeExchange(k, t)
-				}
 			}
 		}
 		w.closeExchange(k, t)

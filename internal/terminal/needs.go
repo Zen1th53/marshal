@@ -394,42 +394,45 @@ const (
 	Exchanged                              // Exchange: told before its words, and with the same Number and a Result after them
 )
 
-// Exchange is one thing that one of the two models says to the other inside a turn. It
-// belongs to the column of the one who says it, and stands before the words.
+// Exchange is one time that one of the two models speaks to the other in the discussion
+// about a message, or that the lead goes on after it. It belongs to the column of the one
+// who speaks, and stands before the words.
 type Exchange struct {
 	Number int // within the turn, from 1, over both columns
 	Kind   ExchangeKind
-	Result ExchangeResult // 0 while it is under way
+	Result ExchangeResult // empty while it goes on
 }
 
-// ExchangeKind is what an exchange is.
-type ExchangeKind int
+// ExchangeKind is what an Exchange is.
+type ExchangeKind string
 
+// The kinds. The second gives the guidance and the answer and looks at the result; the
+// rest is the lead.
 const (
-	KindGuidance     ExchangeKind = iota + 1 // the adviser, before the lead begins
-	KindToAdviser                            // the lead objects or asks and does not work yet
-	KindAnswer                               // the adviser answers that
-	KindLook                                 // the adviser looks at what was done
-	KindRepair                               // the lead goes through an objection
-	KindSecondLook                           // the adviser looks once more
-	KindToolQuestion                         // the lead asks the adviser in the middle of its work
+	ExchangeGuidance   ExchangeKind = "guidance" // before the lead begins
+	ExchangeToAdviser  ExchangeKind = "to-adviser"
+	ExchangeAnswer     ExchangeKind = "answer"
+	ExchangeGoesOn     ExchangeKind = "goes-on" // the lead, after what was said about the work
+	ExchangeLook       ExchangeKind = "look"    // at the result
+	ExchangeRepair     ExchangeKind = "repair"  // or why not
+	ExchangeSecondLook ExchangeKind = "second-look"
 )
 
-// ExchangeResult is how an exchange ended. Silence is not agreement, so each way of
-// saying nothing is told apart.
-type ExchangeResult int
+// ExchangeResult is how an Exchange ended.
+type ExchangeResult string
 
+// The results. Silence is not agreement, so a lead that goes on has only gone on.
 const (
-	ResultGiven      ExchangeResult = iota + 1 // guidance was given
-	ResultNothing                              // there was nothing to add
-	ResultAnswered                             // a question was answered
-	ResultAgreed                               // the adviser agrees
-	ResultObjected                             // the adviser objects
-	ResultUnclear                              // it said something without a verdict
-	ResultNotReached                           // it could not be reached
-	ResultStopped                              // it was stopped
-	ResultAsked                                // the lead asked the adviser
-	ResultWentOn                               // the lead went on without an answer
+	ResultGiven        ExchangeResult = "guidance-given"
+	ResultNothingToAdd ExchangeResult = "nothing-to-add"
+	ResultAnswered     ExchangeResult = "answered"
+	ResultAgreed       ExchangeResult = "agreed"
+	ResultObjected     ExchangeResult = "objected"
+	ResultNoVerdict    ExchangeResult = "no-verdict"
+	ResultNotReached   ExchangeResult = "not-reached"
+	ResultStopped      ExchangeResult = "stopped" // also when its time was over
+	ResultAsked        ExchangeResult = "asked-the-adviser"
+	ResultWentOn       ExchangeResult = "went-on"
 )
 
 // ActivityState is how far the use of a tool is.

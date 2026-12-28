@@ -23,7 +23,7 @@ func (w *window) exchange(k *talk, t *turn, x Exchange) {
 
 // closeExchange puts the result below the words. Without one it is still under way.
 func (w *window) closeExchange(k *talk, t *turn) {
-	if t.open.Result == 0 {
+	if t.open.Result == "" {
 		return
 	}
 	if text := t.open.below(); text != "" {
@@ -42,7 +42,7 @@ func (w *window) awaits(k *talk) string {
 	if k == b {
 		other, word = w.main, "Waiting for the lead"
 	}
-	under := func(t *turn) bool { return t.open.Number != 0 && t.open.Result == 0 }
+	under := func(t *turn) bool { return t.open.Number != 0 && t.open.Result == "" }
 	if k.turn.over || !under(k.turn) && under(other.turn) {
 		return word
 	}
@@ -68,7 +68,7 @@ func (w *window) advice(key int) string {
 		_, reply := w.main.reply(key)
 		return replyText(reply)
 	}
-	if last.Kind != KindLook && last.Kind != KindSecondLook || last.Result != ResultObjected {
+	if last.Kind != ExchangeLook && last.Kind != ExchangeSecondLook || last.Result != ResultObjected {
 		return ""
 	}
 	end := from + 1
@@ -90,50 +90,64 @@ func (k *talk) exchangeAt(key int) (Exchange, bool) {
 	return x, ok
 }
 
+// above is the line over the words. The number tells in both columns what came first.
 func (x Exchange) above() string {
+	what := "To the other model"
 	switch x.Kind {
-	case KindGuidance:
-		return "Guidance for the lead"
-	case KindToAdviser:
-		return "To the adviser"
-	case KindAnswer:
-		return "The adviser answers"
-	case KindLook:
-		return "Look at the result"
-	case KindRepair:
-		return "Repair after the look"
-	case KindSecondLook:
-		return "Second look"
+	case ExchangeGuidance:
+		what = "Guidance for the lead"
+	case ExchangeToAdviser:
+		what = "To the adviser"
+	case ExchangeAnswer:
+		what = "Answer to the lead"
+	case ExchangeGoesOn:
+		what = "The lead goes on"
+	case ExchangeLook:
+		what = "Look at the result"
+	case ExchangeRepair:
+		what = "Answer to the objection"
+	case ExchangeSecondLook:
+		what = "Second look at the result"
 	}
-	return "A question to the adviser"
+	if x.Number > 0 {
+		return numbered("", x.Number) + between + what
+	}
+	return what
 }
 
-// below is the line with the result. An agreement is an opinion and no check that has
-// passed, so it has no mark of one.
+// below is the line under the words of an exchange that has ended, "" when the line above
+// and the words say it all. An opinion must not read like a check that was passed, and
+// what nobody said must not read like agreement.
 func (x Exchange) below() string {
+	looks := x.Kind == ExchangeLook || x.Kind == ExchangeSecondLook
 	switch x.Result {
-	case ResultGiven:
-		return "The adviser gave its advice"
-	case ResultNothing:
-		return "The adviser has nothing to add"
+	case ResultNothingToAdd:
+		return "The adviser has nothing to add."
 	case ResultAgreed:
-		return "The adviser agrees"
+		return "The adviser agrees."
 	case ResultObjected:
-		if x.Kind == KindSecondLook {
-			return "They do not agree"
+		if x.Kind == ExchangeSecondLook {
+			return "They do not agree."
 		}
-		return "The adviser objects"
-	case ResultUnclear:
-		return "The adviser gave no verdict"
+		return "The adviser objects."
+	case ResultNoVerdict:
+		return "The adviser did not say whether it agrees."
 	case ResultNotReached:
-		return "The adviser was not reached"
+		switch {
+		case x.Kind == ExchangeSecondLook:
+			return "Nobody looked at this result a second time."
+		case looks:
+			return "Nobody looked at this result."
+		}
+		return "The adviser was not reached. The lead goes on without it."
 	case ResultStopped:
-		return "This was stopped before its end"
-	case ResultAsked:
-		return "The lead asked the adviser"
-	case ResultWentOn:
-		return "The lead went on without an answer"
+		switch {
+		case looks:
+			return "The look was not finished."
+		case x.Kind == ExchangeRepair:
+			return "The answer to the objection was not finished."
+		}
+		return "This was not finished."
 	}
-	// An answer needs no line: the words are there.
 	return ""
 }

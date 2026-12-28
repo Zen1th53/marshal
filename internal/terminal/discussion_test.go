@@ -23,13 +23,13 @@ func discussed() []Event {
 	}
 	var events []Event
 	for _, part := range [][]Event{
-		says(true, 1, KindGuidance, ResultGiven, "Mind the drain."),
-		says(false, 2, KindToAdviser, ResultAsked, "Which drain?"),
-		says(true, 3, KindAnswer, ResultAgreed, "The old one."),
-		{{Kind: TextPiece, Text: "I dug the bed."}},
-		says(true, 4, KindLook, ResultObjected, "The drain is covered."),
-		says(false, 5, KindRepair, 0, "I uncovered it."),
-		says(true, 6, KindSecondLook, ResultAgreed, "Now it is right."),
+		says(true, 1, ExchangeGuidance, ResultGiven, "Mind the drain."),
+		says(false, 2, ExchangeToAdviser, ResultAsked, "Which drain?"),
+		says(true, 3, ExchangeAnswer, ResultAgreed, "The old one."),
+		says(false, 4, ExchangeGoesOn, ResultWentOn, "I dug the bed."),
+		says(true, 5, ExchangeLook, ResultObjected, "The drain is covered."),
+		says(false, 6, ExchangeRepair, ResultWentOn, "I uncovered it."),
+		says(true, 7, ExchangeSecondLook, ResultAgreed, "Now it is right."),
 	} {
 		events = append(events, part...)
 	}
@@ -38,19 +38,14 @@ func discussed() []Event {
 
 // saved is the same turn as it is after a restart: each exchange once, before its words.
 func saved() []Past {
-	exchange := func(n int, kind ExchangeKind, result ExchangeResult) PastPiece {
-		return PastPiece{Exchange: &Exchange{Number: n, Kind: kind, Result: result}}
-	}
 	return []Past{
 		{FromUser: true, Text: "Dig a bed.", Choice: Choice{EngineID: "one", ModelID: "large"}, Second: swift},
-		{By: Choice{EngineID: "one", ModelID: "large"}, Facts: Facts{TokensOut: 11}, Pieces: []PastPiece{
-			exchange(2, KindToAdviser, ResultAsked), {Text: "Which drain?"}, {Text: "I dug the bed."},
-			exchange(5, KindRepair, 0), {Text: "I uncovered it."}}},
-		{By: swift, BySecond: true, Facts: Facts{TokensOut: 14}, Pieces: []PastPiece{
-			exchange(1, KindGuidance, ResultGiven), {Text: "Mind the drain."},
-			exchange(3, KindAnswer, ResultAgreed), {Text: "The old one."},
-			exchange(4, KindLook, ResultObjected), {Text: "The drain is covered."},
-			exchange(6, KindSecondLook, ResultAgreed), {Text: "Now it is right."}}},
+		{By: Choice{EngineID: "one", ModelID: "large"}, Facts: Facts{TokensOut: 11}, Pieces: slices.Concat(
+			was(2, ExchangeToAdviser, ResultAsked, "Which drain?"), was(4, ExchangeGoesOn, ResultWentOn, "I dug the bed."),
+			was(6, ExchangeRepair, ResultWentOn, "I uncovered it."))},
+		{By: swift, BySecond: true, Facts: Facts{TokensOut: 14}, Pieces: slices.Concat(
+			was(1, ExchangeGuidance, ResultGiven, "Mind the drain."), was(3, ExchangeAnswer, ResultAgreed, "The old one."),
+			was(5, ExchangeLook, ResultObjected, "The drain is covered."), was(7, ExchangeSecondLook, ResultAgreed, "Now it is right."))},
 	}
 }
 
@@ -96,24 +91,23 @@ func said(w *window, second bool) string {
 }
 
 const (
-	leadSaid = `To the adviser
+	leadSaid = `2 · To the adviser
 Which drain?
-The lead asked the adviser
+4 · The lead goes on
 I dug the bed.
-Repair after the look
+6 · Answer to the objection
 I uncovered it.`
-	adviserSaid = `Guidance for the lead
+	adviserSaid = `1 · Guidance for the lead
 Mind the drain.
-The adviser gave its advice
-The adviser answers
+3 · Answer to the lead
 The old one.
-The adviser agrees
-Look at the result
+The adviser agrees.
+5 · Look at the result
 The drain is covered.
-The adviser objects
-Second look
+The adviser objects.
+7 · Second look at the result
 Now it is right.
-The adviser agrees`
+The adviser agrees.`
 )
 
 // Each exchange has its small line above its words and its result below them, the same
@@ -179,18 +173,18 @@ func TestPausesOfADiscussion(t *testing.T) {
 		}
 	}
 	take := func(e Event) { e.Turn = "t1"; w.take(w.main, tt, e) }
-	take(Event{Kind: Exchanged, Second: true, Exchange: Exchange{Number: 1, Kind: KindGuidance}})
+	take(Event{Kind: Exchanged, Second: true, Exchange: Exchange{Number: 1, Kind: ExchangeGuidance}})
 	take(Event{Kind: Thinking, Second: true, On: true, Text: "The drain."})
 	check("guidance", "Waiting for the adviser", "Thinking")
 	take(Event{Kind: TextPiece, Second: true, Text: "Mind the drain."})
-	take(Event{Kind: Exchanged, Second: true, Exchange: Exchange{Number: 1, Kind: KindGuidance, Result: ResultGiven}})
+	take(Event{Kind: Exchanged, Second: true, Exchange: Exchange{Number: 1, Kind: ExchangeGuidance, Result: ResultGiven}})
 	take(Event{Kind: Activity, Title: "Dig", State: ActivityStarted})
 	check("the lead works", "Working", "Waiting for the lead")
-	take(Event{Kind: Exchanged, Second: true, Exchange: Exchange{Number: 2, Kind: KindLook}})
+	take(Event{Kind: Exchanged, Second: true, Exchange: Exchange{Number: 2, Kind: ExchangeLook}})
 	take(Event{Kind: Activity, Second: true, Title: "Read a.md", State: ActivityStarted})
 	check("the look", "Waiting for the adviser", "Working")
-	take(Event{Kind: Exchanged, Second: true, Exchange: Exchange{Number: 2, Kind: KindLook, Result: ResultObjected}})
-	take(Event{Kind: Exchanged, Exchange: Exchange{Number: 3, Kind: KindRepair}})
+	take(Event{Kind: Exchanged, Second: true, Exchange: Exchange{Number: 2, Kind: ExchangeLook, Result: ResultObjected}})
+	take(Event{Kind: Exchanged, Exchange: Exchange{Number: 3, Kind: ExchangeRepair}})
 	take(Event{Kind: TextPiece, Text: "I uncover it."})
 	check("the repair", "Writing", "Waiting for the lead")
 }
@@ -210,16 +204,16 @@ func was(n int, kind ExchangeKind, result ExchangeResult, text string) []PastPie
 // The button under the adviser's reply passes on an objection that is still open, and
 // nothing else of what was said.
 func TestActOnAnOpenObjection(t *testing.T) {
-	guidance := was(1, KindGuidance, ResultGiven, "Mind the drain.")
-	open := ended(slices.Concat(guidance, was(2, KindLook, ResultObjected, "The drain is covered."))...)
-	twice := ended(slices.Concat(guidance, was(2, KindLook, ResultObjected, "The drain is covered."),
-		was(4, KindSecondLook, ResultObjected, "It is still covered."))...)
-	twice[1].Pieces = append(was(3, KindRepair, 0, "I uncovered it."), PastPiece{Text: "Done."})
-	agreed := ended(slices.Concat(guidance, was(2, KindLook, ResultObjected, "The drain is covered."),
-		was(4, KindSecondLook, ResultAgreed, "It is open."))...)
-	repaired := ended(slices.Concat(guidance, was(2, KindLook, ResultObjected, "The drain is covered."))...)
-	repaired[1].Pieces = was(3, KindRepair, 0, "I uncovered it.")
-	before := ended(was(1, KindAnswer, ResultObjected, "Still not there.")...)
+	guidance := was(1, ExchangeGuidance, ResultGiven, "Mind the drain.")
+	open := ended(slices.Concat(guidance, was(2, ExchangeLook, ResultObjected, "The drain is covered."))...)
+	twice := ended(slices.Concat(guidance, was(2, ExchangeLook, ResultObjected, "The drain is covered."),
+		was(4, ExchangeSecondLook, ResultObjected, "It is still covered."))...)
+	twice[1].Pieces = append(was(3, ExchangeRepair, "", "I uncovered it."), PastPiece{Text: "Done."})
+	agreed := ended(slices.Concat(guidance, was(2, ExchangeLook, ResultObjected, "The drain is covered."),
+		was(4, ExchangeSecondLook, ResultAgreed, "It is open."))...)
+	repaired := ended(slices.Concat(guidance, was(2, ExchangeLook, ResultObjected, "The drain is covered."))...)
+	repaired[1].Pieces = was(3, ExchangeRepair, "", "I uncovered it.")
+	before := ended(was(1, ExchangeAnswer, ResultObjected, "Still not there.")...)
 	alone := ended(PastPiece{Text: "Dig by the fence."})
 
 	for name, c := range map[string]struct {
@@ -265,7 +259,7 @@ func TestActOnAnOpenObjectionAtOnce(t *testing.T) {
 	s.add()
 	s.say(w, "Dig a bed.")
 	for _, e := range discussed() {
-		if e.Exchange.Kind == KindSecondLook && e.Exchange.Result != 0 {
+		if e.Exchange.Kind == ExchangeSecondLook && e.Exchange.Result != "" {
 			e.Exchange.Result = ResultObjected
 		}
 		e.Conversation = "c9"
@@ -273,7 +267,7 @@ func TestActOnAnOpenObjectionAtOnce(t *testing.T) {
 	}
 	s.gone("[ Let the lead act on this ]") // the discussion is not over
 	s.ends(w, Event{Kind: Finished}, Event{Kind: Finished, Second: true, Facts: Facts{TokensOut: 3}})
-	s.sees("They do not agree")
+	s.sees("They do not agree.")
 	s.tap("[ Let the lead act on this ]")
 	m := <-w.sent
 	<-w.turn
@@ -293,7 +287,7 @@ func TestGoWhoseWay(t *testing.T) {
 	s.add()
 	s.say(w, "Dig a bed.")
 	for _, e := range discussed()[:9] { // up to the adviser's answer
-		if e.Kind == Exchanged && e.Exchange.Number == 3 && e.Exchange.Result != 0 {
+		if e.Kind == Exchanged && e.Exchange.Number == 3 && e.Exchange.Result != "" {
 			e.Exchange.Result = ResultObjected
 		}
 		e.Conversation = "c9"
@@ -330,5 +324,17 @@ func TestTheSecondIsAnAdviser(t *testing.T) {
 	s.menu("Model and effort")
 	for _, words := range []string{"A lead and an adviser", "advises the lead before the", "says no to every change it"} {
 		s.sees(words)
+	}
+}
+
+// What follows an exchange that has ended is not written on to its words, also where no
+// line of a result stands between them.
+func TestWordsAfterAnExchange(t *testing.T) {
+	w, tt := column(t)
+	for _, e := range append(discussed()[3:6], Event{Kind: TextPiece, Text: "I dig."}) {
+		w.take(w.main, tt, e)
+	}
+	if got := said(w, false); got != "2 · To the adviser\nWhich drain?\nI dig." {
+		t.Fatalf("%s", got)
 	}
 }
