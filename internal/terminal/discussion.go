@@ -77,7 +77,7 @@ func (w *window) leftOut(k *talk) bool {
 
 // advice is what the button under a reply of the adviser passes on, "" for no button. In
 // a turn in which the two have discussed that is only an objection that is still open:
-// the last thing the adviser said is a look, and it objects.
+// the last thing the adviser said is a look, and it objects. Refused words are never passed on.
 // Any other reply of the adviser is passed on whole.
 func (w *window) advice(key int) string {
 	all := w.main.all()
@@ -94,7 +94,7 @@ func (w *window) advice(key int) string {
 		_, reply := w.main.reply(key)
 		return replyText(reply)
 	}
-	if last.Kind != ExchangeLook && last.Kind != ExchangeSecondLook || last.Result != ResultObjected {
+	if last.Kind != ExchangeLook && last.Kind != ExchangeSecondLook || last.Result != ResultObjected || last.Refused {
 		return ""
 	}
 	end := from + 1
@@ -161,6 +161,8 @@ func (x Exchange) above() string {
 		what = "Answer to the objection"
 	case ExchangeSecondLook:
 		what = "Second look at the result"
+	case ExchangeDirect:
+		what = "Answer to you"
 	}
 	if x.Number > 0 {
 		return numbered("", x.Number) + between + what
@@ -182,6 +184,9 @@ func (x Exchange) below() string {
 		return ""
 	}
 	says := x.outcome()
+	if x.Kind == ExchangeDirect {
+		says = "" // nobody asked it for a verdict
+	}
 	if x.CutShort && says == "" {
 		says = "Its time was over, so this is only a beginning."
 	}

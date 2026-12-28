@@ -213,6 +213,8 @@ func TestActOnAnOpenObjection(t *testing.T) {
 		was(4, ExchangeSecondLook, ResultAgreed, "It is open."))...)
 	repaired := ended(slices.Concat(guidance, was(2, ExchangeLook, ResultObjected, "The drain is covered."))...)
 	repaired[1].Pieces = was(3, ExchangeRepair, "", "I uncovered it.")
+	refused := ended(slices.Concat(guidance, was(2, ExchangeLook, ResultObjected, "The drain is covered."))...)
+	refused[2].Pieces[2].Exchange.Refused, refused[2].Pieces[2].Exchange.Why = true, "The journal is full."
 	before := ended(was(1, ExchangeAnswer, ResultObjected, "Still not there.")...)
 	alone := ended(PastPiece{Text: "Dig by the fence."})
 
@@ -225,6 +227,7 @@ func TestActOnAnOpenObjection(t *testing.T) {
 		"agreed at the second look":          {agreed, ""},
 		"repaired and not looked at again":   {repaired, "The drain is covered."},
 		"an objection before the work":       {before, ""},
+		"an objection that was refused":      {refused, ""},
 		"a reply of the adviser on its own":  {alone, "Dig by the fence."},
 		"an earlier turn without discussion": {slices.Concat(open, alone), "Dig by the fence."},
 	} {
@@ -249,6 +252,23 @@ func TestActOnAnOpenObjection(t *testing.T) {
 			s.ends(w, Event{Kind: Finished})
 		})
 	}
+}
+
+// An answer that the adviser gave the user alone, and that may not go on, says why, asks for
+// no verdict and has no button.
+func TestARefusedAnswerToTheUser(t *testing.T) {
+	past := ended(was(1, ExchangeDirect, ResultNoVerdict, "Dig by the fence.")...)
+	past[2].Pieces[0].Exchange.Refused, past[2].Pieces[0].Exchange.Why = true, "The journal is full."
+	_, needs, _, _ := two()
+	needs.OpenConversation = func(context.Context, string) ([]Past, error) { return past, nil }
+	s := sit(t, needs)
+	s.sees("Engine One Large")
+	s.menu("Conversations")
+	s.tap("Name the project's parts")
+	s.sees("Answer to you")
+	s.sees("The journal is full.")
+	s.gone("The adviser did not say")
+	s.gone("[ Let the lead act on this ]")
 }
 
 // The same while the reply comes: two looks that object leave the second one open.

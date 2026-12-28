@@ -408,6 +408,7 @@ type Exchange struct {
 	// is a plain sentence: why the adviser was not reached, or its words not passed on.
 	CutShort bool
 	Why      string
+	Refused  bool // these words go to no other model, so nothing may offer to pass them on
 }
 
 // ExchangeKind is what an Exchange is.
@@ -421,6 +422,7 @@ const (
 	ExchangeLook       ExchangeKind = "look"   // at the result
 	ExchangeRepair     ExchangeKind = "repair" // or why not
 	ExchangeSecondLook ExchangeKind = "second-look"
+	ExchangeDirect     ExchangeKind = "direct" // to the user alone; told only where it was Refused
 )
 
 // ExchangeResult is how an Exchange ended.
