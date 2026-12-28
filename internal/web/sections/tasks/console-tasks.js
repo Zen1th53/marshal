@@ -17,6 +17,7 @@ const kinds = {plan: "Plan", build: "Build", join: "Connection", review: "Review
 const now = {plan: "Making the plan", build: "Building", join: "Connecting the branch", review: "Reviewing", design: "Writing the design", check: "Running the tests"};
 const tests = {passed: "Tests passed", failed: "Tests failed", "not run": "Tests did not run"};
 const ends = {running: ["Building", "run"], finished: ["Ready for you", "you"], accepted: ["Accepted", "ok"], declined: ["Declined", "stop"], stopped: ["Stopped", "stop"], failed: ["Not finished", "back"], done: ["Done", "ok"]};
+const connected = "The engine that connected it says";
 const linesShown = 2000, silent = 180;
 const tokens = n => n >= 1e6 ? Number((n / 1e6).toFixed(1)) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
 
@@ -196,8 +197,8 @@ export function mountConsoleView(slot, board) {
   function lane(id, title, items) { return {id, title, items: items.filter(Boolean)}; }
   function lanes() {
     const jobs = state.jobs || [], runs = state.runs || [], live = jobs.filter(j => j.state === "running");
-    // How a connection went stands with its work. Only the last try counts, while the branch still waits for one.
-    const past = j => j.kind === "join" && (jobs.find(k => k.kind === "join" && k.run === j.run) !== j || runs.some(r => r.id === j.run && !r.joinID));
+    // How a connection went stands with its work. Only the last try counts, when it failed, the branch still waits for one and its card does not say why.
+    const past = j => j.kind === "join" && (j.state === "done" || jobs.find(k => k.kind === "join" && k.run === j.run) !== j || runs.some(r => r.id === j.run && (!r.joinID || j.failure && r.why?.includes(j.failure))));
     const ended = jobs.filter(j => j.state !== "running" && !past(j) && !(j.kind === "build" && runs.some(r => r.id === j.run)) && !((j.kind === "review" && !j.own || j.kind === "check" || j.kind === "design" && (state.goal?.design || !j.design)) && j.state === "done"));
     const job = j => ({kind: "job", id: j.id, job: j}), run = r => ({kind: "run", id: "run:" + r.id, run: r});
     const seen = new Set(live.map(j => j.kind === "build" && j.run));
@@ -386,14 +387,14 @@ export function mountConsoleView(slot, board) {
       const next = run.next && (state.runs || []).find(r => r.id === run.next);
       // Said before the press on Accept, and after a start: what is there now would refuse it.
       const blocked = run.myFiles?.length > 0 && !past && can("accept") && ["finished", "stopped", "failed"].includes(run.state) && "It cannot be taken in as it is: you have changes of your own in " + run.myFiles.join(", ") + " that are in no commit. " + (can("settle") ? "Choose what becomes of them, then it is accepted." : "Commit them or put them aside, then accept this work.");
-      const why = run.joining ? "Connecting the branch…" : run.tree?.Refused ? words(run.state === "accepted" && "Accepted tree break", run.breaks?.join("\n"), blocked, run.refused) : past ? words(next ? "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”." : "A worker goes on with it.", whyOf(run)) : run.refused ? words(blocked, "It could not be taken in: " + run.refused + (repairs || run.refused.includes("No worker") ? "" : " No worker can settle this. Settle it, then accept the work again.")) : words(blocked, clash && "It could not be taken in: there are other changes at the same places in " + run.conflict.join(", ") + ".", whyOf(run) || run.waits, mixed && "It was brought together with other changes at the same places in " + mixed.conflict.join(", ") + ". Read its changes before you accept it.", next && "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”" + ({stopped: ", but that was stopped. This one counts again.", failed: ", but that failed. This one counts again.", declined: ", but that was declined. This one counts again."}[next.state] || "."), run.follow, run.reviewWhy && "The review did not come to its end: " + run.reviewWhy);
+      const why = run.joining ? "Connecting the branch…" : run.tree?.Refused ? words(run.state === "accepted" && "Accepted tree break", run.breaks?.join("\n"), run.state === "finished" && whyOf(run), blocked, run.refused) : past ? words(next ? "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”." : "A worker goes on with it.", whyOf(run)) : run.refused ? words(blocked, "It could not be taken in: " + run.refused + (repairs || run.refused.includes("No worker") ? "" : " No worker can settle this. Settle it, then accept the work again.")) : words(blocked, clash && "It could not be taken in: there are other changes at the same places in " + run.conflict.join(", ") + ".", whyOf(run) || run.waits, mixed && "It was brought together with other changes at the same places in " + mixed.conflict.join(", ") + ". Read its changes before you accept it.", next && "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”" + ({stopped: ", but that was stopped. This one counts again.", failed: ", but that failed. This one counts again.", declined: ", but that was declined. This one counts again."}[next.state] || "."), run.follow, run.reviewWhy && "The review did not come to its end: " + run.reviewWhy);
       const web = run.button?.title && /^https?:\/\//.test(run.button.address || "") && run.button;
       const duration = (Date.parse(run.ended) - Date.parse(run.started)) / 1000;
       const wait = waited(run);
       const took = duration > 0 && Date.parse(run.started) > 0 ? wait ? words(wait, "Worked " + span(duration)) : span(duration) : "";
       return {mark: run.waits ? "wait" : mark, name: run.title || "Work", result: run.waits ? "Waits" : broken ? "Ready for you" : run.empty && run.state === "finished" && !past ? "Nothing was changed" : result, why: words(run.sentBack?.length > 500 ? run.sentBack.slice(0, 500).trimEnd() + "…" : run.sentBack, connection && run.join, run.tree?.Unclear && !run.tree.Refused && ["Not checked", run.tree.First, ...(run.tree.Findings || []).filter(f => !f.Existing && f.Text !== run.tree.First).map(f => f.Text), ...(run.tree.Limits || [])].filter(Boolean).join("\n"), why), acts, link: web, engine: run.engine,
         who: words(run.brought ? "A branch that you took in" : engineName(run.engine), modelName(run.model), levelName(run.effort), run.mode, run.tokensIn + run.tokensOut > 0 && tokens(run.tokensIn + run.tokensOut) + " tokens", run.files && plural(run.files, "file"), run.added + run.removed > 0 && "+" + run.added + " −" + run.removed, ago(run.ended || run.started, at), took, run.reviewed ? run.findings ? plural(run.findings, "finding") : "Reviewed, nothing found" : "", tests[run.check], triesBefore(run.id).length > 0 && plural(triesBefore(run.id).length, "earlier try", "earlier tries"), run.dropped && "takes out or rewrites lines of yours in " + plural(run.dropped, "file")),
-        run: run.id};
+        run: run.id, said: !past && run.yours && run.connected};
     }
   };
 
@@ -524,7 +525,7 @@ export function mountConsoleView(slot, board) {
     const all = f.acts || [];
     const unfinished = item.job && item.job.state !== "done" || item.run && !older(item.run) && !["accepted", "declined"].includes(item.run.state);
     if (!offline && (unfinished || !folds || item.task) && !all.some(a => !a.off)) all.push(chat);
-    const key = JSON.stringify([all.map(a => [a.text, a.off, a.first, a.quiet]), f.link, item.job?.question?.id, item.run?.myFiles, item.run?.decision]);
+    const key = JSON.stringify([all.map(a => [a.text, a.off, a.first, a.quiet]), f.link, item.job?.question?.id, item.run?.myFiles, item.run?.decision, f.said]);
     node.acts = all;
     if (acts.dataset.key !== key) {
       acts.dataset.key = key;
@@ -536,7 +537,7 @@ export function mountConsoleView(slot, board) {
         line.append(b);
       });
       if (f.link) line.append(make("a", "cv-act", f.link.title, {href: f.link.address, target: "_blank", rel: "noreferrer noopener"}));
-      acts.replaceChildren(...(f.asked ? consoleAsk.show(f.asked) : []), ...(f.reason ? [make("p", "ct-muted", "The engine says: " + f.reason)] : []), ...(line.children.length ? [line] : []));
+      acts.replaceChildren(...(f.asked ? consoleAsk.show(f.asked) : []), ...(f.reason ? [make("p", "ct-muted", "The engine says: " + f.reason)] : []), ...(f.said ? [part(connected, reading(f.said))] : []), ...(line.children.length ? [line] : []));
     }
     paintNote(noteBox, item);
     const shown = folds && open === item.id;
@@ -642,6 +643,7 @@ export function mountConsoleView(slot, board) {
     if (r.dropped?.length) out.push(part("Lines of yours that it takes out or rewrites", ...r.dropped.flatMap(d => [make("p", "", d.path), d.lines?.length ? make("pre", "ct-out", d.lines.join("\n")) : make("p", "ct-muted", "The whole file, or one that is not text.")])));
     if (tries) out.push(tries);
     if (r.report) out.push(part("What the worker says", reading(r.report)));
+    if (r.connected) out.push(part(connected, reading(r.connected)));
     if (r.review) out.push(part(words("Review", engineName(r.review.engine), modelName(r.review.model), moment(r.review.at)), findings(r.review.findings || [])));
     if (r.check) out.push(part(words(tests[r.check.state] || "Tests", moment(r.check.at)), ...[r.check.why && make("p", "ct-muted", r.check.why), make("p", "", r.check.command), r.check.output && make("pre", "ct-out", r.check.output)].filter(Boolean)));
     if (r.id && can("steps")) out.push(part("What it did", stepsOf(r.id)));

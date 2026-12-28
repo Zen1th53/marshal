@@ -42,6 +42,11 @@ type room struct {
 	Aside int    // how far the words of an accepted break stand from the edge of the title
 	Areas int    // the frames of areas on the map
 	Over  int    // of these, with a name that is wider
+
+	Under int    // points of the heading over the conversation that the menu button covers, however far the page is scrolled
+	Slid  int    // how far that can be scrolled
+	Half  int    // lines of the notices that are cut through
+	Card  string // the words of what waits and what ended last in Tasks
 }
 
 // Reads the page as a user sees it: a part counts only where it is on the screen and
@@ -71,22 +76,46 @@ const measureRoom = `(async () => {
   for (let i = 0; i < 60 && !one("#console-thread .ct-list > li"); i++) await wait(100);
   await wait(800);
   // The reader is at the beginning: the end of a page that stands on its end is 0.
-  one("#console-chat").scrollTop = -99999;
-  if (PLACE) {
-    one('[data-section="' + PLACE + '"]').click();
+  const page = one("#console-chat"), menu = one(".cn-opener");
+  let under = 0;
+  for (let y = 0; y <= page.scrollHeight - page.clientHeight; y += 4) {
+    page.scrollTop = y;
+    const lead = document.createRange();
+    lead.selectNodeContents(one("#console-lead"));
+    let now = 0;
+    for (const r of lead.getClientRects()) for (let x = r.left + 2; x < r.right; x += 4) for (let y = Math.max(1, page.getBoundingClientRect().top, r.top + 4); y < r.bottom - 4; y += 4) if (menu.contains(document.elementFromPoint(x, y))) now++;
+    under = Math.max(under, now);
+  }
+  const slid = page.scrollHeight - page.clientHeight;
+  const half = () => {
+    let n = 0;
+    for (const words of document.querySelectorAll("#console-told .told-words, #console-notice .told-words")) {
+      const all = document.createRange(), box = words.closest("#console-told") || words;
+      all.selectNodeContents(words);
+      const end = Math.min(box.getBoundingClientRect().bottom, page.getBoundingClientRect().bottom);
+      for (const r of all.getClientRects()) if (r.height && r.top < end - 2 && r.bottom > end + 2 && getComputedStyle(words.firstElementChild).webkitLineClamp === "none") n++;
+    }
+    return n;
+  };
+  page.scrollTop = PLACE === "end" ? 99999 : -99999;
+  if (PLACE && PLACE !== "end") {
+    const [place, pressed] = PLACE.split(">");
+    one('[data-section="' + place + '"]').click();
     await wait(1500);
+    if (pressed) { [...document.querySelectorAll(".ct-lane button")].find(b => b.textContent === pressed).click(); await wait(1200); }
     const title = [...document.querySelectorAll("h1")].find(h => h.getBoundingClientRect().height > 0), all = document.createRange();
     all.selectNodeContents(title);
     const r = all.getBoundingClientRect(), points = [];
     for (let x = r.left + 2; x < r.right - 2; x += 4) for (let y = r.top + 6; y < r.bottom - 6; y += 6) points.push(document.elementFromPoint(x, y));
     const choices = [...document.querySelectorAll(".pl-choices button")].map(b => b.getBoundingClientRect()).filter(b => b.width);
     const areas = [...document.querySelectorAll(".ca-group")], right = n => n.getBoundingClientRect().right;
-    await fetch("/measure", {method: "POST", body: JSON.stringify({Aside: Math.round(Math.abs((() => { const w = document.querySelector(".tree-breaks:not(:empty)"); if (!w) return 0; const r = document.createRange(); r.selectNodeContents(w); return r.getBoundingClientRect().left - all.getBoundingClientRect().left; })())), Areas: areas.length, Over: areas.filter(g => right(g.querySelector("text")) > right(g.querySelector("rect"))).length, Title: title.textContent, Clear: points.length > 0 && points.every(n => n && (title.contains(n) || n.contains(title))), Cut: choices.filter(b => b.right > innerWidth).length})});
+    await fetch("/measure", {method: "POST", body: JSON.stringify({Aside: Math.round(Math.abs((() => { const w = document.querySelector(".tree-breaks:not(:empty)"); if (!w) return 0; const r = document.createRange(); r.selectNodeContents(w); return r.getBoundingClientRect().left - all.getBoundingClientRect().left; })())), Areas: areas.length, Over: areas.filter(g => right(g.querySelector("text")) > right(g.querySelector("rect"))).length, Title: title.textContent, Clear: points.length > 0 && points.every(n => n && (title.contains(n) || n.contains(title))), Cut: choices.filter(b => b.right > innerWidth).length, Card: [...document.querySelectorAll('.ct-lane[aria-label="Ended last"], .ct-lane[aria-label="Waits for you"]')].map(n => n.innerText).join("\n")})});
+    one('.ct-lane[aria-label="Ended last"], .ct-lane[aria-label="Waits for you"]')?.scrollIntoView();
     return;
   }
   if (STEP) await fetch("/step");
   await wait(1500);
-  await fetch("/measure", {method: "POST", body: JSON.stringify(read())});
+  await fetch("/measure", {method: "POST", body: JSON.stringify({...read(), Under: under, Slid: slid, Half: half()})});
 })();`
 
 // drawnIn opens the window in the browser that MARSHAL_PICTURE names, a program that is
@@ -97,7 +126,8 @@ func drawnIn(t *testing.T, name string, needs web.Needs, kept string, phone bool
 	return drawnAt(t, name, needs, kept, "", phone, step)
 }
 
-// drawnAt opens a place of the page before it measures, unless place is empty.
+// drawnAt opens a place of the page before it measures, unless place is empty. "tasks>Accept"
+// also presses a button there, and "end" is the end of the page with the conversation.
 func drawnAt(t *testing.T, name string, needs web.Needs, kept, place string, phone bool, step func()) room {
 	t.Helper()
 	program := os.Getenv("MARSHAL_PICTURE")
@@ -310,5 +340,57 @@ func TestAcceptedBreakInLine(t *testing.T) {
 	}}
 	if r := drawnAt(t, "break-wide", needs, "kept-1", "architecture", false, nil); r.Aside > 2 {
 		t.Errorf("they stand %d pixels aside", r.Aside)
+	}
+}
+
+// questionOnAPhone is a question of an engine under a long notice, while the tree and a map wait as well.
+func questionOnAPhone() web.Needs {
+	needs, events, _ := workerWanted()
+	needs.Conversation.Told = nil
+	needs.Conversation.News = func(context.Context) <-chan string {
+		all := make(chan string, 1)
+		all <- "Marshal will not send this fact again, but it cannot take back what it already sent to a provider. It may have been said in other words too, so engines are not told anything that was said before now. You still see all your conversations."
+		return all
+	}
+	events <- web.Event{Kind: web.Asked, Question: web.Question{ID: "q", Text: "Claude Code wants to change notes/today.md:\n+ hello", Choices: []web.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
+	return needs
+}
+
+// TestNothingLiesOverTheHeading: however far the page is scrolled on a phone, the menu button
+// covers no letter of the heading, and no line of a notice is cut through.
+func TestNothingLiesOverTheHeading(t *testing.T) {
+	r := drawnAt(t, "scrolled-phone", questionOnAPhone(), "kept-1", "end", true, nil)
+	t.Logf("scrolls by %d, %d points under the button", r.Slid, r.Under)
+	if r.Slid < 20 || r.Under > 0 {
+		t.Errorf("the menu button covers %d points of the heading, and the page scrolls by %d", r.Under, r.Slid)
+	}
+	needs, events, question := workerWanted()
+	events <- web.Event{Kind: web.Asked, Question: question}
+	if r := drawnIn(t, "notice-phone", needs, "kept-1", true, nil); r.Half > 0 {
+		t.Errorf("%d lines of the notice are cut through", r.Half)
+	}
+}
+
+// TestCardsBeforeAnAccept draws what stands in Tasks where the user decides about a connection.
+func TestCardsBeforeAnAccept(t *testing.T) {
+	for _, phone := range []bool{false, true} {
+		size := map[bool]string{false: "wide", true: "phone"}[phone]
+		for name, c := range map[string]struct {
+			needs func() web.Needs
+			place string
+			says  string
+			never string
+		}{
+			"connected": {func() web.Needs { var run kept[web.Run]; run.set(giftWrap); return giftWrapConnected(&run) }, "tasks", "fails in web/web.go", "2 files"},
+			"again":     {badgeAgain, "tasks", "Connect the branch", "Connection · done"},
+			"own":       {ownInTheWay, "tasks>Accept", "Choose what becomes of them", "Nothing was merged because"},
+		} {
+			t.Run(name+"/"+size, func(t *testing.T) {
+				r := drawnAt(t, name+"-"+size, c.needs(), "kept-1", c.place, phone, nil)
+				if !strings.Contains(r.Card, c.says) || strings.Contains(r.Card, c.never) {
+					t.Errorf("the card says %s", r.Card)
+				}
+			})
+		}
 	}
 }

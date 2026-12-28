@@ -44,6 +44,7 @@ type Page struct {
 	looking        bool // whether own is being read by itself
 	busy           map[string]bool
 	refused        map[string]*refusal // by run, why its work could not be taken in
+	counted        map[string]count    // by run, what an Accept takes in with its connection
 	own            []OwnChanges
 	reviews        []OwnReview
 	usual          map[string]With // by kind, what works when nothing was chosen, as it was read last
@@ -187,6 +188,7 @@ func (p *Page) read() {
 		now.goal = *goal
 	}
 	words := now.words()
+	counted := p.count(runs)
 	slices.SortStableFunc(runs, func(a, b Run) int { return b.Started.Compare(a.Started) })
 	var met []Run
 	p.mu.Lock()
@@ -209,7 +211,7 @@ func (p *Page) read() {
 			delete(p.refused, r.ID)
 		}
 	}
-	p.queued = queued
+	p.queued, p.counted = queued, counted
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
 	p.goal, p.check, p.command, p.shown, p.reviews, p.stand = goal, check, command, talk, reviews, words
 	p.advice, p.trouble = advice, ""
@@ -404,7 +406,7 @@ func (p *Page) Frame() any {
 		row := map[string]any{"id": r.ID, "decision": r.Decision, "joining": r.Joining, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
-			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID].words(), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
+			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refusedAs(r), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
 		if since, ok := p.queued[r.ID]; ok {
@@ -412,6 +414,9 @@ func (p *Page) Frame() any {
 		}
 		if p.waitsForWord(r) {
 			row["sentBack"], row["repaired"] = r.sentBack(), r.afterRepair() != ""
+		}
+		if r.Connected != "" {
+			row["connected"] = r.Connected
 		}
 		if r.Tree != nil {
 			row["tree"] = r.Tree
@@ -896,17 +901,28 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 		why := &refusal{text: strings.ReplaceAll(err.Error(), "\n", " ")}
 		var stands *InTheWay
 		if errors.As(err, &stands) {
-			why.files = stands.Files
+			why.files, why.own = stands.Files, onlyOwn(err)
 		}
 		p.refused[run] = why
 	}
 	p.mu.Unlock()
 	p.Again()
 	p.changed()
+	if err != nil && onlyOwn(err) && p.needs.Settle != nil {
+		// The card names the files, and has the presses that help.
+		return refused(errors.New("Nothing was merged. Choose on its card what becomes of your own changes."))
+	}
 	if err != nil {
 		return refused(err)
 	}
 	return map[string]any{"status": "done", "delivery": delivery}
+}
+
+// onlyOwn reports whether an Accept was refused for the user's uncommitted files and nothing
+// else. InTheWay alone does not say so: it can carry any other reason while such files are
+// there. The words are those of the refusal itself; anything else is told whole.
+func onlyOwn(err error) bool {
+	return strings.HasPrefix(err.Error(), "Nothing was merged because there are uncommitted changes in ") && strings.HasSuffix(err.Error(), " before accepting this work.")
 }
 
 // refusal is why the work of a run could not be taken in. It is told until that is settled,
@@ -916,6 +932,7 @@ type refusal struct {
 	files, conflict []string // what stood in the way then: files of the user, and places with other changes
 	decision        string   // the version of the work that was refused
 	read            bool     // the run has been read since
+	own             bool     // it says only that the files stand in the way
 }
 
 func (w *refusal) words() string {
@@ -923,6 +940,15 @@ func (w *refusal) words() string {
 		return ""
 	}
 	return w.text
+}
+
+// refusedAs is what the card of a run says about its refusal. It leaves out what the card says
+// already beside the presses that settle it. It needs mu.
+func (p *Page) refusedAs(r Run) string {
+	if w := p.refused[r.ID]; w != nil && w.own && p.needs.Settle != nil && len(w.files) > 0 && slices.Equal(w.files, r.InTheWay) {
+		return ""
+	}
+	return p.refused[r.ID].words()
 }
 
 // settled reports whether what stood in the way is no longer there as it was. r was read

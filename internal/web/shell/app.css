@@ -281,7 +281,20 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-told > .return-note:not([hidden]) { align-items: flex-start; }
 #console-told .told-words { padding-block: 7px; }
 .console-column:has(.ct-list > li) > #console-told { max-height: 20dvh; }
-.console-column:has(.ct-list > li):has(.cw-box, .ca-card) > #console-told { max-height: 9dvh; }
+/* Beside a conversation no line of a notice is cut through: its beginning stands there in whole
+   lines until all of it is opened. */
+.console-column:not(:has(.ct-list > li)) > #console-told .told-all { display: none; }
+.console-column:has(.ct-list > li) > .told-brief { max-height: none; flex-shrink: 0; }
+.console-column:has(.ct-list > li) > .told-brief > .return-note:not(:last-child) { display: none; }
+.console-column:has(.ct-list > li) > .told-brief .told-words { padding-block: 0; }
+.console-column:has(.ct-list > li) > .told-brief .told-words > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.console-column:has(.ct-list > li) > .told-brief .told-words > ul { display: none; }
+@media (max-width: 719px) {
+  /* Its buttons stand under each other beside the words: a question below needs the height. */
+  .console-column:has(.ct-list > li) > .told-brief > .return-note:not([hidden]):last-child { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 10px; }
+  .console-column:has(.ct-list > li) > .told-brief .told-words { grid-row: 1 / span 3; }
+  .console-column:has(.ct-list > li) > .told-brief .told-words > span { -webkit-line-clamp: 3; }
+}
 /* A notice of one sentence is short here. All of them are whole, and scroll. */
 #console-notice .told-words { max-height: 30dvh; overflow-y: auto; scrollbar-width: thin; }
 #console-notice p + p { margin-top: 8px; }

@@ -1458,10 +1458,15 @@
   // The name of a piece of work can be the whole order. Its beginning tells which one it is.
   const briefly = text => text.replace(/“([^”]{61,})”/g, (_, name) => "“" + [...name].slice(0, 60).join("").trimEnd() + "…”");
 
-  // Those that stand by themselves, with a list or a button of their own.
+  // Those that stand by themselves, with a list or a button of their own. Beside a conversation
+  // the newest shows whole lines of its beginning, and a press shows them all (see the styles).
+  var allTold = false;
   function drawTold(f) {
-    var told = f && f.told || [];
-    if (!f || !changed("console-told", told)) return;
+    var told = f && f.told || [], newest = told.at(-1);
+    if (!told.length) allTold = false;
+    if (!f || !changed("console-told", [told, allTold])) return;
+    var more = told.length > 1 || !!newest && (newest.lines.length > 0 || newest.text.length > (matchMedia("(max-width:719px)").matches ? 80 : 160));
+    $("console-told").classList.toggle("told-brief", more && !allTold);
     $("console-told").replaceChildren(...told.map(function (one) {
       var box = el("div", "return-note"), words = el("div", "told-words"), shut = el("button", "", "Dismiss");
       box.setAttribute("role", "status");
@@ -1472,6 +1477,13 @@
         words.append(list);
       }
       box.append(words);
+      if (more && one === newest) {
+        var all = el("button", "told-all", allTold ? "Show less" : told.length > 1 ? "Show all " + told.length : "Show all");
+        all.type = "button";
+        all.setAttribute("aria-expanded", String(allTold));
+        all.onclick = function () { allTold = !allTold; drawTold(frame); $("console-told").querySelector(".told-all")?.focus(); };
+        box.append(all);
+      }
       if (one.look) {
         var look = el("button", "", one.look.button);
         look.type = "button";
