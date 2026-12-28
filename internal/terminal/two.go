@@ -326,9 +326,24 @@ func (w *window) letLeadAct(key int) {
 		w.notice = "One moment, something is being changed."
 		return
 	}
-	n := w.nameParts(w.second)
+	author := w.writerOf(key)
 	w.dropOffers()
-	w.sendMessage(Message{Text: "Act on this advice of " + inWords(n.Engine, n.Model) + ":\n\n" + text, To: OnlyLead})
+	w.sendMessage(Message{Text: "Act on this advice of " + author + ":\n\n" + text, To: OnlyLead})
+}
+
+// writerOf is the name over the reply of the adviser that has the entry with that key.
+func (w *window) writerOf(key int) string {
+	k := w.main.holds(key)
+	name := ""
+	for _, e := range k.entries {
+		if h, ok := k.heads[e.Key]; ok && h.second {
+			name = h.name
+		}
+		if e.Key == key {
+			break
+		}
+	}
+	return name
 }
 
 // withSecond says in a message which second model there is and who answers.

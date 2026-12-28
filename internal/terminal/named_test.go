@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -88,5 +89,36 @@ func TestTheHeadingOfAFailedReplyAfterARestart(t *testing.T) {
 	lines, _ := drawn(w)
 	if !strings.Contains(lines, "Engine Two Deep · the second") || strings.Contains(lines, "Engine Two Swift") || strings.Contains(lines, "Engine Two · Deep") {
 		t.Fatal(lines)
+	}
+}
+
+// The message that passes advice on names who wrote it, which is the name over the reply.
+func TestAdviceIsOfTheModelThatAnswered(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		w, needs, _, _ := two()
+		facts := Facts{Engine: "Engine Two", Model: "Deep", TokensOut: 3}
+		needs.OpenConversation = func(context.Context, string) ([]Past, error) {
+			return []Past{{FromUser: true, Text: "Dig.", Second: swift},
+				{By: Choice{EngineID: "one", ModelID: "large"}, Pieces: inOne("Done.")},
+				{By: swift, BySecond: true, Pieces: inOne("By the fence."), Facts: facts}}, nil
+		}
+		s := sit(t, needs)
+		s.sees("Engine One Large")
+		if restart {
+			s.menu("Conversations")
+			s.tap("Name the project's parts")
+		} else {
+			s.add()
+			s.say(w, "Dig.")
+			s.ends(w, Event{Kind: TextPiece, Text: "Done."}, Event{Kind: TextPiece, Second: true, Text: "By the fence."},
+				Event{Kind: Finished}, Event{Kind: Finished, Second: true, Facts: facts})
+		}
+		s.tap("[ Let the lead act on this ]")
+		m := <-w.sent
+		<-w.turn
+		if m.Text != "Act on this advice of Engine Two Deep:\n\nBy the fence." {
+			t.Errorf("after a restart %t: %q", restart, m.Text)
+		}
+		s.ends(w, Event{Kind: Finished})
 	}
 }
