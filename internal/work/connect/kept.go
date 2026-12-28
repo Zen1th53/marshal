@@ -1,0 +1,112 @@
+package connect
+
+import (
+	"context"
+	"encoding/json"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Lost means that a connection took out what another branch had connected in the same file.
+type Lost struct{ File, Branch string }
+
+func (l Lost) Error() string {
+	return "The connection took the use of " + l.Branch + " out of " + l.File + ", which was connected before and was not asked to go. Try connecting again, or send the work back."
+}
+
+// Now is told to the one who connects: between the request and its connection the file moves on.
+const Now = "The requests can describe an older version of a file. Read each file as it is now. What it does for other branches stays: combine the new call with their calls. Change nothing for a request that is fulfilled already."
+
+// uses counts what a source file does with a branch. An import, a comment, a text or a type
+// alone uses nothing.
+func uses(file, text, folder string) map[string]int {
+	if path.Ext(file) == ".go" {
+		found, _ := goUses(file, text, folder)
+		return found
+	}
+	return handedOn(withoutComments(file, text), folder)
+}
+
+func withoutComments(file, text string) string {
+	if path.Ext(file) == ".py" {
+		return pythonComments.ReplaceAllString(text, "")
+	}
+	return comments.ReplaceAllString(text, "")
+}
+
+var fileName = regexp.MustCompile(`[\w$@.-]*/[\w$@./-]*|\b[\w-]+\.(?:json|html|css|md|go|rs|py|rb|java|cpp|c|swift|[cm]?[jt]sx?)\b`)
+var codeName = regexp.MustCompile(`([A-Za-z_$][\w$]*)\s*\(|\w\.([A-Za-z_$][\w$]*)|\b([a-z]+[A-Z][\w$]*)`)
+
+// inPlace reports whether every function that the request writes as code stands in the file.
+func inPlace(file, text, request string) bool {
+	text = withoutComments(file, text)
+	code := map[string]bool{}
+	for _, name := range identifier.FindAllString(shortText.ReplaceAllString(text, ";"), -1) {
+		code[name] = true
+	}
+	for _, found := range codeName.FindAllStringSubmatch(fileName.ReplaceAllString(request, " "), -1) {
+		if name := found[1] + found[2] + found[3]; !code[name] {
+			return false
+		}
+	}
+	return true
+}
+
+// asksToList reports whether a request for a card is about naming the branch in it.
+func asksToList(request, folder string) bool {
+	_, edit, _ := strings.Cut(request, "node.json")
+	return strings.Contains(strings.ToLower(edit), "child") || strings.Contains(edit, path.Base(folder))
+}
+
+var takesOut = regexp.MustCompile(`(?i)\b(?:instead of|replac\w+|remov\w+|drop\w*|delet\w+)\b.*`)
+
+// lost names another branch of the same parent that the file used before and uses less now, unless
+// a request asks for that.
+func lost(file, before, after, folder string, card []byte, requests []string) string {
+	var listing struct{ Children []string }
+	_ = json.Unmarshal(card, &listing) // without a card there is no other branch to look for
+	for _, child := range listing.Children {
+		if child == path.Base(folder) {
+			continue
+		}
+		branch := path.Join(path.Dir(folder), child)
+		old, now := uses(file, before, branch), uses(file, after, branch)
+		var had, has int
+		for _, count := range old {
+			had += count
+		}
+		for _, count := range now {
+			has += count
+		}
+		for name := range old {
+			asked := slices.ContainsFunc(requests, func(request string) bool {
+				gone := takesOut.FindString(request)
+				return strings.Contains(gone, name) || strings.Contains(gone, child)
+			})
+			// The same use under another name is still there.
+			if now[name] == 0 && has < had && !asked {
+				return branch
+			}
+		}
+	}
+	return ""
+}
+
+// parentUses reports whether a source file of the parent uses the branch in this commit.
+func parentUses(ctx context.Context, git Git, top, sub, folder, commit string) bool {
+	names, _, code := git(ctx, top, "ls-tree", "-z", "--name-only", commit, "./"+strings.TrimPrefix(sub+path.Dir(folder)+"/", "./"))
+	if code != 0 {
+		return false
+	}
+	for _, file := range strings.Split(names, "\x00") {
+		if !source(file) {
+			continue
+		}
+		if text, _, code := git(ctx, top, "show", commit+":"+file); code == 0 && len(uses(file, text, folder)) > 0 {
+			return true
+		}
+	}
+	return false
+}

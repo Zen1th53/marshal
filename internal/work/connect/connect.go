@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -61,67 +63,92 @@ func ParentEdit(folder, request string) bool {
 // A rename during the merge must not extend the approved set of paths.
 func Check(ctx context.Context, git Git, top, sub, folder, before, after string, requests []string) error {
 	out, _, code := git(ctx, top, "diff-tree", "-r", "-z", "--no-renames", "--name-status", before, after)
-	if code != 0 || out == "" {
+	if code != 0 || len(requests) == 0 {
 		return refused
 	}
-	allowed := make(map[string]bool)
+	show := func(commit, file string) string {
+		text, _, code := git(ctx, top, "show", commit+":"+sub+file)
+		if code != 0 {
+			return ""
+		}
+		return text
+	}
+	allowed := make(map[string][]string)
 	for _, request := range requests {
 		name := File(request)
 		if name == "" && !strings.Contains(request, " ") {
 			name = request // Older records can contain just the path.
 		}
-		allowed[name] = true
+		allowed[name] = append(allowed[name], request)
 	}
 	parent := path.Dir(folder)
-	card := allowed[path.Join(parent, "node.json")]
+	parentCard := path.Join(parent, "node.json")
+	_, card := allowed[parentCard]
 	chooses := choosesCaller(folder, requests)
+	// A request can ask for what the project has: its parent was written with the call, or named the
+	// branch when it was grown.
+	inPlaceNow := func(file string, asked []string) bool {
+		text := show(after, file)
+		if file == parentCard {
+			return listsChild([]byte(text), folder) && !slices.ContainsFunc(asked, func(r string) bool { return !asksToList(r, folder) })
+		}
+		return path.Dir(file) == parent && source(file) && len(uses(file, text, folder)) > 0 && !slices.ContainsFunc(asked, func(r string) bool { return !inPlace(file, text, r) })
+	}
 	var call, used bool
-	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	var fields []string
+	if out != "" {
+		fields = strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	}
 	first := false // the parent gets its first card here, so the card above it can need its name
 	for i := 0; i+1 < len(fields); i += 2 {
-		first = first || fields[i] == "A" && fields[i+1] == sub+path.Join(parent, "node.json")
+		first = first || fields[i] == "A" && fields[i+1] == sub+parentCard
 	}
 	for len(fields) > 0 {
 		if len(fields) < 2 {
 			return refused
 		}
 		file, ok := strings.CutPrefix(fields[1], sub)
+		asked, named := allowed[file]
 		if ok && chooses && path.Dir(file) == parent && source(file) {
-			allowed[file], chooses = true, false // the one file that was left open
+			named, chooses = true, false // the one file that was left open
 		}
-		if ok && !allowed[file] && first && fields[0] == "M" && file == cardAbove(parent) &&
+		if ok && !named && first && fields[0] == "M" && file == cardAbove(parent) &&
 			onlyAdds(ctx, git, top, fields[1], path.Base(parent), before, after) {
 			fields = fields[2:]
 			continue
 		}
-		if !ok || !allowed[file] || !permits(folder, file, fields[0]) {
+		if !ok || !named || !permits(folder, file, fields[0]) {
 			return refused
 		}
-		if path.Dir(file) == parent && source(file) && !used {
+		if path.Dir(file) == parent && source(file) {
+			old, now := show(before, file), show(after, file)
+			if branch := lost(file, old, now, folder, []byte(show(before, parentCard)), requests); branch != "" {
+				return Lost{file, branch}
+			}
 			call = true
 			if path.Ext(file) == ".go" {
-				used = usesChild(ctx, git, top, fields[1], folder, before, after)
+				used = used || usesChild(file, old, now, folder)
 			} else {
-				used = addedCall(ctx, git, top, fields[1], folder, before, after)
+				used = used || addedCall(file, old, now, folder)
 			}
+			used = used || inPlaceNow(file, asked)
 		}
 		delete(allowed, file)
 		fields = fields[2:]
 	}
-	if card && !call {
+	if card && !call && !parentUses(ctx, git, top, sub, folder, after) {
 		return errors.New("The parent still needs a call or registration. Send the work back or keep it separate.")
 	}
-	if card || call {
-		text, _, code := git(ctx, top, "show", after+":"+sub+path.Join(parent, "node.json"))
-		if code != 0 || !listsChild([]byte(text), folder) {
-			return errors.New("The parent card does not list the new branch. Try connecting again or send the work back.")
-		}
+	if (card || call) && !listsChild([]byte(show(after, parentCard)), folder) {
+		return errors.New("The parent card does not list the new branch. Try connecting again or send the work back.")
 	}
 	if call && !used {
 		return errors.New("Marshal could not find a new call or registration for this branch in its parent, and nothing there hands its data on. Try connecting again or send the work back.")
 	}
-	if len(allowed) != 0 {
-		return errors.New("The connection left out a requested file. Send the work back or try connecting again.")
+	for _, file := range slices.Sorted(maps.Keys(allowed)) {
+		if !inPlaceNow(file, allowed[file]) {
+			return errors.New("The connection left out a requested file: " + file + " does not have what was asked for. Send the work back or try connecting again.")
+		}
 	}
 	return nil
 }

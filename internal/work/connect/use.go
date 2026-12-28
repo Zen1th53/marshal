@@ -1,7 +1,6 @@
 package connect
 
 import (
-	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -14,86 +13,84 @@ import (
 
 // Check for a new use in the parent: a call, a child function passed to a registry, or data that
 // the parent hands on. An import or a comment alone does not wire anything.
-func usesChild(ctx context.Context, git Git, top, file, folder, before, after string) bool {
-	read := func(commit string) (map[string]int, bool) {
-		text, _, status := git(ctx, top, "show", commit+":"+file)
-		if status != 0 {
-			return nil, false
-		}
-		f, err := parser.ParseFile(token.NewFileSet(), file, text, 0)
-		if err != nil {
-			return nil, false
-		}
-		names := map[string]bool{}
-		for _, imp := range f.Imports {
-			p, err := strconv.Unquote(imp.Path.Value)
-			if err != nil || p != folder && !strings.HasSuffix(p, "/"+folder) {
-				continue
-			}
-			name := path.Base(p)
-			if imp.Name != nil {
-				name = imp.Name.Name
-			}
-			names[name] = true
-		}
-		uses := map[string]int{}
-		unused := map[ast.Expr]bool{} // a value given to nothing but "_", or only a type
-		onlyType := func(t ast.Expr) {
-			if t == nil {
-				return
-			}
-			ast.Inspect(t, func(n ast.Node) bool {
-				if sel, ok := n.(*ast.SelectorExpr); ok {
-					unused[sel] = true
-				}
-				return true
-			})
-		}
-		blank := func(names, values []ast.Expr) {
-			for _, name := range names {
-				if id, ok := name.(*ast.Ident); !ok || id.Name != "_" {
-					return
-				}
-			}
-			for _, value := range values {
-				unused[value] = true
-			}
-		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.AssignStmt:
-				blank(n.Lhs, n.Rhs)
-			case *ast.Field:
-				onlyType(n.Type)
-			case *ast.TypeSpec:
-				onlyType(n.Type)
-			case *ast.ValueSpec:
-				onlyType(n.Type)
-				var names []ast.Expr
-				for _, name := range n.Names {
-					names = append(names, name)
-				}
-				blank(names, n.Values)
-			case *ast.SelectorExpr:
-				if id, ok := n.X.(*ast.Ident); ok && names[id.Name] && !unused[n] {
-					uses[n.Sel.Name]++
-				}
-			}
-			return true
-		})
-		return uses, true
-	}
-	old, ok := read(before)
+func usesChild(file, before, after, folder string) bool {
+	old, ok := goUses(file, before, folder)
 	if !ok {
 		return false
 	}
-	next, ok := read(after)
+	next, _ := goUses(file, after, folder)
 	for name, count := range next {
-		if ok && count > old[name] {
+		if count > old[name] {
 			return true
 		}
 	}
 	return false
+}
+
+// goUses counts the names of the branch that stand in the code of a Go file.
+func goUses(file, text, folder string) (map[string]int, bool) {
+	f, err := parser.ParseFile(token.NewFileSet(), file, text, 0)
+	if err != nil {
+		return nil, false
+	}
+	names := map[string]bool{}
+	for _, imp := range f.Imports {
+		p, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || p != folder && !strings.HasSuffix(p, "/"+folder) {
+			continue
+		}
+		name := path.Base(p)
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		names[name] = true
+	}
+	uses := map[string]int{}
+	unused := map[ast.Expr]bool{} // a value given to nothing but "_", or only a type
+	onlyType := func(t ast.Expr) {
+		if t == nil {
+			return
+		}
+		ast.Inspect(t, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				unused[sel] = true
+			}
+			return true
+		})
+	}
+	blank := func(names, values []ast.Expr) {
+		for _, name := range names {
+			if id, ok := name.(*ast.Ident); !ok || id.Name != "_" {
+				return
+			}
+		}
+		for _, value := range values {
+			unused[value] = true
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			blank(n.Lhs, n.Rhs)
+		case *ast.Field:
+			onlyType(n.Type)
+		case *ast.TypeSpec:
+			onlyType(n.Type)
+		case *ast.ValueSpec:
+			onlyType(n.Type)
+			var names []ast.Expr
+			for _, name := range n.Names {
+				names = append(names, name)
+			}
+			blank(names, n.Values)
+		case *ast.SelectorExpr:
+			if id, ok := n.X.(*ast.Ident); ok && names[id.Name] && !unused[n] {
+				uses[n.Sel.Name]++
+			}
+		}
+		return true
+	})
+	return uses, true
 }
 
 // Outside Go, require a new call, registration or other use in the named parent file.
@@ -196,19 +193,11 @@ func handedOn(text, folder string) map[string]int {
 	return uses
 }
 
-func addedCall(ctx context.Context, git Git, top, file, folder, before, after string) bool {
+func addedCall(file, before, after, folder string) bool {
 	counts := make(map[string]int)
 	var handed [2]map[string]int
-	for i, commit := range []string{before, after} {
-		text, _, code := git(ctx, top, "show", commit+":"+file)
-		if code != 0 {
-			return false
-		}
-		if path.Ext(file) == ".py" {
-			text = pythonComments.ReplaceAllString(text, "")
-		} else {
-			text = comments.ReplaceAllString(text, "")
-		}
+	for i, text := range []string{before, after} {
+		text = withoutComments(file, text)
 		handed[i] = handedOn(text, folder)
 		child := takenFrom(text, folder)
 		for _, re := range []*regexp.Regexp{scriptImport, scriptRequire, pythonFrom, pythonImport} {
@@ -219,7 +208,7 @@ func addedCall(ctx context.Context, git Git, top, file, folder, before, after st
 				continue
 			}
 			key := strings.Join(strings.Fields(expr), "")
-			if commit == before {
+			if i == 0 {
 				counts[key]++
 			} else {
 				counts[key]--
