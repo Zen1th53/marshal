@@ -3,10 +3,13 @@ package marshal
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/web"
+	"github.com/Zen1th53/marshal/internal/work"
 )
 
 // What users met in the walks after those of walked_fourth_test.go. Only the engine is played.
@@ -48,51 +51,75 @@ func TestANamedFileIsNotAskedAbout(t *testing.T) {
 	}
 }
 
-// journalled are the lines of Activity and Logs about builds.
-func (w *wood) journalled() (said string) {
-	w.Helper()
-	lines, err := w.r.needsOfWeb().Logs.LastLines(50)
-	if err != nil {
-		w.Fatal(err)
+// The user closes the offer of a new branch with "Not now" on the page. The order is left for later
+// there, and Activity and Logs do not call it a failed build.
+func TestNotNowLeavesTheOrderForLater(t *testing.T) {
+	w := keptAsTree(t)
+	w.p.do("work", "build", map[string]any{"text": "screens/gift-wrap: a function that gives 200 cents for each wrapped piece."})
+	job, question, text := w.p.card()
+	if !strings.HasPrefix(text, "Grow the branch screens/gift-wrap for") {
+		t.Fatalf("asked %q", text)
 	}
-	for _, l := range lines {
-		if strings.Contains(l.Text, "Build") {
-			said += l.Text + "\n"
+	w.p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": "no"})
+	said := ""
+	soonTrue(t, "the end of the order in the log", func() bool {
+		lines, err := w.r.needsOfWeb().Logs.LastLines(50)
+		if err != nil {
+			t.Fatal(err)
 		}
+		for _, l := range lines {
+			if strings.HasPrefix(l.Text, "Build of") && !strings.HasSuffix(l.Text, "” started.") {
+				said = l.Text
+			}
+		}
+		return said != ""
+	})
+	if strings.Contains(said, "failed") || !strings.HasSuffix(said, "was left for later.") {
+		t.Errorf("the log says %s", said)
 	}
-	return said
+	w.p.until("the order on the page", rawHas("nothing was started"))
 }
 
-// The user closes the offer of a new branch with "Not now". That is no failed build in Logs and
-// Activity, whoever gave the order.
-func TestNotNowIsNoFailedBuild(t *testing.T) {
-	t.Run("ordered in Tasks", func(t *testing.T) {
-		w := keptAsTree(t)
-		window := w.r.needsOfWeb().Work
-		for e := range window.Build(t.Context(), web.Task{Do: "screens/gift-wrap: a function that gives 200 cents for each wrapped piece."}, web.WorkWith{}) {
-			if e.Kind != web.WorkAsked || e.Question.Withdrawn {
-				continue
-			}
-			if !strings.HasPrefix(e.Question.Text, "Grow the branch screens/gift-wrap for") {
-				t.Fatalf("asked %q", e.Question.Text)
-			}
-			if err := window.AnswerJob(e.Job, e.Question.ID, "no"); err != nil {
-				t.Fatal(err)
-			}
+// The engine that connects a branch asks for leave to change one more file, does not wait for the
+// answer and ends its turn. The question stays on the page until the user has pressed, the engine
+// hears the answer, and the branch is connected.
+func TestAQuestionWhileConnectingWaitsForTheUser(t *testing.T) {
+	const allow = "Allow lists/goods.js"
+	w := keptAsTree(t)
+	w.playing("  say: Refunds are there.\n", asksForRefunds, "when it begins: Connect the branch at", "when it begins: You asked the user\n"+
+		writes("main.js", shopLine+refundsLines)+"  wait: 200ms\n"+writes("node.json", `{"does":"Runs the shop.","children":["refunds"]}`)+"  wait: 200ms\n"+
+		writes("lists/goods.js", "export const goods = ['refund']")+"  say: The start calls the refunds now.\n\nwhen it begins: Connect the branch at")
+	w.ordersRefunds()
+	w.heard.mu.Lock()
+	w.heard.plays = func(m engines.Message) <-chan engines.Event {
+		if !strings.HasPrefix(m.Text, "Connect the branch at") {
+			return nil
 		}
-		if said := w.journalled(); strings.Contains(said, "failed") || !strings.Contains(said, "started") {
-			t.Errorf("the log says\n%s", said)
-		}
+		out := make(chan engines.Event, 3)
+		out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: "q1", Text: "May I also edit lists/goods.js? Your file limit excludes it.",
+			Choices: []engines.Choice{{ID: "0", Label: allow}, {ID: "1", Label: "Keep the two-file limit"}, {ID: "2", Label: "Skip", No: true}}}}
+		out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: "q1", Withdrawn: true}}
+		out <- engines.Event{Kind: engines.KindFinished, Finished: engines.Finished{Engine: "Played"}}
+		close(out)
+		return out
+	}
+	w.heard.mu.Unlock()
+	w.connect("Give refunds")
+	soonTrue(t, "the end of the engine's turn", func() bool {
+		return slices.ContainsFunc(w.r.work.Jobs(), func(j work.Job) bool { return j.Question != nil && j.Question.ID != "q1" }) || len(w.r.work.Jobs()) == 0
 	})
-	t.Run("ordered by the lead", func(t *testing.T) {
-		w := keptAsTree(t)
-		w.say("Please refund the last order")
-		w.p.decide(w.p.until("the question", asks), "Not now", "")
-		w.p.shows("the end", ended(1))
-		if said := w.journalled(); strings.Contains(said, "failed") {
-			t.Errorf("the log says\n%s", said)
-		}
-	})
+	if len(w.r.work.Jobs()) == 0 {
+		t.Fatalf("the question was gone before the user could press: %s", w.r.runNamed(w.run("the work", "Give refunds", finished).ID).Why)
+	}
+	job, question, text := w.p.card()
+	if !strings.Contains(text, "May I also edit lists/goods.js?") {
+		t.Fatalf("asked %q", text)
+	}
+	w.p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": "0"})
+	k := w.isConnected("Give refunds")
+	if told := w.heard.message("You asked the user"); !strings.Contains(told, allow) || !strings.Contains(k.Why, "As you allowed, it also changes lists/goods.js") {
+		t.Errorf("the engine heard %q, the card says %q", told, k.Why)
+	}
 }
 
 // Work changes a function that another folder calls, and its worker only asks for the change there.

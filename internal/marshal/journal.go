@@ -57,8 +57,13 @@ func (r *root) job(kind, what, named string, begin func() <-chan work.Event) <-c
 	return noted(r, kind, what, named, begin, endOfWork, func(why string) work.Event { return work.Event{Kind: work.Failed, Text: why} })
 }
 
+// isLeft says that a job ended because the user chose Not now before anything of it had begun.
+func isLeft(e work.Event) bool { return e.Kind == work.Failed && e.Text == leftForLater{}.Error() }
+
 func endOfWork(e work.Event) string {
 	switch {
+	case isLeft(e):
+		return "was left for later."
 	case e.Kind == work.Failed:
 		return "failed: " + e.Text
 	case e.Kind == work.Finished && e.Closed:

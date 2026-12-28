@@ -57,6 +57,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 				if k.Connected != nil {
 					out.Connected = k.Connected.Said
 				}
+				out.Unbuilt = wouldNotBuild(k)
 				return out
 			}), err
 		},
@@ -350,6 +351,15 @@ func toWebWorkButton(b *work.Button) web.WorkButton {
 	return web.WorkButton(*b)
 }
 
+// wouldNotBuild says that an Accept would leave the user's branch not building: with the
+// connection, where there is one, and else with the work alone.
+func wouldNotBuild(k work.Run) bool {
+	if c := k.Connected; c != nil && c.Failed == "" {
+		return c.Built == work.CheckFailed
+	}
+	return k.Builds != nil && k.Builds.State == work.CheckFailed
+}
+
 func toWebWorkEvent(e work.Event) web.WorkEvent {
 	if e.Kind == work.Withdrawn {
 		return web.WorkEvent{Kind: web.WorkAsked, Job: e.Job, Question: web.WorkQuestion{ID: e.Question.ID, Withdrawn: true}}
@@ -361,7 +371,7 @@ func toWebWorkEvent(e work.Event) web.WorkEvent {
 		}
 	}
 	return web.WorkEvent{
-		Kind: toWebWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, Review: toWebReview(e.Review), Button: toWebWorkButton(e.Button),
+		Kind: toWebWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, Left: isLeft(e), Review: toWebReview(e.Review), Button: toWebWorkButton(e.Button),
 		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State), Output: outputWith(e.Activity.Output, e.Activity.Why),
 			Cut: e.Activity.Cut, Took: e.Activity.Took, Change: e.Activity.Change},
 		Steps:    convert(e.Steps, func(s work.Step) web.WorkStep { return web.WorkStep{Title: s.Title, State: string(s.State)} }),

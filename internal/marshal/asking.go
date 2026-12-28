@@ -212,7 +212,7 @@ const notNow = "The branch was not grown, so nothing was started."
 // leftForLater is the user's own "Not now": a plan goes on without the tasks of this branch.
 type leftForLater struct{}
 
-func (leftForLater) Error() string { return notNow }
+func (leftForLater) Error() string { return "This was left for later, so nothing was started." }
 func (leftForLater) Unwrap() error { return work.ErrBranchDeferred }
 
 // resolve finds the one head for a task, and asks when there is none. The work branch keeps
