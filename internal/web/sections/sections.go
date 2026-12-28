@@ -135,6 +135,7 @@ const (
 	StepsTold        = conversation.StepsTold
 	TriesAgain       = conversation.TriesAgain
 	CommandQuiet     = conversation.CommandQuiet
+	WrittenAnew      = conversation.WrittenAnew
 	Exchanged        = conversation.Exchanged
 )
 

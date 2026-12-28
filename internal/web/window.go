@@ -115,6 +115,7 @@ const (
 	StepsTold        = sections.StepsTold
 	TriesAgain       = sections.TriesAgain
 	CommandQuiet     = sections.CommandQuiet
+	WrittenAnew      = sections.WrittenAnew
 	Exchanged        = sections.Exchanged
 )
 
