@@ -156,7 +156,8 @@ const (
 	VoiceEnded   EventKind = "voice-ended"
 	// Exchanged stands around each round of a discussion of the two: Exchange, first without
 	// a Result, before the words that belong to it, and once more with it, behind them. Voice
-	// says who speaks. The same exchange stands in the saved reply; see Part.Exchange.
+	// says who speaks. The same exchange stands in the saved reply, where To is put right when
+	// the words did not go out after all; see Part.Exchange.
 	// VoiceStarted and VoiceEnded still come once for each of the two, around the whole
 	// discussion.
 	Exchanged EventKind = "exchanged"
@@ -346,7 +347,8 @@ type Part struct {
 	Question *Question `json:"question,omitempty"`
 	Added    *Added    `json:"added,omitempty"` // the user's own words, see Head.SendNow
 	// Exchange stands before the parts of one round of a discussion of two models, up to the
-	// next one. Only a turn in which both were asked has any.
+	// next one. Only a turn in which both were asked has any, and an answer of the adviser alone
+	// that was refused; see Exchange.Refused.
 	Exchange *Exchange `json:"exchange,omitempty"`
 }
 
@@ -364,6 +366,13 @@ type Exchange struct {
 	CutShort bool `json:"cutShort,omitempty"`
 	// Why is a plain sentence with ExchangeNotReached, and where the words were not passed on.
 	Why string `json:"why,omitempty"`
+	// Refused says that Needs.Advised did not take it, so these words go to no other model.
+	Refused bool `json:"refused,omitempty"`
+
+	// Only with Needs.Advised: where it stands, and what was said.
+	Conversation string `json:"-"`
+	Turn         string `json:"-"`
+	Text         string `json:"-"`
 }
 
 // ExchangeKind says what a round is about.
@@ -376,6 +385,7 @@ const (
 	ExchangeLook       ExchangeKind = "look"        // the adviser looks at the result
 	ExchangeRepair     ExchangeKind = "repair"      // the lead answers the objection
 	ExchangeSecondLook ExchangeKind = "second-look" // the adviser looks at the points it raised
+	ExchangeDirect     ExchangeKind = "direct"      // the adviser alone answers the user
 )
 
 // ExchangeResult is what became of a round. Silence is told as such and never as agreement.

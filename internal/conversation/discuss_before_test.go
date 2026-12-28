@@ -136,9 +136,15 @@ func TestTheUserDecidesWhoseWay(t *testing.T) {
 		if all[0].Kind != Answered || all[0].Question.Answer != choice || all[len(all)-1].Kind != Finished || len(d.sent) != 6 {
 			t.Errorf("%+v", all)
 		}
+		if n := strings.Count(only(all, SeatLead)+only(all, SeatSecond), "exchanged"); n != 2 { // only the last word is told after the click
+			t.Errorf("%d exchanges are told after the click", n)
+		}
 		turn := last(t, h, p.id)
 		if got := exchanges(turn.Reply); got != "2 to-adviser asked to=second, 4 to-adviser asked to=second, 6 to-adviser went-on to=" {
 			t.Errorf("the lead's: %s", got)
+		}
+		if got := exchanges(turn.SecondReply.Reply); !strings.HasSuffix(got, "5 answer objected to=lead") {
+			t.Errorf("the adviser's: %s", got)
 		}
 		if got := turn.Reply[4]; got.Question == nil || got.Question.Answer != choice || got.Question.Words != "Think of rounding." {
 			t.Errorf("the saved question: %+v", turn.Reply)
@@ -199,6 +205,7 @@ func TestStopAndCrashInADiscussion(t *testing.T) {
 	}{
 		{"guidance", nil, "b", "The user's message:\n\nAdd a price", "1 guidance stopped to="},
 		{"the lead begins", objecting[:1], "a", "", "2 to-adviser stopped to="},
+		{"the lead works", objecting[:1], "a", "", "2 to-adviser stopped to="},
 		{"an answer", objecting[:2], "b", "Your adviser cannot answer any more", "1 guidance guidance-given to=lead, 3 answer stopped to="},
 		{"the lead answers", objecting[:3], "a", "", "2 to-adviser asked to=second, 4 to-adviser stopped to="},
 		{"the last answer", objecting, "b", "Your adviser cannot answer any more", "1 guidance guidance-given to=lead, 3 answer objected to=lead, 5 answer stopped to="},
@@ -215,6 +222,9 @@ func TestStopAndCrashInADiscussion(t *testing.T) {
 				until(t, p.events, Asked)
 			} else {
 				_, speaks = p.next(at.who)
+				if at.name == "the lead works" {
+					speaks.changes("price.go")
+				}
 				speaks.says <- Event{Kind: TextPiece, Text: "Half"}
 				eventually(t, "it is saved", func() bool {
 					turn := saved(t, d.Store, p.id)
@@ -264,8 +274,9 @@ func TestStopAndCrashInADiscussion(t *testing.T) {
 				t.Fatal("a Stop counts once")
 			}
 			if at.goesOn != "" {
-				contains(t, p.says("a: Done."), at.goesOn)
+				contains(t, p.works("price.go", "Done."), at.goesOn)
 			} else {
+				speaks.changes("round.go")
 				speaks.reply(" done.")
 			}
 			all := rest(t, p.events)
@@ -275,7 +286,9 @@ func TestStopAndCrashInADiscussion(t *testing.T) {
 			if at.who == "" && all[0].Kind != Withdrawn {
 				t.Errorf("the question stays: %+v", all)
 			}
-			p.says("b: "+nothingToAdd, "a: Later.")
+			// The change is not looked at: the adviser hears of what waited next.
+			contains(t, p.says("b: "+nothingToAdd), "Before A (A1) begins", "The user's message:\n\nlater")
+			p.says("a: Later.")
 			eventually(t, "what waited is answered", func() bool { turn := last(t, p.h, p.id); return turn.Text == "later" && turn.State == TurnFinished })
 			c, err := p.h.Open(p.id)
 			must(t, err)
@@ -286,6 +299,21 @@ func TestStopAndCrashInADiscussion(t *testing.T) {
 			if turn.State != TurnFinished || turn.SecondReply.State != TurnStopped || turn.SecondReply.EndedByMarshal || !strings.HasSuffix(strings.ToLower(spoken(turn.Reply)), "done.") {
 				t.Errorf("%+v %+v", turn, turn.SecondReply)
 			}
+		})
+		t.Run(at.name+", closed", func(t *testing.T) {
+			p, _ := reaches(t)
+			p.h.Close()
+			rest(t, p.events)
+			h := connected(p.d.Needs)
+			defer h.Close()
+			turn := last(t, h, p.id)
+			stands(t, turn)
+			if turn.State != TurnStopped || !turn.CutOff || turn.SecondReply.State != TurnStopped || !turn.SecondReply.CutOff || texts(t, h, p.id) != "later*" {
+				t.Errorf("%+v %+v %s", turn, turn.SecondReply, texts(t, h, p.id))
+			}
+			must(t, h.SendAgain(p.id, p.turn))
+			contains(t, p.says("b: "+nothingToAdd), "Before A (A1) begins", "The user's message:\n\nAdd a price")
+			contains(t, p.says("a: Done."), "The user's message:\n\nAdd a price")
 		})
 		t.Run(at.name+", crash", func(t *testing.T) {
 			p, _ := reaches(t)
@@ -370,5 +398,32 @@ func TestAnotherEngineTakesOverInADiscussion(t *testing.T) {
 				t.Errorf("%+v %q", turn, spoken(turn.Reply))
 			}
 		})
+	}
+}
+
+// After a Forget in the middle of a discussion nothing that was said in it is carried on.
+func TestAForgetStopsTheDiscussion(t *testing.T) {
+	d := newDuo()
+	revision := "before"
+	d.ReplayFor = func(string) Replay {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		p := allowHistory("")
+		p.Revision = revision
+		return p
+	}
+	h := connected(d.Needs)
+	defer h.Close()
+	p := d.plays(t, h, "Add a price")
+	p.says("b: " + useCents)
+	_, lead := p.next("a")
+	d.mu.Lock()
+	revision = "after"
+	d.mu.Unlock()
+	lead.reply("TO THE ADVISER:\nWhy cents?")
+	all := rest(t, p.events)
+	turn := last(t, h, p.id)
+	if len(d.sent) != 2 || all[len(all)-1].Kind != Failed || turn.Failure != withheld || turn.State != TurnFailed || exchanges(turn.Reply) != "2 to-adviser asked to=, 4 to-adviser not-reached to=" {
+		t.Errorf("sent %d, %s, %+v", len(d.sent), exchanges(turn.Reply), turn)
 	}
 }

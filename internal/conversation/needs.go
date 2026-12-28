@@ -82,12 +82,33 @@ type Needs struct {
 	// "" is nothing. It is asked before every message, so it has to be quick, and
 	// it should hold no running clock. It may be nil.
 	Work func() string
+	// Outcome is what was done in a turn that still runs, as far as it is known outside. It is
+	// asked when the lead has come to an end and an adviser can look at the result. It may be
+	// nil: then only the steps that changed a file count.
+	Outcome func(conversation, turn string) Outcome
+	// Advised gets every exchange of the lead and its adviser once, when it is over, and
+	// every answer of the adviser alone. An error is one plain sentence for the user, and
+	// then the words go to nobody but the user, not now and not later. The words are not yet
+	// passed on when it is called, and a Stop can still keep them back. It may be nil.
+	Advised func(Exchange) error
+	// Alone reports whether a message goes to the lead without its adviser, such as one that
+	// begins the plan of a tree. It is asked for each message that would go to both, and it
+	// may not call this head. It may be nil: then none does.
+	Alone func(Message) bool
 	// TakeOver offers alternatives when a limit is reached or the engine or account
 	// is gone. It can include other accounts of the same engine. It may be nil.
 	TakeOver func(engine, account string) []OtherEngine
 	// Tell gets a plain sentence for the user that belongs to no turn, such as
 	// that old conversations were removed. It may be nil: then none are removed.
 	Tell func(sentence string)
+}
+
+// Outcome is what the lead did in a turn. Work of a worker that still runs is not in it, only
+// the order.
+type Outcome struct {
+	Look    bool     // there is something to look at, such as a changed folder
+	Changes string   // what changed in the folder, with the list of the files first; "" when it is not known
+	Orders  []string // the title and the task of each piece of work that the lead gave to workers
 }
 
 // OtherEngine is an engine that is offered to the user.

@@ -47,7 +47,7 @@ func unheard(parts []Part, who Seat) []Part {
 	}
 	var all []Part
 	for _, r := range rounds(parts) {
-		if r.To != who && r.Result != ExchangeNothing {
+		if r.To != who && r.Result != ExchangeNothing && !r.Refused {
 			all = append(all, r.parts...)
 		}
 	}
@@ -55,7 +55,7 @@ func unheard(parts []Part, who Seat) []Part {
 }
 
 // toActOn are the parts of the adviser's reply that a window lets the lead act on: the
-// objection that is still open, and all of a reply without a discussion.
+// objection with which it ended, and all of a reply without a discussion.
 func (r *SecondReply) toActOn() []Part {
 	if !heard(r.Reply) {
 		return r.Reply
@@ -65,6 +65,27 @@ func (r *SecondReply) toActOn() []Part {
 		return last.parts
 	}
 	return nil
+}
+
+// notPassedOn tells why the lead may not act on words that Needs.Advised did not take.
+type notPassedOn struct{ why string }
+
+func (e *notPassedOn) Error() string {
+	return "The adviser's words cannot go to the lead. " + e.why
+}
+
+// refuses tells whether a message passes on the last words of the adviser though they were
+// refused. The same words alone are the user's own.
+func (r *SecondReply) refuses(message string) error {
+	all := rounds(r.Reply)
+	if len(all) == 0 {
+		return nil
+	}
+	last := all[len(all)-1]
+	if !last.Refused || !holds(message, last.parts) || holds(spoken(last.parts), []Part{{Text: message}}) {
+		return nil
+	}
+	return &notPassedOn{last.Why}
 }
 
 // inMessage is the reply with InMessage in the place of what the lead acts on.
@@ -91,7 +112,7 @@ func (t Turn) talkedOver() string {
 	for _, r := range all {
 		said := spoken(r.parts)
 		switch {
-		case said == "" || r.Result == ExchangeNothing && r.To == "":
+		case said == "" || r.Refused || r.Result == ExchangeNothing && r.To == "":
 		case r.From == SeatSecond:
 			out = append(out, pair.Beside(t.SecondReply.model(), pair.Shorten(said)))
 		case r.Result == ExchangeAsked:

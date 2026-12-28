@@ -1,6 +1,9 @@
 package conversation
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // answerInPair gets the reply to a message where two models are chosen, puts it into the turn
 // and returns the last event. Asked both, they discuss it: see discuss.
@@ -18,6 +21,7 @@ func (h *Head) answerInPair(stop context.Context, live *running, m Message, isNe
 	live.mu.Unlock()
 	if m.Who == SeatSecond {
 		r := h.advise(stop, live, m, isNew, turn.Facts)
+		h.reportsDirect(live, &r)
 		turn.SecondReply = &r
 		live.desk.Close()
 		last := turn.onlySecond(r)
@@ -31,6 +35,21 @@ func (h *Head) answerInPair(stop context.Context, live *running, m Message, isNe
 	live.ended(SeatLead)
 	h.tellEnd(live, last, turn.Facts)
 	return last
+}
+
+// reportsDirect hands an answer of the adviser alone to Needs.Advised. One that is not taken is
+// marked, so that the lead does not hear it with a later message.
+func (h *Head) reportsDirect(live *running, r *SecondReply) {
+	e := &Exchange{Number: 1, From: SeatSecond, Kind: ExchangeDirect, Result: ExchangeNoVerdict, At: live.sent, Why: r.Failure}
+	switch r.State {
+	case TurnStopped:
+		e.Result = ExchangeStopped
+	case TurnFailed:
+		e.Result = ExchangeNotReached
+	}
+	if !h.reports(live, e, textOf(r.Reply)) {
+		r.Reply = slices.Concat([]Part{{Exchange: e}}, r.Reply)
+	}
 }
 
 // tellEnd tells the end of the lead's reply where two models are chosen.

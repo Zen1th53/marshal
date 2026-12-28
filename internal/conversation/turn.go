@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	aloneLine       = "The adviser is not asked for this plan."
 	busySentence    = "The Marshal is still answering your last message."
 	closingSentence = "Marshal is closing."
 	unsavedSentence = "The final reply could not be saved. Only an earlier version may be available after a restart."
@@ -299,13 +300,22 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	if err != nil {
 		return Event{Kind: Failed, Text: err.Error()}
 	}
-	if !isNew && h.linkSources(&m) != nil {
-		return Event{Kind: Failed, Text: withheld}
+	if !isNew {
+		if err := h.linkSources(&m); err != nil {
+			if no := (*notPassedOn)(nil); errors.As(err, &no) {
+				return Event{Kind: Failed, Text: no.Error()}
+			}
+			return Event{Kind: Failed, Text: withheld}
+		}
 	}
 	if m.Origin != nil && m.Origin.Account == "" && m.Origin.Engine == m.Engine {
 		origin := *m.Origin
 		origin.Account = m.Account
 		m.Origin = &origin
+	}
+	alone := m.Second != nil && m.Who == "" && h.needs.Alone != nil && h.needs.Alone(m)
+	if alone {
+		m.Who = SeatLead
 	}
 	turn := Turn{
 		ID: live.turn, QueuedAt: live.queuedAt, Sources: m.Sources, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Origin: m.Origin, Files: m.Files,
@@ -317,6 +327,9 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	}
 	if m.Second != nil && m.Who != SeatLead {
 		turn.SecondReply = &SecondReply{State: TurnStopped, CutOff: true, EndedByMarshal: true, Facts: h.factsOfSecond(m.Second, live)}
+	}
+	if alone {
+		turn.Notes = []string{aloneLine}
 	}
 	turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Account, m.Model)
 	moved := h.voicesOf(m.Conversation, isNew, turn)
@@ -335,6 +348,10 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	}
 	live.silence = h.board.Start(m.Conversation, live.turn) // not earlier: a window that hears it opens the conversation
 	moved(turn)
+	if alone {
+		live.seat = SeatLead
+		live.tell(Event{Kind: Note, Text: aloneLine})
+	}
 
 	var last Event
 	if m.Second != nil {
