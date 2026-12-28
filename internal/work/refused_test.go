@@ -111,6 +111,8 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 				was, there := before[name]
 				switch {
 				case there && was == after[name]:
+				case slices.Contains(a, "--name-only"):
+					out += name + "\x00"
 				case a[0] == "diff":
 					out += "1\t0\t" + name + "\n"
 				case there:

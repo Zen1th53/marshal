@@ -19,15 +19,23 @@ func Guess(folder string) string {
 // Build is the command that reads all code of the project in a folder with its compiler, tests
 // included, and leaves nothing behind. It is empty where Marshal knows none.
 func Build(folder string) string {
+	command, _ := Compiler(folder)
+	return command
+}
+
+// Compiler is Build and the languages that its command reads.
+func Compiler(folder string) (command string, reads []string) {
 	there := func(name string) bool { _, err := os.Stat(filepath.Join(folder, name)); return err == nil }
 	var all []string
 	if there("go.mod") {
 		all = append(all, "go vet -asmdecl ./...") // one narrow rule, so that only the compiler's own errors are left
+		reads = append(reads, "Go")
 	}
 	if there("tsconfig.json") && there("node_modules/.bin/tsc") {
 		all = append(all, "node_modules/.bin/tsc --noEmit")
+		reads = append(reads, "TypeScript")
 	}
-	return strings.Join(all, " && ")
+	return strings.Join(all, " && "), reads
 }
 
 // Started reports whether a command that ended with an error came to its work at all.

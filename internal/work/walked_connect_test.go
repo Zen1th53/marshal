@@ -168,3 +168,41 @@ func TestALaterRequestTakesThePlaceOfTheEarlierOne(t *testing.T) {
 		t.Errorf("two requests of one report: %q", got)
 	}
 }
+
+// "The project still builds" was said of a change in TypeScript, and only the Go code was compiled.
+func TestOnlyWhatWasCompiledIsSaidToBuild(t *testing.T) {
+	note := attempt{folder: "site/stock-note", order: "Create only site/stock-note.", project: oldShop,
+		worker: map[string]string{"site/stock-note/node.json": `{"address":"site/stock-note","children":[]}`,
+			"site/stock-note/index.ts": "export function stockNote(name: string, piecesRemaining: number): string {\n  return piecesRemaining < 3 ? name + \" few left\" : name;\n}\n"},
+		join: []string{"site/label.ts Call stockNote on the name with a separate stock count, preserving price formatting.", "site/node.json Create the parent card and list stock-note as a child."},
+		turns: []map[string]string{{"site/node.json": `{"address":"site","does":"Format product labels with a stock notice and price.","children":["stock-note"],"imports":[]}`,
+			"site/label.ts": "import { cents } from \"./money\";\nimport { stockNote } from \"./stock-note\";\n\nexport function label(name: string, n: number, piecesRemaining?: number): string {\n  const displayName = piecesRemaining === undefined ? name : stockNote(name, piecesRemaining);\n  return displayName + \": \" + cents(n);\n}\n"}}}
+	fee := attempt{folder: "price/gift_wrap", order: "Under price add a new folder gift_wrap.", project: oldShop, worker: feeOfWrapping, join: []string{cardAsked, lastAsked},
+		turns: []map[string]string{{"price/node.json": `{"address":"price","children":["gift_wrap"]}`,
+			"price/price.go": "package price\n\nimport (\n\t\"example.invalid/shop/price/gift_wrap\"\n\t\"example.invalid/shop/store\"\n)\n\nfunc Total(p store.Product, n int, wrapped ...int) int {\n\ttotal := p.Cents * n * 112 / 100\n\tfor _, w := range wrapped {\n\t\ttotal += gift_wrap.Fee(w)\n\t}\n\treturn total\n}\n"}}}
+	mixed := fee
+	mixed.worker = with(fee.worker, map[string]string{"price/gift_wrap/label.ts": "export const label = 'wrapped'\n"})
+	compiled := note
+	compiled.project = with(oldShop, map[string]string{"tsconfig.json": "{}", "node_modules/.bin/tsc": ""})
+	for name, c := range map[string]struct {
+		attempt
+		built CheckState
+		why   string
+	}{
+		"TypeScript beside Go":        {note, CheckNotRun, "Marshal did not check whether the TypeScript code still builds, because it knows no command for that here. Only the Go code was compiled, and it still builds."},
+		"Go":                          {fee, CheckPassed, "The project still builds with this connection."},
+		"Go and TypeScript":           {mixed, CheckNotRun, "Marshal did not check whether the TypeScript code still builds, because it knows no command for that here. Only the Go code was compiled, and it still builds."},
+		"TypeScript and its compiler": {compiled, CheckPassed, "The project still builds with this connection."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _, _, last := c.connect(t)
+			runs, err := h.SavedRuns()
+			if err != nil || last.Kind != Finished || runs[0].Connected == nil {
+				t.Fatal(last, runs, err)
+			}
+			if runs[0].Connected.Built != c.built || runs[0].Why != c.why {
+				t.Errorf("%s: %q", runs[0].Connected.Built, runs[0].Why)
+			}
+		})
+	}
+}
