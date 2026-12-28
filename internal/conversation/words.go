@@ -53,6 +53,10 @@ type Message struct {
 	Second *Voice
 	// Who answers this message where two models are chosen: empty for both, or only one.
 	Who Seat
+	// Discuss asks for a whole discussion of this message: the lead answers its adviser before
+	// it changes anything, and begins only after the adviser has answered. It counts for this
+	// message alone, and does nothing where the adviser is not asked.
+	Discuss bool
 
 	// Origin is a conversation that the user had with an engine itself and goes on with
 	// here, in a new conversation. Marshal cannot read what was said there, so the first
@@ -467,6 +471,8 @@ type Turn struct {
 	// EndedByMarshal and Failure are then the second's, and Reply is empty.
 	Second *Voice `json:"second,omitempty"`
 	Who    Seat   `json:"who,omitempty"` // as in Message
+	// Discuss is as in Message. It is false where the adviser was not asked.
+	Discuss bool `json:"discuss,omitempty"`
 	// SecondReply is what the second said; nil when it was not asked.
 	SecondReply *SecondReply `json:"secondReply,omitempty"`
 }

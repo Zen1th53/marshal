@@ -62,6 +62,25 @@ func TestTheCourseOfADiscussion(t *testing.T) {
 	}
 }
 
+// The user asked for a discussion, so the lead answers before it works.
+func TestTheCourseOfADiscussionThatWasAskedFor(t *testing.T) {
+	for name, c := range map[string]struct{ written, steps string }{
+		"agreed":                     {"guides asks agrees works+ agrees", "guidance stand answer work look over"},
+		"nothing to add":             {"nothing asks answers works", "guidance stand answer work over"},
+		"the lead yields":            {"guides asks objects asks agrees works", "guidance stand answer stand answer last-word over"},
+		"not agreed":                 {"guides asks objects asks objects works+ objects works agrees", "guidance stand answer stand answer way last-word look repair second-look over"},
+		"the lead asks once more":    {"guides asks answers asks objects works", "guidance stand answer work answer way last-word over"},
+		"no verdict is no objection": {"guides asks says works", "guidance stand answer work over"},
+		"not reached":                {"gone works", "guidance work over"},
+		"it falls out":               {"guides asks gone works+", "guidance stand answer last-word over"},
+		"the lead has begun already": {"guides asks+ agrees", "guidance stand look over"},
+	} {
+		if got := play(c.written, func(_ int, s *State) { s.Discuss = true }); got != c.steps {
+			t.Errorf("%s:\n%s\nwant\n%s", name, got, c.steps)
+		}
+	}
+}
+
 // The adviser can be gone also between its own rounds: the user stopped it, or its words may
 // not be passed on.
 func TestTheAdviserGoesInAPause(t *testing.T) {

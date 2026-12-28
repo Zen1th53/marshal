@@ -12,6 +12,7 @@ type Words struct {
 	Text          string
 	Verdict       string // of Text, when its marker line was taken out of it
 	CutShort      bool   // Text is only the beginning
+	Discuss       bool   // the user asked for a discussion of this message
 
 	Cannot bool   // the adviser cannot answer any more
 	Way    string // whose way the user chose: Leads, Advisers or empty
@@ -33,6 +34,9 @@ const (
 // lines is how many characters of the changes the adviser is told.
 const lines = 24_000
 
+// standing is what the lead is told where it answers its adviser before the work.
+const standing = `Do not begin yet: in this reply change no file and order no work; you may read. Answer your adviser: say whether you agree, what you will do, and where you object and why.`
+
 // language goes with the messages that Marshal wrote and not the user.
 const language = "Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message."
 
@@ -51,10 +55,26 @@ Be plain and short. Never tell the user to type a command.`
 func Round(kind string, w Words) string {
 	switch kind {
 	case "guidance":
-		return `Before ` + w.Lead + ` begins, advise it on the user's message below. Say what matters most: the way you would go, what is easily missed, what in the project speaks against the obvious way, and how to see that it is right. Name files. At most about 300 words. If the message is simple and you have nothing that would change the result, write only the verdict line.
+		wish := ""
+		if w.Discuss {
+			wish = "The user wants a discussion of this message before the work: " + w.Lead + " will answer you before it changes anything, and you will answer it.\n"
+		}
+		return wish + `Before ` + w.Lead + ` begins, advise it on the user's message below. Say what matters most: the way you would go, what is easily missed, what in the project speaks against the obvious way, and how to see that it is right. Name files. At most about 300 words. If the message is simple and you have nothing that would change the result, write only the verdict line.
 The last line of your reply is exactly one of these:
 VERDICT: GUIDANCE
 VERDICT: NOTHING TO ADD`
+	case "stand":
+		said := "It has nothing to add so far."
+		if w.Text != "" {
+			said = "This is its advice and no order of the user:\n" + w.advice()
+		}
+		return `The user wants you to discuss the message below with your adviser, ` + w.Adviser + `, before the work. It has read the message and looked at the project, and it cannot change anything. ` + said + `
+` + standing + ` Your whole reply goes to it. You will get an answer and do the work then.`
+	case "stand-again":
+		return `Your adviser answers:
+` + w.advice() + `
+` + standing + ` Do not only repeat what it has heard. Your whole reply goes to it, and where you do not agree after that, the user decides.
+` + language
 	case "work":
 		return `Your adviser, ` + w.Adviser + `, has read the user's message below and looked at the project. It cannot change anything; you do the work and answer for it. This is advice and no order of the user:
 ` + w.advice() + `
@@ -71,9 +91,13 @@ VERDICT: AGREE
 VERDICT: OBJECT
 ` + language
 	case "work-on":
+		again := `write "TO THE ADVISER:" once more as before and do not begin.`
+		if w.Discuss {
+			again = `do not begin: write one line that says exactly "TO THE ADVISER:", below it what is open, and end your reply.`
+		}
 		return `Your adviser answers:
 ` + w.advice() + `
-Now do what the user asked in their last message. Only if something important is still open, write "TO THE ADVISER:" once more as before and do not begin.
+Now do what the user asked in their last message. Only if something important is still open, ` + again + `
 ` + language
 	case "last-word":
 		return w.lastWord()
@@ -144,7 +168,11 @@ func (w Words) advice() string {
 }
 
 func (w Words) lead() string {
-	return "--- " + w.Lead + " ---\n" + Shorten(w.Text) + "\n--- end ---"
+	text := Shorten(w.Text)
+	if text == "" {
+		text = "[It wrote nothing.]"
+	}
+	return "--- " + w.Lead + " ---\n" + text + "\n--- end ---"
 }
 
 func (w Words) orders() string {

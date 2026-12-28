@@ -317,12 +317,13 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	if alone {
 		m.Who = SeatLead
 	}
+	m.Discuss = m.Discuss && m.Second != nil && m.Who == ""
 	turn := Turn{
 		ID: live.turn, QueuedAt: live.queuedAt, Sources: m.Sources, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Origin: m.Origin, Files: m.Files,
 		Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort,
 		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
 		State: TurnStopped, CutOff: true, EndedByMarshal: true, // what it is if Marshal itself ends before the turn does
-		Second: m.Second, Who: m.Who,
+		Second: m.Second, Who: m.Who, Discuss: m.Discuss,
 		Facts: Facts{Sent: live.sent},
 	}
 	if m.Second != nil && m.Who != SeatLead {

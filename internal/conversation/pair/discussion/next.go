@@ -5,6 +5,7 @@ type Kind string
 
 const (
 	Guidance   Kind = "guidance"    // the adviser advises before the lead begins
+	Stand      Kind = "stand"       // the lead answers its adviser and does not begin yet
 	Work       Kind = "work"        // the lead works, or says what it has against the advice
 	Answer     Kind = "answer"      // the adviser answers what the lead said to it
 	Way        Kind = "way"         // the user decides whose way it is
@@ -47,6 +48,9 @@ type State struct {
 	Gone bool
 	// Decided says that the user chose whose way it is.
 	Decided bool
+	// Discuss says that the user asked for a discussion: the lead begins only after an answer
+	// of its adviser, and not while that one objects.
+	Discuss bool
 }
 
 // Next is what comes next. A turn that the user stopped, or whose lead failed, is over
@@ -62,8 +66,11 @@ func Next(s State) Kind {
 	s.Gone = s.Gone || s.fellOut()
 	switch last.Kind {
 	case Guidance:
+		if s.Discuss && !s.Gone {
+			return Stand
+		}
 		return Work
-	case Work:
+	case Work, Stand:
 		if last.Result != Asked || s.Done {
 			return s.after()
 		}
@@ -75,6 +82,8 @@ func Next(s State) Kind {
 		switch {
 		case s.Gone:
 			return LastWord
+		case s.count(Answer) < answers && s.Discuss && last.Result == Objected:
+			return Stand
 		case s.count(Answer) < answers:
 			return Work
 		case last.Result == Objected && !s.Decided:

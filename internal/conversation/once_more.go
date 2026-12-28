@@ -25,7 +25,7 @@ func (h *Head) SendAgain(conversation, turn string) error {
 	if err != nil {
 		return err
 	}
-	m := Message{Conversation: conversation, Sources: []string{t.ID}, Text: t.Text, Files: t.Files, About: t.About, AboutName: t.AboutName, Who: t.unanswered()}
+	m := Message{Conversation: conversation, Sources: []string{t.ID}, Text: t.Text, Files: t.Files, About: t.About, AboutName: t.AboutName, Who: t.unanswered(), Discuss: t.Discuss}
 	if m.Who == SeatSecond {
 		m.Second = t.Second
 	}

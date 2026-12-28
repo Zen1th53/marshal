@@ -67,6 +67,7 @@ func (h *Head) discuss(stop context.Context, live *running, m Message, isNew boo
 	live.both, live.seat, live.permits = true, SeatLead, map[string]string{}
 
 	t := &talk{h: h, live: live, m: m, isNew: isNew, turn: turn, a: h.newAdviser(live, m.Second), second: second}
+	t.state.Discuss = m.Discuss
 	live.tell(Event{Kind: VoiceStarted, Facts: turn.Facts})
 	t.a.tell(Event{Kind: VoiceStarted, Facts: t.a.facts})
 	if noMode != nil {
@@ -99,7 +100,7 @@ func (t *talk) run(stop context.Context) {
 		case pair.Repair:
 			t.turn.State, t.turn.CutOff, t.turn.EndedByMarshal = TurnStopped, true, true // until it is over
 			t.askLead(stop, kind)
-		case pair.Work, pair.LastWord:
+		case pair.Stand, pair.Work, pair.LastWord:
 			t.askLead(stop, kind)
 		case pair.Way:
 			t.asksUser()
@@ -132,7 +133,7 @@ func (t *talk) next(stop context.Context) pair.Kind {
 }
 
 var exchangeKinds = map[pair.Kind]ExchangeKind{
-	pair.Guidance: ExchangeGuidance, pair.Work: ExchangeToAdviser, pair.Answer: ExchangeAnswer, pair.LastWord: ExchangeToAdviser,
+	pair.Guidance: ExchangeGuidance, pair.Stand: ExchangeToAdviser, pair.Work: ExchangeToAdviser, pair.Answer: ExchangeAnswer, pair.LastWord: ExchangeToAdviser,
 	pair.Look: ExchangeLook, pair.Repair: ExchangeRepair, pair.SecondLook: ExchangeSecondLook,
 }
 
@@ -245,7 +246,7 @@ func (t *talk) goesOn(e *Exchange, next pair.Kind) bool {
 	case e.Kind == ExchangeGuidance && e.Result == ExchangeNothing:
 		return false
 	}
-	return next == pair.Work || next == pair.LastWord || next == pair.Way || next == pair.Repair
+	return next == pair.Stand || next == pair.Work || next == pair.LastWord || next == pair.Way || next == pair.Repair
 }
 
 // mayHear reports whether the other one may be told the words of the round that is over.
@@ -279,7 +280,7 @@ func (t *talk) askAdviser(kind pair.Kind) {
 	t.live.tell(Event{Kind: Progress, Text: line})
 	t.begins(kind, SeatSecond)
 	w := t.words
-	w.Lead, w.Adviser = t.leader().Whole(), t.adviser().Whole()
+	w.Lead, w.Adviser, w.Discuss = t.leader().Whole(), t.adviser().Whole(), t.m.Discuss
 	r := &asking{text: pair.Tell(kind, w), first: kind == pair.Guidance, hold: pair.NewHold(false), within: most}
 	if r.first {
 		t.a.tell(Event{Kind: Progress, Text: sendingLine})
@@ -390,7 +391,7 @@ func (t *talk) asksUser() {
 func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 	live, turn := t.live, t.turn
 	w := t.words
-	w.Adviser = t.adviser().Whole()
+	w.Adviser, w.Discuss = t.adviser().Whole(), t.m.Discuss
 	live.round = round{hold: pair.NewHold(true)}
 	if t.owed != nil {
 		live.round.words = t.words.Text
@@ -399,6 +400,10 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 	case kind == pair.LastWord || kind == pair.Repair:
 		w.Cannot = t.owed == nil
 		live.round.text = pair.Tell(kind, w)
+	case kind == pair.Stand && len(t.state.Rounds) == 1:
+		live.round.advice = pair.Tell(kind, w)
+	case kind == pair.Stand:
+		live.round.text = pair.Tell(pair.StandAgain, w)
 	case len(t.state.Rounds) > 1:
 		live.round.text = pair.Tell(pair.WorkOn, w)
 	case t.owed != nil:
@@ -427,8 +432,11 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 		became, t.over, t.open.Why = pair.NotReached, true, result.Failure
 	default:
 		words, asked := live.round.hold.Asked()
-		if asked && kind == pair.Work {
+		switch {
+		case asked && kind == pair.Work:
 			became, t.words = pair.Asked, pair.Words{Text: cmp.Or(words, textOf(parts))}
+		case kind == pair.Stand: // all of it is for the adviser
+			became, t.words = pair.Asked, pair.Words{Text: cmp.Or(words, lastWords(parts))}
 		}
 		if kind == pair.Repair {
 			t.words = pair.Words{Text: textOf(parts), Changes: changes(parts)}

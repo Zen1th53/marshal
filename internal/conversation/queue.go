@@ -38,6 +38,7 @@ type Waiting struct {
 
 	AboutName string // as in Message
 	Who       Seat   // as in Message
+	Discuss   bool   // as in Message
 }
 
 // written is what is kept of a waiting message.
@@ -58,6 +59,7 @@ type written struct {
 	Again          bool      `json:"again,omitempty"`
 	Second         *Voice    `json:"second,omitempty"`
 	Who            Seat      `json:"who,omitempty"`
+	Discuss        bool      `json:"discuss,omitempty"`
 }
 
 func (h *Head) newLine(store Store) *waiting.Line {
@@ -177,7 +179,7 @@ func (h *Head) enqueue(m Message, first bool, flags written) (string, error) {
 	body, err := json.Marshal(written{QueuedAt: time.Now(), Sources: m.Sources, RetryOf: flags.RetryOf, WithAnswer: flags.WithAnswer,
 		Text: m.Text, Files: m.Files, Engine: m.Engine, Model: m.Model, Effort: m.Effort,
 		PermissionMode: m.PermissionMode, About: m.About, AboutName: m.AboutName, Account: m.Account, Again: flags.Again,
-		Second: m.Second, Who: m.Who,
+		Second: m.Second, Who: m.Who, Discuss: m.Discuss,
 	})
 	if err != nil {
 		return "", err
@@ -192,7 +194,7 @@ func (h *Head) Waiting(conversation string) ([]Waiting, error) {
 	items, err := h.line.List(conversation)
 	return convert(items, func(i waiting.Item) Waiting {
 		w := read(i.Body)
-		return Waiting{ID: i.ID, Held: i.Held, Text: w.Text, Files: w.Files, AboutName: w.AboutName, Who: w.Who}
+		return Waiting{ID: i.ID, Held: i.Held, Text: w.Text, Files: w.Files, AboutName: w.AboutName, Who: w.Who, Discuss: w.Discuss}
 	}), err
 }
 
@@ -355,7 +357,7 @@ func (w written) message(conversation string) Message {
 	return Message{
 		Conversation: conversation, Sources: w.Sources, Text: w.Text, Files: w.Files, Engine: w.Engine, Model: w.Model, Effort: w.Effort,
 		PermissionMode: w.PermissionMode, About: w.About, AboutName: w.AboutName, Account: w.Account,
-		Second: w.Second, Who: w.Who,
+		Second: w.Second, Who: w.Who, Discuss: w.Discuss,
 	}
 }
 

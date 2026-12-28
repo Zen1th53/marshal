@@ -16,6 +16,7 @@ type (
 
 const (
 	Guidance   = discussion.Guidance
+	Stand      = discussion.Stand
 	Work       = discussion.Work
 	Answer     = discussion.Answer
 	Way        = discussion.Way
@@ -57,6 +58,10 @@ const (
 
 // WorkOn is the work after an answer of the adviser: the engine has the user's message already.
 const WorkOn Kind = "work-on"
+
+// StandAgain is a further answer of the lead to its adviser: the engine has the user's message
+// already.
+const StandAgain Kind = "stand-again"
 
 // Tell is what one of the two is told in a round.
 func Tell(kind Kind, w Words) string { return told.Round(string(kind), w) }
