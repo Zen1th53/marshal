@@ -18,6 +18,8 @@ import (
 const (
 	adviserLine = "Waiting for the adviser…"
 	lookLine    = "The adviser looks at the result…"
+
+	forgotMeanwhile = "A memory was forgotten meanwhile, so the result was not shown to the adviser."
 )
 
 // within is how long each kind of round of the adviser may take, from the sending. The end
@@ -133,7 +135,7 @@ func (t *talk) looksNot(kind pair.Kind, work *Exchange) {
 	case work.Refused:
 		t.open.Why = work.Why
 	case !t.h.stillPermitted(t.live):
-		t.open.Why = "A memory was forgotten meanwhile, so the result was not shown to the adviser."
+		t.open.Why = forgotMeanwhile
 	default:
 		t.open.Why = "Marshal could not show the result to the adviser, possibly because you forgot a memory."
 	}
@@ -343,7 +345,9 @@ func (t *talk) askAdviser(kind pair.Kind) {
 		if result.Failure == "" {
 			result = reply.Result{Failure: t.open.Why}
 		}
-		t.a.failed = &result
+		if t.a.failed = &result; result.Held && line == lookLine { // the lead has done its work
+			t.a.failed, t.open.Why = nil, forgotMeanwhile
+		}
 	}
 	t.words = pair.Words{Text: said, CutShort: t.open.CutShort}
 	if kind == pair.Answer {

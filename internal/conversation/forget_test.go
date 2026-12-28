@@ -29,7 +29,7 @@ func (d *duo) forgets() (forget func()) {
 // The order of the walk in which a memory was forgotten while the lead wrote the file. Nobody
 // looked at it, and nothing said so.
 func TestAForgetWhileTheLeadWorks(t *testing.T) {
-	const why = "A memory was forgotten meanwhile, so the result was not shown to the adviser."
+	const why = forgotMeanwhile
 	for _, c := range []struct {
 		name  string
 		plays func(p *scene, forget func())
@@ -89,6 +89,36 @@ func TestAForgetWhileTheLeadWorks(t *testing.T) {
 	}
 }
 
+// The permission can change although the words themselves may still be told. Then it is the sending
+// that is held back.
+func TestAForgetOfSomethingElseWhileTheLeadWorks(t *testing.T) {
+	d := newDuo()
+	revision := "before"
+	d.ReplayFor = func(string) Replay {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		p := allowHistory("")
+		p.Revision = revision
+		return p
+	}
+	h := connected(d.Needs)
+	defer h.Close()
+	p := d.plays(t, h, "Add a price")
+	p.says("b: " + useCents)
+	_, lead := p.next("a")
+	lead.changes("price.go")
+	d.mu.Lock()
+	revision = "after"
+	d.mu.Unlock()
+	lead.reply("Done.")
+	rest(t, p.events)
+	turn := last(t, h, p.id)
+	parts := turn.SecondReply.Reply
+	if got := exchanges(parts); got != "1 guidance guidance-given to=lead, 3 look not-reached to=" || parts[len(parts)-1].Exchange.Why != forgotMeanwhile || turn.SecondReply.State != TurnFinished || len(d.sent) != 2 {
+		t.Fatalf("%s %+v %+v", got, parts[len(parts)-1].Exchange, turn.SecondReply)
+	}
+}
+
 // The same line stands where the journal did not take the lead's words, with its reason.
 func TestALookThatTheJournalPrevents(t *testing.T) {
 	d := newDuo()
@@ -107,5 +137,75 @@ func TestALookThatTheJournalPrevents(t *testing.T) {
 	parts := last(t, h, p.id).SecondReply.Reply
 	if got := exchanges(parts); got != "1 guidance guidance-given to=lead, 3 look not-reached to=" || parts[len(parts)-1].Exchange.Why != "The journal is full." {
 		t.Fatalf("%s %+v", got, parts[len(parts)-1].Exchange)
+	}
+}
+
+// The order of the walk in which a memory was forgotten while the adviser gave its guidance. The
+// lead was never asked, and a window said that it fell silent and the other one answered.
+func TestAForgetInTheGuidance(t *testing.T) {
+	d := newDuo()
+	forget := d.forgets()
+	h := connected(d.Needs)
+	p := d.plays(t, h, "Create poem.txt: two lines about a warehouse at night. No numbers and no codes in it. Do it yourself.")
+	_, adviser := p.next("b")
+	forget()
+	adviser.reply(nothingToAdd)
+	all := rest(t, p.events)
+	if len(d.sent) != 1 {
+		t.Fatalf("sent %q", d.sent)
+	}
+	if lead, end := endOf(all, SeatLead), all[len(all)-1]; !lead.Held || !end.Held || end.Kind != Failed || end.Text != withheld || endOf(all, SeatSecond).Held {
+		t.Errorf("%+v %+v", lead, end)
+	}
+	for _, restart := range []bool{false, true} {
+		if restart {
+			h.Close()
+			h = connected(d.Needs)
+		}
+		if turn := last(t, h, p.id); !turn.Held || turn.State != TurnFailed || turn.Failure != withheld || turn.SecondReply.Held || turn.SecondReply.State != TurnFinished {
+			t.Errorf("restart %v: %+v %+v", restart, turn, turn.SecondReply)
+		}
+	}
+	h.Close()
+}
+
+// The adviser alone is held back in the same way when the forgotten words are in what is sent again.
+func TestAMessageThatIsHeldBackSaysSo(t *testing.T) {
+	d := newDuo()
+	forget := d.forgets()
+	h := connected(d.Needs)
+	p := d.plays(t, h, "The code is 5312")
+	p.next("b")
+	h.Close()
+	rest(t, p.events)
+	forget()
+	h = connected(d.Needs)
+	defer h.Close()
+	must(t, h.SendAgain(p.id, p.turn))
+	eventually(t, "it is over", func() bool { turn := last(t, h, p.id); return turn.ID != p.turn && turn.State == TurnFailed })
+	if turn := last(t, h, p.id); !turn.Held || !turn.SecondReply.Held || len(d.sent) != 1 {
+		t.Errorf("%+v %+v", turn, turn.SecondReply)
+	}
+}
+
+// What the engine itself says about why it does not answer is told as that, and not as held back.
+func TestAnAdviserThatCannotAnswerSaysWhy(t *testing.T) {
+	for name, says := range map[string]Event{
+		"signed out": {Kind: Failed, Text: "Codex is not signed in on this computer.", SignIn: &SignIn{Engine: "b"}},
+		"at a limit": {Kind: Failed, Text: "The usage limit is reached.", Limit: &Limit{Until: time.Now().Add(time.Hour)}},
+	} {
+		d := newDuo()
+		h := connected(d.Needs)
+		p := d.plays(t, h, "Create seven.txt with the word seven. Do it yourself.")
+		_, adviser := p.next("b")
+		adviser.says <- says
+		p.says("a: I created seven.txt.")
+		end := endOf(rest(t, p.events), SeatSecond)
+		r := last(t, h, p.id).SecondReply
+		if e := r.Reply[0].Exchange; e.Result != ExchangeNotReached || e.Why != says.Text || r.Held || end.Held ||
+			(end.SignIn != nil) != (says.SignIn != nil) || end.Limited != (says.Limit != nil) || (r.SignIn != nil) != (says.SignIn != nil) || r.Limited != end.Limited {
+			t.Errorf("%s: %+v %+v %+v", name, e, r, end)
+		}
+		h.Close()
 	}
 }

@@ -212,6 +212,10 @@ type Event struct {
 	// there is nothing to report. Nothing goes out again by itself.
 	Limited bool
 
+	// Held is with the same events: Marshal itself kept the message back, such as after a memory
+	// was forgotten. The engine was not asked, so it did not fall silent and nothing is broken.
+	Held bool
+
 	// Voice says whose reply the event belongs to where two models are chosen. It is empty
 	// for what belongs to the whole turn, and always with one model.
 	Voice Seat
@@ -462,6 +466,7 @@ type Turn struct {
 	AccountGone bool    `json:"accountGone,omitempty"` // with Failure; as in Event
 	Useless     bool    `json:"useless,omitempty"`     // with Failure; as in Event
 	Limited     bool    `json:"limited,omitempty"`     // with Failure; as in Event
+	Held        bool    `json:"held,omitempty"`        // with Failure; as in Event
 	Button      *Button `json:"button,omitempty"`      // with Failure; nil when no click helps
 	SignIn      *SignIn `json:"signIn,omitempty"`      // with Failure; nil when a sign-in is not what helps
 	Facts       Facts   `json:"facts"`
@@ -496,6 +501,7 @@ type SecondReply struct {
 	AccountGone    bool    `json:"accountGone,omitempty"` // with Failure; as in Event
 	Useless        bool    `json:"useless,omitempty"`
 	Limited        bool    `json:"limited,omitempty"`
+	Held           bool    `json:"held,omitempty"`
 	Button         *Button `json:"button,omitempty"`
 	SignIn         *SignIn `json:"signIn,omitempty"`
 	Facts          Facts   `json:"facts"`

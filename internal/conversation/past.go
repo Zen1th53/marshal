@@ -63,7 +63,7 @@ func (h *Head) open(conversation string) (Conversation, error) {
 			// over. Follow tells all that has come, so nothing of it stands here.
 			t.State, t.CutOff, t.EndedByMarshal, t.Reply, t.Notes, t.Steps = TurnRunning, false, false, nil, nil, nil
 			t.Failure, t.Button, t.SignIn = "", nil, nil
-			t.Missing, t.AccountGone, t.Useless, t.Limited = false, false, false, false
+			t.Missing, t.AccountGone, t.Useless, t.Limited, t.Held = false, false, false, false, false
 			t.Facts = t.Facts.begun()
 			if t.SecondReply != nil {
 				t.SecondReply = &SecondReply{State: TurnRunning, Facts: t.SecondReply.Facts.begun()}

@@ -147,6 +147,7 @@ func (a *adviser) ends(stopped bool) (SecondReply, Event) {
 		r.Missing, ended.Missing = result.Missing, result.Missing
 		r.AccountGone, ended.AccountGone = result.AccountGone, result.AccountGone
 		r.Useless, ended.Useless = result.Useless, result.Useless
+		r.Held, ended.Held = result.Held, result.Held
 		r.Limited, ended.Limited = result.Limit != nil, result.Limit != nil
 		ended.Text, ended.Button, ended.SignIn = r.Failure, r.Button, r.SignIn
 	}
@@ -173,7 +174,7 @@ prepare:
 	}
 	p := h.replay(m.Second.Engine)
 	if !h.stillPermitted(a.live) || !maySend(p, a.live, m, earlier, false) {
-		return reply.Result{Failure: withheld}, ""
+		return failed(errHeld), ""
 	}
 	a.policy = p
 	origin := originFor(p, originOf(m, earlier))
@@ -245,7 +246,7 @@ prepare:
 		if attempts < 3 {
 			goto prepare
 		}
-		return reply.Result{Failure: withheld}, ""
+		return failed(errHeld), ""
 	}
 	if omitted := total - len(earlier); introducing && omitted > 0 {
 		note(privacyNotice(omitted))
