@@ -35,6 +35,7 @@ const (
 	Adds       = discussion.Adds
 	Objected   = discussion.Objected
 	Against    = discussion.Against
+	OnlyChoice = discussion.OnlyChoice
 	Said       = discussion.Said
 	NotReached = discussion.NotReached
 	Stopped    = discussion.Stopped
@@ -54,6 +55,9 @@ func Whole(text string) string { return discussion.Whole(text) }
 // Words are what a message of the discussion is made of; see the node told.
 type Words = told.Words
 
+// Choice is one click of the user between the two; see the node told.
+type Choice = told.Choice
+
 // Whose way the user chose, and what they said about their order.
 const (
 	LeadsWay    = told.Leads
@@ -68,6 +72,9 @@ const WorkOn Kind = "work-on"
 // StandAgain is a further answer of the lead to its adviser: the engine has the user's message
 // already.
 const StandAgain Kind = "stand-again"
+
+// Gist is the beginning of what the adviser said, short enough for a question to the user.
+func Gist(text string) string { return told.Gist(text) }
 
 // Tell is what one of the two is told in a round.
 func Tell(kind Kind, w Words) string { return told.Round(string(kind), w) }

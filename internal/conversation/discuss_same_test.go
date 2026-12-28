@@ -6,7 +6,8 @@ import (
 )
 
 // What both are told in whole discussions, to the letter. It was written down before a message
-// could ask for a discussion, so that a message which does not ask for one is told the same.
+// could ask for a discussion, so that a message which does not ask for one is told the
+// same. Only the looks after a click say more since then: what the user chose.
 func TestBothAreToldTheSameBytes(t *testing.T) {
 	d := newDuo()
 	done := Outcome{}
@@ -152,12 +153,15 @@ Test it: write a test
 That work goes on, its result is not there yet: judge only whether the orders are right.
 Is this what the user asked, is it right, and is something missing? Say in one or two sentences what you checked. If you object, name each fault with its file and what would repair it.
 The user's order stands above your advice. If something that the user clearly ordered was not done, never agree, also when you think that this was right: the user decides about it.
+The user has decided with a click, after their message: A (A1) goes your way and not its own.
+Marshal asked the user and told A (A1) so. This is the user's latest order: it ends your discussion and replaces what their message says about it. Following it is right, is no order left out, and needs no agreement between you two. Do not object to that again. If the work itself is wrong, object to that.
 Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: AGREE
 VERDICT: AGREE AND ADD (it is right, and one small thing that you name shall still be done or said)
 VERDICT: OBJECT
 VERDICT: ORDER NOT DONE (something the user clearly ordered was left out on purpose)
+VERDICT: ONLY THE CHOICE (your only objection is to what the user has decided)
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
 =====
 lead a in auto: Your adviser has looked at your work and objects:
@@ -175,10 +179,13 @@ What changed since your first look:
 Change round.go
 + in round.go
 Look once more, only at the points you raised. If one stays open, write it so that the user can decide: what is open, what follows from it, what you would do.
+The user has decided with a click, after their message: A (A1) goes your way and not its own.
+Marshal asked the user and told A (A1) so. This is the user's latest order: it ends your discussion and replaces what their message says about it. Following it is right, is no order left out, and needs no agreement between you two. Do not object to that again. If the work itself is wrong, object to that.
 Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: AGREE
 VERDICT: OBJECT
+VERDICT: ONLY THE CHOICE (your only objection is to what the user has decided)
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
 =====
 second b in plan: [You are the adviser in this conversation and change nothing; ask for no permission. For this message you speak to A (A1), which leads and does the work, and not to the user, whatever was said about that before. What this project remembers is kept by Marshal. A memory folder of your own program is something else. When you are asked what the project remembers and neither a text here nor a tool of Marshal tells you, say that you cannot look there.]

@@ -18,6 +18,8 @@ type Words struct {
 	Way    string // what the user chose: Leads, Advisers, Ordered, Aside or empty
 	Adds   string // what the user wrote with that choice
 
+	Choices []Choice // all that the user chose for this message so far, for the looks
+
 	Message string   // the user's
 	Steps   string   // what the lead did, one step in a line
 	Changes string   // what changed in the folder
@@ -32,6 +34,13 @@ const (
 	Ordered  = "order"
 	Aside    = "aside"
 )
+
+// Choice is one click with which the user decided something between the two.
+type Choice struct {
+	Way  string // Leads, Advisers, Ordered or Aside
+	Adds string // what the user wrote with it
+	Late bool   // after the first look, and not before the work
+}
 
 // lines is how many characters of the changes the adviser is told.
 const lines = 24_000
@@ -122,13 +131,13 @@ What changed in the folder since the message (the user's own changes can be amon
 What the user added while it worked: ` + or(Shorten(w.Added), "nothing") + `
 Work it gave to workers: ` + w.orders() + `
 Is this what the user asked, is it right, and is something missing? Say in one or two sentences what you checked. If you object, name each fault with its file and what would repair it.
-` + w.decided() + `The user's order stands above your advice. If something that the user clearly ordered was not done, never agree, also when you think that this was right: the user decides about it.
-` + w.goes() + `The last line of your reply is exactly one of these:
+The user's order stands above your advice. If something that the user clearly ordered was not done, never agree, also when you think that this was right: the user decides about it.
+` + w.decided() + w.goes() + `The last line of your reply is exactly one of these:
 VERDICT: AGREE
 VERDICT: AGREE AND ADD (it is right, and one small thing that you name shall still be done or said)
 VERDICT: OBJECT
 VERDICT: ORDER NOT DONE (something the user clearly ordered was left out on purpose)
-` + language
+` + w.onlyChoice() + language
 	case "repair":
 		if w.Way == Ordered {
 			return `Something that the user ordered was not done. Your adviser says about it:
@@ -151,7 +160,10 @@ The user's order stands above it. If it is right and belongs to what the user as
 ` + w.lead() + `
 What changed since your first look: ` + or(begin(w.Changes), "nothing") + `
 Look once more, only at the points you raised. If one stays open, write it so that the user can decide: what is open, what follows from it, what you would do.
-` + w.goes() + agreeOrObject
+` + w.decided() + w.goes() + `The last line of your reply is exactly one of these:
+VERDICT: AGREE
+VERDICT: OBJECT
+` + w.onlyChoice() + language
 	case "question":
 		return w.Lead + ` is in the middle of the work and asks you:
 ` + w.lead() + `
@@ -160,11 +172,6 @@ Answer the question first, then say if you see something more important. At most
 	}
 	return ""
 }
-
-const agreeOrObject = `The last line of your reply is exactly one of these:
-VERDICT: AGREE
-VERDICT: OBJECT
-` + language
 
 func (w Words) lastWord() string {
 	said := "Your adviser cannot answer any more. Decide yourself."
@@ -194,13 +201,44 @@ func (w Words) wrote() string {
 	return "The user wrote with it: " + w.Adds + "\n"
 }
 
-// decided is what the adviser has to know at the look of what the user said about their order.
+// decided is what the adviser has to know at a look of what the user decided between the two.
+// The user's message says nothing of it, and can even tell them not to yield to each other.
 func (w Words) decided() string {
-	switch w.Way {
-	case Ordered:
-		return "The user decided before the work that what they ordered is done although you advise against it. Do not object to that again.\n"
-	case Aside:
-		return "The user decided before the work to leave aside what you advised against. That it was not done is right.\n"
+	said := ""
+	for _, c := range w.Choices {
+		said += "The user has decided with a click, after their message: " + w.chose(c) + "\n"
+		if c.Adds != "" {
+			said += "The user wrote with it: " + c.Adds + "\n"
+		}
+	}
+	if said == "" {
+		return ""
+	}
+	return said + "Marshal asked the user and told " + w.Lead + " so. This is the user's latest order: it ends your discussion and replaces what their message says about it. Following it is right, is no order left out, and needs no agreement between you two. Do not object to that again. If the work itself is wrong, object to that.\n"
+}
+
+// onlyChoice is the verdict of an adviser that would still have decided otherwise.
+func (w Words) onlyChoice() string {
+	if len(w.Choices) == 0 {
+		return ""
+	}
+	return "VERDICT: ONLY THE CHOICE (your only objection is to what the user has decided)\n"
+}
+
+func (w Words) chose(c Choice) string {
+	switch {
+	case c.Way == Leads:
+		return w.Lead + " goes its own way and not yours."
+	case c.Way == Advisers:
+		return w.Lead + " goes your way and not its own."
+	case c.Way == Ordered && c.Late:
+		return "what you said was not done is to be done as they ordered it."
+	case c.Way == Ordered:
+		return "what they ordered is done, although you advise against it."
+	case c.Way == Aside && c.Late:
+		return "what you said was not done stays as it is."
+	case c.Way == Aside:
+		return "what you advised against is left aside. That it was not done is right."
 	}
 	return ""
 }
