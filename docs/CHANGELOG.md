@@ -41,6 +41,7 @@ Fixed:
 - Work whose order begins with the place it goes to is called by what it does, no longer by “Father: …”.
 - **Tasks** no longer says that a project has no Git repository after **Start this tree** made one.
 - When your own changes are in the way of a merge, the card says it once.
+- A reply is shown as finished only when Marshal takes the next message. Before, a message sent at that moment could be refused with “The Marshal is still answering your last message.”
 - **Grow this branch** starts the worker also when the engine had named the place where it looked. Before, that click was answered with “This place changed. Choose it again.”
 - After **Start this tree** the engine is told which folders were made and in which language.
 - A question where work belongs can be closed with **Not now**, and the place whose code fits the wish is among the choices.

@@ -139,10 +139,16 @@ func (w inTheWay) noted(part string) (n int) {
 	return n
 }
 
+// toItsCard ends the answer to a press on Accept: the card names the files, beside the two buttons.
+const toItsCard = "Choose on its card what becomes of your own changes."
+
 func (w inTheWay) refusedFirst() {
 	w.t.Helper()
 	w.offers(true) // before anybody pressed Accept
-	if status, text := w.press("accept", false); status != "refused" || !strings.Contains(text, "list.txt") {
+	if files := w.stands().MyFiles; !slices.Contains(files, "list.txt") {
+		w.t.Fatalf("the card names %q", files)
+	}
+	if status, text := w.press("accept", false); status != "refused" || !strings.Contains(text, toItsCard) {
 		w.t.Fatalf("not refused: %q %q", status, text)
 	}
 	w.offers(true)
@@ -323,7 +329,7 @@ func TestLateListingKeepsTheNextClick(t *testing.T) {
 		defer w.r.close()
 		w.offers(true)
 		old := w.stands()
-		if status, text := w.pressAt(old.Decision, nil, "accept", false); status != "refused" || !strings.Contains(text, "list.txt") {
+		if status, text := w.pressAt(old.Decision, nil, "accept", false); status != "refused" || !strings.Contains(text, toItsCard) {
 			t.Fatalf("not refused: %q %q", status, text)
 		}
 		if _, _, err := w.window.Work.AcceptPast(t.Context(), w.run, "", "", old.MyFiles, false); err == nil {
