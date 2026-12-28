@@ -1,73 +1,70 @@
 package conversation
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
-// answerInPair gets the replies to a message where two models are chosen, puts them into
-// the turn and returns the last event. Both run side by side in one stream, and the end of
-// one is not the end of the other.
+// answerInPair gets the reply to a message where two models are chosen, puts it into the turn
+// and returns the last event. Asked both, they discuss it: see discuss.
 func (h *Head) answerInPair(stop context.Context, live *running, m Message, isNew bool, noMode error, turn *Turn) Event {
-	asksLead, asksSecond := m.Who != SeatSecond, m.Who != SeatLead
 	live.adding.Lock()
 	live.paired = true
 	live.adding.Unlock()
-	live.both = asksLead && asksSecond
-
-	// Both can be stopped before the first of them begins.
-	stops := map[Seat]context.Context{}
-	for who, asked := range map[Seat]bool{SeatLead: asksLead, SeatSecond: asksSecond} {
-		if asked {
-			one, end := context.WithCancel(stop)
-			defer end()
-			stops[who] = one
-			live.mu.Lock()
-			live.stops[who] = end
-			live.mu.Unlock()
-		}
+	if m.Who == "" {
+		return h.discuss(stop, live, m, isNew, noMode, turn)
 	}
-
-	second := make(chan SecondReply, 1)
-	if asksSecond {
-		lead := turn.Facts
-		go func() {
-			r := h.advise(stops[SeatSecond], live, m, isNew, lead)
-			if asksLead { // it is not lost when Marshal ends before the lead does
-				live.saved.second(r)
-			}
-			second <- r
-		}()
-	}
-
-	var last Event
-	if asksLead {
-		live.seat = SeatLead
-		live.tell(Event{Kind: VoiceStarted, Facts: turn.Facts})
-		live.tell(Event{Kind: Progress, Text: sendingLine})
-		last = h.answers(stops[SeatLead], live, m, isNew, noMode, turn)
-		live.ended(SeatLead)
-		if live.thinking {
-			live.tell(Event{Kind: Thinking})
-		}
-		ended := last
-		ended.Kind, ended.Facts = VoiceEnded, turn.Facts
-		if last.Kind == Failed {
-			h.holdWaiting(live)
-		}
-		live.tell(ended)
-		live.saved.lead(*turn) // the second may still go on
-	}
-	if asksSecond {
-		r := <-second
+	stop, end := context.WithCancel(stop)
+	defer end()
+	live.mu.Lock()
+	live.stops[m.Who] = end
+	live.mu.Unlock()
+	if m.Who == SeatSecond {
+		r := h.advise(stop, live, m, isNew, turn.Facts)
+		h.reportsDirect(live, &r)
 		turn.SecondReply = &r
-		if !asksLead {
-			live.desk.Close()
-			last = turn.onlySecond(r)
-			turn.EngineSession, turn.ReplayRevision = h.keptSession(live, m, isNew)
-		}
+		live.desk.Close()
+		last := turn.onlySecond(r)
+		turn.EngineSession, turn.ReplayRevision = h.keptSession(live, m, isNew)
+		return last
 	}
+	live.seat = SeatLead
+	live.tell(Event{Kind: VoiceStarted, Facts: turn.Facts})
+	live.tell(Event{Kind: Progress, Text: sendingLine})
+	last := h.answers(stop, live, m, isNew, noMode, turn)
+	live.ended(SeatLead)
+	h.tellEnd(live, last, turn.Facts)
 	return last
 }
 
-// ended notes that the reply of one of the two has ended.
+// reportsDirect hands an answer of the adviser alone to Needs.Advised. One that is not taken is
+// marked, so that the lead does not hear it with a later message.
+func (h *Head) reportsDirect(live *running, r *SecondReply) {
+	e := &Exchange{Number: 1, From: SeatSecond, Kind: ExchangeDirect, Result: ExchangeNoVerdict, At: live.sent, Why: r.Failure}
+	switch r.State {
+	case TurnStopped:
+		e.Result = ExchangeStopped
+	case TurnFailed:
+		e.Result = ExchangeNotReached
+	}
+	if !h.reports(live, e, textOf(r.Reply)) {
+		r.Reply = slices.Concat([]Part{{Exchange: e}}, r.Reply)
+	}
+}
+
+// tellEnd tells the end of the lead's reply where two models are chosen.
+func (h *Head) tellEnd(live *running, last Event, facts Facts) {
+	if live.thinking {
+		live.tell(Event{Kind: Thinking})
+	}
+	if last.Kind == Failed {
+		h.holdWaiting(live)
+	}
+	last.Kind, last.Facts = VoiceEnded, facts
+	live.tell(last)
+}
+
+// ended notes that one of the two says no more in this turn.
 func (live *running) ended(who Seat) {
 	live.mu.Lock()
 	defer live.mu.Unlock()

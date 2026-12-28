@@ -139,7 +139,7 @@ func (t Turn) settings() Settings {
 
 // secondCutOff reports whether only the reply of the second was cut off.
 func (t Turn) secondCutOff() bool {
-	return t.Second != nil && t.SecondReply != nil && t.SecondReply.CutOff && !t.CutOff && t.State != TurnRunning
+	return t.Second != nil && t.SecondReply != nil && t.SecondReply.CutOff && !t.CutOff && t.State != TurnRunning && !t.discussed()
 }
 
 // carried is what a copy keeps of the first conversation until something is said in it.

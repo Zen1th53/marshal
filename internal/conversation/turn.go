@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	aloneLine       = "The adviser is not asked for this plan."
 	busySentence    = "The Marshal is still answering your last message."
 	closingSentence = "Marshal is closing."
 	unsavedSentence = "The final reply could not be saved. Only an earlier version may be available after a restart."
@@ -74,6 +75,10 @@ type running struct {
 
 	seat Seat // whose events tell tells; empty with one model
 	both bool // both models are asked
+
+	round   round             // what the lead is told in this round of a discussion
+	spoke   *session.Session  // the lead's session that has the user's message
+	permits map[string]string // the permission for each engine that was told something; nil with one model
 }
 
 func newRunning(turn, conversation string, stop context.CancelFunc) *running {
@@ -295,13 +300,22 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	if err != nil {
 		return Event{Kind: Failed, Text: err.Error()}
 	}
-	if !isNew && h.linkSources(&m) != nil {
-		return Event{Kind: Failed, Text: withheld}
+	if !isNew {
+		if err := h.linkSources(&m); err != nil {
+			if no := (*notPassedOn)(nil); errors.As(err, &no) {
+				return Event{Kind: Failed, Text: no.Error()}
+			}
+			return Event{Kind: Failed, Text: withheld}
+		}
 	}
 	if m.Origin != nil && m.Origin.Account == "" && m.Origin.Engine == m.Engine {
 		origin := *m.Origin
 		origin.Account = m.Account
 		m.Origin = &origin
+	}
+	alone := m.Second != nil && m.Who == "" && h.needs.Alone != nil && h.needs.Alone(m)
+	if alone {
+		m.Who = SeatLead
 	}
 	turn := Turn{
 		ID: live.turn, QueuedAt: live.queuedAt, Sources: m.Sources, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Origin: m.Origin, Files: m.Files,
@@ -313,6 +327,9 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	}
 	if m.Second != nil && m.Who != SeatLead {
 		turn.SecondReply = &SecondReply{State: TurnStopped, CutOff: true, EndedByMarshal: true, Facts: h.factsOfSecond(m.Second, live)}
+	}
+	if alone {
+		turn.Notes = []string{aloneLine}
 	}
 	turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Account, m.Model)
 	moved := h.voicesOf(m.Conversation, isNew, turn)
@@ -331,6 +348,10 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	}
 	live.silence = h.board.Start(m.Conversation, live.turn) // not earlier: a window that hears it opens the conversation
 	moved(turn)
+	if alone {
+		live.seat = SeatLead
+		live.tell(Event{Kind: Note, Text: aloneLine})
+	}
 
 	var last Event
 	if m.Second != nil {
@@ -365,6 +386,11 @@ func (h *Head) answers(stop context.Context, live *running, m Message, isNew boo
 	live.desk.Close()
 	turn.Reply = append(turn.Reply, convertParts(result.Parts, live.given)...)
 	turn.EngineSession = live.key
+	return turn.ends(live, result)
+}
+
+// ends puts the end of the engine's reply into the turn and returns the last event.
+func (turn *Turn) ends(live *running, result reply.Result) Event {
 	turn.EndedByMarshal = result.Stopped && !live.byUser()
 	turn.CutOff = turn.EndedByMarshal
 	turn.Facts = facts(result, turn.Facts, turn.Model)
@@ -393,9 +419,10 @@ prepare:
 	if err != nil {
 		return reply.Result{Failure: err.Error()}
 	}
-	if !maySend(policy, live, m, earlier, live.continuing) {
+	if !h.stillPermitted(live) || !maySend(policy, live, m, earlier, live.continuing) {
 		return reply.Result{Failure: withheld}
 	}
+	live.round.mayTell(policy, live, turn)
 	turn.ReplayRevision = policy.Revision
 	choice := choiceOf(m, policy)
 	origin := originFor(policy, originOf(m, earlier))
@@ -442,6 +469,7 @@ prepare:
 		return reply.Result{Failure: origin.notOpened(first)}
 	}
 	introducing := !s.Introduced
+	goesOn := live.round.text != "" && s == live.spoke // it has the user's message
 	known, before := "", ""
 	if introducing && h.needs.KnownFor != nil {
 		known = introduction(policy, h.needs.KnownFor(m.Conversation, m.Engine))
@@ -480,7 +508,7 @@ prepare:
 	if h.needs.TreeProtocol != nil {
 		rules = h.needs.TreeProtocol()
 	}
-	front := inFront(voice.TreeRules(s.TreeRules, rules), compose.State(s.Told, work), missed, live.repeats(policy, *turn), m.aboutFor(policy))
+	front := inFront(voice.TreeRules(s.TreeRules, rules), compose.State(s.Told, work), missed, live.repeats(policy, *turn), m.aboutFor(policy), live.round.advice, live.round.text)
 	if !introducing && !s.Noted {
 		front = inFront(voice.LeadWork, front)
 	}
@@ -506,6 +534,7 @@ prepare:
 		live.tell(Event{Kind: Note, Text: line})
 	}
 	s.Noted = true
+	live.permit(m.Engine, policy)
 	word := firstWord{tell: live.tell}
 	// A new session can start numbering questions from the beginning again.
 	requests := map[string]string{}
@@ -525,21 +554,29 @@ prepare:
 			return id
 		},
 		Send: func(ctx context.Context) <-chan reply.Event {
-			text := voice.Say(front, m.Text)
-			if introducing {
+			text, files := voice.Say(front, m.Text), m.Files
+			switch {
+			case goesOn:
+				text, files = live.round.text, nil
+				if live.arrived != "" {
+					text = inFront(live.repeats(policy, *turn), text)
+				}
+			case introducing:
 				text = voice.Introduce(known, before, front, m.Text)
 				s.Introduced = true
 			}
-			s.TreeRules = rules
-			s.Told = work
+			live.round.sent = true
+			if !goesOn {
+				s.TreeRules, s.Told, live.spoke = rules, work, s
+			}
 			// Keep the lead's actual mode even when it started in the engine's
 			// default. Another session may report a different default later.
 			turn.PermissionMode = s.Mode
 			live.replies(s.Handle, s.Mode, m, policy.Revision)
 			heard := live.silence.Lead.Begin(h.processProbe(s.Handle))
-			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{ReplayRevision: policy.Revision, Text: text, Files: m.Files})
+			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{ReplayRevision: policy.Revision, Text: text, Files: files})
 			word.sent()
-			return incoming(ctx, h.reading(s.Handle, events, heard))
+			return incoming(ctx, holding(h.reading(s.Handle, events, heard), live.round.hold))
 		},
 		Cancel: func() error { return h.needs.Engine.Cancel(s.Handle) },
 		Added:  live.added,

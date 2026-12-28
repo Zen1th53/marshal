@@ -154,6 +154,13 @@ const (
 	// the lead was asked. A window shows no second line for that one.
 	VoiceStarted EventKind = "voice-started"
 	VoiceEnded   EventKind = "voice-ended"
+	// Exchanged stands around each round of a discussion of the two: Exchange, first without
+	// a Result, before the words that belong to it, and once more with it, behind them. Voice
+	// says who speaks. The same exchange stands in the saved reply, where To is put right when
+	// the words did not go out after all; see Part.Exchange.
+	// VoiceStarted and VoiceEnded still come once for each of the two, around the whole
+	// discussion.
+	Exchanged EventKind = "exchanged"
 )
 
 // Event is one event of a reply. The engine's stream and the stream Take
@@ -185,6 +192,8 @@ type Event struct {
 	// same turn, so the Failed itself is not passed on; of two models Limited says it.
 	Limit *Limit
 	Added *Added // only with AddedToTurn
+
+	Exchange *Exchange // only with Exchanged
 
 	// Missing is with Failed, and with VoiceEnded that failed: the engine is not on this
 	// computer, so to send the message to it again does not help.
@@ -337,7 +346,64 @@ type Part struct {
 	Activity *Activity `json:"activity,omitempty"`
 	Question *Question `json:"question,omitempty"`
 	Added    *Added    `json:"added,omitempty"` // the user's own words, see Head.SendNow
+	// Exchange stands before the parts of one round of a discussion of two models, up to the
+	// next one. Only a turn in which both were asked has any, and an answer of the adviser alone
+	// that was refused; see Exchange.Refused.
+	Exchange *Exchange `json:"exchange,omitempty"`
 }
+
+// Exchange is one round of the discussion of the lead and its adviser: who speaks, to whom and
+// what became of it. Turn.ID and Number name it for good.
+type Exchange struct {
+	Number int  `json:"number"` // 1, 2, 3 … in the order they spoke, over both replies
+	From   Seat `json:"from"`
+	// To is who was told these words. It is empty when they went to the user alone.
+	To     Seat           `json:"to,omitempty"`
+	Kind   ExchangeKind   `json:"kind"`
+	Result ExchangeResult `json:"result,omitempty"` // empty only while it is coming
+	At     time.Time      `json:"at"`               // when it began
+	// CutShort says that the time for it was over, so its words are only a beginning.
+	CutShort bool `json:"cutShort,omitempty"`
+	// Why is a plain sentence with ExchangeNotReached, and where the words were not passed on.
+	Why string `json:"why,omitempty"`
+	// Refused says that Needs.Advised did not take it, so these words go to no other model.
+	Refused bool `json:"refused,omitempty"`
+
+	// Only with Needs.Advised: where it stands, and what was said.
+	Conversation string `json:"-"`
+	Turn         string `json:"-"`
+	Text         string `json:"-"`
+}
+
+// ExchangeKind says what a round is about.
+type ExchangeKind string
+
+const (
+	ExchangeGuidance   ExchangeKind = "guidance"    // the adviser, before the lead begins
+	ExchangeToAdviser  ExchangeKind = "to-adviser"  // the lead works, or says what it has against the advice
+	ExchangeAnswer     ExchangeKind = "answer"      // the adviser answers the lead
+	ExchangeLook       ExchangeKind = "look"        // the adviser looks at the result
+	ExchangeRepair     ExchangeKind = "repair"      // the lead answers the objection
+	ExchangeSecondLook ExchangeKind = "second-look" // the adviser looks at the points it raised
+	ExchangeDirect     ExchangeKind = "direct"      // the adviser alone answers the user
+)
+
+// ExchangeResult is what became of a round. Silence is told as such and never as agreement.
+type ExchangeResult string
+
+const (
+	ExchangeGuided     ExchangeResult = "guidance-given"
+	ExchangeNothing    ExchangeResult = "nothing-to-add"
+	ExchangeAnswered   ExchangeResult = "answered"
+	ExchangeAgreed     ExchangeResult = "agreed"
+	ExchangeObjected   ExchangeResult = "objected"
+	ExchangeNoVerdict  ExchangeResult = "no-verdict"  // it said something, and not whether it agrees
+	ExchangeNotReached ExchangeResult = "not-reached" // it gave no answer of use
+	ExchangeStopped    ExchangeResult = "stopped"     // by the user, by the end of Marshal or, with CutShort, by the clock
+
+	ExchangeAsked  ExchangeResult = "asked"   // the lead said something to its adviser and waits for the answer
+	ExchangeWentOn ExchangeResult = "went-on" // the lead went on without an answer to its adviser
+)
 
 // Turn is one message of the user and the reply to it.
 type Turn struct {

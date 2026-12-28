@@ -89,13 +89,13 @@ func TestReplayBothSessions(t *testing.T) {
 				}
 			}
 			events := h.Take(t.Context(), Message{Engine: "a", Second: &Voice{Engine: "b"}, Conversation: id, Text: msg})
-			for i, place := range []string{"lead a", "second b"} {
+			for i, place := range []string{"second b", "lead a"} {
 				text, s := d.got(t, place, n+1)
 				if n == 2 && (previous[i] == s || s.Resume != "" || strings.Contains(text, "private") || strings.Contains(text, "source") || !strings.Contains(text, "public")) {
 					t.Errorf("restart %v, %s reused %v resume %q: %s", restart, place, previous[i] == s, s.Resume, text)
 				}
 				previous[i] = s
-				if n == 1 && i == 1 {
+				if n == 1 && i == 0 {
 					s.reply("private echo")
 				} else {
 					s.reply("ok")
@@ -427,10 +427,8 @@ func TestReplayWholePlan(t *testing.T) {
 	}
 
 	events = h.Take(t.Context(), Message{Conversation: id, Text: "What next?", Second: &Voice{Engine: "c"}})
-	_, lead := d.got(t, "lead b", 2)
-	text, second := d.got(t, "second c", 1)
-	lead.reply("Done.")
-	second.reply("Done.")
+	text = d.speaks(t, "second c", 1, "Done.")
+	d.speaks(t, "lead b", 2, "Done.")
 	rest(t, events)
 	if strings.Contains(text, "Plan the move") || strings.Contains(text, "Private destination") || !strings.Contains(text, "What next?") {
 		t.Error("the new adviser did not receive just the allowed message")
@@ -449,7 +447,7 @@ func TestPickedPartAfterForget(t *testing.T) {
 	h := connected(d.Needs)
 	defer h.Close()
 	events := h.Take(t.Context(), Message{Engine: "a", Second: &Voice{Engine: "b"}, Text: "Explain this part", About: "Routes incoming orders", AboutName: "Router"})
-	for _, place := range []string{"lead a", "second b"} {
+	for _, place := range []string{"second b", "lead a"} {
 		text, s := d.got(t, place, 1)
 		if !strings.Contains(text, "Routes incoming orders") {
 			t.Errorf("%s missed the selected part", place)
@@ -496,7 +494,7 @@ func TestProjectContextAfterForget(t *testing.T) {
 	h := connected(d.Needs)
 	defer h.Close()
 	events := h.Take(t.Context(), Message{Origin: &Origin{Engine: "a", Session: "old", Title: "Order history"}, Second: &Voice{Engine: "b"}, Text: "What next?"})
-	for _, place := range []string{"lead a", "second b"} {
+	for _, place := range []string{"second b", "lead a"} {
 		text, s := d.got(t, place, 1)
 		if s.Resume != "" {
 			t.Error("reopened a session from before Forget")
@@ -602,7 +600,7 @@ func TestFreshQueueAfterForget(t *testing.T) {
 
 func TestWithheldHistoryNotice(t *testing.T) {
 	d := newDuo()
-	d.Engine.Send = scripted(Event{Kind: Finished}).Send
+	d.Engine.Send = scripted(Event{Kind: TextPiece, Text: "Yes."}, Event{Kind: Finished}).Send
 	n := d.Needs
 	h := connected(n)
 	first := rest(t, h.Take(t.Context(), Message{Text: "Original", Engine: "a"}))[0]

@@ -1,0 +1,213 @@
+package discussion
+
+import (
+	"strings"
+	"unicode"
+)
+
+// The marker lines. The lead writes one above what it says to its adviser, and the adviser
+// writes its verdict as its last line.
+const (
+	toAdviser = "TO THE ADVISER:"
+	verdict   = "VERDICT:"
+)
+
+// longest is how many characters of a line are held back at most.
+const longest = 200
+
+// verdicts are what can stand behind the marker, a longer one before the one it begins with.
+var verdicts = []struct {
+	words  string
+	result Result
+}{
+	{"NOTHING TO ADD", Nothing}, {"GUIDANCE", Guided}, {"ANSWERED", Answered}, {"AGREED", Agreed}, {"AGREE", Agreed},
+	{"OBJECTION", Objected}, {"OBJECTED", Objected}, {"OBJECTS", Objected}, {"OBJECT", Objected},
+}
+
+// explained is what the adviser is told beside one of the verdicts and may copy with it.
+const explained = "(IT ONLY ASKED SOMETHING)"
+
+// Hold takes the marker lines out of a text while it is written, and reads them. Capitals,
+// bold and spaces in them do not matter.
+type Hold struct {
+	marker string
+	blank  string // line ends that are shown when something follows them
+	line   string // the beginning of a line that can still become a marker
+	open   bool   // the rest of the line is shown
+	hidden bool   // a marker line was just taken out
+
+	result Result
+	asked  bool
+	words  strings.Builder
+}
+
+// NewHold is for a round of the lead or of the adviser.
+func NewHold(lead bool) *Hold {
+	if lead {
+		return &Hold{marker: toAdviser}
+	}
+	return &Hold{marker: verdict}
+}
+
+// Verdict is the last one that was written on a line of its own, or Said. Something can
+// follow it, such as after a plan that was not approved.
+func (h *Hold) Verdict() Result {
+	if h.result == "" {
+		return Said
+	}
+	return h.result
+}
+
+// Asked is what the lead says to its adviser, and whether it does.
+func (h *Hold) Asked() (words string, asked bool) {
+	return strings.TrimSpace(h.words.String()), h.asked
+}
+
+// Step says that the lead went on with its work, so that what it said before does not count.
+func (h *Hold) Step() {
+	h.asked = false
+	h.words.Reset()
+}
+
+// Add takes the next piece and returns what is to be shown now.
+func (h *Hold) Add(piece string) string {
+	var out strings.Builder
+	for _, r := range piece {
+		switch {
+		case r == '\n' && h.open:
+			h.open, h.blank = false, "\n"
+		case r == '\n':
+			out.WriteString(h.close())
+			if !h.hidden {
+				h.blank += "\n"
+			}
+		case h.open:
+			out.WriteString(h.show(string(r)))
+		default:
+			h.line += string(r)
+			out.WriteString(h.decide(string(r)))
+		}
+	}
+	return out.String()
+}
+
+// Flush ends the text, or a part of it before a step, and returns what is left to show.
+func (h *Hold) Flush() string {
+	out := h.close()
+	if !h.hidden {
+		out += h.show(h.blank)
+	}
+	h.blank, h.open, h.hidden = "", false, false
+	return out
+}
+
+// decide shows the line that is held as soon as it cannot be a marker.
+func (h *Hold) decide(newest string) string {
+	said := plain(h.line)
+	line := strings.ToUpper(said)
+	if len(line) <= len(h.marker) {
+		if strings.HasPrefix(h.marker, line) {
+			return ""
+		}
+	} else if strings.HasPrefix(line, h.marker) {
+		if h.marker == verdict && len(h.line) < longest {
+			return "" // the whole line decides
+		}
+		if h.marker == toAdviser && strings.HasPrefix(said, toAdviser) { // its words follow in the same line
+			h.speaks()
+			h.line = newest
+		}
+	}
+	return h.release()
+}
+
+// release shows what was held.
+func (h *Hold) release() string {
+	out := h.show(h.blank + h.line)
+	h.blank, h.line, h.open, h.hidden = "", "", true, false
+	return out
+}
+
+// close ends a line that was held to its end.
+func (h *Hold) close() string {
+	if strings.TrimSpace(h.line) == "" {
+		if !h.hidden && h.line != "" {
+			h.blank += h.line
+		}
+		h.line = ""
+		return ""
+	}
+	line := strings.ToUpper(plain(h.line))
+	if h.marker == toAdviser && line == toAdviser {
+		h.speaks()
+		h.line, h.hidden = "", true
+		return ""
+	}
+	if rest, is := strings.CutPrefix(line, verdict); is && h.marker == verdict {
+		result, alone := read(rest)
+		if result != "" {
+			h.result = result
+		}
+		if alone {
+			h.line, h.hidden = "", true
+			return ""
+		}
+	}
+	out := h.release()
+	h.open = false
+	return out
+}
+
+func (h *Hold) speaks() {
+	if !h.asked {
+		h.asked = true
+		h.words.Reset()
+	}
+}
+
+func (h *Hold) show(text string) string {
+	if h.asked {
+		h.words.WriteString(text)
+	}
+	return text
+}
+
+// read finds the verdict in what follows its marker. alone is false when the adviser wrote
+// more in the same line, which is then shown.
+func read(rest string) (result Result, alone bool) {
+	rest = strings.TrimSpace(rest)
+	for _, v := range verdicts {
+		after, is := strings.CutPrefix(rest, v.words)
+		if !is || strings.IndexFunc(after, unicode.IsLetter) == 0 {
+			continue
+		}
+		after = strings.Trim(after, " .!")
+		return v.result, after == "" || after == explained
+	}
+	return "", false
+}
+
+// plain is a line without its Markdown signs, with one space between the words and none
+// before a colon.
+func plain(line string) string {
+	line = strings.Map(func(r rune) rune {
+		if strings.ContainsRune("*_`#>~", r) {
+			return -1
+		}
+		return r
+	}, line)
+	line = strings.TrimLeft(strings.Join(strings.Fields(line), " "), "- ")
+	return strings.Replace(line, " :", ":", 1)
+}
+
+// Whole leaves out the end of a text that was cut off inside a sentence. It is "" when no
+// sentence was finished.
+func Whole(text string) string {
+	all := []rune(strings.TrimSpace(text))
+	for n := len(all) - 1; n >= 0; n-- {
+		if all[n] == '\n' || strings.ContainsRune(".!?…。！？", all[n]) && (n == len(all)-1 || unicode.IsSpace(all[n+1])) {
+			return strings.TrimSpace(string(all[:n+1]))
+		}
+	}
+	return ""
+}

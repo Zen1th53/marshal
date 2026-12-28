@@ -7,20 +7,27 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/compose"
+	"github.com/Zen1th53/marshal/internal/conversation/limit"
 	"github.com/Zen1th53/marshal/internal/conversation/pair"
 	"github.com/Zen1th53/marshal/internal/conversation/reply"
 	"github.com/Zen1th53/marshal/internal/conversation/session"
 	"github.com/Zen1th53/marshal/internal/conversation/voice"
 )
 
-// adviser is the reply of the second model while it runs. It has nothing in common with
-// the lead's but the stream to the windows.
+// adviser is the second model while a turn runs. It has nothing in common with the lead's
+// reply but the stream to the windows.
 type adviser struct {
 	policy   Replay
 	live     *running
 	facts    Facts
 	thinking bool
 	mode     string // the one that only reads and plans
+
+	model   string           // the id of its model
+	came    SecondReply      // what came in the rounds before the present one
+	spoke   *session.Session // the one that has the user's message
+	failed  *reply.Result    // why it said no more
+	context reply.Context    // the last that was told
 }
 
 func (a *adviser) tell(ev Event) {
@@ -31,41 +38,24 @@ func (a *adviser) tell(ev Event) {
 	a.live.told.Add(ev)
 }
 
-// advise gets the reply of the second model. lead are the facts that name the lead.
+func (h *Head) newAdviser(live *running, v *Voice) *adviser {
+	a := &adviser{live: live, facts: h.factsOfSecond(v, live), model: v.Model}
+	a.came = SecondReply{State: TurnStopped, CutOff: true, EndedByMarshal: true, Facts: a.facts} // until it is over
+	return a
+}
+
+// advise gets the reply of the second model to the user. lead are the facts that name the lead.
 func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool, lead Facts) SecondReply {
-	a := &adviser{live: live, facts: h.factsOfSecond(m.Second, live)}
+	a := h.newAdviser(live, m.Second)
 	a.tell(Event{Kind: VoiceStarted, Facts: a.facts})
 	a.tell(Event{Kind: Progress, Text: sendingLine})
-	stop, end := context.WithCancelCause(stop)
-	defer end(nil)
-	result, key := h.consult(stop, end, a, m, isNew, lead)
-	if why := leftIn(stop, result); why != nil {
-		result.Stopped, result.Failure, result.Useless = false, why.sentence, !why.passing
-		result.Button, result.SignIn, result.Limit, result.Missing, result.AccountGone = nil, nil, nil, false, false
+	result, _ := h.ask(stop, a, m, isNew, lead, nil)
+	a.add(result)
+	if result.Failure != "" {
+		a.failed = &result
 	}
-	if a.thinking {
-		a.tell(Event{Kind: Thinking})
-	}
-
-	r := SecondReply{
-		State: TurnFinished, Notes: result.Notes, Steps: steps(result.Steps), EngineSession: key, ReplayRevision: a.policy.Revision,
-		Reply: convertParts(result.Parts, func(string) (string, string) { return "", "" }), Facts: facts(result, a.facts, m.Second.Model),
-	}
-	ended := Event{Kind: VoiceEnded, Facts: r.Facts}
-	switch {
-	case result.Stopped:
-		r.State, r.EndedByMarshal = TurnStopped, !live.stoppedByUser(SeatSecond)
-		r.CutOff = r.EndedByMarshal
-		ended.Stopped, ended.EndedByMarshal = true, r.EndedByMarshal
-	case result.Failure != "":
-		r.State, r.Failure, r.Button, r.SignIn = TurnFailed, result.Failure, (*Button)(result.Button), (*SignIn)(result.SignIn)
-		r.Missing, ended.Missing = result.Missing, result.Missing
-		r.AccountGone, ended.AccountGone = result.AccountGone, result.AccountGone
-		r.Useless, ended.Useless = result.Useless, result.Useless
-		r.Limited, ended.Limited = result.Limit != nil, result.Limit != nil
-		ended.Text, ended.Button, ended.SignIn = r.Failure, r.Button, r.SignIn
-	}
-	if r.State == TurnFailed && m.Who == SeatSecond {
+	r, ended := a.ends(result.Stopped)
+	if r.State == TurnFailed {
 		h.holdWaiting(live)
 	}
 	live.ended(SeatSecond)
@@ -73,8 +63,107 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 	return r
 }
 
-// consult sends the message to the second model's own session and follows its reply.
-func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adviser, m Message, isNew bool, lead Facts) (result reply.Result, key string) {
+// ask sends one message to the second model and gets what it says. late says that the time
+// for it was over.
+func (h *Head) ask(stop context.Context, a *adviser, m Message, isNew bool, lead Facts, r *asking) (result reply.Result, late bool) {
+	stop, end := context.WithCancelCause(stop)
+	defer end(nil)
+	result, a.came.EngineSession = h.consult(stop, end, a, m, isNew, lead, r)
+	if why := leftIn(stop, result); why != nil {
+		result.Stopped, result.Failure, result.Useless = false, why.sentence, !why.passing
+		result.Button, result.SignIn, result.Limit, result.Missing, result.AccountGone = nil, nil, nil, false, false
+	}
+	if a.thinking {
+		a.tell(Event{Kind: Thinking})
+	}
+	h.noteLimit(*m.Second, result)
+	return result, result.Stopped && context.Cause(stop) == errLate
+}
+
+// noteLimit remembers until when a model has no limit left as the adviser.
+func (h *Head) noteLimit(v Voice, result reply.Result) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	key := Voice{Engine: v.Engine, Account: v.Account, Model: v.Model}
+	switch {
+	case result.Limit != nil && !result.Limit.Until.IsZero():
+		if h.limits == nil {
+			h.limits = map[Voice]time.Time{}
+		}
+		h.limits[key] = result.Limit.Until
+	case result.Failure == "" && !result.Stopped:
+		delete(h.limits, key)
+	}
+}
+
+// stillLimited says why a model is not asked for its advice while its limit is known to be
+// reached, or "".
+func (h *Head) stillLimited(v Voice, title string) string {
+	h.mu.Lock()
+	until := h.limits[Voice{Engine: v.Engine, Account: v.Account, Model: v.Model}]
+	h.mu.Unlock()
+	if now := time.Now(); until.After(now) {
+		return "The usage limit of " + title + " is reached until " + limit.Clock(until, now) + ", so it was not asked."
+	}
+	return ""
+}
+
+// add puts what came in one round behind what came before.
+func (a *adviser) add(result reply.Result) {
+	a.came.Notes = append(a.came.Notes, result.Notes...)
+	if result.Steps != nil {
+		a.came.Steps = steps(result.Steps)
+	}
+	a.came.Reply = append(a.came.Reply, a.parts(result)...)
+	a.came.ReplayRevision = a.policy.Revision
+	in, out := a.came.Facts.TokensIn+result.Facts.TokensIn, a.came.Facts.TokensOut+result.Facts.TokensOut
+	if result.Context != (reply.Context{}) {
+		a.context = result.Context
+	}
+	result.Facts.TokensIn, result.Facts.TokensOut, result.Context = in, out, a.context
+	a.came.Facts = facts(result, a.came.Facts, a.model)
+}
+
+func (a *adviser) parts(result reply.Result) []Part {
+	return convertParts(result.Parts, func(string) (string, string) { return "", "" })
+}
+
+// errLate is why a round of the adviser ends when it takes too long.
+var errLate = errors.New("the time for this round is over")
+
+// ends is the whole reply and its last event.
+func (a *adviser) ends(stopped bool) (SecondReply, Event) {
+	r := a.came
+	r.State, r.CutOff, r.EndedByMarshal = TurnFinished, false, false
+	r.Facts.Duration = time.Since(r.Facts.Sent)
+	ended := Event{Kind: VoiceEnded, Facts: r.Facts}
+	switch result := a.failed; {
+	case stopped:
+		r.State, r.EndedByMarshal = TurnStopped, !a.live.stoppedByUser(SeatSecond)
+		r.CutOff = r.EndedByMarshal
+		ended.Stopped, ended.EndedByMarshal = true, r.EndedByMarshal
+	case result != nil:
+		r.State, r.Failure, r.Button, r.SignIn = TurnFailed, result.Failure, (*Button)(result.Button), (*SignIn)(result.SignIn)
+		r.Missing, ended.Missing = result.Missing, result.Missing
+		r.AccountGone, ended.AccountGone = result.AccountGone, result.AccountGone
+		r.Useless, ended.Useless = result.Useless, result.Useless
+		r.Limited, ended.Limited = result.Limit != nil, result.Limit != nil
+		ended.Text, ended.Button, ended.SignIn = r.Failure, r.Button, r.SignIn
+	}
+	return r, ended
+}
+
+// asking is one round of a discussion for the adviser; nil where it answers the user.
+type asking struct {
+	text   string        // what it is told
+	first  bool          // text goes with the user's message
+	hold   *pair.Hold    // takes out its verdict
+	within time.Duration // how long it may take, from the sending
+	sent   bool          // it went out
+}
+
+// consult sends a message to the second model's own session and follows its reply.
+func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adviser, m Message, isNew bool, lead Facts, r *asking) (result reply.Result, key string) {
 	attempts := 0
 prepare:
 	attempts++
@@ -83,7 +172,7 @@ prepare:
 		return failed(err), ""
 	}
 	p := h.replay(m.Second.Engine)
-	if !maySend(p, a.live, m, earlier, false) {
+	if !h.stillPermitted(a.live) || !maySend(p, a.live, m, earlier, false) {
 		return reply.Result{Failure: withheld}, ""
 	}
 	a.policy = p
@@ -101,6 +190,7 @@ prepare:
 		s.Introduced = true
 	}
 	introducing := !s.Introduced
+	goesOn := r != nil && !r.first && s == a.spoke // it has the user's message
 	leads := pair.Model{Engine: lead.Engine, Name: lead.Model}
 	var notes []string
 	note := func(sentence string) {
@@ -118,7 +208,14 @@ prepare:
 	if a.live.again {
 		again = pair.Again
 	}
-	if introducing {
+	role, reminder, round := pair.Role(leads), pair.Reminder(leads, true), ""
+	if r != nil {
+		role, reminder, round = pair.Adviser(leads), pair.Reminder(leads, false), r.text
+	}
+	switch {
+	case goesOn:
+		text = r.text
+	case introducing:
 		told := append(convert(importsFor(p, m.Before), toReplySaid), said(earlier)...)
 		if origin != nil {
 			engine, _ := h.titles(origin.Engine, origin.Account, "")
@@ -133,9 +230,9 @@ prepare:
 			known = introduction(p, h.needs.KnownForSecond(m.Conversation, m.Second.Engine))
 		}
 		known = inFront(known, h.previous(p, m.Conversation, m.Second.Engine))
-		text = voice.IntroduceAs(pair.Role(leads), known, before, inFront(state, again, m.aboutFor(p)), m.Text)
-	} else {
-		text = voice.Say(inFront(state, h.missed(SeatSecond, earlier), again, m.aboutFor(p), pair.Reminder(leads)), m.Text)
+		text = voice.IntroduceAs(role, known, before, inFront(state, again, m.aboutFor(p), round), m.Text)
+	default:
+		text = voice.Say(inFront(state, h.missed(SeatSecond, earlier), again, m.aboutFor(p), reminder, round), m.Text)
 	}
 	if !s.Noted && h.needs.Engine.Notes != nil {
 		for _, sentence := range h.needs.Engine.Notes(s.Handle) {
@@ -154,15 +251,30 @@ prepare:
 		note(privacyNotice(omitted))
 	}
 	s.Noted = true
+	a.live.permit(m.Second.Engine, p)
 
+	files, hold := m.Files, (*pair.Hold)(nil)
+	if goesOn {
+		files = nil
+	}
+	if r != nil {
+		hold = r.hold
+	}
 	word := firstWord{tell: a.tell}
 	result = reply.Run(stop, reply.Engine{
 		Send: func(ctx context.Context) <-chan reply.Event {
-			s.Introduced, s.Told = true, work
+			if !goesOn {
+				s.Introduced, s.Told, a.spoke = true, work, s
+			}
 			heard := a.live.silence.Second.Begin(h.processProbe(s.Handle))
-			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{ReplayRevision: p.Revision, Text: text, Files: m.Files})
+			events := h.needs.Engine.Send(ctx, s.Handle, EngineMessage{ReplayRevision: p.Revision, Text: text, Files: files})
 			word.sent()
-			return incoming(ctx, h.guarded(a.mode, s.Handle, end, events, heard))
+			if r != nil {
+				r.sent = true
+				late := time.AfterFunc(r.within, func() { end(errLate) })
+				context.AfterFunc(ctx, func() { late.Stop() })
+			}
+			return incoming(ctx, holding(h.guarded(a.mode, s.Handle, end, events, heard), hold))
 		},
 		Cancel: func() error { return h.needs.Engine.Cancel(s.Handle) },
 		SoFar:  func(now reply.Result) { a.soFar(notes, now) },
@@ -320,7 +432,7 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 func (h *Head) resumeSecond(earlier []Turn, v Voice, p Replay) session.Resume {
 	for n := len(earlier) - 1; n >= 0; n-- {
 		t := earlier[n]
-		if t.SecondReply == nil || t.Second == nil {
+		if t.SecondReply == nil || t.Second == nil || heard(t.SecondReply.Reply) && !t.SecondReply.reached() {
 			continue
 		}
 		if p.Revision == "" || t.SecondReply.ReplayRevision != p.Revision {

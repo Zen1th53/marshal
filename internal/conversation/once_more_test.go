@@ -295,14 +295,15 @@ func TestAReplyThatMarshalEndedWasNotStoppedByTheUser(t *testing.T) {
 func TestCutOffsAreNamed(t *testing.T) {
 	d := newDuo()
 	h := connected(d.Needs)
-	events, id, lead, second := d.begun(t, h, "How?")
+	events, id, second := d.begun(t, h, "How?")
 	if cuts, err := h.CutOffs(); err != nil || len(cuts) != 0 {
 		t.Fatalf("while it runs: %+v %v", cuts, err)
 	}
-	lead.reply("1")
 	second.reply("2")
+	d.speaks(t, "lead a", 1, "1")
 	rest(t, events)
 	free(t, h, id)
+	must(t, h.changeLast(id, func(t *Turn) error { sideBySide(t); return nil }))
 	for _, c := range []struct {
 		lead, second bool
 		who          Seat

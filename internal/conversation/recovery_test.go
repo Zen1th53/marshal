@@ -425,15 +425,13 @@ func TestTwoVoicesAtEveryCheckpoint(t *testing.T) {
 		return nil
 	}
 	h := quick(d.Needs)
-	stream, id, lead, second := d.begun(t, h, "both")
-	lead.says <- Event{Kind: TextPiece, Text: "lead"}
+	stream, id, second := d.begun(t, h, "both")
 	second.says <- Event{Kind: TextPiece, Text: "adviser"}
-	eventually(t, "both partial replies", func() bool {
-		one := saved(t, original, id)
-		return len(one.Reply) == 1 && len(one.SecondReply.Reply) == 1
-	})
+	eventually(t, "the adviser's partial reply", func() bool { return len(saved(t, original, id).SecondReply.Reply) == 2 })
 	second.says <- Event{Kind: Finished}
-	eventually(t, "adviser finished", func() bool { return saved(t, original, id).SecondReply.State == TurnFinished })
+	_, lead := d.got(t, "lead a", 1)
+	lead.says <- Event{Kind: TextPiece, Text: "lead"}
+	eventually(t, "the lead's partial reply", func() bool { return len(saved(t, original, id).Reply) == 2 })
 	lead.says <- Event{Kind: Finished}
 	rest(t, stream)
 	h.Close()
@@ -444,10 +442,10 @@ func TestTwoVoicesAtEveryCheckpoint(t *testing.T) {
 		if one.Text != "both" || one.Facts.Model != "A1" || r == nil || r.Facts.Model != "B1" {
 			t.Fatalf("wrong speakers at write %d", i+1)
 		}
-		if len(one.Reply) > 0 {
+		if spoken(one.Reply) != "" {
 			sawLead = true
 		}
-		if len(r.Reply) > 0 {
+		if spoken(r.Reply) != "" {
 			sawSecond = true
 		}
 		if sawLead && spoken(one.Reply) != "lead" || sawSecond && spoken(r.Reply) != "adviser" || finished && r.CutOff {
