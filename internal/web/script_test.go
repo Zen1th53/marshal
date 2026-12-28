@@ -23,6 +23,7 @@ type browser struct {
 	files map[string]string
 	js    *goja.Runtime
 	late  string // scripts stand still until arrive lets one in: "newest" or "oldest" first
+	first string // runs in whole before the page itself does
 }
 
 func newBrowser(t *testing.T) *browser {

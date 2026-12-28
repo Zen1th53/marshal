@@ -91,6 +91,7 @@ func (b *browser) whole(p *page) (feed func()) {
 	    requests.push(method + " " + path + " " + body + " -> " + r.code);
 	    return {ok: r.code >= 200 && r.code < 300, status: r.code, headers: {get: () => ""}, text: async () => r.text, json: async () => JSON.parse(r.text)};
 	  };`)
+	b.run(b.first)
 	b.script("app.js")
 	b.run(`document.dispatchEvent(new Event("DOMContentLoaded")); feed()`)
 	return func() { b.t.Helper(); b.run(`feed()`); b.run(`feed()`) }

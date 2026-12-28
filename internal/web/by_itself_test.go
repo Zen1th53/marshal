@@ -133,6 +133,46 @@ func TestThePageOpensAgainByItself(t *testing.T) {
 	}
 }
 
+// The address of a Marshal without its link, in a new tab of the browser that has opened it
+// before: the page opens itself, as it does with one press. It asks once. A page that was
+// signed out, and a browser that Marshal does not know, wait for the user.
+func TestANewTabOpensByItself(t *testing.T) {
+	t.Parallel()
+	const (
+		opens   = `{ok: true, status: 200, headers: {get: () => ""}, json: async () => ({link: "/?t=new"})}`
+		refuses = `{ok: false, status: 401, headers: {get: () => ""}, text: async () => "{}", json: async () => ({})}`
+	)
+	for name, c := range map[string]struct{ key, session, answer, went, says string }{
+		"known browser":      {"the-key", "", opens, "/api/again Bearer the-key|/?t=new#console", ""},
+		"the key is refused": {"the-key", "", refuses, "/api/again Bearer the-key", "This page could not be opened again."},
+		"nobody answers":     {"the-key", "", `await Promise.reject(new Error("gone"))`, "/api/again Bearer the-key", "Marshal is not answering."},
+		"unknown browser":    {"", "", opens, "", "This page is not signed in."},
+		"signed out":         {"the-key", "old", refuses, "/api/events Bearer old", "This page is signed out."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, p := openWith(t, newOutside().needs())
+			b := newBrowser(t)
+			b.first = `{ const kept = {"marshal-board-again": "` + c.key + `"}, tab = {"marshal-board-session": "` + c.session + `"};
+			  const holds = all => ({getItem: k => all[k] || null, setItem: (k, v) => { all[k] = v; }, removeItem: k => { delete all[k]; }});
+			  Object.assign(localStorage, holds(kept)); Object.assign(sessionStorage, holds(tab)); }
+			  globalThis.went = []; location.replace = to => went.push(to);
+			  globalThis.fetch = async (path, {headers = {}} = {}) => { if (/again|events/.test(path)) went.push(path + " " + (headers.Authorization || "")); return path === "/api/again" ? ` + c.answer + ` : ` + refuses + `; };`
+			b.whole(p)
+			for range 3 {
+				b.run(`timers()`)
+			}
+			b.run(`dispatchEvent(new Event("focus")); timers()`) // the user looks at the tab again
+			if got := b.run(`went.join("|")`).String(); got != c.went {
+				t.Errorf("the page went %q, not %q", got, c.went)
+			}
+			if c.says != "" {
+				b.says(`document.querySelector("#offline").textContent`, c.says)
+			}
+		})
+	}
+}
+
 // A question of the engine that draws the map has its reason and its plan.
 func TestWhyTheMapAsks(t *testing.T) {
 	t.Parallel()

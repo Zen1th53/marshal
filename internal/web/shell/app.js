@@ -2025,7 +2025,9 @@
     tick();
     setInterval(tick, 1000);
     spendLink(function () {
-      connect();
+      // A new tab at the plain address has no secret of its own, but the browser is known.
+      if (!token && againKey()) openAgain();
+      else connect();
     });
   });
 })();
