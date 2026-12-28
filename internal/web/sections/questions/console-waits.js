@@ -65,7 +65,7 @@ function result(words, w, repairNote) {
   const {run, can} = w, actions = [];
   if (!run) return actions;
   if (run.dropped) words.append(make("span", "", "Rewrites or removes your lines in " + plural(run.dropped, "file") + "."));
-  if (run.unbuilt) words.append(make("span", "cw-body", "If you accept this as it is, " + (run.into || "your branch") + " does not build any more."));
+  if (run.unbuilt) words.append(make("b", "cw-body", "If you accept this as it is, " + (run.into || "your branch") + " does not build any more."));
   const add = (label, action, fields) => actions.push({label, action, fields});
   const goes = can.goon && (!run.next || run.cut || run.held);
   const tree = run.tree;

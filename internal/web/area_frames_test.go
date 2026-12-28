@@ -181,3 +181,23 @@ func TestAreasOfRealMaps(t *testing.T) {
 		}
 	}
 }
+
+// walkedMap is a map with the parts and areas of one on which two areas lay over each other. The
+// layout of the page places them here.
+func walkedMap() web.Drawing {
+	d := web.Drawing{Revision: 1, Digest: "d", Accepted: true, Parts: []web.MapBox{{ID: "settings", Name: "Settings and experiments"}, {ID: "runner", Name: "Task runner"}, {ID: "loading", Name: "Taskfile loading"}, {ID: "model", Name: "Taskfile data model"},
+		{ID: "build", Name: "Build, release and CI"}, {ID: "helpers", Name: "Shared helpers"}, {ID: "tests", Name: "Test data and helpers"},
+		{ID: "command", Name: "Command-line program"}, {ID: "completion", Name: "Shell completion"}, {ID: "output", Name: "Terminal output and logs"}, {ID: "website", Name: "Documentation website"}},
+		Areas: []web.MapArea{{ID: "run", Name: "How a run works", Parts: []string{"settings", "runner", "loading", "model"}}, {ID: "support", Name: "Support and upkeep", Parts: []string{"build", "helpers", "tests"}},
+			{ID: "user", Name: "What the user touches", Parts: []string{"command", "completion", "output", "website"}}}}
+	for _, l := range [][2]string{{"command", "settings"}, {"command", "completion"}, {"command", "runner"}, {"command", "output"}, {"command", "model"}, {"settings", "runner"}, {"settings", "helpers"}, {"settings", "output"},
+		{"build", "helpers"}, {"helpers", "runner"}, {"helpers", "loading"}, {"runner", "output"}, {"runner", "model"}, {"output", "model"}, {"loading", "model"}} {
+		d.Lines = append(d.Lines, web.MapLine{ID: l[0] + ">" + l[1], From: l[0], To: l[1]})
+	}
+	return d
+}
+
+func TestAreasOfAWalkedMap(t *testing.T) {
+	t.Parallel()
+	framesOn(t, walkedMap(), nil)
+}

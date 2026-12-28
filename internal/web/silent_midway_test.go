@@ -19,11 +19,17 @@ const sendAgain = `[...document.querySelector(".cc-send").querySelectorAll("butt
 // silentMidway plays that reply up to where it stood still.
 func silentMidway(t *testing.T) (*page, chan web.Event, *outside) {
 	t.Helper()
+	_, p, play, o := silentWindow(t)
+	return p, play, o
+}
+
+func silentWindow(t *testing.T) (*web.Window, *page, chan web.Event, *outside) {
+	t.Helper()
 	needs, play, o := scripted()
 	needs.Conversation.Engines = func(context.Context) ([]web.Engine, error) {
 		return []web.Engine{{ID: "codex", Model: "gpt-6.3-astra", Models: []web.Model{{ID: "gpt-6.3-astra", Name: "6.3 Astra"}}}}, nil
 	}
-	_, p := openWith(t, needs)
+	w, p := openWith(t, needs)
 	p.shows("conversation.facts.provider", "codex")
 	p.tell(fields{"action": "send", "text": olderWork})
 	play <- web.Event{Kind: web.TextPiece, Text: "I’ll check Marshal’s worker history for the original orders and reports."}
@@ -31,7 +37,7 @@ func silentMidway(t *testing.T) (*page, chan web.Event, *outside) {
 	play <- step("a", "Look at the work", web.ActivityDone)
 	play <- web.Event{Kind: web.TextPiece, Text: earlierJobs}
 	play <- web.Event{Kind: web.Progress, Text: "Waiting for Codex to go on…"}
-	return p, play, o
+	return w, p, play, o
 }
 
 // An engine can fall silent in the middle of a reply as well as before it. The page says for how

@@ -12,22 +12,29 @@ import (
 const (
 	grow     = "Grow the branch web/greeting for “A greeting in web”?"
 	notGrown = "The branch was not grown, so nothing was started."
+	leftLine = "Build of “A greeting in web” was left for later."
 )
 
 // ordered is a window in which a greeting was ordered, for which there is no branch yet.
 func ordered(t *testing.T) (*page, chan web.WorkEvent) {
+	t.Helper()
+	_, p, events := orderedIn(t)
+	return p, events
+}
+
+func orderedIn(t *testing.T) (*web.Window, *page, chan web.WorkEvent) {
 	t.Helper()
 	needs := newOutside().needs()
 	events := make(chan web.WorkEvent)
 	needs.Work.Runs = func() ([]web.Run, error) { return nil, nil }
 	needs.Work.Build = func(context.Context, web.Task, web.WorkWith) <-chan web.WorkEvent { return events }
 	needs.Work.AnswerJob = func(string, string, string) error { return nil }
-	_, p := openWith(t, needs)
+	w, p := openWith(t, needs)
 	p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
 	p.says(p.do("work", "build", fields{"text": "A greeting in web"}), "done")
 	events <- web.WorkEvent{Kind: web.WorkAsked, Job: "ask-1", Question: web.WorkQuestion{ID: "q", Text: grow, Choices: []web.WorkChoice{{ID: "grow", Label: "Grow this branch"}, {ID: "no", Label: "Not now", No: true}}}}
 	p.shows("places.work.loaded", true)
-	return p, events
+	return w, p, events
 }
 
 // The user's own Not now is no failure: Tasks says that it is left for later and offers the
@@ -88,7 +95,7 @@ func TestLeftForLaterIsNotRed(t *testing.T) {
 	t.Parallel()
 	needs := newOutside().needs()
 	needs.Logs.LastLines = func(int) ([]web.LogLine, error) {
-		return []web.LogLine{{Time: time.Now(), Kind: "build", Text: "Build of “A greeting in web” was left for later."},
+		return []web.LogLine{{Time: time.Now(), Kind: "build", Text: leftLine},
 			{Time: time.Now(), Kind: "build", Text: "Build of “A badge” failed: The engine ended."}}, nil
 	}
 	_, p := openWith(t, needs)
