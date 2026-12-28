@@ -76,3 +76,17 @@ func TestTheHeadingIsNamedAfterARound(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// A reply that failed has no line of facts, and after a restart it still has the name of
+// the model that answered before it failed.
+func TestTheHeadingOfAFailedReplyAfterARestart(t *testing.T) {
+	w, _ := column(t)
+	w.main.turn = nil
+	w.show("c9", []Past{{FromUser: true, Text: "Dig.", Second: swift},
+		{By: Choice{EngineID: "one", ModelID: "large"}, Pieces: inOne("Done."), Facts: Facts{TokensOut: 11}},
+		{By: swift, BySecond: true, Failure: usedUpWhy, Answered: "Deep", Pieces: inOne("Mind the drain.")}})
+	lines, _ := drawn(w)
+	if !strings.Contains(lines, "Engine Two Deep · the second") || strings.Contains(lines, "Engine Two Swift") || strings.Contains(lines, "Engine Two · Deep") {
+		t.Fatal(lines)
+	}
+}

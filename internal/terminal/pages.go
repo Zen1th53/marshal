@@ -357,7 +357,7 @@ func (w *window) put(conversation string, past []Past) {
 		later := slices.ContainsFunc(past[i+1:], func(p Past) bool { return p.FromUser })
 		named := m.By.EngineID != "" || m.BySecond
 		if named {
-			h := w.answeredBy(*w.headOf(m.By, m.BySecond), m.Facts.Model)
+			h := w.answeredBy(*w.headOf(m.By, m.BySecond), cmp.Or(m.Answered, m.Facts.Model))
 			t.by = &h
 			w.addHead(k, *t.by, at)
 			if m.Failure == "" && !m.CutOff && !m.EndedByMarshal {
