@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	buildOrder = "The project built before this work and does not build with it. Files that are not named in the requests use what was changed. Where a request asks for other inputs of a function, keep them, and change the calls of it in the files that the compiler names below and nothing else in those files. Where no request asks for that, leave what these files call as it was, and add the use of the branch so that no other file has to change. If neither can be done, say so at the end.\n"
+	buildOrder = "The project built before this connection and does not build with it. Files that are not named in the requests use what was changed. Where a request asks for other inputs of a function, keep them, and change the calls of it in the files that the compiler names below and nothing else in those files. Where no request asks for that, leave what these files call as it was, and add the use of the branch so that no other file has to change. If neither can be done, say so at the end.\n"
 
 	notBuilt     = "Marshal did not check whether the project still builds, because it knows no command for that here."
 	partlyBuilt  = "Marshal did not check whether the %s code still builds, because it knows no command for that here. Only the %s code was compiled, and it still builds."
