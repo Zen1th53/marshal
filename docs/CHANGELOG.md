@@ -12,6 +12,7 @@ Changed:
 - Files and folders that you name in an order belong to that work, wherever they are in the project. They also decide which branch gets the work.
 - When a worker asks for a change in the branch beside it, its card says so before you accept.
 - The replies of two models stay side by side when both are done.
+- When a connection leaves a Go or TypeScript project that does not build, Marshal sends it back to the engine once. If it still does not build, the card shows the error before you accept, and you decide.
 - After a review was cut off by closing Marshal, an earlier order to merge does not go on by itself. Click **Accept**.
 
 Fixed:
@@ -22,7 +23,7 @@ Fixed:
 - **Connect the branch** writes the card of the folder above and the call that uses the new code, also in an old folder that has no card yet, and says so when the call is missing. In JavaScript, TypeScript and Python a call by an imported name counts too. It is not asked when nothing has to be connected.
 - When a second connected worker no longer fits after the first was accepted, Marshal writes its connection again by itself.
 - The question before **Forget it** says all that it does. Afterwards both windows mark the parts of a conversation that engines are not told any more. Orders and reports of older work are not told to them either; the standing requirements in **Tasks** still are.
-- Kept memories that only share words with a forgotten one are still told. One that says only what you forgot is marked, with the button **Tell engines again**.
+- Kept memories that only share words with a forgotten one are still told. One that says only what you forgot, or that holds a forgotten code, is marked, with the button **Tell engines again**.
 - **Start this tree** goes on where it was when Marshal ended in the middle of it, and leaves your own files out of its commit.
 - **Change the plan** takes the next message of that conversation only, and **Plan this as a tree** plans what is on the screen.
 - Marshal does not offer by itself to study a tree that it has just made, nor a folder without code. The button for it stays on **Architecture**, where you can also leave the tree.
@@ -32,6 +33,14 @@ Fixed:
 - On Linux, **Start this tree** no longer fails when Codex has left an empty `.git` folder in or above the project.
 - A reply that you end with **Stop and send again** is marked as stopped by you, not as cut off by closing Marshal.
 - **Connect the branch** no longer refuses right work when the folder above gets its first card and the card above that has to name it, when a branch only hands on data, or when a card names the new branch by its whole address. The engine that connects does not get the order of the worker any more, which could forbid just what it had to do.
+- The card of a connected branch shows what the engine that connected it said, on the Web and in the terminal, and counts the files that the connection changed.
+- **Connect the branch** accepts a branch that is connected already and says that nothing had to be changed. A second connection no longer throws out the call of the first. When a connection fails, the reason stays on the card.
+- A request of a worker that nobody else can carry out is sent back to that worker, or named on the card. Before, it was dropped without a word.
+- A new folder that you name in an order is offered as the place for the work.
+- **Grow this branch** takes a name with a hyphen, except in Python. New branches are called after their subject, without the language or the folder above.
+- Work whose order begins with the place it goes to is called by what it does, no longer by “Father: …”.
+- **Tasks** no longer says that a project has no Git repository after **Start this tree** made one.
+- When your own changes are in the way of a merge, the card says it once.
 - **Grow this branch** starts the worker also when the engine had named the place where it looked. Before, that click was answered with “This place changed. Choose it again.”
 - After **Start this tree** the engine is told which folders were made and in which language.
 - A question where work belongs can be closed with **Not now**, and the place whose code fits the wish is among the choices.

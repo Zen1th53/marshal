@@ -55,7 +55,7 @@ Marshal has sent it back once, and it still breaks a rule. The card names each f
 
 ## “Marshal could not find a new call or registration”
 
-An engine was to connect a branch, but Marshal found nothing that uses the new code. Click **Connect the branch** again. If the call is there and Marshal does not recognise it, which can happen outside Go, click **Keep separate**, accept the work, and order the call as work of its own.
+An engine was to connect a branch, but Marshal found nothing that uses the new code. The reason stays on the card. Click **Connect the branch** again. If the call is there and Marshal does not recognise it, which can happen outside Go, click **Keep separate**, accept the work, and order the call as work of its own.
 
 ## Another Marshal or an older 1.0.8 Marshal is still open
 
