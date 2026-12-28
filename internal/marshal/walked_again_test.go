@@ -2,9 +2,13 @@ package marshal
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/memory"
 	"github.com/Zen1th53/marshal/internal/terminal"
 	"github.com/Zen1th53/marshal/internal/web"
 )
@@ -258,5 +262,114 @@ func TestConnectedAlreadyByTheLead(t *testing.T) {
 				t.Errorf("not merged: %q", why)
 			}
 		})
+	}
+}
+
+// Connecting gives a function another argument, and callers in other folders no longer compile. The
+// engine says so. Before Accept the card in both windows says it, also after a restart, and the news
+// does not tell the user to accept. The compiler is played.
+func TestConnectionThatDoesNotBuildIsTold(t *testing.T) {
+	const (
+		price  = "package price\n\nfunc Total(n, count int) int { return n * count }\n"
+		wraps  = "package price\n\nimport \"example.org/shop/price/gift_wrap_fee\"\n\nfunc Total(n, count, wrapped int) int { return n*count + gift_wrap_fee.Fee(wrapped) }\n"
+		card   = `{"address":"price","does":"Works out what a customer pays.","children":["gift_wrap_fee"]}`
+		said   = "`go build ./...` fails in `web/web.go` at lines 38 and 52, which pass two arguments."
+		broken = "web/web.go:38:33: not enough arguments in call to price.Total"
+	)
+	w := plant(t, map[string]string{
+		"go.mod":         "module example.org/shop\n\ngo 1.24\n",
+		"main.go":        "package main\n\nimport \"example.org/shop/web\"\n\nfunc main() { web.Serve() }\n",
+		"web/web.go":     "package web\n\nimport \"example.org/shop/price\"\n\nfunc Serve() { println(price.Total(2, 3)) }\n",
+		"price/price.go": price,
+		"store/store.go": "package store\n\nimport \"example.org/shop/web\"\n\nvar Serve = web.Serve\n",
+	})
+	// It fails where Total takes the new argument, and builds everything else.
+	compiler := "#!/bin/sh\nwhile read -r line; do case \"$line\" in *'wrapped int'*) echo '" + broken + "'; exit 1;; esac; done < price/price.go\n"
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "go"), []byte(compiler), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.playing(`{"id":"start","name":"Start","does":"Starts the shop.","files":["main.js"]}`, `{"id":"start","name":"Start","does":"Starts the shop.","files":["main.go","go.mod","store/"]}`,
+		`"files":["screens/"]`, `"files":["web/"]`, `"files":["lists/"]`, `"files":["price/"]`,
+		"    head: refunds\n", "    head: price/gift_wrap_fee\n",
+		"  edit: refunds/index.js\n    | export const refunds = []\n", writes("price/gift_wrap_fee/fee.go", "package gift_wrap_fee\n\nfunc Fee(wrapped int) int { return 200 * wrapped }"),
+		"  say: Refunds are there.\n", "  say\n    | The fee is there.\n    |\n    | Join: price/price.go add gift_wrap_fee.Fee(wrapped) to the total returned by Total, with the wrapped count passed in as a new argument\n",
+		"when it begins: Connect the branch at", "when it begins: The project built before this connection\n  say: "+said+"\n\nwhen it begins: Connect the branch at price/gift_wrap_fee\n"+
+			writes("price/node.json", card)+"  wait: 200ms\n"+writes("price/price.go", wraps)+"  say: "+said+"\n\nwhen it begins: Connect the branch at")
+	w.click(w.study(), "choose", map[string]any{"choice": "Grow new features as new branches"})
+	w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow })
+	w.ordersRefunds()
+	w.connect("Give refunds")
+	k := w.isConnected("Give refunds")
+	told := func(when string) {
+		t.Helper()
+		k = w.run("the connected work", "Give refunds", connected)
+		if !strings.Contains(k.Why, "does not build with this connection: "+broken) || !strings.Contains(k.Connected, "which pass two arguments") {
+			t.Errorf("%s the page says %q and %q", when, k.Why, k.Connected)
+		}
+		if on := w.onGlass(k).Why; !strings.Contains(on, "does not build with this connection: "+broken) || !strings.Contains(on, "which pass two arguments") {
+			t.Errorf("%s the terminal says %q", when, on)
+		}
+		w.p.shows("the words of the engine "+when, func(f frame) bool {
+			return strings.Contains(f.raw, "which pass two arguments") && strings.Contains(f.raw, "does not build with this connection")
+		})
+	}
+	told("after Connect")
+	if news := w.r.before.textOf("run/" + k.ID); !strings.Contains(news, "does not build with it") || strings.Contains(news, "accept the work") {
+		t.Errorf("the news is %q", news)
+	}
+	if n := w.heard.sentTimes("The project built before this connection"); n != 1 {
+		t.Errorf("sent back %d times", n)
+	}
+	w.restart()
+	told("after a restart")
+	if why := w.accept(k); why != "" || w.read("price/price.go") != wraps { // the user decides
+		t.Errorf("it cannot be accepted: %q", why)
+	}
+}
+
+// A code is forgotten that another kept note says among other words. That note is told to nobody any
+// more and is marked in both windows; one press tells it again.
+func TestNoteWithAForgottenCodeIsMarked(t *testing.T) {
+	r, _ := beginDuo(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	p, _ := startPage(t, r)
+	glass := r.needsOfTerminal(nil).Memory
+	for title, body := range map[string]string{
+		"Alarm code": "The alarm code is LOLAZOR-7741.",
+		"Desk note":  "A paper with LOLAZOR-7741 is taped under the desk of the night guard.",
+		"Door":       "The warehouse entry door is painted green.",
+	} {
+		if err := glass.Add(title, body, "fact"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	named := func(title string) memory.Memory {
+		all, err := r.memory.Search(title)
+		at := slices.IndexFunc(all, func(m memory.Memory) bool { return m.Title == title })
+		if err != nil || at < 0 {
+			t.Fatal(title, all, err)
+		}
+		return all[at]
+	}
+	alarm := named("Alarm code")
+	p.do("memory", "delete", map[string]any{"id": alarm.ID, "seen": alarm.Changed})
+	p.shows("which note is withheld", func(f frame) bool {
+		text, _ := f.notice("Engines are not told these kept memories")
+		return strings.HasSuffix(text, "\nDesk note")
+	})
+	if left, err := glass.Search("Desk note"); err != nil || len(left) != 1 || !left[0].Withheld {
+		t.Errorf("not marked in the terminal: %+v %v", left, err)
+	}
+	if known := r.known("", "claude"); strings.Contains(known, "7741") || !strings.Contains(known, "painted green") {
+		t.Errorf("the engine is told %q", known)
+	}
+	desk := named("Desk note")
+	p.do("memory", "tellagain", map[string]any{"id": desk.ID, "seen": desk.Changed})
+	p.shows("that nothing is withheld", func(f frame) bool {
+		text, _ := f.notice("Engines are not told these kept memories")
+		return text == ""
+	})
+	if known := r.known("", "claude"); !strings.Contains(known, "LOLAZOR-7741") {
+		t.Errorf("after the press the engine is told %q", known)
 	}
 }
