@@ -278,28 +278,33 @@ func TestAnotherModelWhileTheModelsAreRead(t *testing.T) {
 }
 
 // The engine of an earlier conversation starts when it is opened on the page, in the engine's
-// own session of it.
+// own session of it. Send starts nothing and changes nothing then, however slow the computer is.
 func TestFirstWordOfAReopenedConversation(t *testing.T) {
 	folder, state := t.TempDir(), t.TempDir()
-	r, e := slowly(t, folder, state)
+	begin := func() (*root, *modelWatch) {
+		e := &modelWatch{t, slowEngine(t), make(chan modelStep, 16)}
+		r := beginWith(t, e, folder, state)
+		r.beside.Go(r.openEarly)
+		return r, e
+	}
+	r, e := begin()
 	p := visit(t, r)
 	f := p.until("the models", usesModel("large"))
-	e.opens(t, r.opened.Folder, 1)
+	waits := e.expect(t, "opened", "large", "").session
 	f = p.pickModel(f, "small")
-	time.Sleep(playedChange + soon)
-	p.firstWord(f, "one", 1)
+	e.expect(t, "changed", "small", waits)
+	p.sentAtOnce(e, f, "one", 1, waits)
 	r.close()
 
-	r, e = slowly(t, folder, state)
+	r, e = begin()
 	defer r.close()
 	p = visit(t, r)
 	f = p.until("the models", usesModel("small"))
-	e.opens(t, r.opened.Folder, 1)
+	e.expect(t, "opened", "small", "")
 	p.conversation(f, "resume", p.conversation(f, "sessions", "").Sessions[0].ID)
 	f = p.until("the conversation", func(f frame) bool { return len(f.Thread.Turns) == 1 && usesModel("small")(f) })
-	e.opens(t, r.opened.Folder, 2)
-	time.Sleep(2 * playedChange) // the opening sets its model and the mode it was in
-	p.firstWord(f, "two", 2)
+	waits = e.expect(t, "opened", "small", "").session
+	p.sentAtOnce(e, f, "two", 2, waits)
 	resumed := 0
 	for _, o := range e.chats(r.opened.Folder) {
 		if o.Resume != "" {
@@ -309,6 +314,16 @@ func TestFirstWordOfAReopenedConversation(t *testing.T) {
 	if resumed != 1 {
 		t.Errorf("the earlier session was opened %d times: %+v", resumed, e.chats(r.opened.Folder))
 	}
+}
+
+// sentAtOnce sends a message and holds that the engine has nothing to do before it but to take it,
+// in the session that waits. How long the disk needs to save the message first is not measured.
+func (p *page) sentAtOnce(e *modelWatch, f frame, text string, turns int, waits engines.Session) {
+	p.t.Helper()
+	began := time.Now()
+	f, took := p.replyTime(f, text, turns)
+	sent := e.expect(p.t, "sent", "small", waits)
+	p.t.Logf("the engine was asked after %v, the first word came %v later", sent.at.Sub(began), took-sent.at.Sub(began))
 }
 
 // What is chosen or opened in the terminal is ready before the message too: Send starts
