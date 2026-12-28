@@ -26,7 +26,7 @@ func (d *duo) forgets() (forget func()) {
 	}
 }
 
-// The order of the walk in which a memory was forgotten while the lead wrote the file. Nobody
+// A real order in which a memory was forgotten while the lead wrote the file. Nobody
 // looked at it, and nothing said so.
 func TestAForgetWhileTheLeadWorks(t *testing.T) {
 	const why = forgotMeanwhile
@@ -140,7 +140,7 @@ func TestALookThatTheJournalPrevents(t *testing.T) {
 	}
 }
 
-// The order of the walk in which a memory was forgotten while the adviser gave its guidance. The
+// A real order in which a memory was forgotten while the adviser gave its guidance. The
 // lead was never asked, and a window said that it fell silent and the other one answered.
 func TestAForgetInTheGuidance(t *testing.T) {
 	d := newDuo()

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// What the user ordered in the walk, and what both said to it. They put the order aside together:
+// What a user really ordered, and what both said to it. They put the order aside together:
 // the lead added a test, asked in its text what the user wants, and the adviser agreed.
 const (
 	vouchers = "Vouchers get 10 percent off from five pieces too. Settle this with your adviser before any work. Then change price/price.go yourself."
