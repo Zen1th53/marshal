@@ -1,6 +1,8 @@
 package point
 
 import (
+	"io/fs"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -145,6 +147,20 @@ func Heading(text string) string {
 		return folder
 	}
 	return ""
+}
+
+// FilePaths are the paths of files that a request names, such as "src/orders/orders.go", as they
+// are written there. A name without a folder is not one of them.
+func FilePaths(text string) []string {
+	var out []string
+	for _, field := range strings.Fields(text) {
+		file := strings.TrimSuffix(strings.TrimRight(strings.TrimLeft(field, marks), marks+ends), "'s")
+		file = strings.TrimPrefix(strings.TrimRight(file, marks+ends), "./") // a path may begin with a dot
+		if strings.Contains(file, "/") && !strings.Contains(file, "://") && fs.ValidPath(file) && len(path.Ext(file)) > 1 {
+			out = append(out, file)
+		}
+	}
+	return out
 }
 
 // Mentioned are the places that a request names as those where something is to be: "in price",

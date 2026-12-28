@@ -93,6 +93,13 @@ func (p *Project) find(ctx context.Context, v treeView, query string, of *place)
 		if err != nil || asked && at.name != "" {
 			return Found{}, err // nothing that is there is meant
 		}
+		var id string
+		if id, err = p.partOfNamedFile(v, query); err != nil {
+			return Found{}, err
+		} else if id != "" {
+			found = []point.Match{{ID: id, Evidence: "a file that you named"}}
+			break
+		}
 		if found, err = p.fitting(ctx, v, query, false); err != nil {
 			return Found{}, err
 		}
@@ -457,6 +464,63 @@ func (p *Project) toMake(v treeView, feature string) (wanted, bool, error) {
 	return at, true, nil
 }
 
+// partOfNamedFile is the part in which the files lie that a request names, or "". The map
+// need not list them: a file may have been written after it was drawn, or not yet. Files that
+// follow "in" or "under" count before others. It is "" when the files lie in several parts, or
+// the request also names a folder of another one as its place.
+func (p *Project) partOfNamedFile(v treeView, query string) (string, error) {
+	named := point.FilePaths(query)
+	if len(named) == 0 {
+		return "", nil
+	}
+	root, err := p.treeRoot()
+	if err != nil {
+		return "", err
+	}
+	said := point.Mentioned(query) // in small letters
+	if after := slices.DeleteFunc(slices.Clone(named), func(file string) bool {
+		return !slices.Contains(said, strings.ToLower(file))
+	}); len(after) > 0 {
+		named = after
+	}
+	one := ""
+	for _, file := range named {
+		id := p.partOfFile(v, root, file)
+		if id == "" || one != "" && id != one {
+			return "", nil
+		}
+		one = id
+	}
+	for _, word := range placeWords(query) {
+		if folder, there := p.placeNamed(v, root, word); there && folder != root && v.partIn(folder) != one {
+			return "", nil
+		}
+	}
+	return one, nil
+}
+
+// partOfFile is the part that lists a file, or else that of the nearest card above it. It is
+// "" when the file's folder is not there.
+func (p *Project) partOfFile(v treeView, root, file string) string {
+	for _, x := range v.drawing.Parts {
+		for _, f := range x.Files {
+			if f == file || f == path.Join(root, file) {
+				return x.ID
+			}
+		}
+	}
+	folder, there := root, true
+	if dir := path.Dir(file); dir != root {
+		folder, there = p.placeNamed(v, root, dir)
+	}
+	for ; there; folder = path.Dir(folder) {
+		if id := v.partIn(folder); id != "" || folder == root || folder == "." {
+			return id
+		}
+	}
+	return ""
+}
+
 // placeNamed is the folder that a word of the user stands for: the root, an address, or the
 // one branch whose folder has that name.
 func (p *Project) placeNamed(v treeView, root, word string) (string, bool) {
@@ -521,12 +585,8 @@ func (p *Project) fitting(ctx context.Context, v treeView, feature string, code 
 		return nil, err
 	}
 	var named []string
-	name, _ := point.Asked(feature) // here it is a folder that is there
-	if heading := point.Heading(feature); heading != "" {
-		name = heading
-	}
-	for _, word := range append(point.Mentioned(feature), name) {
-		if folder, there := p.placeNamed(v, root, word); word != "" && there && folder != root {
+	for _, word := range placeWords(feature) {
+		if folder, there := p.placeNamed(v, root, word); there && folder != root {
 			for id, c := range v.cards {
 				if c.Folder == folder {
 					named = append(named, id)
@@ -539,6 +599,19 @@ func (p *Project) fitting(ctx context.Context, v treeView, feature string, code 
 		return found, nil
 	}
 	return p.byCode(ctx, v, found, feature)
+}
+
+// placeWords are the words by which a request names a folder that is there as its place.
+func placeWords(feature string) []string {
+	name, _ := point.Asked(feature)
+	if heading := point.Heading(feature); heading != "" {
+		name = heading
+	}
+	words := point.Mentioned(feature)
+	if name != "" {
+		words = append(words, name)
+	}
+	return words
 }
 
 // byCode adds the parts whose code has the words of the feature, and tells equal ones apart
