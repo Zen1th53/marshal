@@ -130,6 +130,9 @@ const measureRoom = `(async () => {
   await fetch("/measure", {method: "POST", body: JSON.stringify({...read(), Under: under, Slid: slid, Half: half()})});
 })();`
 
+// phoneWide is how many pixels wide the phone is that is drawn.
+var phoneWide = 390
+
 // drawnIn opens the window in the browser that MARSHAL_PICTURE names, a program that is
 // called with the file of the picture, the address, width, height and milliseconds. The
 // pictures go into MARSHAL_PICTURES.
@@ -211,7 +214,7 @@ func drawnPage(t *testing.T, name string, w *web.Window, place string, phone boo
 	})
 	mux.HandleFunc("/phone", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = io.WriteString(w, `<body style="margin:0;background:#444"><iframe style="border:0;width:390px;height:844px" src="/?`+token+`"></iframe>`)
+		_, _ = io.WriteString(w, `<body style="margin:0;background:#444"><iframe style="border:0;width:`+strconv.Itoa(phoneWide)+`px;height:844px" src="/?`+token+`"></iframe>`)
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(func() { server.CloseClientConnections(); server.Close() })
