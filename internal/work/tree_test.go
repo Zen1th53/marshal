@@ -255,6 +255,10 @@ func connectionGit(t *testing.T, files ...string) func(context.Context, string, 
 			if args[1] == "applied" && args[3] == "combined" {
 				return "joined", "", 0
 			}
+		case "show": // no card is in it
+			if args[1] == "applied:src/node.json" {
+				return "", "", 128
+			}
 		case "diff-tree":
 			if args[len(args)-2] == "combined" && args[len(args)-1] == "joined" {
 				var out string

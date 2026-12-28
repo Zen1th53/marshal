@@ -94,6 +94,8 @@ func TestTwoConnectionsToOneRoot(t *testing.T) {
 			return line[right], "", 0
 		case "diff-tree":
 			return "M\x00main.go\x00", "", 0
+		case "show": // no card is in it
+			return "", "", 128
 		case "update-ref":
 			if a[3] != "refs/heads/main" || a[5] != main {
 				return "", "", 1
