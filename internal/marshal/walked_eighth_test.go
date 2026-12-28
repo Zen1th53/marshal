@@ -88,7 +88,7 @@ func TestTheQuestionNamesTheOrder(t *testing.T) {
 	f = p.addSecond(f)
 	p.say(f, "Vouchers get 10 percent off too.")
 	f = p.until("the question", asks)
-	if !strings.Contains(f.raw, "advises against something that you ordered: “I stand by it: vouchers are never reduced.”") {
+	if !strings.Contains(f.raw, "advises against something that you ordered: “Vouchers are never reduced, by law.”") {
 		t.Errorf("the card does not say what it is about: %+v", f.Decision)
 	}
 	p.decide(f, "Do what I ordered", "")

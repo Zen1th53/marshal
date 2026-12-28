@@ -23,20 +23,27 @@ const lookLongest = 30 * time.Second
 func (r *root) outcomeOf(id, turn string) conversation.Outcome {
 	began := r.beganAt(id, turn)
 	if began.IsZero() {
-		return conversation.Outcome{}
+		return conversation.Outcome{Unseen: true}
 	}
-	out := conversation.Outcome{Orders: r.ordersSince(id, began)}
+	out := conversation.Outcome{Unseen: true, Orders: r.ordersSince(id, began)}
 	r.marks.Lock() // the mark of this turn can still be on its way
 	defer r.marks.Unlock()
 	ctx, end := context.WithTimeout(r.life, lookLongest)
 	defer end()
 	all, err := r.ownSources(ctx, id)
 	at := slices.IndexFunc(all, func(s work.Source) bool { return s.Kind == "since" })
-	if err != nil || at < 0 || all[at].Empty || all[at].At.Before(began) { // another turn's mark says nothing
+	if err != nil || at < 0 || all[at].At.Before(began) { // another turn's mark says nothing
+		return out
+	}
+	if all[at].Empty {
+		out.Unseen = false
 		return out
 	}
 	diff, err := r.work.Changes(ctx, all[at])
-	if err != nil || len(diff.Files) == 0 {
+	if err != nil {
+		return out
+	}
+	if out.Unseen = false; len(diff.Files) == 0 {
 		return out
 	}
 	out.Look, out.Changes = true, wordsOf(diff)

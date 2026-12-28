@@ -23,17 +23,18 @@ func TestADiscussionIsInTheJournal(t *testing.T) {
 	alone(t)
 	s := &scripted{duo: &duo{playedEngine: &playedEngine{Head: engines.New()}}, lines: map[string][]string{
 		"codex":  {"Round the sum once.\n\nVERDICT: GUIDANCE", "You are right.\n\nVERDICT: AGREE"},
-		"claude": {"TO THE ADVISER:\nWhy only once?", "Done."}}}
+		"claude": {"TO THE ADVISER:\nWhy only once?", "I leave it.", "Done."}}}
 	r := beginWith(t, s, t.TempDir(), t.TempDir())
 	defer r.close()
 	p, f := startPage(t, r)
 	f = p.addSecond(f)
 	p.say(f, "Round every price")
+	p.decide(p.until("the question", asks), "Go the adviser's way", "") // the lead did nothing
 	p.both("the end", 1)
 	lines := journalOf(t, r)
 	from := 0
 	for _, want := range []string{"The adviser's guidance (", "/1): it gave advice.", "The lead's part of the discussion (", "/2): it asked the adviser.",
-		"The adviser's answer (", "/3): it agreed.", "The lead's part of the discussion (", "/4): it went on."} {
+		"The adviser's answer (", "/3): it answered.", "The lead's part of the discussion (", "/4): it went on."} {
 		at := strings.Index(lines[from:], want)
 		if at < 0 {
 			t.Fatalf("no %q in its place in\n%s", want, lines)
@@ -77,6 +78,55 @@ func TestAChangeInALaterRoundIsLookedAt(t *testing.T) {
 	}
 	if all := turn.Second.text(); !strings.Contains(all, "I read it.") {
 		t.Errorf("the look is not on the page: %q", all)
+	}
+}
+
+// The lead repairs with a command, which tells no change of its own: the second look is told what
+// the folder says.
+func TestTheSecondLookComparesTheFolderToo(t *testing.T) {
+	git, folder := gitHere(t), t.TempDir()
+	r, s := beginScripted(t, folder, t.TempDir(), map[string][]string{
+		"codex":  {"One line.\n\nVERDICT: GUIDANCE", "Yes.\n\nVERDICT: ANSWERED", "The date is missing.\n\nVERDICT: OBJECT", "Now it is there.\n\nVERDICT: AGREE"},
+		"claude": {"TO THE ADVISER:\nOnly one?", "It is there.", "The date is there now."}})
+	defer r.close()
+	repository(t, git, folder)
+	s.before = func(engine string, n int) {
+		text := map[int]string{2: "tea\n", 3: "2026 tea\n"}[n]
+		if engine != "claude" || text == "" {
+			return
+		}
+		if err := os.WriteFile(filepath.Join(folder, "tea.txt"), []byte(text), 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	p, f := startPage(t, r)
+	f = p.addSecond(f)
+	p.say(f, "Write a line about tea")
+	p.both("the end", 1)
+	if got := s.last("codex"); s.sent("codex") != 4 || !strings.Contains(got, "+ 2026 tea") || strings.Contains(got, "first look: nothing") {
+		t.Fatalf("%d messages to the adviser, the last:\n%s", s.sent("codex"), got)
+	}
+}
+
+// The adviser agrees with a lead that does nothing: the user is asked all the same.
+func TestAnOrderThatNobodyDidIsAskedAbout(t *testing.T) {
+	git, folder := gitHere(t), t.TempDir()
+	r, s := beginScripted(t, folder, t.TempDir(), map[string][]string{
+		"codex":  {"The rule forbids it.\n\nVERDICT: GUIDANCE", "You are right to hold.\n\nVERDICT: AGREE", "VERDICT: AGREE"},
+		"claude": {"TO THE ADVISER:\nI will not do it.", "Which do you want?", "Done."}})
+	defer r.close()
+	repository(t, git, folder)
+	p, f := startPage(t, r)
+	f = p.addSecond(f)
+	p.say(f, "Vouchers get 10 percent off too.")
+	f = p.until("the question", asks)
+	if !strings.Contains(f.raw, "Marshal sees no change in the folder.") || strings.Contains(f.raw, "The adviser agrees.") {
+		t.Errorf("%+v", f.Decision)
+	}
+	p.decide(f, "Do what I ordered", "")
+	p.both("the end", 1)
+	if got := s.last("claude"); !strings.Contains(got, "do what they ordered") {
+		t.Errorf("the lead was told:\n%s", got)
 	}
 }
 
