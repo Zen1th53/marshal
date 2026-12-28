@@ -8,14 +8,15 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/web"
 	"github.com/Zen1th53/marshal/internal/work"
 )
 
-// What was clicked on the page on a question of a worker, for the terminal window. The work branch
+// What was clicked in one window on a question of a worker, for the other one. The work branch
 // tells that a question is open or taken back, and not what it was answered with. What was clicked
-// in the terminal, that window knows itself.
+// in a window itself, that one knows.
 
-// given are the answers that were clicked on the page.
+// given are the answers that were clicked in one window.
 type given struct {
 	mu    sync.Mutex
 	all   map[string][]click // by job, in their order
@@ -25,7 +26,7 @@ type given struct {
 
 type click struct{ question, choice string } // without a choice the one before did not arrive
 
-// ear is the terminal window as it follows one job.
+// ear is the other window as it follows one job.
 type ear struct {
 	job   string
 	told  int             // how many clicks of the job it has
@@ -98,46 +99,61 @@ func (r *root) asks(job, question string) bool {
 	return slices.ContainsFunc(r.work.Jobs(), func(j work.Job) bool { return j.ID == job && j.Question != nil && j.Question.ID == question })
 }
 
-// clickedOnPage carries out a click on the page. The window has it before the worker, and so
+// answeredIn carries out a click in one window. The other one has it before the worker, and so
 // before all that the worker does because of it, and before the question is gone.
-func (r *root) clickedOnPage(job, question, choice string, answer func() error) error {
+func (r *root) answeredIn(in *given, job, question, choice string, answer func() error) error {
 	if !r.asks(job, question) {
 		return answer()
 	}
-	r.given.add(job, question, choice)
-	r.given.heard(job, question)
+	in.add(job, question, choice)
+	in.heard(job, question)
 	err := answer()
 	if err != nil {
-		r.given.add(job, question, "")
+		in.add(job, question, "")
 	}
 	return err
 }
 
-// withClicks gives the terminal window the events of a job, and between them what is clicked on
-// the page on the questions that the window has.
-func (r *root) withClicks(ctx context.Context, in <-chan work.Event) <-chan terminal.Event {
-	out := make(chan terminal.Event)
+// toTerminalWork gives the terminal window the events of a job, and between them what is clicked
+// on the page.
+func (r *root) toTerminalWork(ctx context.Context, in <-chan work.Event) <-chan terminal.Event {
+	return withClicks(ctx, &r.onPage, in, r.toTerminalWorkEvent, func(job string, c click) terminal.Event {
+		return terminal.Event{Kind: terminal.Answered, Job: job, QuestionID: c.question, Answer: c.choice}
+	})
+}
+
+// toWebWork gives the page the events of a job, and between them what is clicked in the terminal.
+func (r *root) toWebWork(ctx context.Context, in <-chan work.Event) <-chan web.WorkEvent {
+	return withClicks(ctx, &r.inTerminal, in, toWebWorkEvent, func(job string, c click) web.WorkEvent {
+		return web.WorkEvent{Kind: web.WorkAnswered, Job: job, Question: web.WorkQuestion{ID: c.question}, Answer: c.choice}
+	})
+}
+
+// withClicks gives a window the events of a job, and between them what is clicked in the other
+// one on the questions that the window has.
+func withClicks[E any](ctx context.Context, clicks *given, in <-chan work.Event, event func(work.Event) E, answered func(job string, c click) E) <-chan E {
+	out := make(chan E)
 	e := &ear{known: map[string]bool{}}
-	r.given.change(func() {
-		if r.given.ears == nil {
-			r.given.ears = map[*ear]bool{}
+	clicks.change(func() {
+		if clicks.ears == nil {
+			clicks.ears = map[*ear]bool{}
 		}
-		r.given.ears[e] = true
+		clicks.ears[e] = true
 	})
 	go func() {
 		defer close(out)
-		defer r.given.change(func() { delete(r.given.ears, e) })
-		give := func(one terminal.Event) {
+		defer clicks.change(func() { delete(clicks.ears, e) })
+		give := func(one E) {
 			select {
 			case out <- one:
 			case <-ctx.Done(): // the sender ends with ctx as well
 			}
 		}
 		for {
-			c, is, wake := r.given.next(e)
+			c, is, wake := clicks.next(e)
 			if is {
-				give(terminal.Event{Kind: terminal.Answered, Job: e.job, QuestionID: c.question, Answer: c.choice})
-				r.given.change(func() { e.told++ })
+				give(answered(e.job, c))
+				clicks.change(func() { e.told++ })
 				continue
 			}
 			select {
@@ -145,9 +161,9 @@ func (r *root) withClicks(ctx context.Context, in <-chan work.Event) <-chan term
 				if !more {
 					return
 				}
-				give(r.toTerminalWorkEvent(one))
+				give(event(one))
 				if one.Job != "" && e.job != one.Job || one.Kind == work.Asked {
-					r.given.change(func() {
+					clicks.change(func() {
 						e.job = cmp.Or(one.Job, e.job)
 						if one.Kind == work.Asked {
 							e.known[one.Question.ID] = true

@@ -20,40 +20,41 @@ import (
 // root is the running program: the heads, the open project and the Web window.
 type root struct {
 	*heads
-	place    string // where everything of this user is kept
-	opened   *project.Project
-	mapped   *architecture.Project // nil when this folder cannot have a map
-	window   *web.Window
-	before   earlier           // what an earlier Marshal left here
-	talks    talks             // the engine sessions of the conversations
-	next     nextNew           // what was chosen for the next new conversation
-	firsts   atomic.Int32      // how many replies to a first message run
-	heard    turnNews          // what the conversations tell without a window
-	quiet    time.Duration     // an engine that says nothing for so long is told of
-	computer computer          // the last reading of this computer
-	here     *project.Presence // holds the project, so that no other Marshal opens it
-	life     context.Context   // ends when the root closes
-	end      context.CancelFunc
-	beside   sync.WaitGroup // what is done beside the turns, and ends with life
-	joining  sync.Map       // the runs that a click connects now
-	marks    sync.Mutex     // one look at the user's folder at a time
-	gate     gate           // counts what the windows have begun, and lets nothing begin while Marshal is being removed
-	removals moved          // tells the terminal window when a removal begins or was refused
-	again    chan after     // what is to be done for the next start; see again.go
-	quit     chan struct{}  // closed when a window closes Marshal
-	ending   ending         // whether that, or the next start, was asked for
-	remove   func() error   // takes the program away; the tests have their own
-	crashes  crashWatch
-	merges   deliveries
-	places   newPlaces
-	forgot   forgetting
-	asked    asking // the question to all engines that is under way
-	begun    begunInTerminal
-	given    given
-	held     heldUp
-	moved    moved // the terminal changed how an engine stands or what a limit has left
-	branches branches
-	previous string // names the page session of the start before this one, or empty; see again.go
+	place      string // where everything of this user is kept
+	opened     *project.Project
+	mapped     *architecture.Project // nil when this folder cannot have a map
+	window     *web.Window
+	before     earlier           // what an earlier Marshal left here
+	talks      talks             // the engine sessions of the conversations
+	next       nextNew           // what was chosen for the next new conversation
+	firsts     atomic.Int32      // how many replies to a first message run
+	heard      turnNews          // what the conversations tell without a window
+	quiet      time.Duration     // an engine that says nothing for so long is told of
+	computer   computer          // the last reading of this computer
+	here       *project.Presence // holds the project, so that no other Marshal opens it
+	life       context.Context   // ends when the root closes
+	end        context.CancelFunc
+	beside     sync.WaitGroup // what is done beside the turns, and ends with life
+	joining    sync.Map       // the runs that a click connects now
+	marks      sync.Mutex     // one look at the user's folder at a time
+	gate       gate           // counts what the windows have begun, and lets nothing begin while Marshal is being removed
+	removals   moved          // tells the terminal window when a removal begins or was refused
+	again      chan after     // what is to be done for the next start; see again.go
+	quit       chan struct{}  // closed when a window closes Marshal
+	ending     ending         // whether that, or the next start, was asked for
+	remove     func() error   // takes the program away; the tests have their own
+	crashes    crashWatch
+	merges     deliveries
+	places     newPlaces
+	forgot     forgetting
+	asked      asking // the question to all engines that is under way
+	begun      begunInTerminal
+	onPage     given // the clicks there, for the terminal
+	inTerminal given // and the other way round
+	held       heldUp
+	moved      moved // the terminal changed how an engine stands or what a limit has left
+	branches   branches
+	previous   string // names the page session of the start before this one, or empty; see again.go
 }
 
 // openAfter opens the project of o, connects the branches and serves the Web window. state is

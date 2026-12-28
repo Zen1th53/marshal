@@ -273,15 +273,15 @@ func TestTheTerminalHasAClickBeforeTheWorker(t *testing.T) {
 	r := &root{}
 	in := make(chan work.Event)
 	defer close(in)
-	window := r.withClicks(t.Context(), in)
+	window := r.toTerminalWork(t.Context(), in)
 	in <- work.Event{Kind: work.Asked, Job: "JOB-1", Question: work.Question{ID: "own", Text: "Change it?"}}
 	<-window
 	in <- work.Event{Kind: work.Progress, Job: "JOB-1", Text: "It waits."} // so the question counts as known
 	<-window
 	heard := make(chan bool)
 	go func() {
-		r.given.add("JOB-1", "own", "n")
-		r.given.heard("JOB-1", "own")
+		r.onPage.add("JOB-1", "own", "n")
+		r.onPage.heard("JOB-1", "own")
 		close(heard)
 	}()
 	select {
