@@ -61,7 +61,7 @@ func TestTheAdviserLooksAtWhatWasDone(t *testing.T) {
 		t.Errorf("told again what it has seen:\n%s", text)
 	}
 	all := rest(t, p.events)
-	if end := all[len(all)-1]; end.Kind != Finished || end.Stopped || len(d.sent) != 5 || !slices.Equal(asked, []string{p.id + " " + p.turn}) {
+	if end := all[len(all)-1]; end.Kind != Finished || end.Stopped || len(d.sent) != 5 || !slices.Equal(asked, []string{p.id + " " + p.turn, p.id + " " + p.turn}) {
 		t.Errorf("%+v, asked %q", end, asked)
 	}
 	turn := last(t, h, p.id)

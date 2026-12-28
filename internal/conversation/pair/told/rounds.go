@@ -23,6 +23,7 @@ type Words struct {
 	Message string   // the user's
 	Steps   string   // what the lead did, one step in a line
 	Changes string   // what changed in the folder
+	Whole   bool     // at the second look: Changes is all since the user's message, and not the same as at the first
 	Added   string   // what the user added meanwhile
 	Orders  []string // what the lead gave to workers
 }
@@ -158,7 +159,7 @@ The user's order stands above it. If it is right and belongs to what the user as
 	case "second-look":
 		return w.Lead + ` answers your objection:
 ` + w.lead() + `
-What changed since your first look: ` + or(begin(w.Changes), "nothing") + `
+` + w.since() + `
 Look once more, only at the points you raised. If one stays open, write it so that the user can decide: what is open, what follows from it, what you would do.
 ` + w.decided() + w.goes() + `The last line of your reply is exactly one of these:
 VERDICT: AGREE
@@ -199,6 +200,14 @@ func (w Words) wrote() string {
 		return ""
 	}
 	return "The user wrote with it: " + w.Adds + "\n"
+}
+
+// since is what the adviser is told at the second look of what changed after the first.
+func (w Words) since() string {
+	if w.Whole {
+		return "What changed in the folder since the user's message, all of it, which is not the same as at your first look: " + or(begin(w.Changes), "nothing that Marshal can see")
+	}
+	return "What changed since your first look: " + or(begin(w.Changes), "nothing")
 }
 
 // decided is what the adviser has to know at a look of what the user decided between the two.

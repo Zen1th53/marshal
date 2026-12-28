@@ -54,6 +54,7 @@ type talk struct {
 	order   string        // what the user decided about their order
 	chose   []pair.Choice // all that the user decided, for the adviser's looks
 	advised []string      // what the adviser said before the work
+	looked  string        // what had changed in the folder at the first look
 	owed    *Exchange     // the round whose words go to the other one now, until they are sent
 	ended   reply.Result  // how the last round of the lead ended
 	in      int           // tokens of the lead in all rounds
@@ -547,6 +548,11 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 		switch kind {
 		case pair.Repair:
 			t.words = pair.Words{Text: textOf(parts), Changes: changes(parts)}
+			if t.turn.Second != nil && t.second.Err() == nil {
+				if now := t.outcome().Changes; now != t.looked { // a command changes files too, and no step tells it
+					t.words.Changes, t.words.Whole = now, true
+				}
+			}
 		case pair.Addition:
 		default:
 			t.looksAt(became == pair.Asked)
@@ -563,19 +569,24 @@ func (t *talk) looksAt(asks bool) {
 	if t.turn.Second == nil || t.second.Err() != nil {
 		return
 	}
-	var out Outcome
-	if t.h.needs.Outcome != nil {
-		out = t.h.needs.Outcome(t.live.conversation, t.turn.ID)
-	}
+	out := t.outcome()
 	own := changes(t.turn.Reply)
 	if own == "" && len(out.Orders) == 0 && (asks || !out.Look && !t.state.Warned()) {
 		return
 	}
-	t.state.Done = true
+	t.state.Done, t.looked = true, out.Changes
 	t.words = pair.Words{
 		Message: toSaid(Turn{Text: t.turn.Text, Files: t.turn.Files, About: t.turn.About}).User, Text: lastWords(t.turn.Reply),
 		Steps: stepsOf(t.turn.Reply), Changes: cmp.Or(out.Changes, own), Added: addedIn(t.turn.Reply), Orders: out.Orders,
 	}
+}
+
+// outcome is what was done in this turn, as far as it is known outside.
+func (t *talk) outcome() Outcome {
+	if t.h.needs.Outcome == nil {
+		return Outcome{}
+	}
+	return t.h.needs.Outcome(t.live.conversation, t.turn.ID)
 }
 
 // ends tells the end of both and puts the adviser's reply into the turn.
