@@ -230,7 +230,7 @@ func (t *talk) closes(next pair.Kind) bool {
 	if e.From == SeatLead {
 		t.live.tell(Event{Kind: Exchanged, Exchange: e})
 	} else {
-		t.a.tell(Event{Kind: Exchanged, Exchange: e})
+		t.a.tell(Event{Kind: Exchanged, Exchange: e, Facts: t.a.came.Facts})
 	}
 	return may
 }
@@ -300,8 +300,10 @@ func (t *talk) leader() pair.Model {
 	return pair.Model{Engine: t.turn.Facts.Engine, Name: t.turn.Facts.Model}
 }
 
+// adviser is named as what it was in its last round: an engine can answer with another model
+// than the chosen one while it only reads and plans.
 func (t *talk) adviser() pair.Model {
-	return pair.Model{Engine: t.a.facts.Engine, Name: t.a.facts.Model}
+	return pair.Model{Engine: t.a.came.Facts.Engine, Name: t.a.came.Facts.Model}
 }
 
 // askAdviser gets one round of the adviser.
@@ -324,7 +326,9 @@ func (t *talk) askAdviser(kind pair.Kind) {
 	var result reply.Result
 	late := false
 	if result.Failure = t.h.stillLimited(*t.m.Second, t.a.facts.Engine); result.Failure == "" {
+		began := time.Now()
 		result, late = t.h.ask(t.second, t.a, t.m, t.isNew, t.turn.Facts, r)
+		t.a.came.Facts.Worked += time.Since(began)
 	} else {
 		result.Limit = &reply.Limit{}
 	}

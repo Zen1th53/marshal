@@ -96,8 +96,19 @@ func (h *Head) keptSession(live *running, m Message, isNew bool) (string, string
 	return "", ""
 }
 
+// factsOfSecond names the second as what it was when it answered last with the same choice.
 func (h *Head) factsOfSecond(v *Voice, live *running) Facts {
 	f := Facts{Sent: live.sent}
 	f.Engine, f.Model = h.titles(v.Engine, v.Account, v.Model)
+	c, _ := h.open(live.conversation) // a new one has nothing yet
+	for _, t := range slices.Backward(c.Turns) {
+		if t.SecondReply == nil || t.Second == nil || t.ID == live.turn {
+			continue
+		}
+		if t.Second.Engine == v.Engine && t.Second.Account == v.Account && t.Second.Model == v.Model && t.SecondReply.Facts.Model != "" {
+			f.Model = t.SecondReply.Facts.Model
+		}
+		break
+	}
 	return f
 }

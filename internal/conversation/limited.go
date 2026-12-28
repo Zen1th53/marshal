@@ -20,7 +20,11 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 	var arrived []reply.Part
 	in, out := 0, 0
 	for round := 1; ; round++ {
+		began := time.Now()
 		result := h.reply(stop, live, m, isNew, turn)
+		if live.both {
+			turn.Facts.Worked += time.Since(began)
+		}
 		turn.Notes = append(turn.Notes, result.Notes...)
 		if result.Mode != "" {
 			m.PermissionMode, turn.PermissionMode = result.Mode, result.Mode

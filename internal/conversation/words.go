@@ -161,7 +161,9 @@ const (
 	// Exchanged stands around each round of a discussion of the two: Exchange, first without
 	// a Result, before the words that belong to it, and once more with it, behind them. Voice
 	// says who speaks. The same exchange stands in the saved reply, where To is put right when
-	// the words did not go out after all; see Part.Exchange.
+	// the words did not go out after all; see Part.Exchange. At the end of a round of the
+	// adviser Facts names the model that really answered, which can be another than the
+	// chosen one.
 	// VoiceStarted and VoiceEnded still come once for each of the two, around the whole
 	// discussion.
 	Exchanged EventKind = "exchanged"
@@ -329,6 +331,12 @@ type Facts struct {
 	TokensOut int           `json:"tokensOut"`
 	Duration  time.Duration `json:"duration"` // nanoseconds; what the user waited, from Sent to the end
 	Sent      time.Time     `json:"sent"`     // when the user's message was sent
+
+	// Worked is how long this one of two that discuss worked itself, in all its rounds: the
+	// time to show, and the one that its tokens belong to. Not in it are the rounds of the
+	// other one, and what was waited for whose way it is or for a limit. 0 is without a
+	// discussion, and then Duration counts.
+	Worked time.Duration `json:"worked,omitempty"`
 
 	// The last ContextFilled of the turn. 0 is not known.
 	ContextUsed int `json:"contextUsed,omitempty"`
