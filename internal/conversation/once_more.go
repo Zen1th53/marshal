@@ -132,6 +132,7 @@ type Copied struct {
 // model, effort and permission mode the first one has now. A turn that still runs
 // is not copied.
 func (h *Head) Copy(conversation, before string) (Copied, error) {
+	h.firstSaved(conversation)
 	h.mu.Lock()
 	running := ""
 	if live := h.running[conversation]; live != nil {
