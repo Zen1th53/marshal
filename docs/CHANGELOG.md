@@ -33,13 +33,15 @@ Fixed:
 - On Linux, **Start this tree** no longer fails when Codex has left an empty `.git` folder in or above the project.
 - A reply that you end with **Stop and send again** is marked as stopped by you, not as cut off by closing Marshal.
 - **Connect the branch** no longer refuses right work when the folder above gets its first card and the card above that has to name it, when a branch only hands on data, or when a card names the new branch by its whole address. The engine that connects does not get the order of the worker any more, which could forbid just what it had to do.
-- The card of a connected branch shows what the engine that connected it said, on the Web and in the terminal, and counts the files that the connection changed.
-- **Connect the branch** accepts a branch that is connected already and says that nothing had to be changed. A second connection no longer throws out the call of the first. When a connection fails, the reason stays on the card.
-- A request of a worker that nobody else can carry out is sent back to that worker, or named on the card. Before, it was dropped without a word.
-- A new folder that you name in an order is offered as the place for the work.
+- The card of a connected branch shows what the engine that connected it said and whether the project still builds, on the Web and in the terminal, also when the work breaks a rule of the tree. It counts the files that the connection changed.
+- Marshal says that a project still builds only when the languages that changed were compiled. Otherwise the card names the language that was not checked.
+- **Connect the branch** accepts a branch that is connected already and says that nothing had to be changed. A second connection no longer throws out the call of the first. When a connection fails, the reason stays on the card, with what the engine wrote about it. A connection is not refused because the engine laid out a card in another way; when it changed a file that nobody asked for, the card names that file.
+- When your branch changed after a connection, Marshal makes the connection again at your **Accept**. The card and the conversation now say so, and that nothing is merged until you accept once more.
+- A request of a worker that nobody else can carry out is sent back to that worker, or named on the card. Before, it was dropped without a word. A worker makes the changes in its own folder itself, and no call is added for a folder that the project uses already.
+- A new folder that you name in an order is offered as the place for the work, also when the order begins with its path, such as “price/gift-wrap: …”, or with a line “Father: …” and a line “Folder: …”.
 - **Grow this branch** takes a name with a hyphen, except in Python. New branches are called after their subject, without the language or the folder above.
 - Work whose order begins with the place it goes to is called by what it does, no longer by “Father: …”.
-- **Tasks** no longer says that a project has no Git repository after **Start this tree** made one.
+- **Tasks** no longer says that a project has no Git repository, or no commit, after **Start this tree** made them.
 - When your own changes are in the way of a merge, the card says it once.
 - A reply is shown as finished only when Marshal takes the next message. Before, a message sent at that moment could be refused with “The Marshal is still answering your last message.”
 - **Grow this branch** starts the worker also when the engine had named the place where it looked. Before, that click was answered with “This place changed. Choose it again.”
