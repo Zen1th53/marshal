@@ -15,7 +15,7 @@ of branches, map real imports, confirm one shared memory, and review isolated wo
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-informational)](#requirements)
 [![Status: stable](https://img.shields.io/badge/status-stable-brightgreen.svg)](https://marshal.blackhat.uz)
 
-**[Why Marshal](#why-marshal) · [Quick start](#quick-start) · [Architecture from code](#architecture-from-code) · [Scale and accuracy](#scale-and-accuracy) · [Known issues](docs/releases/1.1.1.md#known-issues-in-111) · [Documentation](docs/README.md)**
+**[Why Marshal](#why-marshal) · [Quick start](#quick-start) · [Architecture from code](#architecture-from-code) · [Scale and accuracy](#scale-and-accuracy) · [Documentation](docs/README.md)**
 
 </div>
 
@@ -86,7 +86,7 @@ flowchart LR
 
 ## What changed
 
-Each release is described in the [changelog](docs/CHANGELOG.md) and on the [releases page](https://github.com/Zen1th53/marshal/releases). 1.1.0 was a new Marshal; [Coming from 1.0.8](docs/from-1-0-8.md) says what is different. The faults we know of are listed under [Known issues in 1.1.1](docs/releases/1.1.1.md#known-issues-in-111).
+Each release is described in the [changelog](docs/CHANGELOG.md) and on the [releases page](https://github.com/Zen1th53/marshal/releases). 1.1.0 was a new Marshal; [Coming from 1.0.8](docs/from-1-0-8.md) says what is different.
 
 ## Quick start
 
@@ -327,7 +327,7 @@ prerelease builds have no default report destination).
 - [Getting started](docs/getting-started.md) · [Installing by hand](docs/install.md) · [The two windows](docs/windows.md)
 - [Tree style](docs/tree.md) · [Project map](docs/map.md) · [Memory](docs/memory.md) · [Two models](docs/two-models.md)
 - [Engines and permissions](docs/engines.md) · [Workers](docs/workers.md) · [Settings](docs/settings.md) · [Troubleshooting](docs/troubleshooting.md)
-- [Changelog](docs/CHANGELOG.md) · [Release notes and known issues](docs/releases/1.1.1.md) · [Codebase tree rules](TREE.md)
+- [Changelog](docs/CHANGELOG.md) · [Release notes](docs/releases/1.1.1.md) · [Codebase tree rules](TREE.md)
 
 ## Contributing
 

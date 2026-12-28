@@ -2,7 +2,7 @@
 
 ## 1.1.1
 
-Repairs what 1.1.0 did wrong, and leaves more to you. What stays open is listed under [Known issues in 1.1.1](releases/1.1.1.md#known-issues-in-111).
+Repairs what 1.1.0 did wrong, and leaves more to you.
 
 Changed:
 
