@@ -987,9 +987,17 @@ func (w *refusal) asks(r Run) bool {
 	return b.Tree != nil && b.Tree.Refused && b.JoinID == "" && r.JoinID != "" && r.unconnected() && !r.Joining && r.State == RunFinished && (r.Tree == nil || !r.Tree.Refused)
 }
 
-// told reports whether r says by itself what was found in the work before this Accept.
+// told reports whether r says by itself what was found in the work before this Accept. It may do so
+// in the words that its worker gets, so only the place of a finding is looked for. What is wrong
+// with a whole file is told there at its first line.
 func (w *refusal) told(r Run) bool {
-	return !slices.ContainsFunc(w.before.Tree.breaks(), func(line string) bool { return !strings.Contains(r.Why, line) })
+	return !slices.ContainsFunc(w.before.Tree.breaks(), func(line string) bool {
+		place, _, _ := strings.Cut(line, ": ")
+		if !strings.Contains(place, ", line ") {
+			place += ", line 1"
+		}
+		return !strings.Contains(r.Why, line) && !strings.Contains(r.Why, place+" ")
+	})
 }
 
 // whyFirst reports whether what a run says of itself stands before everything else on its card:

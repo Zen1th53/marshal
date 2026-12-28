@@ -78,7 +78,8 @@ func TestAnAcceptThatOnlyAsksSaysSo(t *testing.T) {
 	}
 }
 
-// A run that says by itself what was found is told once, and still before what its worker asks for.
+// A run that says by itself what was found, in the words its worker gets, is told once, and still
+// before what its worker asks for.
 func TestWhatTheRunSaysItselfIsToldOnce(t *testing.T) {
 	t.Parallel()
 	var run kept[web.Run]
@@ -87,7 +88,7 @@ func TestWhatTheRunSaysItselfIsToldOnce(t *testing.T) {
 	needs.Work.Accept = func(ctx context.Context, id, conversation, decision string) (web.Delivery, error) {
 		d, err := accept(ctx, id, conversation, decision)
 		asks := run.get()
-		asks.Why = "Nothing was merged yet. Press Connect the branch or Keep separate, then Accept. The work still has what the check found:\n" + sidewaysCart + "\n" + sidewaysTest
+		asks.Why = "Nothing was merged yet. Press Connect the branch or Keep separate, then Accept. The work still has what the check found:\n" + ownWords(sidewaysCart) + "\n" + ownWords(sidewaysTest)
 		run.set(asks)
 		return d, err
 	}
@@ -96,13 +97,22 @@ func TestWhatTheRunSaysItselfIsToldOnce(t *testing.T) {
 	p.says(p.do("work", "accept", fields{"id": "r1", "decision": "found"}), "refused")
 	p.shows("places.work.runs.0.decision", "asks")
 	c, _ := drawn(t, p)
+	theirPlace, _, _ := strings.Cut(sidewaysCart, ": ")
 	for on, row := range map[*browser]string{tasksOf(t, p): basketRow, c: basketCard} {
-		got := on.says(row+`.textContent`, "Nothing was merged yet", sidewaysTest, cartRequest)
-		if strings.Count(got, "Nothing was merged yet") != 1 || strings.Count(got, sidewaysCart) != 1 || strings.Index(got, sidewaysCart) > strings.Index(got, cartRequest) {
+		got := on.says(row+`.textContent`, "Nothing was merged yet", ownWords(sidewaysTest), cartRequest)
+		if strings.Count(got, "Nothing was merged yet") != 1 || strings.Count(got, theirPlace) != 1 || strings.Index(got, theirPlace) > strings.Index(got, cartRequest) {
 			t.Errorf("the card says %s", got)
 		}
 		on.calm()
 	}
+}
+
+// ownWords is a finding as a run tells it: the place, and then what is wrong without the name of
+// the branch.
+func ownWords(finding string) string {
+	place, text, _ := strings.Cut(finding, ": ")
+	_, wrong, _ := strings.Cut(text, " ")
+	return place + " " + wrong
 }
 
 // Once the question is answered the card speaks of the work as it is then.
@@ -190,7 +200,7 @@ func TestTheBuildErrorStandsFirst(t *testing.T) {
 	}
 }
 
-const rebuiltLine = "Merge of “Grow the branch tools/stars: a Python function stars(name)” has to wait: The connection no longer fits. Your branch main changed after it was made, so nothing was merged. Marshal started to make the connection again. The card of this work says how that ended, and you can choose Accept there."
+const rebuiltLine = "Merge of “Grow the branch tools/stars: a Python function stars(name)” was put off: The connection no longer fits. Your branch main changed after it was made, so nothing was merged. Marshal started to make the connection again. The card of this work says how that ended, and you can choose Accept there."
 
 // A connection that Marshal makes again by itself is no error in Logs and nothing to look at in
 // Activity, and it is no merge either. A merge that failed is still one.

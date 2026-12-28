@@ -176,7 +176,7 @@ func TestMadeAgainDrawn(t *testing.T) {
 				now := time.Now()
 				line := rebuiltLine
 				if os.Getenv("MARSHAL_LINE_BEFORE") != "" {
-					line = strings.Replace(line, "has to wait: ", "failed: ", 1)
+					line = strings.Replace(line, "was put off: ", "failed: ", 1)
 				}
 				return []web.LogLine{{Time: now.Add(-3 * time.Minute), Kind: "merge", Text: "The work of “Grow the branch tools/shout: a Python function shout(line)” was merged into main."},
 					{Time: now.Add(-2 * time.Minute), Kind: "merge", Text: line},
