@@ -216,9 +216,11 @@ func TestTheVerdictIsReadAndNotShown(t *testing.T) {
 		{"# Plan\n1. Look\n\nVERDICT: OBJECT\n\nI wait for your word.", "# Plan\n1. Look\n\nI wait for your word.", Objected},
 		{"VERDICT: OBJECT\nOn second thought:\nVERDICT: AGREE", "On second thought:", Agreed},
 		{"I agree.", "I agree.", Said},
-		{"VERDICT: I do not know", "VERDICT: I do not know", Said},
+		{"VERDICT: I do not know", "I do not know", Said},
 		{"My VERDICT: AGREE", "My VERDICT: AGREE", Said},
-		{"VERDICT: AGREE, but rename x", "VERDICT: AGREE, but rename x", Agreed},
+		{"VERDICT: AGREE, but rename x", "AGREE, but rename x", Agreed},
+		{"**VERDICT:** AGREE, but rename x", "AGREE, but rename x", Agreed},
+		{"I withdraw my \"VERDICT: OBJECT\" from before.\nVERDICT: AGREE", "I withdraw my \"OBJECT\" from before.", Agreed},
 		{"VERDICT: OBJECTION.", "", Objected},
 		{"Name it.\nVERDICT: AGREE AND ADD (it is right, and one small thing that you name shall still be done or said)", "Name it.", Adds},
 		{"It is forbidden.\nVERDICT: AGAINST THE ORDER", "It is forbidden.", Against},
@@ -269,6 +271,36 @@ func TestTheLeadSpeaksToItsAdviser(t *testing.T) {
 	heard(h, "TO THE ADVISER:", 5)
 	if words, asked := h.Asked(); words != "" || !asked {
 		t.Errorf("without words: %q %v", words, asked)
+	}
+}
+
+// A real lead copied the marker line of its adviser, and another one quoted it in a sentence. The
+// marker is not shown, no word beside it is lost, and it is no verdict and no word to the adviser.
+func TestTheLeadsCopyOfAMarkerIsNotShown(t *testing.T) {
+	for _, c := range []struct{ says, shown string }{
+		{"The user ordered this design.\n\nVERDICT: OBJECTION TO THE ADVICE. Keep `VoucherPrice`.", "The user ordered this design.\n\nOBJECTION TO THE ADVICE. Keep `VoucherPrice`."},
+		{"I'm not dropping the function.\n\nVERDICT: OBJECTION. Keep `VoucherPrice` with a doc comment stating it returns the discounted unit price before tax. The user decides.", "I'm not dropping the function.\n\nOBJECTION. Keep `VoucherPrice` with a doc comment stating it returns the discounted unit price before tax. The user decides."},
+		{"I do not agree with \"VERDICT: AGAINST THE ORDER.\" The order is clear, and your objection is about where the rule lives.", "I do not agree with \"AGAINST THE ORDER.\" The order is clear, and your objection is about where the rule lives."},
+		{"\"VERDICT: OBJECT\" is too much.", "\"OBJECT\" is too much."},
+		{"I yield.\n**VERDICT: AGREE**\nI begin now.", "I yield.\nI begin now."},
+		{"VERDICT: OBJECT, " + strings.Repeat("and once more ", 30) + "so.", "OBJECT, " + strings.Repeat("and once more ", 30) + "so."},
+		{"**Verdict on the adviser's OBJECT:** I object to it.", "**Verdict on the adviser's OBJECT:** I object to it."},
+		{"Verdict: it works.", "Verdict: it works."},
+		{"The word \"VERDICT: maybe\" and a \"VER", "The word \"VERDICT: maybe\" and a \"VER"},
+		{"It reads:\n```go\nif s == \"VERDICT: AGREE\" {\nVERDICT: AGREE\n```\nSo \"VERDICT: AGREE\" it is.", "It reads:\n```go\nif s == \"VERDICT: AGREE\" {\nVERDICT: AGREE\n```\nSo \"AGREE\" it is."},
+	} {
+		for _, size := range []int{1, 4, 1000} {
+			h := NewHold(true)
+			shown := heard(h, c.says, size)
+			if _, asked := h.Asked(); shown != c.shown || asked || h.Verdict() != Said {
+				t.Errorf("in pieces of %d, asked %v:\n%q\nwant\n%q", size, asked, shown, c.shown)
+			}
+		}
+	}
+	h := NewHold(true)
+	heard(h, "TO THE ADVISER:\nI object.\nVERDICT: OBJECT\nWhy \"VERDICT: AGREE\"?", 3)
+	if words, _ := h.Asked(); words != "I object.\nWhy \"AGREE\"?" {
+		t.Errorf("the adviser is told %q", words)
 	}
 }
 

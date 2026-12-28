@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // The marker lines. The lead writes one above what it says to its adviser, and the adviser
@@ -38,13 +39,17 @@ var explained = []string{
 }
 
 // Hold takes the marker lines out of a text while it is written, and reads them. Capitals,
-// bold and spaces in them do not matter.
+// bold and spaces in them do not matter. The lead can copy the verdict of its adviser: that is
+// taken out too, in the capitals in which it was told, and is not read. Where more stands beside
+// a marker only the marker itself goes, so that no word is lost.
 type Hold struct {
 	marker string
 	blank  string // line ends that are shown when something follows them
 	line   string // the beginning of a line that can still become a marker
 	open   bool   // the rest of the line is shown
 	hidden bool   // a marker line was just taken out
+	quote  string // the beginning of a quotation that can still become one of a verdict
+	code   bool   // between two lines of three backticks
 
 	result Result
 	asked  bool
@@ -85,6 +90,7 @@ func (h *Hold) Add(piece string) string {
 	for _, r := range piece {
 		switch {
 		case r == '\n' && h.open:
+			out.WriteString(h.unquote())
 			h.open, h.blank = false, "\n"
 		case r == '\n':
 			out.WriteString(h.close())
@@ -92,7 +98,7 @@ func (h *Hold) Add(piece string) string {
 				h.blank += "\n"
 			}
 		case h.open:
-			out.WriteString(h.show(string(r)))
+			out.WriteString(h.quoted(string(r)))
 		default:
 			h.line += string(r)
 			out.WriteString(h.decide(string(r)))
@@ -103,7 +109,7 @@ func (h *Hold) Add(piece string) string {
 
 // Flush ends the text, or a part of it before a step, and returns what is left to show.
 func (h *Hold) Flush() string {
-	out := h.close()
+	out := h.close() + h.unquote()
 	if !h.hidden {
 		out += h.show(h.blank)
 	}
@@ -127,13 +133,42 @@ func (h *Hold) decide(newest string) string {
 			h.speaks()
 			h.line = newest
 		}
+		if h.marker == verdict {
+			h.line = bare(h.line)
+		}
+	}
+	if h.copies(said) {
+		if len(h.line) < longest {
+			return ""
+		}
+		if strings.HasPrefix(said, verdict) {
+			h.line = bare(h.line)
+		}
 	}
 	return h.release()
 }
 
+// copies reports whether a line of the lead is a marker line of its adviser, or can become one.
+func (h *Hold) copies(said string) bool {
+	return h.marker == toAdviser && !h.code && (strings.HasPrefix(said, verdict) || strings.HasPrefix(verdict, said))
+}
+
+// bare is a line without the marker with which it begins.
+func bare(line string) string {
+	from, to := strings.IndexAny(line, "Vv"), strings.Index(line, ":")
+	before, after := line[:from], line[to+1:]
+	if strings.HasSuffix(before, "**") && strings.HasPrefix(after, "**") {
+		before, after = before[:len(before)-2], after[2:]
+	}
+	return before + strings.TrimLeft(after, " ")
+}
+
 // release shows what was held.
 func (h *Hold) release() string {
-	out := h.show(h.blank + h.line)
+	if strings.HasPrefix(strings.TrimSpace(h.line), "```") {
+		h.code = !h.code
+	}
+	out := h.show(h.blank) + h.quoted(h.line)
 	h.blank, h.line, h.open, h.hidden = "", "", true, false
 	return out
 }
@@ -153,17 +188,18 @@ func (h *Hold) close() string {
 		h.line, h.hidden = "", true
 		return ""
 	}
-	if rest, is := strings.CutPrefix(line, verdict); is && h.marker == verdict {
+	if rest, is := strings.CutPrefix(line, verdict); is && (h.marker == verdict || h.copies(plain(h.line))) {
 		result, alone := read(rest)
-		if result != "" {
+		if result != "" && h.marker == verdict {
 			h.result = result
 		}
 		if alone {
 			h.line, h.hidden = "", true
 			return ""
 		}
+		h.line = bare(h.line)
 	}
-	out := h.release()
+	out := h.release() + h.unquote()
 	h.open = false
 	return out
 }
@@ -173,6 +209,48 @@ func (h *Hold) speaks() {
 		h.asked = true
 		h.words = nil
 	}
+}
+
+// quoted shows text and leaves out the marker of a verdict that is quoted in it. In code it
+// stays.
+func (h *Hold) quoted(text string) string {
+	var out strings.Builder
+	for _, r := range text {
+		if h.quote != "" {
+			from, size := utf8.DecodeRuneInString(h.quote)
+			said := h.quote[size:] + string(r)
+			open := false
+			for _, v := range verdicts {
+				whole := verdict + " " + v.words
+				if said == whole {
+					out.WriteString(h.show(string(from) + v.words))
+					h.quote, open = "", true
+					break
+				}
+				open = open || strings.HasPrefix(whole, said)
+			}
+			if open {
+				if h.quote != "" {
+					h.quote += string(r)
+				}
+				continue
+			}
+			out.WriteString(h.unquote())
+		}
+		if !h.code && strings.ContainsRune("\"'“‘„«`", r) {
+			h.quote = string(r)
+			continue
+		}
+		out.WriteString(h.show(string(r)))
+	}
+	return out.String()
+}
+
+// unquote shows what was held of a quotation.
+func (h *Hold) unquote() string {
+	held := h.quote
+	h.quote = ""
+	return h.show(held)
 }
 
 func (h *Hold) show(text string) string {
