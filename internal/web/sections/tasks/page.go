@@ -44,6 +44,8 @@ type Page struct {
 	looking        bool // whether own is being read by itself
 	busy           map[string]bool
 	refused        map[string]*refusal // by run, why its work could not be taken in
+	connected      map[string]*saying  // by run, what the engine said that connected it
+	counted        map[string]count    // by run, what an Accept takes in with its connection
 	own            []OwnChanges
 	reviews        []OwnReview
 	usual          map[string]With // by kind, what works when nothing was chosen, as it was read last
@@ -58,7 +60,7 @@ type Page struct {
 
 // New makes the page. leads names the engine that is used when none was chosen.
 func New(needs Needs, leads func() With) *Page {
-	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]*refusal{},
+	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]*refusal{}, connected: map[string]*saying{},
 		talk: func() string { return "" }, modes: func() map[string]Modes { return nil }, moved: func() bool { return false }, following: map[string]bool{}}
 }
 
@@ -187,6 +189,7 @@ func (p *Page) read() {
 		now.goal = *goal
 	}
 	words := now.words()
+	counted := p.count(runs)
 	slices.SortStableFunc(runs, func(a, b Run) int { return b.Started.Compare(a.Started) })
 	var met []Run
 	p.mu.Lock()
@@ -209,7 +212,8 @@ func (p *Page) read() {
 			delete(p.refused, r.ID)
 		}
 	}
-	p.queued = queued
+	p.forgetSayings(runs)
+	p.queued, p.counted = queued, counted
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
 	p.goal, p.check, p.command, p.shown, p.reviews, p.stand = goal, check, command, talk, reviews, words
 	p.advice, p.trouble = advice, ""
@@ -266,6 +270,9 @@ func (p *Page) start(j *job, open func(context.Context) <-chan Event) {
 		j.started = time.Now()
 	}
 	p.jobs = append([]*job{j}, p.jobs...)
+	if j.kind == "join" {
+		delete(p.connected, j.run) // that was another connection
+	}
 	for i := len(p.jobs) - 1; i >= 0 && len(p.jobs) > jobsKept; i-- {
 		if p.jobs[i].state != "running" {
 			p.jobs = slices.Delete(p.jobs, i, i+1)
@@ -298,6 +305,9 @@ func (p *Page) start(j *job, open func(context.Context) <-chan Event) {
 				j.failure = "It ended before it was done."
 				j.end("failed")
 			}
+		}
+		if said := strings.TrimSpace(j.last); j.kind == "join" && j.state == "done" && said != "" {
+			p.connected[j.run] = &saying{text: said}
 		}
 		p.mu.Unlock()
 		p.changed()
@@ -404,7 +414,7 @@ func (p *Page) Frame() any {
 		row := map[string]any{"id": r.ID, "decision": r.Decision, "joining": r.Joining, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
-			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID].words(), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
+			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refusedAs(r), "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
 		if since, ok := p.queued[r.ID]; ok {
@@ -412,6 +422,9 @@ func (p *Page) Frame() any {
 		}
 		if p.waitsForWord(r) {
 			row["sentBack"], row["repaired"] = r.sentBack(), r.afterRepair() != ""
+		}
+		if said := p.connected[r.ID]; said != nil && (r.CanUndoJoin || r.State == RunAccepted) {
+			row["connected"] = said.text
 		}
 		if r.Tree != nil {
 			row["tree"] = r.Tree
@@ -534,11 +547,15 @@ func (p *Page) Read(ask func(string) string) any {
 	if at >= 0 {
 		run = p.runs[at]
 	}
+	said := ""
+	if one := p.connected[id]; one != nil && (run.CanUndoJoin || run.State == RunAccepted) {
+		said = one.text
+	}
 	p.mu.Unlock()
 	if at < 0 {
 		return refused(errors.New("This run is not here any more."))
 	}
-	out := map[string]any{"status": "done", "run": run}
+	out := map[string]any{"status": "done", "run": run, "connected": said}
 	if p.needs.Diff != nil {
 		diff, err := p.needs.Diff(p.ctx, id)
 		if err != nil {
@@ -609,6 +626,11 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		return done()
 	case action == "undojoin" && n.UndoJoin != nil:
 		err := n.UndoJoin(p.ctx, q.ID, q.Decision)
+		if err == nil {
+			p.mu.Lock()
+			delete(p.connected, q.ID)
+			p.mu.Unlock()
+		}
 		p.Again()
 		return outcome(err)
 	case action == "joinbranch" && n.JoinBranch != nil:
@@ -896,13 +918,17 @@ func (p *Page) deliver(run string, how func(context.Context, string) (Delivery, 
 		why := &refusal{text: strings.ReplaceAll(err.Error(), "\n", " ")}
 		var stands *InTheWay
 		if errors.As(err, &stands) {
-			why.files = stands.Files
+			why.files, why.own = stands.Files, stands.Text == err.Error()
 		}
 		p.refused[run] = why
 	}
 	p.mu.Unlock()
 	p.Again()
 	p.changed()
+	if own := (*InTheWay)(nil); errors.As(err, &own) && own.Text == err.Error() && p.needs.Settle != nil {
+		// The card names the files, and has the presses that help.
+		return refused(errors.New("Nothing was merged. Choose on its card what becomes of your own changes."))
+	}
 	if err != nil {
 		return refused(err)
 	}
@@ -916,6 +942,7 @@ type refusal struct {
 	files, conflict []string // what stood in the way then: files of the user, and places with other changes
 	decision        string   // the version of the work that was refused
 	read            bool     // the run has been read since
+	own             bool     // it says only that the files stand in the way
 }
 
 func (w *refusal) words() string {
@@ -923,6 +950,15 @@ func (w *refusal) words() string {
 		return ""
 	}
 	return w.text
+}
+
+// refusedAs is what the card of a run says about its refusal. It leaves out what the card says
+// already beside the presses that settle it. It needs mu.
+func (p *Page) refusedAs(r Run) string {
+	if w := p.refused[r.ID]; w != nil && w.own && p.needs.Settle != nil && len(w.files) > 0 && slices.Equal(w.files, r.InTheWay) {
+		return ""
+	}
+	return p.refused[r.ID].words()
 }
 
 // settled reports whether what stood in the way is no longer there as it was. r was read

@@ -37,12 +37,16 @@ func (p *Page) look() {
 // old reports whether what was read last is no longer so.
 func (p *Page) old() bool {
 	p.mu.Lock()
-	shown, stood, loading := p.shown, p.stand, p.loading
+	shown, stood, loading, functions := p.shown, p.stand, p.loading, p.functions
 	p.mu.Unlock()
 	if loading {
 		return false // it is being read just now
 	}
 	if p.needs.OwnIn != nil && p.talk() != shown {
+		return true
+	}
+	// What stops a function can be over without a word to this page.
+	if slices.ContainsFunc(functions, func(f Function) bool { return !f.Ready && f.Prepare != nil }) && !same(p.needs.Functions(p.ctx), functions) {
 		return true
 	}
 	var now stand
@@ -63,6 +67,12 @@ func (p *Page) old() bool {
 		}
 	}
 	return now.words() != stood
+}
+
+func same(a, b []Function) bool {
+	one, _ := json.Marshal(a)
+	two, _ := json.Marshal(b)
+	return string(one) == string(two)
 }
 
 // lookAtOwn reads only what was changed outside a run, for a page that is in view: the
@@ -147,7 +157,8 @@ func (p *Page) jobsNow() {
 	}
 	p.mu.Unlock()
 	for _, now := range jobs {
-		if now.Chat {
+		// Marshal connects a branch again by itself when an Accept found that it no longer fits.
+		if now.Chat || now.What == "join" {
 			one := &job{kind: now.What, title: now.Title, run: now.Run, started: now.Started, with: now.With}
 			if one.kind == "build" {
 				one.run = now.ID

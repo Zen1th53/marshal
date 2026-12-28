@@ -1,16 +1,15 @@
 // What waits for the user in other places stands here together, first what holds
 // an engine up. Work and memory decisions can be made on their cards.
 import "./console-ask.js";
-import {make, press, repairNotes, rows, plural, ago, choices} from "./console-places.js";
+import {make, press, reading, repairNotes, rows, plural, ago, choices} from "./console-places.js";
 import {engineName, modelName, levelName} from "./console-engines.js";
 
 const buttons = {chat: "Open the conversation", tasks: "Open in Tasks", architecture: "Open Architecture", memory: "Open Memory"};
 const few = 3;
 
 // shortened(words, kind, text, lines) puts a text there, a long one with its first lines until
-// it is opened. The styles of its kind cut it at as many lines.
-function shortened(words, kind, text, lines = 3) {
-  const all = make("span", kind, text);
+// it is opened. The styles of its kind cut it at as many lines. all is the text drawn already.
+function shortened(words, kind, text, lines = 3, all = make("span", kind, text)) {
   words.append(all);
   if (text.length <= 44 * lines && text.split("\n").length <= lines) return;
   all.classList.add("cw-long");
@@ -95,8 +94,15 @@ function result(words, w, repairNote) {
   // What is not in the work, or what it still needs, has to be known before it is accepted.
   const told = [run.state === "finished" && run.why, run.sentBack].filter(Boolean).join("\n");
   if (told) shortened(words, "cw-body cw-back", told, 10);
+  if (run.connected) {
+    words.append(make("b", "", "The engine that connected it says"));
+    const said = reading(run.connected);
+    said.classList.add("cw-body", "cw-back");
+    shortened(words, "", run.connected, 10, said);
+  }
   if (run.joining) words.append(make("span", "cw-body", "Connecting the branch…"));
   if (run.join) words.append(make("span", "cw-body", run.join));
+  if (w.failure) words.append(make("span", "cw-body", w.failure));
   if (run.canUndoJoin) add("Choose again", "undojoin");
   else if (run.join && !run.joining && !tree?.Refused) {
     add("Connect the branch", "joinbranch", {question: run.joinID, on: true});
@@ -174,7 +180,7 @@ export function mountWaits(slot, open, choose) {
     title.textContent = [asks && plural(asks, "question waits", "questions wait") + (away ? " in another place" : " for your answer"), rest && (asks ? rest + " more" : plural(rest, "thing", "things")) + (rest === 1 ? " waits" : " wait") + " for your word"].filter(Boolean).join(", ");
     // The heading of the page says the same already.
     title.hidden = !(asks && rest) && /(in another place|in other places|for your answer|for your word)\.$/.test(lead);
-    const decision = waits.some(w => w.run?.tree || w.run?.join || w.run?.sentBack || w.run?.state === "finished" && w.run.why);
+    const decision = waits.some(w => w.run?.tree || w.run?.join || w.run?.sentBack || w.run?.connected || w.run?.state === "finished" && w.run.why);
     const first = card || tree;
     const compact = !decision && phone.matches && talking && !first && asks > 0 && waits.length > 1;
     const folds = talking && (first || !decision && phone.matches && !asks);
@@ -285,7 +291,9 @@ export function mountWaits(slot, open, choose) {
       const run = work?.runs?.find(r => r.id === w.id);
       const waiting = run?.held && Date.parse(run.limit?.until) > (page?.now || Date.now());
       const alternatives = run?.held ? Object.keys(page?.engines || {}).filter(id => id !== (run.limit?.engine || run.engine)) : [];
-      return {...w, run, waiting, alternatives, can: work?.can || {}};
+      // The last try to connect the branch did not succeed, and it waits for another one.
+      const tried = run?.joinID && !run.joining && (work?.jobs || []).find(j => j.kind === "join" && j.run === w.id);
+      return {...w, run, waiting, alternatives, failure: tried?.state === "failed" && tried.failure, can: work?.can || {}};
     });
     lead = page?.lead || "";
     [talking, card, tree, now] = [!!page?.talking, !!page?.card, !!page?.tree, page?.now || Date.now()];

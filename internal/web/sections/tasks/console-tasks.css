@@ -87,6 +87,7 @@
 .cv .ct-actions, .cv .ct-acts { display:flex; flex-wrap:wrap; gap:8px; }
 .cv .ct-actions { flex-direction:column; padding:6px 0 18px 30px; flex-wrap:nowrap; }
 .cv .ct-actions:empty { display:none; }
+.cv .ct-actions > .ct-part { margin-bottom:10px; }
 .cv .ct-part h3 { margin-bottom:3px; font:500 13px/1.6 var(--sans); color:var(--muted); }
 .cv .ct-part :is(li,p) { white-space:pre-wrap; }
 .cv .ct-findings li { padding:2px 0 2px 14px; border-left:2px solid var(--line); }
