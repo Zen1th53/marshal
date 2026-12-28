@@ -246,3 +246,9 @@ func (r Run) needsConnection() bool {
 	}
 	return true
 }
+
+// unbuilt says that an Accept would leave the user's branch not building. While the branch is
+// connected anew, what is known is of the earlier connection.
+func (r Run) unbuilt() bool {
+	return r.Unbuilt && !r.Joining && (r.State == RunFinished || r.State == RunStopped || r.State == RunFailed)
+}

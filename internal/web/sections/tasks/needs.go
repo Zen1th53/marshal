@@ -430,12 +430,15 @@ type Run struct {
 	// that left open, so it is shown before an Accept. Empty after the connection was taken back.
 	Connected string `json:"connected,omitempty"`
 
-	ID      string    `json:"id"`
-	Task    Task      `json:"task"`
-	Engine  string    `json:"engine"`
-	Model   string    `json:"model"`
-	State   string    `json:"state"`
-	Why     string    `json:"why"` // one sentence for a run that failed or was cut off
+	ID     string `json:"id"`
+	Task   Task   `json:"task"`
+	Engine string `json:"engine"`
+	Model  string `json:"model"`
+	State  string `json:"state"`
+	Why    string `json:"why"` // one sentence for a run that failed or was cut off
+	// Unbuilt says that the user's branch builds now and would not after an Accept of this work, as
+	// it stands with its connection. Why says what does not build. False is also: not known.
+	Unbuilt bool      `json:"unbuilt"`
 	Button  Button    `json:"button"`
 	Started time.Time `json:"started"` // when work began, or the request time while waiting
 	Ended   time.Time `json:"ended"`
