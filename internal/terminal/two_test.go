@@ -46,7 +46,7 @@ func (s *seat) add() {
 	s.sees("The second: Engine Two Swift")
 	s.tap("[ Close ]")
 	s.gone("[ Close ]")
-	s.sees("[ to both ▾ ]")
+	s.sees("[ with the adviser ▾ ]")
 }
 
 func (s *seat) order(first, then string) {
@@ -147,7 +147,7 @@ func TestWhoAnswers(t *testing.T) {
 	s.sees("A file of this project")
 	s.tap("  garden.md")
 	s.sees("@garden.md")
-	s.tap("[ to both ▾ ]", "[ only Swift ]")
+	s.tap("[ with the adviser ▾ ]", "[ only Swift ]")
 	s.sees("[ only Swift ▾ ]")
 	if m := s.say(w, "first"); m.To != OnlySecond || m.Text != "@garden.md first" || len(m.Files) != 1 {
 		t.Fatalf("sent %+v", m)
@@ -450,7 +450,7 @@ func TestTwoAfterARestart(t *testing.T) {
 		w.show("c2", pastOfTwo())
 	})
 	for _, want := range []string{"Engine One Large · the lead", "Engine Two Swift · the second", "[ Let the lead act on this ]", "[ Swap ]",
-		"Engine One Large fell silent.", "[ Go on with Engine Two Swift only ]", "+ Engine Two Swift", "[ to both ▾ ]", "Plan Mode"} {
+		"Engine One Large fell silent.", "[ Go on with Engine Two Swift only ]", "+ Engine Two Swift", "[ with the adviser ▾ ]", "Plan Mode"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%q is missing:\n%s", want, text)
 		}
@@ -765,7 +765,7 @@ func TestLiveColumns(t *testing.T) {
 		t.Fatal(text)
 	}
 	w.second = swift
-	if text := draw("idle", 120); !strings.Contains(text, "[ to both ▾ ] [ Send ]") {
+	if text := draw("idle", 120); !strings.Contains(text, "[ with the adviser ▾ ] [ Send ]") {
 		t.Fatal(text)
 	}
 	for _, key := range []device.Kind{device.Menu, device.Down, device.Enter} {

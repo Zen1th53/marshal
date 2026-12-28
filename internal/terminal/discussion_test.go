@@ -319,3 +319,16 @@ func TestGoWhoseWay(t *testing.T) {
 		t.Fatalf("after a restart:\n%s", got)
 	}
 }
+
+// The page of the models says what the second one does now.
+func TestTheSecondIsAnAdviser(t *testing.T) {
+	_, needs, _, _ := two()
+	s := sit(t, needs)
+	s.sees("Engine One Large")
+	s.add()
+	s.sees("[ with the adviser ▾ ]")
+	s.menu("Model and effort")
+	for _, words := range []string{"A lead and an adviser", "advises the lead before the", "says no to every change it"} {
+		s.sees(words)
+	}
+}

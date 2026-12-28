@@ -4,13 +4,13 @@ import "testing"
 
 func TestLabels(t *testing.T) {
 	two := Labels(Name{"One", "Large"}, Name{"Two", "Swift"})
-	if two[0] != [3]string{"to both", "only Large", "only Swift"} {
+	if two[0] != [3]string{"with the adviser", "only Large", "only Swift"} {
 		t.Fatalf("%q", two)
 	}
-	if same := Labels(Name{"One", "Large"}, Name{"One", "Small"}); same[0] != [3]string{"to both", "only Large", "only Small"} {
+	if same := Labels(Name{"One", "Large"}, Name{"One", "Small"}); same[0] != [3]string{"with the adviser", "only Large", "only Small"} {
 		t.Fatalf("%q", same)
 	}
-	if none := Labels(Name{}, Name{}); none[0] != [3]string{"to both", "only the lead", "only the second"} {
+	if none := Labels(Name{}, Name{}); none[0] != [3]string{"with the adviser", "only the lead", "only the second"} {
 		t.Fatalf("%q", none)
 	}
 }
