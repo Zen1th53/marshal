@@ -403,6 +403,7 @@ func (w *window) put(conversation string, past []Past) {
 				at = nil
 			}
 			w.fail(k, m.Failure, m.Button, at)
+			t.held = m.Held
 			if !later {
 				w.fellSilent(k, t, w.silenceBefore(t, past))
 				if silent++; silent == 2 {

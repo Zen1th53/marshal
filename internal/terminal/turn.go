@@ -48,6 +48,7 @@ type talk struct {
 
 // turn is a reply that is coming.
 type turn struct {
+	held     bool   // Marshal kept the message back, so no engine was asked
 	id       string // shared by both replies, including when only the second answers
 	cut      bool   // Marshal ended before the reply was complete
 	cancel   context.CancelFunc
@@ -490,7 +491,7 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	case Failed:
 		w.keepToDo(k, t)
 		w.closeExchange(k, t)
-		t.ended, t.itself = true, !t.stopped && !t.ending
+		t.ended, t.itself, t.held = true, !t.stopped && !t.ending, e.Held
 		w.headAnswered(k, t, e.Facts.Model)
 		switch {
 		case t.stopped:

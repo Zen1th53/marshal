@@ -493,6 +493,9 @@ type Event struct {
 	Permission     string       // ID of the permission mode the engine is in now
 	Files          []File
 	Exchange       Exchange // of Exchanged
+	// Held, with Failed: Marshal itself kept the message back, such as after a memory was
+	// forgotten. The engine was not asked.
+	Held bool
 }
 
 // ToDoStep is one line of the engine's own list. A State of 0 is not begun yet.
@@ -562,6 +565,7 @@ type Past struct {
 	After    []string     // quiet lines after the entire turn, supplied once
 	Notes    []string     // of a reply: the sentences of its Note events
 	Stopped  bool         // the user stopped this reply
+	Held     bool         // with Failure: as in Event
 	// EndedByMarshal, with Stopped: it was not the user, Marshal itself ended. It stays
 	// after the user has decided about a CutOff.
 	EndedByMarshal bool

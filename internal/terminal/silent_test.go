@@ -6,10 +6,9 @@ import (
 )
 
 const (
-	heldBack   = "Marshal could not reuse this message, possibly because you forgot a memory — you can send your request as a new message."
-	usedUpWhy  = "The usage limit of your Played account is reached. It is free again at 14:23."
-	goOnLead   = "Go on with Engine One Large only"
-	goOnSecond = "Go on with Engine Two Swift only"
+	heldBack  = "Marshal could not reuse this message, possibly because you forgot a memory — you can send your request as a new message."
+	usedUpWhy = "The usage limit of your Played account is reached. It is free again at 14:23."
+	goOnLead  = "Go on with Engine One Large only"
 )
 
 // drawn is every line of both columns, and every button under them.
@@ -34,12 +33,12 @@ func heldInGuidance() (events []Event, past []Past) {
 		{Kind: Exchanged, Second: true, Exchange: guidance},
 		{Kind: Exchanged, Exchange: Exchange{Number: 2, Kind: ExchangeToAdviser}},
 		{Kind: Exchanged, Exchange: held},
-		{Kind: Failed, Text: heldBack},
+		{Kind: Failed, Text: heldBack, Held: true},
 		{Kind: Finished, Second: true},
 	}
 	lead := Choice{EngineID: "one", ModelID: "large"}
 	past = []Past{{FromUser: true, Text: "Dig a bed.", Choice: lead, Second: swift},
-		{By: lead, Failure: heldBack, Pieces: []PastPiece{{Exchange: &held}}},
+		{By: lead, Failure: heldBack, Held: true, Pieces: []PastPiece{{Exchange: &held}}},
 		{By: swift, BySecond: true, Pieces: []PastPiece{{Exchange: &guidance}}, Facts: Facts{TokensOut: 3}}}
 	return events, past
 }
@@ -66,13 +65,14 @@ func limitAtGuidance() (events []Event, past []Past) {
 
 // In a discussion the line about an exchange says what happened. Nobody "fell silent" and
 // nobody "answered" in its place: the message was held back by Marshal, or the adviser was
-// not reached. What can be done about it stays one click.
+// not reached. Where an engine gave no reply, going on without it stays one click; where
+// Marshal held the message back no engine was asked, so leaving one out helps nothing.
 func TestNobodyFellSilentInADiscussion(t *testing.T) {
 	for name, c := range map[string]struct {
 		turn   func() ([]Event, []Past)
 		button string
 	}{
-		"held back after a Forget": {heldInGuidance, goOnSecond},
+		"held back after a Forget": {heldInGuidance, ""},
 		"the adviser at its limit": {limitAtGuidance, goOnLead},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -90,7 +90,7 @@ func TestNobodyFellSilentInADiscussion(t *testing.T) {
 				if strings.Contains(lines, "fell silent") || strings.Contains(lines, "has answered") {
 					t.Errorf("%s:\n%s", when, lines)
 				}
-				if !strings.Contains(buttons, c.button) {
+				if c.button == "" && strings.Contains(buttons, "Go on with") || !strings.Contains(buttons, c.button) {
 					t.Errorf("%s, no %q among:\n%s", when, c.button, buttons)
 				}
 			}
@@ -111,6 +111,25 @@ func TestNobodyToGoOnWithInADiscussion(t *testing.T) {
 		w.end(w.main, tt)
 		if lines, buttons := drawn(w); strings.Contains(buttons, "Go on with") {
 			t.Errorf("%s:\n%s\nbuttons:\n%s", name, lines, buttons)
+		}
+	}
+}
+
+// The same where nothing was discussed, such as a message for one of the two.
+func TestAMessageHeldBackSilencedNobody(t *testing.T) {
+	w, tt := column(t)
+	w.take(w.main, tt, Event{Kind: Failed, Text: heldBack, Held: true})
+	w.take(w.main, tt, Event{Kind: Finished, Second: true})
+	w.end(w.main, tt)
+	lead := Choice{EngineID: "one", ModelID: "large"}
+	restarted, _ := column(t)
+	restarted.main.turn = nil
+	restarted.show("c9", []Past{{FromUser: true, Text: "Dig.", Choice: lead, Second: swift},
+		{By: lead, Failure: heldBack, Held: true},
+		{By: swift, BySecond: true, Pieces: inOne("By the fence."), Facts: Facts{TokensOut: 3}}})
+	for when, w := range map[string]*window{"live": w, "after a restart": restarted} {
+		if lines, buttons := drawn(w); strings.Contains(lines, "fell silent") || strings.Contains(buttons, "Go on with") {
+			t.Errorf("%s:\n%s\n%s", when, lines, buttons)
 		}
 	}
 }

@@ -255,6 +255,9 @@ func (w *window) fellSilent(k *talk, t *turn, s silence) {
 	if t.by.second {
 		other = w.present()
 	}
+	if t.held { // the engine was not asked
+		return
+	}
 	var e *screen.Entry
 	if t.openAt != 0 { // an exchange has been drawn in this turn
 		e = k.entry(w.lastKey)
