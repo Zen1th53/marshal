@@ -101,6 +101,7 @@ func TestAConnectionThatWasMadeAgainSaysSo(t *testing.T) {
 		r.files["first"], r.refs["main"] = first, "first"
 		var mu sync.Mutex
 		var told []Happening
+		h.wait.Wait() // the first job is over, so nobody reads this now
 		h.needs.Happened = func(n Happening) { mu.Lock(); defer mu.Unlock(); told = append(told, n) }
 		_, _, err = h.Decide(t.Context(), "run", runs[0].Decision, true, "", nil)
 		if err == nil || !strings.Contains(err.Error(), "no longer fits") {
