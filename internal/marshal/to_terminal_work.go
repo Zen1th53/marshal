@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -305,6 +306,9 @@ func toTerminalRun(k work.Run) terminal.Run {
 	}
 	out.Dropped = convert(k.Dropped, func(d work.Dropped) terminal.Dropped { return terminal.Dropped(d) })
 	out.Check, out.Review, out.Limit = toTerminalCheckRun(k.Check), toTerminalReview(k.Review), toTerminalLimit(k.Limit)
+	if c := k.Connected; c != nil && c.Said != "" && k.State == work.RunFinished {
+		out.Why = strings.TrimSpace(out.Why + "\nThe engine that connected it says:\n" + c.Said)
+	}
 	if k.Silent {
 		out.Warning = "It has said nothing for a long time."
 	}

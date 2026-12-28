@@ -153,8 +153,12 @@ func TestBranchIsConnected(t *testing.T) {
 	w.p.until("the news of the second connection", func(f frame) bool { text, _ := f.notice(news); return text != "" })
 	k = w.run("the choice once more", "counter", chosenOnce)
 
-	// The other way, in the terminal and after a restart.
+	// The other way, in the terminal and after a restart. What the engine said stays on the card.
+	said := k.Connected
 	w.restart()
+	if after := w.run("the words of the engine", "counter", chosenOnce); said == "" || after.Connected != said {
+		t.Fatalf("the engine that connected it said %q, after a restart %q", said, after.Connected)
+	}
 	tree, on := w.r.needsOfTerminal(nil).Tree, w.onGlass(k)
 	if !on.CanUndoJoin {
 		t.Fatalf("it cannot be chosen again: %+v", on)

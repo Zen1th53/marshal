@@ -127,12 +127,17 @@ func (r *root) connect(run, decision string, begins *beginning) {
 }
 
 func (r *root) sayConnected(run string) {
-	k := r.savedRun(run)
+	r.sayOfRun(run, connectedNews(r.savedRun(run)))
+}
+
+func connectedNews(k work.Run) string {
 	if len(k.Breaks) > 0 {
-		r.sayOfRun(run, "The connection of"+named(k.Task.Title)+" still breaks a rule of the tree. Choose on its card.")
-		return
+		return "The connection of" + named(k.Task.Title) + " still breaks a rule of the tree. Choose on its card."
 	}
-	r.sayOfRun(run, "The branch"+named(k.Task.Title)+" is connected. Look at the changes, then accept the work.")
+	if k.Connected != nil && k.Connected.Built == work.CheckFailed {
+		return "The branch" + named(k.Task.Title) + " is connected, but the project does not build with it. Read on its card what broke before you choose."
+	}
+	return "The branch" + named(k.Task.Title) + " is connected. Look at the changes, then accept the work."
 }
 
 // connectedAgain tells how a connection goes on that the work branch writes again by itself,

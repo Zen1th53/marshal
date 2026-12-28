@@ -626,8 +626,7 @@ func TestSecondWritesNothing(t *testing.T) {
 	if !slices.ContainsFunc(turn.Second.Blocks, func(b shownBlock) bool { return b.Kind == "tool_use" && b.State == "declined" }) {
 		t.Fatalf("no step was refused by the mode: %+v", turn.Second.Blocks)
 	}
-	c, _ := r.conversation.Conversations()
-	past, err := r.needsOfTerminal(nil).OpenConversation(t.Context(), c[0].ID)
+	past, err := pastOf(t, r)
 	if err != nil || !slices.ContainsFunc(past, func(m terminal.Past) bool {
 		return slices.ContainsFunc(m.Pieces, func(x terminal.PastPiece) bool {
 			return x.Activity != nil && x.Activity.State == terminal.ActivityRefused
@@ -685,8 +684,9 @@ func TestSecondIsToldBefore(t *testing.T) {
 	}
 }
 
-// pastOf is the only conversation as the terminal opens it, once its last reply is saved. The
-// page can show the end of a reply a moment before that.
+// pastOf is the only conversation as the terminal opens it, once its last reply is saved. Of two
+// models each tells its end before the turn is saved, so the page can show it a moment earlier. A
+// window that opens the conversation in that moment follows the reply to its end.
 func pastOf(t *testing.T, r *root) (past []terminal.Past, err error) {
 	t.Helper()
 	c, _ := r.conversation.Conversations()

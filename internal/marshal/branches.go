@@ -611,8 +611,14 @@ func (r *root) growSuggested(version int, with work.EngineChoice) error {
 
 // growAndBuild makes a branch, and gives it to a worker with the words that it was grown for.
 func (r *root) growAndBuild(ctx context.Context, address, words string, with work.EngineChoice) error {
+	name := work.TitleOf(work.Task{Do: words}) // by its lines: the first can say only where it goes
+	first, _, _ := strings.Cut(strings.TrimSpace(words), "\n")
 	words = strings.Join(strings.Fields(words), " ")
-	head, err := r.grow(ctx, address, words)
+	does := words
+	if name != work.TitleOf(work.Task{Do: first}) {
+		does = name
+	}
+	head, err := r.grow(ctx, address, does)
 	if err != nil {
 		return err
 	}
@@ -620,8 +626,8 @@ func (r *root) growAndBuild(ctx context.Context, address, words string, with wor
 		with = work.EngineChoice{} // Settings say who works
 	}
 	task := work.Task{Head: head.Address, Reference: head.Reference, Title: words}
-	if short := work.TitleOf(work.Task{Do: words}); short != words { // the work is called after its beginning, and the worker gets all of it
-		task.Title, task.Do = short, words
+	if name != words { // the work has a short name, and the worker gets all of it
+		task.Title, task.Do = name, words
 	}
 	r.beside.Go(func() {
 		for e := range r.build(r.untilClosed(r.life), work.BuildOrder{Origin: "architecture", Task: task, Engine: with}) {

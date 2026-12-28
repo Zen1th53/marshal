@@ -54,6 +54,9 @@ func (r *root) workOfWeb() web.WorkNeeds {
 				out.Accounts, out.Tree = r.accountsFor(k), toWebTreeCheck(r.checkOf(k))
 				out.JoinID, out.Join, out.Joining = connectionOf(k, connects)
 				out.CanUndoJoin, out.Unchanged = k.CanUndoJoin, unchanged(k, all)
+				if k.Connected != nil {
+					out.Connected = k.Connected.Said
+				}
 				return out
 			}), err
 		},
