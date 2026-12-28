@@ -293,7 +293,7 @@ export function mountWaits(slot, open, choose) {
       const alternatives = run?.held ? Object.keys(page?.engines || {}).filter(id => id !== (run.limit?.engine || run.engine)) : [];
       // The last try to connect the branch did not succeed, and it waits for another one.
       const tried = run?.joinID && !run.joining && (work?.jobs || []).find(j => j.kind === "join" && j.run === w.id);
-      return {...w, run, waiting, alternatives, failure: tried?.state === "failed" && tried.failure, can: work?.can || {}};
+      return {...w, run, waiting, alternatives, failure: tried?.state === "failed" && !run.why?.includes(tried.failure) && tried.failure, can: work?.can || {}};
     });
     lead = page?.lead || "";
     [talking, card, tree, now] = [!!page?.talking, !!page?.card, !!page?.tree, page?.now || Date.now()];

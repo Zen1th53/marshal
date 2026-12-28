@@ -44,7 +44,6 @@ type Page struct {
 	looking        bool // whether own is being read by itself
 	busy           map[string]bool
 	refused        map[string]*refusal // by run, why its work could not be taken in
-	connected      map[string]*saying  // by run, what the engine said that connected it
 	counted        map[string]count    // by run, what an Accept takes in with its connection
 	own            []OwnChanges
 	reviews        []OwnReview
@@ -60,7 +59,7 @@ type Page struct {
 
 // New makes the page. leads names the engine that is used when none was chosen.
 func New(needs Needs, leads func() With) *Page {
-	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]*refusal{}, connected: map[string]*saying{},
+	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]*refusal{},
 		talk: func() string { return "" }, modes: func() map[string]Modes { return nil }, moved: func() bool { return false }, following: map[string]bool{}}
 }
 
@@ -212,7 +211,6 @@ func (p *Page) read() {
 			delete(p.refused, r.ID)
 		}
 	}
-	p.forgetSayings(runs)
 	p.queued, p.counted = queued, counted
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
 	p.goal, p.check, p.command, p.shown, p.reviews, p.stand = goal, check, command, talk, reviews, words
@@ -270,9 +268,6 @@ func (p *Page) start(j *job, open func(context.Context) <-chan Event) {
 		j.started = time.Now()
 	}
 	p.jobs = append([]*job{j}, p.jobs...)
-	if j.kind == "join" {
-		delete(p.connected, j.run) // that was another connection
-	}
 	for i := len(p.jobs) - 1; i >= 0 && len(p.jobs) > jobsKept; i-- {
 		if p.jobs[i].state != "running" {
 			p.jobs = slices.Delete(p.jobs, i, i+1)
@@ -305,9 +300,6 @@ func (p *Page) start(j *job, open func(context.Context) <-chan Event) {
 				j.failure = "It ended before it was done."
 				j.end("failed")
 			}
-		}
-		if said := strings.TrimSpace(j.last); j.kind == "join" && j.state == "done" && said != "" {
-			p.connected[j.run] = &saying{text: said}
 		}
 		p.mu.Unlock()
 		p.changed()
@@ -423,8 +415,8 @@ func (p *Page) Frame() any {
 		if p.waitsForWord(r) {
 			row["sentBack"], row["repaired"] = r.sentBack(), r.afterRepair() != ""
 		}
-		if said := p.connected[r.ID]; said != nil && (r.CanUndoJoin || r.State == RunAccepted) {
-			row["connected"] = said.text
+		if r.Connected != "" {
+			row["connected"] = r.Connected
 		}
 		if r.Tree != nil {
 			row["tree"] = r.Tree
@@ -547,15 +539,11 @@ func (p *Page) Read(ask func(string) string) any {
 	if at >= 0 {
 		run = p.runs[at]
 	}
-	said := ""
-	if one := p.connected[id]; one != nil && (run.CanUndoJoin || run.State == RunAccepted) {
-		said = one.text
-	}
 	p.mu.Unlock()
 	if at < 0 {
 		return refused(errors.New("This run is not here any more."))
 	}
-	out := map[string]any{"status": "done", "run": run, "connected": said}
+	out := map[string]any{"status": "done", "run": run}
 	if p.needs.Diff != nil {
 		diff, err := p.needs.Diff(p.ctx, id)
 		if err != nil {
@@ -626,11 +614,6 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		return done()
 	case action == "undojoin" && n.UndoJoin != nil:
 		err := n.UndoJoin(p.ctx, q.ID, q.Decision)
-		if err == nil {
-			p.mu.Lock()
-			delete(p.connected, q.ID)
-			p.mu.Unlock()
-		}
 		p.Again()
 		return outcome(err)
 	case action == "joinbranch" && n.JoinBranch != nil:

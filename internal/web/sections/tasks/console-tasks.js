@@ -197,8 +197,8 @@ export function mountConsoleView(slot, board) {
   function lane(id, title, items) { return {id, title, items: items.filter(Boolean)}; }
   function lanes() {
     const jobs = state.jobs || [], runs = state.runs || [], live = jobs.filter(j => j.state === "running");
-    // How a connection went stands with its work. Only the last try counts, when it failed and the branch still waits for one.
-    const past = j => j.kind === "join" && (j.state === "done" || jobs.find(k => k.kind === "join" && k.run === j.run) !== j || runs.some(r => r.id === j.run && !r.joinID));
+    // How a connection went stands with its work. Only the last try counts, when it failed, the branch still waits for one and its card does not say why.
+    const past = j => j.kind === "join" && (j.state === "done" || jobs.find(k => k.kind === "join" && k.run === j.run) !== j || runs.some(r => r.id === j.run && (!r.joinID || j.failure && r.why?.includes(j.failure))));
     const ended = jobs.filter(j => j.state !== "running" && !past(j) && !(j.kind === "build" && runs.some(r => r.id === j.run)) && !((j.kind === "review" && !j.own || j.kind === "check" || j.kind === "design" && (state.goal?.design || !j.design)) && j.state === "done"));
     const job = j => ({kind: "job", id: j.id, job: j}), run = r => ({kind: "run", id: "run:" + r.id, run: r});
     const seen = new Set(live.map(j => j.kind === "build" && j.run));
@@ -643,7 +643,7 @@ export function mountConsoleView(slot, board) {
     if (r.dropped?.length) out.push(part("Lines of yours that it takes out or rewrites", ...r.dropped.flatMap(d => [make("p", "", d.path), d.lines?.length ? make("pre", "ct-out", d.lines.join("\n")) : make("p", "ct-muted", "The whole file, or one that is not text.")])));
     if (tries) out.push(tries);
     if (r.report) out.push(part("What the worker says", reading(r.report)));
-    if (mine.connected) out.push(part(connected, reading(mine.connected)));
+    if (r.connected) out.push(part(connected, reading(r.connected)));
     if (r.review) out.push(part(words("Review", engineName(r.review.engine), modelName(r.review.model), moment(r.review.at)), findings(r.review.findings || [])));
     if (r.check) out.push(part(words(tests[r.check.state] || "Tests", moment(r.check.at)), ...[r.check.why && make("p", "ct-muted", r.check.why), make("p", "", r.check.command), r.check.output && make("pre", "ct-out", r.check.output)].filter(Boolean)));
     if (r.id && can("steps")) out.push(part("What it did", stepsOf(r.id)));
@@ -688,7 +688,7 @@ export function mountConsoleView(slot, board) {
     const done = d => {
       if (gone || mine !== asked) return;
       // The user's own files change while they stand here, also with the same count of lines.
-      const same = JSON.stringify([d.run, own ? d.diff : [d.diff?.added, d.diff?.removed, d.diff?.files?.length], d.trouble, d.lost, d.drift, d.connected]);
+      const same = JSON.stringify([d.run, own ? d.diff : [d.diff?.added, d.diff?.removed, d.diff?.files?.length], d.trouble, d.lost, d.drift]);
       if (detail?.id === id && detail.same === same) return;
       detail = {...d, id, same, key: ++drawn};
       paint();

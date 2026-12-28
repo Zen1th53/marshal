@@ -426,6 +426,9 @@ type Run struct {
 	CanUndoJoin bool       `json:"-"`
 	JoinID      string     `json:"-"`
 	Join        string     `json:"join,omitempty"` // the proposed connection to an old file
+	// Connected is what the engine that connected the branch wrote at its end. It can say what
+	// that left open, so it is shown before an Accept. Empty after the connection was taken back.
+	Connected string `json:"connected,omitempty"`
 
 	ID      string    `json:"id"`
 	Task    Task      `json:"task"`

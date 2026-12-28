@@ -35,8 +35,6 @@ type job struct {
 	from     string // the run that it goes on from
 	state    string // "running", "done", "stopped" or "failed"
 	text     string
-	last     string // what it wrote after its last step
-	stepped  bool   // a step has begun since
 	thinking bool
 	writing  bool // the last sign of the engine was a piece of its text
 	progress string
@@ -98,12 +96,6 @@ func (j *job) take(e Event, card string) {
 	j.writing = e.Kind == TextPiece
 	switch e.Kind {
 	case TextPiece:
-		if j.stepped {
-			j.last, j.stepped = "", false
-		}
-		if j.last += e.Text; len(j.last) > textShown {
-			j.last = strings.ToValidUTF8(j.last[len(j.last)-textShown:], "")
-		}
 		j.text += e.Text
 		if n := len(j.text) - 4*textShown; n > 0 {
 			j.text = strings.ToValidUTF8(j.text[n:], "")
@@ -113,7 +105,6 @@ func (j *job) take(e Event, card string) {
 	case Progress:
 		j.progress = e.Text
 	case ActivityStep:
-		j.stepped = j.stepped || e.Activity.State == "started"
 		j.step(e.Activity)
 	case Asked:
 		if id := e.Question.ID; id != "" && (id == j.settled || j.question != nil && j.question.ID == id) {

@@ -25,6 +25,7 @@ var giftWrap = web.Run{ID: "r1", Decision: "connected", Task: web.Task{Do: "A gi
 	Engine: "claude", Model: "haiku", State: web.RunFinished, Branch: "work/r1", Into: "main", Files: 2, Added: 34, Started: time.Now().Add(-time.Minute), Ended: time.Now().Add(-28 * time.Second),
 	Report:      "The fee is not yet part of the total; that needs the connection below.\nJoin: price/price.go import \"example.invalid/shop/price/gift_wrap_fee\" and add gift_wrap_fee.Fee(wrapped) to the total returned by Total, with the wrapped count passed in as a new argument",
 	Join:        `price/price.go import "example.invalid/shop/price/gift_wrap_fee" and add gift_wrap_fee.Fee(wrapped) to the total returned by Total, with the wrapped count passed in as a new argument`,
+	Connected:   breaksCallers,
 	CanUndoJoin: true}
 
 // joins are connections that an engine writes, as work tells of them: those that a press began
@@ -101,7 +102,7 @@ func TestTheConnectingEngineIsHeard(t *testing.T) {
 	// They belong to that connection alone, not to work that is kept separate after it.
 	p.says(p.do("work", "undojoin", fields{"id": "r1", "decision": "connected"}), "done")
 	separate := giftWrap
-	separate.Decision = "separate"
+	separate.Decision, separate.Connected = "separate", ""
 	run.set(separate)
 	p.shows("places.work.runs.0.decision", "separate")
 	if got := tasksOf(t, p).says(row + `.textContent`); strings.Contains(got, "breaks the build") {
@@ -253,4 +254,27 @@ func TestALongNoticeOpens(t *testing.T) {
 		t.Errorf("it is still short: %s", got)
 	}
 	b.calm()
+}
+
+// Where the card itself says why the branch is not connected, nothing beside it says so again.
+func TestAFailedConnectionIsToldOnce(t *testing.T) {
+	t.Parallel()
+	const reason = "The connection left out a requested file."
+	needs := badgeAgain()
+	runs := needs.Work.Runs
+	needs.Work.Runs = func() ([]web.Run, error) {
+		all, err := runs()
+		all[0].Why = "The branch is not connected: " + reason + " Send the work back or try connecting again."
+		return all, err
+	}
+	_, p := openWith(t, needs)
+	p.shows("places.work.jobs.0.state", "failed")
+	p.tell(fields{"action": "resume", "target": "kept-1"})
+	c, draw := drawn(t, p)
+	draw()
+	for _, got := range []string{tasksOf(t, p).says(`slot.textContent`, reason), c.says(`document.querySelector("#console-waits").textContent`, reason)} {
+		if strings.Count(got, reason) != 1 {
+			t.Errorf("it is told more than once: %s", got)
+		}
+	}
 }

@@ -1,25 +1,5 @@
 package tasks
 
-// saying is what the engine said at its end that connected a branch.
-type saying struct {
-	text string
-	seen bool // a reading has found the connection
-}
-
-// forgetSayings drops the words of connections that were taken back, in whatever window.
-// It needs mu.
-func (p *Page) forgetSayings(runs []Run) {
-	for _, r := range runs {
-		switch said := p.connected[r.ID]; {
-		case said == nil:
-		case r.CanUndoJoin:
-			said.seen = true
-		case said.seen && r.State != RunAccepted:
-			delete(p.connected, r.ID)
-		}
-	}
-}
-
 // count is what one version of connected work changes.
 type count struct {
 	decision              string
