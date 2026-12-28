@@ -53,7 +53,12 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
 
   function note() {
     const row = node("li", "ct-time ct-note");
-    return {row, text: () => row.textContent, render(text) { label(row, text); }};
+    return {row, text: () => row.textContent, render(text, state, grows, data) {
+      label(row, text);
+      // The lines over and below what one of two models says to the other.
+      row.classList.toggle("ct-exchange", data?.exchange === "heading");
+      row.classList.toggle("ct-outcome", data?.exchange === "outcome");
+    }};
   }
 
   function copyButton(title, content) {

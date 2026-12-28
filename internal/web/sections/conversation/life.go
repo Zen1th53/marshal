@@ -84,9 +84,9 @@ func (r *turn) silent() time.Time {
 	case !r.silentSince.IsZero():
 		return r.silentSince
 	case r.heard:
-		return r.sign
+		return latest(r.sign, r.handed)
 	}
-	return r.started
+	return latest(r.started, r.handed)
 }
 
 // retryAt allows a repeat only while every model asked is still silent.
@@ -95,7 +95,9 @@ func (r *turn) retryAt() time.Time {
 		return time.Time{}
 	}
 	since := r.silent()
-	if r.second != nil {
+	if rests := r.resting(); rests == r {
+		since = r.second.silent()
+	} else if r.second != nil && rests == nil {
 		other := r.second.silent()
 		if other.IsZero() || !r.absent && since.IsZero() {
 			return time.Time{}

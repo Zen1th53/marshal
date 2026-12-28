@@ -98,7 +98,7 @@ globalThis.consolePair = (() => {
     for (const one of ["both", "lead", "second"]) {
       choices[one] = button("cp-who-one", "", () => act.who(one));
     }
-    choices.both.textContent = "to both";
+    choices.both.textContent = "with the adviser";
 
     const heading = make("div", "cp-adviser");
     heading.append(button("cp-back", "← Back", () => act.seat(false)), make("strong", "", "Choose the model that advises"));

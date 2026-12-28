@@ -131,6 +131,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		if waits != "" {
 			turns[len(turns)-1]["waits"] = waits
 		}
+		r.drawResting(t.asked, turns[len(turns)-1])
 		if t.asked != nil {
 			r.holdSteps(t.asked, turns[len(turns)-1])
 		}
@@ -412,6 +413,11 @@ func drawTurn(r *turn) map[string]any {
 		at := fields{"id": b.id, "kind": b.kind, "state": b.state, "text": b.text}
 		if b.kind == "progress" || b.kind == "retry" {
 			at["kind"], at["note"] = "note", b.kind
+		}
+		if b.exchange != nil {
+			at["exchange"] = "heading"
+		} else if b.outcome {
+			at["exchange"] = "outcome"
 		}
 		if b.quiet > 0 && b.state == "running" {
 			at["quiet"] = quietWords(b.quiet)

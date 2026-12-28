@@ -113,6 +113,9 @@ func (c *Chat) takeSecond(t *talk, r *turn, event Event) {
 	}
 	c.take(&talk{}, r.second, event)
 	r.second.onlyAdvised()
+	if event.Kind == Exchanged && r.goes() {
+		r.passesOn()
+	}
 }
 
 // changing are the first words of the steps that change the project.
@@ -157,8 +160,18 @@ func (c *Chat) keptSecond(r *turn, k Turn) {
 }
 
 // undecided reports whether Marshal closed before a reply of the turn came, and nobody
-// has said what becomes of its message.
-func (k Turn) undecided() bool { return k.CutOff || k.Second != nil && k.Second.CutOff }
+// has said what becomes of its message. In a discussion the message was the lead's: when
+// only a look at its result was cut off, there is nothing to send again.
+func (k Turn) undecided() bool {
+	if k.discussed() {
+		return k.cutsLead()
+	}
+	return k.CutOff || k.Second != nil && k.Second.CutOff
+}
+
+func (k Turn) discussed() bool {
+	return k.Second != nil && slices.ContainsFunc(k.Second.Reply, func(p Part) bool { return p.Exchange != nil })
+}
 
 // cutsLead reports whether the reply of the lead is undecided. CutOff can stand for either
 // of the two; then a lead that Marshal did not end came to its own end.
@@ -470,8 +483,8 @@ func (c *Chat) actOn(t *talk, id string) reply {
 	c.mu.Lock()
 	text := ""
 	for _, r := range t.turns {
-		if s := r.second; s != nil && s.id == id && !s.goes() && s.state != "failed" {
-			if said := s.said(); said != "" {
+		if s := r.second; s != nil && s.id == id && !s.goes() {
+			if said := s.toActOn(); said != "" {
 				text = pair.Order(c.nameOf(s.engine, s.model, c.engineOf(t).ID), said)
 			}
 		}
@@ -490,9 +503,11 @@ func (c *Chat) actOn(t *talk, id string) reply {
 	return out
 }
 
-func (r *turn) said() string {
+func (r *turn) said() string { return saidIn(r.blocks) }
+
+func saidIn(blocks []*block) string {
 	var all []string
-	for _, b := range r.blocks {
+	for _, b := range blocks {
 		if b.kind == "text" && strings.TrimSpace(b.text) != "" {
 			all = append(all, b.text)
 		}
@@ -667,7 +682,11 @@ func (c *Chat) drawSecond(r *turn, out map[string]any) {
 	if s.state == "failed" {
 		silent, other, at = s, r, below
 	}
-	at["advice"] = ended(silent.why()) + " " + pair.Silent(c.nameOf(silent.engine, silent.model, other.engine),
+	why := ended(silent.why()) + " "
+	if silent.toldWhy() {
+		why = ""
+	}
+	at["advice"] = why + pair.Silent(c.nameOf(silent.engine, silent.model, other.engine),
 		c.nameOf(other.engine, other.model, silent.engine), other.goes(), other.state == "complete")
 }
 
@@ -686,8 +705,7 @@ func (c *Chat) drawPresses(t *talk, drawn []map[string]any) {
 		if !r.second.goes() {
 			below := drawn[i]["second"].(map[string]any)
 			below["swap"], below["swapSays"] = true, c.advisingOf(lead.Engine).Text
-			// What an engine said before it failed is no advice yet.
-			below["act"] = r.second.state != "failed" && r.second.said() != ""
+			below["act"] = r.second.toActOn() != ""
 		}
 		break
 	}
