@@ -53,6 +53,10 @@ type Message struct {
 	Second *Voice
 	// Who answers this message where two models are chosen: empty for both, or only one.
 	Who Seat
+	// Discuss asks for a whole discussion of this message: the lead answers its adviser before
+	// it changes anything, and begins only after the adviser has answered. It counts for this
+	// message alone, and does nothing where the adviser is not asked.
+	Discuss bool
 
 	// Origin is a conversation that the user had with an engine itself and goes on with
 	// here, in a new conversation. Marshal cannot read what was said there, so the first
@@ -157,7 +161,9 @@ const (
 	// Exchanged stands around each round of a discussion of the two: Exchange, first without
 	// a Result, before the words that belong to it, and once more with it, behind them. Voice
 	// says who speaks. The same exchange stands in the saved reply, where To is put right when
-	// the words did not go out after all; see Part.Exchange.
+	// the words did not go out after all; see Part.Exchange. At the end of a round of the
+	// adviser Facts names the model that really answered, which can be another than the
+	// chosen one.
 	// VoiceStarted and VoiceEnded still come once for each of the two, around the whole
 	// discussion.
 	Exchanged EventKind = "exchanged"
@@ -207,6 +213,10 @@ type Event struct {
 	// Limited is with the same events: a usage limit was the reason, so nothing is broken and
 	// there is nothing to report. Nothing goes out again by itself.
 	Limited bool
+
+	// Held is with the same events: Marshal itself kept the message back, such as after a memory
+	// was forgotten. The engine was not asked, so it did not fall silent and nothing is broken.
+	Held bool
 
 	// Voice says whose reply the event belongs to where two models are chosen. It is empty
 	// for what belongs to the whole turn, and always with one model.
@@ -321,6 +331,12 @@ type Facts struct {
 	TokensOut int           `json:"tokensOut"`
 	Duration  time.Duration `json:"duration"` // nanoseconds; what the user waited, from Sent to the end
 	Sent      time.Time     `json:"sent"`     // when the user's message was sent
+
+	// Worked is how long this one of two that discuss worked itself, in all its rounds: the
+	// time to show, and the one that its tokens belong to. Not in it are the rounds of the
+	// other one, and what was waited for whose way it is or for a limit. 0 is without a
+	// discussion, and then Duration counts.
+	Worked time.Duration `json:"worked,omitempty"`
 
 	// The last ContextFilled of the turn. 0 is not known.
 	ContextUsed int `json:"contextUsed,omitempty"`
@@ -458,6 +474,7 @@ type Turn struct {
 	AccountGone bool    `json:"accountGone,omitempty"` // with Failure; as in Event
 	Useless     bool    `json:"useless,omitempty"`     // with Failure; as in Event
 	Limited     bool    `json:"limited,omitempty"`     // with Failure; as in Event
+	Held        bool    `json:"held,omitempty"`        // with Failure; as in Event
 	Button      *Button `json:"button,omitempty"`      // with Failure; nil when no click helps
 	SignIn      *SignIn `json:"signIn,omitempty"`      // with Failure; nil when a sign-in is not what helps
 	Facts       Facts   `json:"facts"`
@@ -467,6 +484,8 @@ type Turn struct {
 	// EndedByMarshal and Failure are then the second's, and Reply is empty.
 	Second *Voice `json:"second,omitempty"`
 	Who    Seat   `json:"who,omitempty"` // as in Message
+	// Discuss is as in Message. It is false where the adviser was not asked.
+	Discuss bool `json:"discuss,omitempty"`
 	// SecondReply is what the second said; nil when it was not asked.
 	SecondReply *SecondReply `json:"secondReply,omitempty"`
 }
@@ -490,6 +509,7 @@ type SecondReply struct {
 	AccountGone    bool    `json:"accountGone,omitempty"` // with Failure; as in Event
 	Useless        bool    `json:"useless,omitempty"`
 	Limited        bool    `json:"limited,omitempty"`
+	Held           bool    `json:"held,omitempty"`
 	Button         *Button `json:"button,omitempty"`
 	SignIn         *SignIn `json:"signIn,omitempty"`
 	Facts          Facts   `json:"facts"`

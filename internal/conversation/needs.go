@@ -3,7 +3,6 @@ package conversation
 import (
 	"cmp"
 	"context"
-	"errors"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/history"
@@ -338,7 +337,7 @@ func (h *Head) Connect(n Needs) {
 				}
 				if from.Session != "" {
 					if h.replay(c.Engine).Revision != c.Revision {
-						return nil, errors.New(withheld)
+						return nil, errHeld
 					}
 					choice.ReplayRevision = c.Revision
 				}

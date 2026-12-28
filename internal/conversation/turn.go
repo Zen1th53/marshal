@@ -305,7 +305,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 			if no := (*notPassedOn)(nil); errors.As(err, &no) {
 				return Event{Kind: Failed, Text: no.Error()}
 			}
-			return Event{Kind: Failed, Text: withheld}
+			return Event{Kind: Failed, Text: withheld, Held: true}
 		}
 	}
 	if m.Origin != nil && m.Origin.Account == "" && m.Origin.Engine == m.Engine {
@@ -317,12 +317,13 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	if alone {
 		m.Who = SeatLead
 	}
+	m.Discuss = m.Discuss && m.Second != nil && m.Who == ""
 	turn := Turn{
 		ID: live.turn, QueuedAt: live.queuedAt, Sources: m.Sources, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Origin: m.Origin, Files: m.Files,
 		Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort,
 		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
 		State: TurnStopped, CutOff: true, EndedByMarshal: true, // what it is if Marshal itself ends before the turn does
-		Second: m.Second, Who: m.Who,
+		Second: m.Second, Who: m.Who, Discuss: m.Discuss,
 		Facts: Facts{Sent: live.sent},
 	}
 	if m.Second != nil && m.Who != SeatLead {
@@ -400,8 +401,8 @@ func (turn *Turn) ends(live *running, result reply.Result) Event {
 		last.Stopped, last.EndedByMarshal = true, turn.EndedByMarshal
 	case result.Failure != "":
 		turn.State, turn.Failure, turn.Button, turn.SignIn = TurnFailed, result.Failure, (*Button)(result.Button), (*SignIn)(result.SignIn)
-		turn.Missing, turn.AccountGone, turn.Limited = result.Missing, result.AccountGone, result.Limit != nil
-		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn, Missing: turn.Missing, AccountGone: turn.AccountGone, Limited: turn.Limited}
+		turn.Missing, turn.AccountGone, turn.Limited, turn.Held = result.Missing, result.AccountGone, result.Limit != nil, result.Held
+		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn, Missing: turn.Missing, AccountGone: turn.AccountGone, Limited: turn.Limited, Held: turn.Held}
 	default:
 		turn.State = TurnFinished
 	}
@@ -420,7 +421,7 @@ prepare:
 		return reply.Result{Failure: err.Error()}
 	}
 	if !h.stillPermitted(live) || !maySend(policy, live, m, earlier, live.continuing) {
-		return reply.Result{Failure: withheld}
+		return failed(errHeld)
 	}
 	live.round.mayTell(policy, live, turn)
 	turn.ReplayRevision = policy.Revision
@@ -526,7 +527,7 @@ prepare:
 		if attempts < 3 {
 			goto prepare
 		}
-		return reply.Result{Failure: withheld}
+		return failed(errHeld)
 	}
 	if omitted := len(original) - len(earlier); introducing && omitted > 0 {
 		line := privacyNotice(omitted)
@@ -628,7 +629,7 @@ prepare:
 func failed(err error) reply.Result {
 	result := reply.Result{Failure: err.Error()}
 	var left *leftRole
-	result.Useless = errors.As(err, &left)
+	result.Useless, result.Held = errors.As(err, &left), errors.Is(err, errHeld)
 	var failure *Failure
 	if errors.As(err, &failure) {
 		result.Button, result.SignIn, result.Limit = (*reply.Button)(failure.Button), (*reply.SignIn)(failure.SignIn), (*reply.Limit)(failure.Limit)

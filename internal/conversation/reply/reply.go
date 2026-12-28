@@ -50,6 +50,7 @@ type Result struct {
 	Missing     bool    // with Failure; the engine is not on this computer
 	AccountGone bool    // the chosen account is gone, but the engine may have others
 	Useless     bool    // with Failure; the same message would fail again
+	Held        bool    // with Failure; Marshal kept the message back and the engine was not asked
 	Broken      bool    // the engine did not end its turn; its session is of no use any more
 }
 

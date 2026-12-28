@@ -1,16 +1,21 @@
 package discussion
 
-// Kind says what is done in one step of a discussion. Way asks the user, and Over ends it.
+import "slices"
+
+// Kind says what is done in one step of a discussion. Way and Order ask the user, and Over ends it.
 type Kind string
 
 const (
 	Guidance   Kind = "guidance"    // the adviser advises before the lead begins
+	Stand      Kind = "stand"       // the lead answers its adviser and does not begin yet
 	Work       Kind = "work"        // the lead works, or says what it has against the advice
 	Answer     Kind = "answer"      // the adviser answers what the lead said to it
 	Way        Kind = "way"         // the user decides whose way it is
+	Order      Kind = "order"       // the user decides whether something they ordered is done
 	LastWord   Kind = "last-word"   // the lead works, and nothing it says to the adviser counts any more
 	Look       Kind = "look"        // the adviser looks at what was done
 	Repair     Kind = "repair"      // the lead answers the objection
+	Addition   Kind = "addition"    // the lead does what the adviser that agrees still wants
 	SecondLook Kind = "second-look" // the adviser looks at the points it raised
 	Over       Kind = "over"
 )
@@ -23,7 +28,9 @@ const (
 	Nothing    Result = "nothing-to-add"
 	Answered   Result = "answered"
 	Agreed     Result = "agreed"
+	Adds       Result = "adds" // it agrees and wants one small thing more
 	Objected   Result = "objected"
+	Against    Result = "against"    // it is against what the user ordered, or that was not done
 	Said       Result = "no-verdict" // it said something without a verdict, which is no agreement
 	NotReached Result = "not-reached"
 	Stopped    Result = "stopped"
@@ -47,6 +54,14 @@ type State struct {
 	Gone bool
 	// Decided says that the user chose whose way it is.
 	Decided bool
+	// Settled says that the user was asked about their order and has answered. That is another
+	// question than whose way it is.
+	Settled bool
+	// Aside says that the user let go of what they ordered.
+	Aside bool
+	// Discuss says that the user asked for a discussion: the lead begins only after an answer
+	// of its adviser, and not while that one objects.
+	Discuss bool
 }
 
 // Next is what comes next. A turn that the user stopped, or whose lead failed, is over
@@ -62,8 +77,11 @@ func Next(s State) Kind {
 	s.Gone = s.Gone || s.fellOut()
 	switch last.Kind {
 	case Guidance:
+		if s.Discuss && !s.Gone {
+			return Stand
+		}
 		return Work
-	case Work:
+	case Work, Stand:
 		if last.Result != Asked || s.Done {
 			return s.after()
 		}
@@ -75,6 +93,12 @@ func Next(s State) Kind {
 		switch {
 		case s.Gone:
 			return LastWord
+		case last.Result == Against && !s.Settled: // it is about the user's order, so nobody else decides
+			return Order
+		case last.Result == Against:
+			return LastWord
+		case s.count(Answer) < answers && s.Discuss && last.Result == Objected:
+			return Stand
 		case s.count(Answer) < answers:
 			return Work
 		case last.Result == Objected && !s.Decided:
@@ -84,8 +108,14 @@ func Next(s State) Kind {
 	case LastWord:
 		return s.after()
 	case Look:
-		if last.Result == Objected && !s.Gone {
+		switch {
+		case s.Gone:
+		case last.Result == Against && !s.Settled:
+			return Order
+		case last.Result == Objected || last.Result == Against && !s.Aside:
 			return Repair
+		case last.Result == Adds: // nobody looks at that again
+			return Addition
 		}
 	case Repair:
 		if !s.Gone {
@@ -93,6 +123,12 @@ func Next(s State) Kind {
 		}
 	}
 	return Over
+}
+
+// Warned reports whether the adviser advised against the order before the work. Then somebody
+// has to look whether it was carried out, also when nothing seems to be done.
+func (s State) Warned() bool {
+	return !s.Aside && slices.ContainsFunc(s.Rounds, func(r Round) bool { return r.Result == Against })
 }
 
 // answers is how often the adviser answers the lead before the work.

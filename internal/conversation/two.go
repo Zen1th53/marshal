@@ -75,10 +75,10 @@ func (live *running) ended(who Seat) {
 func (t *Turn) onlySecond(r SecondReply) Event {
 	t.State, t.CutOff, t.EndedByMarshal = r.State, r.CutOff, r.EndedByMarshal
 	t.Failure, t.Button, t.SignIn, t.Missing = r.Failure, r.Button, r.SignIn, r.Missing
-	t.AccountGone, t.Useless, t.Limited = r.AccountGone, r.Useless, r.Limited
+	t.AccountGone, t.Useless, t.Limited, t.Held = r.AccountGone, r.Useless, r.Limited, r.Held
 	t.Facts.Duration = r.Facts.Duration
 	if r.State == TurnFailed {
-		return Event{Kind: Failed, Text: r.Failure, Button: r.Button, SignIn: r.SignIn, Missing: r.Missing, AccountGone: r.AccountGone, Useless: r.Useless, Limited: r.Limited}
+		return Event{Kind: Failed, Text: r.Failure, Button: r.Button, SignIn: r.SignIn, Missing: r.Missing, AccountGone: r.AccountGone, Useless: r.Useless, Limited: r.Limited, Held: r.Held}
 	}
 	return Event{Kind: Finished, Facts: r.Facts, Stopped: r.State == TurnStopped, EndedByMarshal: r.EndedByMarshal}
 }
@@ -96,8 +96,19 @@ func (h *Head) keptSession(live *running, m Message, isNew bool) (string, string
 	return "", ""
 }
 
+// factsOfSecond names the second as what it was when it answered last with the same choice.
 func (h *Head) factsOfSecond(v *Voice, live *running) Facts {
 	f := Facts{Sent: live.sent}
 	f.Engine, f.Model = h.titles(v.Engine, v.Account, v.Model)
+	c, _ := h.open(live.conversation) // a new one has nothing yet
+	for _, t := range slices.Backward(c.Turns) {
+		if t.SecondReply == nil || t.Second == nil || t.ID == live.turn {
+			continue
+		}
+		if t.Second.Engine == v.Engine && t.Second.Account == v.Account && t.Second.Model == v.Model && t.SecondReply.Facts.Model != "" {
+			f.Model = t.SecondReply.Facts.Model
+		}
+		break
+	}
 	return f
 }

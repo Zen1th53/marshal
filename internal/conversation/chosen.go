@@ -111,6 +111,7 @@ func (h *Head) SetVoices(conversation string, lead Voice, second *Voice) error {
 	if second != nil && !h.canTwo() {
 		return errNoTwo
 	}
+	h.firstSaved(conversation)
 	return h.choose(conversation, func(now Settings) (chosen, error) {
 		known := []Voice{now.voice()}
 		if now.Second != nil {

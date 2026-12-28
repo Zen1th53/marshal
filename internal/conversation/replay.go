@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"errors"
 	"slices"
 	"time"
 )
@@ -119,6 +120,8 @@ func introduction(p Replay, known string) string {
 }
 
 const withheld = "Marshal could not reuse this message, possibly because you forgot a memory — you can send your request as a new message."
+
+var errHeld = errors.New(withheld)
 
 func maySend(p Replay, live *running, m Message, earlier []Turn, continuing bool) bool {
 	if !continuing && len(m.Sources) == 0 {
