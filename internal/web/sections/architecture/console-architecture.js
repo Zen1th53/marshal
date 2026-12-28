@@ -1272,37 +1272,53 @@ export function architecture(root, actions = {}) {
     framing = false;
     if (touched.length) gather(touched); else { choose(selected, picked, true); frameMode(); }
   }
-  // An area is a frame around its parts, under everything else. Where a part of
-  // something else would stand inside it, that frame would lie: then the area has
-  // several frames with its name, as few as hold its own parts alone.
-  function framesOf(mine, nodes) {
-    const around = some => {
-      const x = Math.min(...some.map(n => n.x)) - 16, y = Math.min(...some.map(n => n.y)) - 34;
-      return { x, y, width: Math.max(...some.map(n => n.x + n.width)) + 16 - x, height: Math.max(...some.map(n => n.y + n.height)) + 16 - y };
+  // An area is a frame around its parts, under everything else. No frame lies over another
+  // one or over a part that is not in it. So every part begins with a narrow frame of its own,
+  // for which the layout leaves room, and those of one area are joined where nothing else
+  // stands between them: an area has as few frames with its name as that allows.
+  function framesOf(areas, all) {
+    const over = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    const around = (parts, top, bottom) => {
+      const x = Math.min(...parts.map(n => n.x)) - 16, y = Math.min(...parts.map(n => n.y)) - top;
+      return { x, y, width: Math.max(...parts.map(n => n.x + n.width)) + 16 - x, height: Math.max(...parts.map(n => n.y + n.height)) + bottom - y, name: top === 34 ? 20 : 17 };
     };
-    const alone = some => {
-      const { x, y, width, height } = around(some);
-      return !nodes.some(n => !mine.includes(n) && n.x < x + width && n.x + n.width > x && n.y < y + height && n.y + n.height > y);
+    const narrow = parts => around(parts, 24, 6);
+    // A part named in two areas stands in the first.
+    const free = new Set(all);
+    let frames = areas.flatMap(area => all.filter(n => area.parts.includes(n.id) && free.delete(n)).map(n => ({ area, parts: [n], at: narrow([n]) })));
+    // What of the same area comes to stand in the joined frame belongs in it.
+    const joined = some => {
+      for (;;) {
+        const at = narrow(some.flatMap(f => f.parts)), met = frames.filter(f => !some.includes(f) && over(f.at, at));
+        if (met.some(f => f.area !== some[0].area) || [...free].some(n => over(n, at))) return false;
+        if (!met.length) { frames = frames.map(f => f === some[0] ? { area: f.area, parts: some.flatMap(f => f.parts), at } : f).filter(f => !some.includes(f)); return true; }
+        some = [...some, ...met];
+      }
     };
-    if (alone(mine)) return [around(mine)];
-    const groups = [];
-    for (const n of mine) {
-      const near = groups.find(g => alone([...g, n]));
-      if (near) near.push(n);
-      else groups.push([n]);
+    for (const area of areas) {
+      const mine = () => frames.filter(f => f.area === area);
+      if (mine().length < 2 || joined(mine())) continue;
+      for (let again = true; again;) {
+        const now = mine();
+        again = now.some((f, i) => now.slice(i + 1).some(g => joined([f, g])));
+      }
     }
-    return groups.filter(alone).map(around);
+    for (const f of frames) {
+      const wide = around(f.parts, 34, 16);
+      if (!frames.some(g => g !== f && over(g.at, wide)) && ![...free].some(n => over(n, wide))) f.at = wide;
+    }
+    return frames;
   }
   function drawAreas(svg, layout) {
-    for (const area of areasHere()) {
-      const mine = layout.nodes.filter(n => area.parts.includes(n.id));
+    const areas = areasHere(), all = framesOf(areas, layout.nodes);
+    for (const area of areas) {
       const pick = () => gather(area.parts, area);
-      const frames = framesOf(mine, layout.nodes);
-      for (const [i, { x, y, width, height }] of frames.entries()) {
+      const frames = all.filter(f => f.area === area);
+      for (const [i, { at: { x, y, width, height, name: line } }] of frames.entries()) {
         const g = shape("g", { class: "ca-group", role: "button", tabindex: i ? -1 : 0, "aria-label": "Area " + area.name });
         // The name ends with its frame: the next one begins there. A letter takes 7 pixels or so.
         const place = frames.length > 1 ? " " + (i + 1) + "/" + frames.length : "", name = cutTo(area.name, Math.floor((width - 24) / 7.2) - place.length);
-        g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("text", { x: x + 12, y: y + 20 }, name + place));
+        g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("text", { x: x + 12, y: y + line }, name + place));
         if (frames.length > 1) g.append(shape("title", {}, area.name + " is one area. It is drawn in " + frames.length + " places, because other parts stand between its own."));
         else if (name !== area.name) g.append(shape("title", {}, area.name));
         g.onclick = pick;
