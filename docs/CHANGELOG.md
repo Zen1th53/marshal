@@ -13,6 +13,7 @@ Changed:
 - When a worker asks for a change in the branch beside it, its card says so before you accept.
 - The replies of two models stay side by side when both are done.
 - When a connection leaves a Go or TypeScript project that does not build, Marshal sends it back to the engine once. If it still does not build, the card shows the error before you accept, and you decide.
+- Finished work is compiled before you decide, in Go and in TypeScript with `tsc`. When your branch would not build with it, the card begins with the first error, and on the Web **Accept** is no longer the bright button. You can still accept. When your branch has moved on since, Marshal compiles again at your **Accept**; if the work would now break it, nothing is merged until you accept once more.
 - After a review was cut off by closing Marshal, an earlier order to merge does not go on by itself. Click **Accept**.
 
 Fixed:
@@ -42,6 +43,16 @@ Fixed:
 - **Grow this branch** takes a name with a hyphen, except in Python. New branches are called after their subject, without the language or the folder above.
 - Work whose order begins with the place it goes to is called by what it does, no longer by “Father: …”.
 - **Tasks** no longer says that a project has no Git repository, or no commit, after **Start this tree** made them.
+- **Connect the branch** leaves out what tests and tools leave behind, such as `__pycache__`, and names it on the card, where it refused the connection before. The engine may bring the line on the card of the folder above up to date. When a branch gives a function other inputs, the calls that the compiler names may change too, and the card lists them before you accept.
+- A branch counts as connected also when the folder above puts the name of the file together in its code.
+- A question that an engine asks and does not wait for stays until you answer it, while it works or connects a branch.
+- A worker is told to run the tree check only where you accepted a map. Marshal checks the work itself in any case.
+- A file that you name in an order decides its branch, also when the map does not list that file yet.
+- The line that Marshal makes a connection again goes away when that has ended.
+- An order that you close with **Not now** is left for later. **Tasks**, **Activity** and **Logs** no longer count it as an error.
+- **Stop and send again** is offered on the Web also when a reply stands still in the middle.
+- The terminal counts the files and lines of connected work as the Web does.
+- On the map no frame of an area lies over another one.
 - When your own changes are in the way of a merge, the card says it once.
 - A reply is shown as finished only when Marshal takes the next message. Before, a message sent at that moment could be refused with “The Marshal is still answering your last message.”
 - **Grow this branch** starts the worker also when the engine had named the place where it looked. Before, that click was answered with “This place changed. Choose it again.”

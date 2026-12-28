@@ -25,7 +25,7 @@ Marshal looks for `claude`, `codex`, and `agy` on your `PATH`.
 
 ## An engine is silent
 
-The page says how long the engine has not answered and whether it still runs. Click **Stop and send again** on the Web or in the terminal. The network or the provider can be slow too.
+The page says how long the engine has not answered and whether it still runs, also when a reply stands still in the middle. Click **Stop and send again** on the Web or in the terminal. The network or the provider can be slow too.
 
 ## An engine does not know what I kept
 

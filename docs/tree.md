@@ -66,13 +66,13 @@ New code is often used by nothing yet. When a worker says that files outside its
 
 ![Finished work that asks: Connect the branch or Keep separate](img/tree-connect.png)
 
-- **Connect the branch:** an engine writes the card of the folder above and the smallest call that uses the new code, in the worker's copy. While it writes, neither window offers to merge the work.
+- **Connect the branch:** an engine writes the card of the folder above and the smallest call that uses the new code, in the worker's copy. If the branch gives a function other inputs, it also changes the calls that would not compile any more, and the card names those files. While it writes, neither window offers to merge the work.
 - **Keep separate:** nothing outside the branch is changed, and you can accept the work as it is.
 - **Choose again** brings the two buttons back until you accept. Pressed while the engine still writes, it stops the engine.
 
 It is not asked when nothing has to be connected. When you accept work that breaks a rule and also wants to be connected, the question about the connection comes after your first **Accept**.
 
-When the branch is connected, the card shows what the engine said about it. In a Go project, and in a TypeScript project that has `tsc` installed, Marshal then checks that the project still builds. If it does not, the engine gets one more try; after that the card shows the error and you decide. For other languages the card says that this was not checked. In a project with several languages it names the one that nobody compiled.
+When the branch is connected, the card shows what the engine said about it. In a Go project, and in a TypeScript project that has `tsc` installed, Marshal then checks that the project still builds. If it does not, the engine gets one more try; after that the card shows the error and you decide. For other languages the card says that this was not checked. In a project with several languages it names the one that nobody compiled. Finished work without a connection is compiled in the same way, and its card says when your branch would not build with it.
 
 **Read the changes before you accept.** Marshal looks for the new call in the files that were named, and says so when it finds none. Outside Go it can miss an unusual one: when the call is there all the same, click **Keep separate**, accept, and order the call as work of its own.
 
