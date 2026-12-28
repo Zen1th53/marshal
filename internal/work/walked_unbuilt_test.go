@@ -4,6 +4,7 @@ package work
 
 import (
 	"context"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -111,6 +112,23 @@ func TestNothingIsMergedThatWouldBreakMainUnsaid(t *testing.T) {
 		}
 		if run, err = accept(t, h); err != nil || run.State != RunAccepted || strings.Contains(run.Why, "does not build") {
 			t.Error("the user knows it now and may still accept it: ", err, run.State, run.Why)
+		}
+	})
+	t.Run("the window went away while the compiler ran", func(t *testing.T) {
+		h, r := finished(t, signedTotal)
+		var told []Happening
+		h.needs.Happened = func(n Happening) { told = append(told, n) }
+		runs, err := h.SavedRuns()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, leave := context.WithCancel(t.Context())
+		h.runTests = func(context.Context, string, string, io.Writer) int { leave(); return -1 }
+		if _, _, err := h.Decide(ctx, "run", runs[0].Decision, true, "", nil); err == nil || r.refs["main"] != "base" {
+			t.Errorf("merged without a verdict: %v, main is %s", err, r.refs["main"])
+		}
+		if len(told) != 1 || told[0].Title != "A signfee" {
+			t.Errorf("%+v", told)
 		}
 	})
 	t.Run("work that builds", func(t *testing.T) {

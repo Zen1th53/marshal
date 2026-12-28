@@ -103,6 +103,9 @@ func (h *Head) tellUnbuilt(ctx context.Context, run, decision string) (on string
 		}
 	}
 	b, on := h.wouldBuild(ctx, k, newID())
+	if ctx.Err() != nil {
+		return "", errors.New("Nothing was merged, because Marshal could not finish the check whether your branch still builds. Choose Accept again.")
+	}
 	if b == nil || b.State != CheckFailed || b.Why == k.unbuilt() {
 		return on, nil
 	}

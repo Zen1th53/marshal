@@ -106,6 +106,12 @@ func (h *Head) accept(ctx context.Context, run string, own OwnWay, chat bool, sh
 	if err != nil {
 		return Delivery{}, "", err
 	}
+	if k, err := h.load(run); err == nil { // for what is told when it ends here
+		notice.title = k.Task.Title
+		if k.MergeChat {
+			notice.chat, notice.terms.conversation = true, k.MergeConversation
+		}
+	}
 	compiledOn, err := h.tellUnbuilt(ctx, run, decision)
 	if err != nil {
 		return Delivery{}, "", err

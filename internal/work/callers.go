@@ -30,8 +30,14 @@ func (h *Head) callers(ctx context.Context, j *job, k kept, main func() compiled
 	if !main().builds() {
 		return nil, true, nil
 	}
-	for left := files; len(left) > 0; {
-		without, err := connect.Without(ctx, connect.Git(h.workers.Git), path, tip, joined, left)
+	inRepository := func(files []string) (all []string) {
+		for _, file := range files {
+			all = append(all, k.Sub+file)
+		}
+		return all
+	}
+	for left := files; len(left) > 0; { // a compiler can name some only when others are right
+		without, err := connect.Without(ctx, connect.Git(h.workers.Git), path, tip, joined, inRepository(files), inRepository(left))
 		if err != nil {
 			return nil, false, err
 		}

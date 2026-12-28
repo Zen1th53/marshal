@@ -3,6 +3,8 @@
 package work
 
 import (
+	"context"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -73,6 +75,50 @@ func TestTheCallersOfAChangedFunctionComeAlong(t *testing.T) {
 		delete(first, "web/web.go")
 		delete(first, "price/price_test.go")
 		moreInputs.after(first, moreInputs.turns[0]).acceptedAfterConnectBut(t)
+	})
+	// Go does not check a package while one that it imports has an error, so main.go is named only
+	// after web/web.go is right.
+	t.Run("one after the other", func(t *testing.T) {
+		c := moreInputs
+		main := strings.NewReplacer("import (\n", "import (\n\t\"example.invalid/shop/price\"\n", "println(web.Cost(s))", "println(web.Cost(s), price.Total(s.Get(\"tea\"), 2))").Replace(oldShop["main.go"])
+		c.project = with(c.project, map[string]string{"main.go": main})
+		c = c.after(with(c.turns[0], map[string]string{"main.go": strings.Replace(main, "\"), 2)", "\"), 2, 0)", 1)}))
+		c.compiler = func(ctx context.Context, folder, command string, out io.Writer) int {
+			var all strings.Builder
+			code := compiles(ctx, folder, command, &all)
+			for line := range strings.Lines(all.String()) {
+				if !strings.Contains(line, "main.go") || !strings.Contains(all.String(), "web/web.go") {
+					_, _ = io.WriteString(out, line)
+				}
+			}
+			return code
+		}
+		h, _, _, last := c.connect(t)
+		runs, err := h.SavedRuns()
+		if err != nil || last.Kind != Finished {
+			t.Fatal("not connected: ", last.Text, err)
+		}
+		if got := runs[0].Connected.Also; len(got) != 3 || !slices.Contains(got, "main.go") {
+			t.Errorf("%q", got)
+		}
+	})
+	t.Run("in a project below the top of its repository", func(t *testing.T) {
+		c := moreInputs
+		c.sub = "shop/"
+		h, r, _, last := c.connect(t)
+		runs, err := h.SavedRuns()
+		if err != nil || last.Kind != Finished {
+			t.Fatal("not connected: ", last.Text, err)
+		}
+		if got := runs[0].Connected.Also; !slices.Equal(got, []string{"price/price_test.go", "web/web.go"}) {
+			t.Errorf("%q", got)
+		}
+		if _, _, err := h.Decide(t.Context(), "run", runs[0].Decision, true, "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.files[r.refs["main"]]["shop/web/web.go"]; !strings.Contains(got, ", 1, 0)") {
+			t.Error(got)
+		}
 	})
 	refused := func(t *testing.T, c attempt, file string) string {
 		t.Helper()

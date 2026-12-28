@@ -83,7 +83,14 @@ func (j *job) answers(question, choice string) (mine bool) {
 	return true
 }
 
-var saysYes = regexp.MustCompile(`(?i)^\W*(?:yes|allow|ok|okay|go ahead|approve)\b\W*$`)
+// The words of a question and its choices are the engine's own, so only what is surely a yes to an
+// edit counts as one.
+var (
+	saysYes   = regexp.MustCompile(`(?i)^\W*(?:yes|allow|ok|okay|go ahead|approve)(?:\s+(?:once|it|this|that))?\W*$`)
+	yesTo     = regexp.MustCompile(`(?i)^\W*(?:yes|allow|ok|okay|go ahead|approve|edit|change|modify|update)\b`)
+	mayIEdit  = regexp.MustCompile(`(?i)\b(?:may|can|could|should|shall) I (?:also |please |now )?(?:edit|change|modify|update|rewrite)\b[^?]*`)
+	butNotAll = regexp.MustCompile(`(?i)\b(?:no|not|never|without|except|but|keep|leave|stays?|unchanged)\b|n['’]t\b`)
+)
 
 // allow notes the files that the user has let the engine change with this answer: those that the
 // chosen words name, or those of the question when the words only say yes. Hold j.mu.
@@ -94,9 +101,13 @@ func (j *job) allow(q Question, choice string) {
 	}
 	text := q.Choices[at].Label
 	if saysYes.MatchString(text) {
-		text = q.Text
+		text = mayIEdit.FindString(q.Text)
+	} else if !yesTo.MatchString(text) {
+		return
 	}
-	j.allowed = append(j.allowed, connect.OrderedFiles(j.scope.Folder, text)...)
+	if !butNotAll.MatchString(text) {
+		j.allowed = append(j.allowed, connect.OrderedFiles(j.scope.Folder, text)...)
+	}
 }
 
 func (j *job) mayChange() []string {

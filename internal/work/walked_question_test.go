@@ -4,6 +4,7 @@ package work
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -107,4 +108,34 @@ func TestAQuestionStaysWhenTheEngineDidNotWait(t *testing.T) {
 			t.Error(last, len(sent))
 		}
 	})
+}
+
+// Only a clear yes to an edit lets the engine change a file that nobody requested.
+func TestWhatAnAnswerAllows(t *testing.T) {
+	const edit, run = "May I also edit web/web.go?", "Run this command? cat web/web.go"
+	for _, c := range []struct {
+		question, label string
+		allowed         bool
+	}{
+		{edit, "Allow web/web.go", true},
+		{edit, "Yes, edit web/web.go", true},
+		{edit, "Yes", true},
+		{edit, "Allow once", true},
+		{edit, "Leave web/web.go unchanged", false},
+		{edit, "Don't edit web/web.go", false},
+		{edit, "Do not change web/web.go", false},
+		{edit, "Keep web/web.go as it is", false},
+		{edit, "No, web/web.go stays", false},
+		{edit, "Allow, but not web/web.go", false},
+		{edit, "Edit everything without web/web.go", false},
+		{"May I leave web/web.go as it is and not edit it?", "Yes", false},
+		{run, "Allow", false},
+		{run, "Yes", false},
+	} {
+		j := &job{}
+		j.allow(Question{Text: c.question, Choices: []Choice{{ID: "0", Label: c.label}}}, "0")
+		if got := slices.Contains(j.allowed, "web/web.go"); got != c.allowed {
+			t.Errorf("%s %s: %v", c.question, c.label, got)
+		}
+	}
 }

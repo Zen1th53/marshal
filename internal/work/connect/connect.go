@@ -235,19 +235,24 @@ func Save(ctx context.Context, git Git, path, sub, worker string, requests []str
 	return joined, left, err
 }
 
-// Without is a commit like joined, but with these files as they are in the worker commit.
-func Without(ctx context.Context, git Git, path, worker, joined string, files []string) (string, error) {
-	tree, code := asBefore(ctx, git, path, worker, files)
+// Without is a commit like joined, but with the files of back as they are in the worker commit. all
+// are the files that an earlier call may have put back: they are as in joined again.
+func Without(ctx context.Context, git Git, path, worker, joined string, all, back []string) (string, error) {
+	_, code := asBefore(ctx, git, path, joined, all)
+	tree := ""
+	if code == 0 {
+		tree, code = asBefore(ctx, git, path, worker, back)
+	}
 	if code != 0 {
 		return "", errors.New("Git could not compare the connection.")
 	}
 	return commit(ctx, git, path, tree, worker)
 }
 
-// asBefore is the tree of what was added, with these files as they are in the worker commit.
-func asBefore(ctx context.Context, git Git, path, worker string, files []string) (tree string, code int) {
+// asBefore is the tree of what was added, with these files as they are in a commit.
+func asBefore(ctx context.Context, git Git, path, as string, files []string) (tree string, code int) {
 	for some := range slices.Chunk(files, 500) { // a command can only be so long
-		args := []string{"reset", "-q", worker, "--"}
+		args := []string{"reset", "-q", as, "--"}
 		for _, file := range some {
 			args = append(args, ":(literal)"+file)
 		}
