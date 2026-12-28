@@ -90,6 +90,10 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				}
 				return r.stopReply(id, turn, conversation.SeatLead)
 			},
+			Next: func(context.Context) terminal.Choice {
+				m, _ := r.next.now(r.start())
+				return toTerminalSecond(m.Second)
+			},
 		},
 		SendAgain: func(_ context.Context, conversation, turn string) error {
 			return r.sendAgain(conversation, turn)
