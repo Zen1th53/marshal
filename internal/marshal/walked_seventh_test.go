@@ -161,6 +161,9 @@ func TestAMessageKeptBackNamesNobodySilent(t *testing.T) {
 		if !strings.Contains(turn.Advice, "possibly because you forgot a memory") || !turn.Limited {
 			t.Errorf("%s: the page says only %q, or offers it as a fault to report", when, turn.Advice)
 		}
+		if p.last.raw == "" || strings.Contains(p.last.raw, `"alone":{`) {
+			t.Errorf("%s: the page offers to go on with one of the two, and there is nothing to go on with", when)
+		}
 		past, err := pastOf(t, r)
 		if err != nil {
 			t.Fatal(err)
@@ -296,22 +299,7 @@ func TestDeclineTakesTheNewFolderAway(t *testing.T) {
 				t.Fatal("no branch was grown")
 			}
 			const gone = "The folder price/coupon, which was new for this work, is gone from your branch main too"
-			note := ""
-			if window == "page" {
-				said := w.p.ask("/api/do", map[string]any{"section": "work", "action": "decline", "id": k.ID, "decision": k.Decision})
-				if said["status"] != "done" {
-					t.Fatalf("not declined: %v", said)
-				}
-				of, _ := said["delivery"].(map[string]any)
-				note, _ = of["note"].(string)
-			} else {
-				needs := w.r.needsOfTerminal(nil).Work
-				d, err := needs.Decline(t.Context(), k.ID, versionIn(t, needs, k.ID))
-				if err != nil {
-					t.Fatal(err)
-				}
-				note = d.Note
-			}
+			note := w.declines(window, k)
 			if !strings.Contains(note, gone) {
 				t.Errorf("it says %q", note)
 			}

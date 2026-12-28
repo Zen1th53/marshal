@@ -1,0 +1,205 @@
+package marshal
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/web"
+)
+
+// What a walk with two real engines showed, replayed with the played one.
+
+// The two do not agree and the user clicks whose way it is. The adviser is told of that click when
+// it looks at the result. Where it only holds to its objection the turn is over: nothing is asked
+// again and nothing says that they do not agree, in both windows and after a restart.
+func TestTheAdviserKnowsWhoseWayWasChosen(t *testing.T) {
+	const holds = "The adviser holds to what it said before you decided."
+	for button, told := range map[string]string{
+		"Go the lead's way":    "goes its own way and not yours.",
+		"Go the adviser's way": "goes your way and not its own.",
+	} {
+		t.Run(button, func(t *testing.T) {
+			git, folder, state := gitHere(t), t.TempDir(), t.TempDir()
+			r, s := beginScripted(t, folder, state, map[string][]string{
+				"codex": {"Round the sum once.\n\nVERDICT: GUIDANCE", "PRICES.md says so.\n\nVERDICT: OBJECT", "It still does.\n\nVERDICT: OBJECT",
+					"The work is as decided. I would not have rounded so.\n\nVERDICT: ONLY THE CHOICE"},
+				"claude": {"TO THE ADVISER:\nWhy only once?", "TO THE ADVISER:\nThe export needs lines.", "Done."}})
+			repository(t, git, folder)
+			s.before = func(engine string, n int) {
+				if engine == "claude" && n == 3 {
+					if err := os.WriteFile(filepath.Join(folder, "price.txt"), []byte("5 cents\n"), 0o600); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			p, f := startPage(t, r)
+			f = p.addSecond(f)
+			p.say(f, "Round every price")
+			p.decide(p.until("the question", asks), button, "")
+			f, turn := p.both("the end", 1)
+			look := s.last("codex")
+			if s.sent("codex") != 4 || !strings.Contains(look, "The user has decided with a click, after their message: ") || !strings.Contains(look, told) {
+				t.Fatalf("%d messages to the adviser, the last:\n%s", s.sent("codex"), look)
+			}
+			check := func(when string, r *root, f frame, turn shownTurn) {
+				t.Helper()
+				past, err := pastOf(t, r)
+				glass, _ := json.Marshal(past)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if asks(f) || !strings.Contains(turn.Second.said(), holds) || !strings.Contains(string(glass), holds) {
+					t.Errorf("%s: asked %+v, the page says\n%s\nand the terminal has\n%s", when, f.Decision, turn.Second.said(), glass)
+				}
+				after := turn.Second.said()[strings.Index(turn.Second.said(), "The work is as decided."):]
+				for _, wrong := range []string{"They do not agree", "The adviser objects", "The adviser agrees", "did not say whether", "VERDICT"} {
+					if strings.Contains(after, wrong) {
+						t.Errorf("%s: beside it stands %q:\n%s", when, wrong, after)
+					}
+				}
+			}
+			check("live", r, f, turn)
+			r.close()
+			r, _ = beginScripted(t, folder, state, nil)
+			defer r.close()
+			p, f = startPage(t, r)
+			p.conversation(f, "resume", p.conversation(f, "sessions", "").Sessions[0].ID)
+			f, turn = p.both("the kept one", 1)
+			check("after a restart", r, f, turn)
+		})
+	}
+}
+
+// The card asks about the order that the adviser is against, and says which one it is.
+func TestTheQuestionNamesTheOrder(t *testing.T) {
+	r, s := beginScripted(t, t.TempDir(), t.TempDir(), map[string][]string{
+		"codex":  {"Vouchers are never reduced, by law.\n\nVERDICT: AGAINST THE ORDER", "I stand by it: vouchers are never reduced.\n\nVERDICT: AGAINST THE ORDER", "VERDICT: AGREE"},
+		"claude": {"TO THE ADVISER:\nThe user asks for it.", "Done."}})
+	defer r.close()
+	p, f := startPage(t, r)
+	f = p.addSecond(f)
+	p.say(f, "Vouchers get 10 percent off too.")
+	f = p.until("the question", asks)
+	if !strings.Contains(f.raw, "advises against something that you ordered: “I stand by it: vouchers are never reduced.”") {
+		t.Errorf("the card does not say what it is about: %+v", f.Decision)
+	}
+	p.decide(f, "Do what I ordered", "")
+	p.both("the end", 1)
+	if got := s.last("claude"); !strings.Contains(got, "do what they ordered") {
+		t.Errorf("the lead was told:\n%s", got)
+	}
+}
+
+// Work in a new branch is declined whose folder above never had a card. The real map and a real Git
+// take the new folder away again, and both windows say so.
+func TestDeclineWithoutACardAbove(t *testing.T) {
+	for _, window := range []string{"page", "terminal"} {
+		t.Run(window, func(t *testing.T) {
+			w := plant(t, map[string]string{
+				"go.mod":         "module example.invalid/shop\n\ngo 1.22\n",
+				"price/price.go": "package price\n\nfunc Total(cents, n int) int { return cents * n }\n",
+				"web/web.go":     "package web\n\nimport \"example.invalid/shop/price\"\n\nfunc Show() { println(price.Total(350, 2)) }\n",
+				"main.go":        "package main\n\nimport \"example.invalid/shop/web\"\n\nfunc main() { web.Show() }\n",
+				"store/store.go": "package store\n\nimport \"example.invalid/shop/web\"\n\nvar Show = web.Show\n",
+			})
+			w.playing(`"files":["main.js"]`, `"files":["main.go","go.mod","store/"]`, `"files":["screens/"]`, `"files":["web/"]`, `"files":["lists/"]`, `"files":["price/"]`,
+				"when: customers\n", "when: coupon\n"+writes("price/coupon/coupon.go", "package coupon\n\n// Off takes a coupon off.\nfunc Off(cents int) int { return cents - 500 }\n")+"  say: The coupon is there.\n\nwhen: customers\n")
+			w.click(w.study(), "choose", map[string]any{"choice": "Grow new features as new branches"})
+			w.tree("the choice", func(s web.TreeState) bool { return s.CanGrow })
+			if asked, head := w.ordersIn("Grow the branch price/coupon: a Go function that takes the cents of a coupon off."); len(asked) != 1 || head != "price/coupon" {
+				t.Fatalf("asked %q, begun in %q", asked, head)
+			}
+			k := w.run("the work", "coupon", finished)
+			if !w.has("price/coupon/node.json") || w.has("price/node.json") {
+				t.Fatal("no branch was grown, or price has a card, so this is not the case")
+			}
+			note := w.declines(window, k)
+			if !strings.Contains(note, "The folder price/coupon, which was new for this work, is gone from your branch main too") {
+				t.Errorf("it says %q", note)
+			}
+			if w.has("price/coupon/node.json") || !w.has("price/price.go") {
+				t.Error("the folder is still there, or more is gone")
+			}
+			if left := w.says("status", "--porcelain"); left != "" {
+				t.Errorf("not committed: %s", left)
+			}
+		})
+	}
+}
+
+// declines declines a work in one of the windows and returns what is said then.
+func (w *wood) declines(window string, k web.Run) string {
+	w.Helper()
+	if window == "terminal" {
+		needs := w.r.needsOfTerminal(nil).Work
+		d, err := needs.Decline(w.Context(), k.ID, versionIn(w.T, needs, k.ID))
+		if err != nil {
+			w.Fatal(err)
+		}
+		return d.Note
+	}
+	said := w.p.ask("/api/do", map[string]any{"section": "work", "action": "decline", "id": k.ID, "decision": k.Decision})
+	if said["status"] != "done" {
+		w.Fatalf("not declined: %v", said)
+	}
+	of, _ := said["delivery"].(map[string]any)
+	note, _ := of["note"].(string)
+	return note
+}
+
+// A worker changes the sentence on the card of its branch, and meanwhile the user orders a second
+// branch below it, which stands in the line beneath. One Accept brings the first work, and the card
+// keeps both.
+func TestASecondBranchDoesNotBlockTheFirstWork(t *testing.T) {
+	w := reportShop(t)
+	w.playing("when: customers\n", "when: percent\n"+writes("price/price.go", "// Package price works out what a customer pays.\npackage price\n\n// Total is the price of n pieces, less 10 percent from five on.\nfunc Total(cents, n int) int {\n\tif n >= 5 {\n\t\treturn cents * n * 9 / 10\n\t}\n\treturn cents * n\n}")+
+		writes("price/node.json", `{"address":"price","does":"Works out what a customer pays, with the discount.","children":[]}`)+"  say: Five or more cost less.\n\n"+
+		"when: stamp\n"+writes("price/stamp/stamp.go", "package stamp\n\n// Fee is what a stamp costs.\nfunc Fee() int { return 85 }")+"  say: The stamp is there.\n\nwhen: customers\n")
+	if asked, head := w.ordersIn("10 percent off in price/price.go when somebody buys five or more pieces of one good."); len(asked) != 0 || head != "price" {
+		t.Fatalf("asked %q, begun in %q", asked, head)
+	}
+	w.run("the discount", "10 percent", finished)
+	w.p.do("work", "build", map[string]any{"text": "Grow the branch price/stamp: a Go function Fee that gives the cents of a stamp."})
+	job, question, _ := w.p.card()
+	w.p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": "grow"})
+	soonTrue(t, "the new branch on the card", func() bool {
+		return strings.Contains(w.read("price/node.json"), "stamp") && w.says("status", "--porcelain") == ""
+	})
+	if why := w.accept(w.run("the discount again", "10 percent", finished)); why != "" {
+		t.Fatalf("not merged by one Accept: %q", why)
+	}
+	card := w.read("price/node.json")
+	if !strings.Contains(card, "with the discount") || !strings.Contains(card, "stamp") || !strings.Contains(w.read("price/price.go"), "9 / 10") {
+		t.Errorf("the card does not keep both: %s", card)
+	}
+	if left := w.says("status", "--porcelain"); left != "" {
+		t.Errorf("not committed: %s", left)
+	}
+}
+
+// The model that is chosen for the adviser is the one that the engine is asked for, from both
+// windows. Claude Code itself can answer with another one in the mode in which it only reads, and
+// then its real name is shown.
+func TestTheAdviserIsAskedForAsChosen(t *testing.T) {
+	for _, window := range []string{"page", "terminal"} {
+		t.Run(window, func(t *testing.T) {
+			r, d := beginDuo(t, t.TempDir(), t.TempDir())
+			defer r.close()
+			if window == "page" {
+				for range r.needsOfWeb().Conversation.Send(t.Context(), web.Message{Text: "Look at it", Engine: "codex", Model: "gpt", Second: &web.Voice{Engine: "claude", Model: "haiku"}}) {
+				}
+			} else {
+				for range r.needsOfTerminal(nil).Send(t.Context(), terminal.Message{Text: "Look at it", Engine: "codex", Model: "gpt", Second: terminal.Choice{EngineID: "claude", ModelID: "haiku"}}) {
+				}
+			}
+			o := d.last(t, "claude").order
+			if !o.Advises || o.Model != "haiku" || d.last(t, "codex").order.Advises {
+				t.Errorf("the adviser was opened as %+v", o)
+			}
+		})
+	}
+}
