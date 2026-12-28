@@ -195,6 +195,10 @@ type Two struct {
 	// Stop stops one reply of the named turn, returning an error if it ended. The
 	// stopped one ends with Finished and Stopped. It may be nil: then only both can be stopped.
 	Stop func(ctx context.Context, conversation, turn string, second bool) error
+	// Next is the second model that was chosen in another window for the next new conversation,
+	// without an engine when there is none. It is asked together with Engines, whose choice is
+	// the lead beside it. It may be nil, and is not asked without Choose.
+	Next func(ctx context.Context) Choice
 }
 
 // Who says which of two models are to answer a message.

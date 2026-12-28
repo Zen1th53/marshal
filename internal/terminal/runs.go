@@ -194,9 +194,11 @@ func (w *window) openRun(id string, back func()) {
 		if r.takenUp {
 			rows = append(rows, words("A worker goes on with it now. You decide about it when that one has ended.", screen.Quiet, 0, width)...)
 		}
-		if ended := r.State != RunRunning && r.Branch != ""; ended && r.State != RunAccepted && !r.Empty && len(r.Dropped) > 0 {
+		// Work that was accepted or declined is not merged any more, so nothing warns about that.
+		unmerged := r.State != RunRunning && r.State != RunAccepted && r.State != RunDeclined && r.Branch != "" && !r.Empty
+		if unmerged && len(r.Dropped) > 0 {
 			rows = append(rows, droppedRows(r.Dropped, width)...)
-		} else if ended && r.State != RunAccepted && !r.Empty && w.mends(r) {
+		} else if unmerged && w.mends(r) {
 			rows = append(rows, words("This brings your own changes and those of a worker together. Where both had changed the same place, a line of yours may be gone. Look at the changes before you merge it.", screen.Wrong, 0, width)...)
 		}
 		rows = append(rows, limited...)
@@ -270,7 +272,7 @@ func (w *window) openRun(id string, back func()) {
 			}
 			w.joinButtons(r, func(label string, do func()) { rows = append(rows, push(label, do)) })
 		}
-		if canDecide && (r.decidableBreak() || !r.breaksTree() && !r.Joining && !r.needsJoin()) {
+		if canDecide && r.State != RunDeclined && (r.decidableBreak() || !r.breaksTree() && !r.Joining && !r.needsJoin()) {
 			conversation := r.Conversation
 			if conversation == "" {
 				conversation = w.main.conversation

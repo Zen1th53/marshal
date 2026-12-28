@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -41,6 +42,62 @@ func TestDeclineSaysWhatBecameOfTheFolder(t *testing.T) {
 			s.sees("─ The folder price/coupon, which was new for this work, is gone from your branch main too")
 			if name == "on its page" {
 				s.sees("nothing else was put into it.") // the whole sentence is the reason of the work
+			}
+		})
+	}
+}
+
+// Work that was declined is not offered for an Accept, as on the page.
+func TestDeclinedWorkIsNotAccepted(t *testing.T) {
+	_, needs, _, _ := two()
+	needs.Work.Runs = func() ([]Run, error) {
+		return []Run{{ID: "s", Task: Task{Title: "Paint the fence"}, State: RunDeclined, Branch: "b", Into: "main"}}, nil
+	}
+	needs.Work.Diff = func(context.Context, string) (Diff, error) { return Diff{}, nil }
+	needs.Work.Accept = func(context.Context, string, string, string) (Delivery, error) { return Delivery{}, nil }
+	needs.Work.Decline = func(context.Context, string, string) (Delivery, error) { return Delivery{}, nil }
+	s := sit(t, needs)
+	s.menu("Functions")
+	s.tap("  All workers", "  Paint the fence")
+	s.sees("[ Show the changes ]")
+	if text := s.glass.text(); strings.Contains(text, "Accept into") {
+		t.Error(text)
+	}
+}
+
+// Nothing on the page of declined work speaks of a merge, or offers one.
+func TestDeclinedWorkSpeaksOfNoMerge(t *testing.T) {
+	for name, run := range map[string]Run{
+		"lines would go":      {Dropped: []Dropped{{Path: "greet.go", Lines: []string{"return 1"}}}},
+		"gone on from":        {GoneOn: true},
+		"changes are waiting": {InTheWay: []string{"beds.txt"}},
+		"mended after a no":   {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run.ID, run.Task, run.State, run.Branch, run.Into = "s", Task{Title: "Paint the fence"}, RunDeclined, "b", "main"
+			_, needs, _, _ := two()
+			needs.Work.Runs = func() ([]Run, error) { return []Run{run}, nil }
+			needs.Work.Diff = func(context.Context, string) (Diff, error) { return Diff{}, nil }
+			needs.Work.Accept = func(context.Context, string, string, string) (Delivery, error) { return Delivery{}, nil }
+			needs.Work.AcceptPast = func(context.Context, string, string, string, []string, bool) (Delivery, string, error) {
+				return Delivery{}, "", nil
+			}
+			s := sit(t, needs)
+			if name == "mended after a no" { // a worker here had brought both changes together
+				s.post(func(w *window) { w.jobs = append(w.jobs, &talk{job: &job{id: "s", mends: true, told: true}}) })
+			}
+			s.menu("Functions")
+			s.tap("  All workers")
+			if run.GoneOn {
+				s.tap("[ Show 1 earlier version ]")
+			}
+			s.tap("  Paint the fence")
+			s.sees("[ Show the changes ]")
+			text := s.glass.text()
+			for _, no := range []string{"If you merge this", "before you merge it", "[ Accept", "[ Merge this", "then merge ]"} {
+				if strings.Contains(text, no) {
+					t.Errorf("%q in:\n%s", no, text)
+				}
 			}
 		})
 	}

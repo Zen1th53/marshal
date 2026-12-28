@@ -257,7 +257,7 @@ func (w *window) goOnIn(folder string) {
 			w.askCuts()
 			w.askResults()
 			w.refresh()
-			w.loadEngines()
+			w.beginNew()
 			w.askLimits()
 			w.askFirstUse()
 			w.askMemories()

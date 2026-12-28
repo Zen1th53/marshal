@@ -25,6 +25,12 @@ func (w *window) askEngines(list int, p *page, pause time.Duration) {
 			}
 		}
 		engines, choice, err := w.needs.Engines(w.ctx)
+		var second Choice
+		// Without Choose a second model could be neither changed nor taken away here.
+		pair := w.needs.Two.Next != nil && w.needs.Two.Choose != nil
+		if err == nil && pair {
+			second = w.needs.Two.Next(w.ctx)
+		}
 		coming := err == nil && slices.ContainsFunc(engines, func(e Engine) bool { return e.Coming })
 		return func() {
 			if coming && (list == w.lists || w.listing == 1) { // the last one that still asks goes on
@@ -53,13 +59,39 @@ func (w *window) askEngines(list int, p *page, pause time.Duration) {
 				} else {
 					w.complete = true
 				}
-				if list == w.freshList && choice.EngineID != "" && !w.unsent && w.main.conversation == "" && w.main.turn == nil {
-					w.picks = 0
+				// Also a later list brings it, when that one is faster or the first one failed.
+				if list >= w.freshList && w.stillFresh() {
+					if choice.EngineID != "" {
+						w.picks = 0
+					}
+					if pair {
+						w.takeNext(second)
+					}
 				}
 				w.takeEngines(engines, choice)
 			}
 		}
 	})
+}
+
+// stillFresh reports whether the conversation on the screen is a new one of which nothing
+// has been sent, and nothing was chosen here for it since it began.
+func (w *window) stillFresh() bool {
+	k := w.main
+	return !w.unsent && w.pairs == w.freshPairs && k.conversation == "" && k.turn == nil &&
+		k.last.Text == "" && len(k.last.Files) == 0
+}
+
+// takeNext takes the second model that was chosen for the next new conversation, and lets
+// go what was said about the two when there is none any more.
+func (w *window) takeNext(second Choice) {
+	if second == w.second {
+		return
+	}
+	if w.second = second; !w.paired() {
+		w.who, w.discuss, w.choosing = Both, false, false
+	}
+	w.moved = w.now() // a click must not press what has just come there
 }
 
 // withoutMore is what stays of a list when nothing more comes: an engine that has not told all
