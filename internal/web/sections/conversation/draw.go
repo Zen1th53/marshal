@@ -346,8 +346,8 @@ func (r *turn) advice() string {
 	if r.state != "failed" {
 		return why
 	}
-	if r.missing {
-		return why // it is not here the next time either
+	if r.missing || r.held {
+		return why // it is not here the next time either, or is kept back again
 	}
 	return why + " Send your message again."
 }
@@ -503,7 +503,7 @@ func drawTurn(r *turn) map[string]any {
 	if r.state == "failed" || r.failure != "" {
 		t["advice"] = r.advice()
 		t["failure"] = r.failure
-		t["limited"] = r.limited || usageLimit(r.failure) // that is no fault to report
+		t["limited"] = r.limited || r.held || usageLimit(r.failure) // that is no fault to report
 		if r.button.Title != "" {
 			t["button"] = fields{"title": r.button.Title, "address": r.button.Address}
 		}

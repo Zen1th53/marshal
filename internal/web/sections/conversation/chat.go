@@ -156,6 +156,7 @@ type turn struct {
 	signIn   *SignIn
 	missing  bool   // the engine's program is not here
 	limited  bool   // a usage limit was the reason
+	held     bool   // Marshal itself kept the message back
 	steps    []Step // what the engine wants to do, as it was told last
 	cut      string // why an interrupted turn ended
 	started  time.Time
@@ -1008,7 +1009,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		if event.Kind == FailedWithButton && event.Button.opens() {
 			r.button = event.Button
 		}
-		r.signIn, r.missing, r.limited = event.SignIn, event.Missing, event.atLimit()
+		r.signIn, r.missing, r.limited, r.held = event.SignIn, event.Missing, event.atLimit(), event.Held
 		// A No is an answer, not a failure of the message.
 		state := "failed"
 		if r.refused {
@@ -1436,7 +1437,7 @@ func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *
 // anew takes away what a reply had told.
 func (r *turn) anew() {
 	r.state, r.cut, r.finished, r.steps, r.thinking, r.heard = "running", "", time.Time{}, nil, false, false
-	r.failure, r.button, r.signIn, r.missing, r.facts, r.untimed, r.handed = "", Button{}, nil, false, Facts{}, false, time.Time{}
+	r.failure, r.button, r.signIn, r.missing, r.held, r.facts, r.untimed, r.handed = "", Button{}, nil, false, false, Facts{}, false, time.Time{}
 	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.id != "files" })
 }
 
@@ -1457,7 +1458,7 @@ func (r *turn) refuse() bool {
 
 func (c *Chat) keptTurn(k Turn) *turn {
 	r := &turn{after: slices.Clone(k.After), withheld: k.Withheld, id: c.number("turn"), kept: k.ID, old: k.ID == "", prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
-		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, limited: k.Limited, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
+		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, limited: k.Limited, held: k.Held, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
 		r.finished, r.untimed = k.Facts.Sent.Add(k.Facts.Duration), k.Facts.Duration <= 0
 	}

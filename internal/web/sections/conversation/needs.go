@@ -384,10 +384,13 @@ type Event struct {
 	// Limited comes with Failed and FailedWithButton: a usage limit was the reason, so
 	// there is no fault to report.
 	Limited bool
-	Added   *AddedWords
-	Turn    string // the ID that the reply is kept under, as in Turn.ID; may be empty
-	Steps   []Step
-	Quiet   Quiet
+	// Held comes with the same: Marshal itself kept the message back. No engine was asked, so
+	// none fell silent and nothing is broken.
+	Held  bool
+	Added *AddedWords
+	Turn  string // the ID that the reply is kept under, as in Turn.ID; may be empty
+	Steps []Step
+	Quiet Quiet
 	// SignIn comes with Failed and FailedWithButton when a sign-in helps.
 	SignIn *SignIn
 	// Missing comes with Failed and FailedWithButton: the engine's program is not on this
@@ -556,6 +559,7 @@ type Turn struct {
 	SignIn  *SignIn // as in Event
 	Missing bool    // as in Event
 	Limited bool    // as in Event
+	Held    bool    // as in Event
 	Steps   []Step  // as they were told last
 	Facts   Facts
 	// Withheld: engines are no longer told this turn, because the user forgot something after
@@ -569,7 +573,7 @@ type Turn struct {
 	// also when only the second answered.
 	Who Who
 	// Second is the reply of the second model, with its Engine, Model, Effort, Reply,
-	// State, Failure, Button, SignIn, Missing, Limited, Steps, Facts, EndedByMarshal and CutOff; the
+	// State, Failure, Button, SignIn, Missing, Limited, Held, Steps, Facts, EndedByMarshal and CutOff; the
 	// rest counts for nothing. With only its CutOff the lead was done: SendAgain and Leave
 	// then decide about the second alone. Nil: it was not asked. While it runs, Engine and Model are known already.
 	Second *Turn

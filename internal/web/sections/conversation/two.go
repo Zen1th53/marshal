@@ -697,8 +697,9 @@ func (c *Chat) drawSecond(r *turn, out map[string]any) {
 		silent, other, at = s, r, below
 	}
 	why := ended(silent.why())
-	if s.exchange() != nil {
-		// They speak in turn, so neither has answered in the place of the other one.
+	if s.exchange() != nil || silent.held {
+		// They speak in turn, so neither has answered in the place of the other one. And whom
+		// Marshal did not ask did not fall silent.
 		if silent.toldWhy() {
 			why = ""
 		}

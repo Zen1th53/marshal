@@ -503,3 +503,34 @@ func TestNobodyFellSilentInADiscussion(t *testing.T) {
 		check(p)
 	}
 }
+
+// Marshal itself kept a message back: no engine was asked, so none fell silent, nothing is
+// broken, and to send the same message again does not help. That is so in a discussion, where
+// two answered side by side, and with one model.
+func TestAMessageThatMarshalHeldBack(t *testing.T) {
+	t.Parallel()
+	const why = "Marshal could not reuse this message, possibly because you forgot a memory — you can send your request as a new message."
+	check := func(name string, p *page, of string) {
+		t.Helper()
+		if got := p.shows(of+".advice", why); at(got, of+".limited") != true {
+			t.Errorf("%s: it is offered as a fault to report", name)
+		}
+	}
+	held := web.Event{Kind: web.Failed, Text: why, Held: true}
+	o, p := discussing(t)
+	o.say(words("Round once.", true), held, finished(true))
+	o.end()
+	check("the lead", p, "thread.turns.0")
+	held.Second = true
+	o, p = discussing(t)
+	o.say(held, words("Done.", false), finished(false))
+	o.end()
+	check("the adviser", p, "thread.turns.0.second")
+	kept := keptOf([]web.Event{words("Done.", false)})
+	kept.Second.State, kept.Second.Failure, kept.Second.Held = web.TurnFailed, why, true
+	_, p = restarted(t, kept)
+	check("the adviser after a restart", p, "thread.turns.0.second")
+	alone := web.Turn{ID: "1", Text: "Hello", Engine: "claude", State: web.TurnFailed, Failure: why, Held: true}
+	_, p = restarted(t, alone)
+	check("one model", p, "thread.turns.0")
+}

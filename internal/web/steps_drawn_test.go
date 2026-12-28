@@ -37,6 +37,13 @@ func TestWhatChangedDrawn(t *testing.T) {
 			drawnAt(t, name, two(c.turn), "kept-1", c.place, phone, nil)
 		})
 	}
+	eachSize(t, "discuss", func(t *testing.T, name string, phone bool) { // what the next message will ask for
+		w, p := openWith(t, two(both))
+		p.tell(fields{"action": "resume", "target": "kept-1"})
+		p.shows("conversation.facts.who", "both")
+		p.says(p.press(fields{"action": "who", "value": "discuss"}), "done")
+		drawnPage(t, name, w, "", phone, nil)
+	})
 	eachSize(t, "still", func(t *testing.T, name string, phone bool) {
 		since := time.Now().Add(-140 * time.Second)
 		run := web.Run{ID: "r1", Task: web.Task{Title: "Take a percent off the total"}, Engine: "codex", Model: "gpt", State: web.RunRunning, Started: since.Add(-9 * time.Second)}
