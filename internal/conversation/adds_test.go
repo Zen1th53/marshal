@@ -44,7 +44,7 @@ func TestAnAdditionCountsOnlyAtTheLook(t *testing.T) {
 	contains(t, p.works("price.go", "Done."), "Name the unit.\nVERDICT: AGREE\n", "Now do what the user asked")
 	p.says(objects, "a: Repaired.", "b: Good. Name it in the test too.\nVERDICT: AGREE AND ADD")
 	rest(t, p.events)
-	if b := exchanges(last(t, h, p.id).SecondReply.Reply); b != "1 guidance guidance-given to=lead, 3 answer agreed to=lead, 5 look objected to=lead, 7 second-look agreed to=" {
+	if b := exchanges(last(t, h, p.id).SecondReply.Reply); b != "1 guidance guidance-given to=lead, 3 answer answered to=lead, 5 look objected to=lead, 7 second-look agreed to=" {
 		t.Error(b)
 	}
 }

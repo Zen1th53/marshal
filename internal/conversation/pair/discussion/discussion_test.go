@@ -6,7 +6,8 @@ import (
 )
 
 // play carries a discussion on with what is written for each round, and returns the steps.
-// "a+" is a round of the lead in which files were changed.
+// "works+" is a round of the lead in which files were changed, and "works0" one with which it came
+// to an end and nothing was done.
 func play(written string, change func(n int, s *State)) string {
 	results := map[string]Result{"guides": Guided, "nothing": Nothing, "answers": Answered, "agrees": Agreed,
 		"objects": Objected, "says": Said, "gone": NotReached, "stopped": Stopped, "asks": Asked, "works": WentOn, "against": Against, "adds": Adds}
@@ -19,14 +20,23 @@ func play(written string, change func(n int, s *State)) string {
 		step := Next(s)
 		if step == Way || step == Order {
 			steps = append(steps, string(step))
-			s.Decided, s.Settled = s.Decided || step == Way, s.Settled || step == Order
+			if step == Way {
+				s.Decided = true
+			} else {
+				s.Settle(s.Aside)
+			}
 			step = Next(s)
 		}
 		steps = append(steps, string(step))
 		if step == Over || word == "" {
 			break
 		}
-		if strings.HasSuffix(word, "+") {
+		if strings.HasPrefix(word, "works") {
+			s.Idle = strings.HasSuffix(word, "0")
+		}
+		if word == "works0" {
+			word, s.Done = "works", s.Warned() && !s.Undone()
+		} else if strings.HasSuffix(word, "+") {
 			s.Done = true
 			word = strings.TrimSuffix(word, "+")
 		}
@@ -113,6 +123,34 @@ func TestTheCourseWhereTheAdviceIsAgainstTheOrder(t *testing.T) {
 	}
 }
 
+// The lead came to an end and nothing was done.
+func TestTheCourseWhereNothingWasDone(t *testing.T) {
+	for name, c := range map[string]struct {
+		written string
+		set     State
+		steps   string
+	}{
+		"they agree to leave it":                            {"guides asks agrees works0 works+ agrees", State{}, "guidance work answer work order last-word look over"},
+		"the adviser only answers":                          {"guides asks answers works0 works+ agrees", State{}, "guidance work answer work order last-word look over"},
+		"after two answers":                                 {"guides asks objects asks agrees works0 works+ agrees", State{}, "guidance work answer work answer last-word order last-word look over"},
+		"undone once more":                                  {"guides asks agrees works0 works0 against works agrees", State{}, "guidance work answer work order last-word look repair second-look over"},
+		"undone once more, and rightly":                     {"guides asks agrees works0 works0 agrees", State{}, "guidance work answer work order last-word look over"},
+		"the user lets go of it":                            {"guides asks agrees works0 works0", State{Aside: true}, "guidance work answer work order last-word over"},
+		"in a discussion that was asked for":                {"guides asks agrees works0 works+ agrees", State{Discuss: true}, "guidance stand answer work order last-word look over"},
+		"a question that was to be discussed":               {"guides asks agrees works0", State{Discuss: true, Question: true}, "guidance stand answer work over"},
+		"the lead asks by itself, whatever it is":           {"guides asks agrees works0 works0 agrees", State{Question: true}, "guidance work answer work order last-word look over"},
+		"the user chose a way":                              {"guides asks objects asks objects works0", State{}, "guidance work answer work answer way last-word over"},
+		"the lead never held back":                          {"guides works0", State{}, "guidance work over"},
+		"the adviser was against it and agrees at the look": {"against works0 agrees works agrees", State{}, "guidance work look order repair second-look over"},
+		"the adviser falls out":                             {"guides asks gone works0", State{}, "guidance work answer last-word over"},
+	} {
+		got := play(c.written, func(_ int, s *State) { s.Discuss, s.Question, s.Aside = c.set.Discuss, c.set.Question, c.set.Aside })
+		if got != c.steps {
+			t.Errorf("%s:\n%s\nwant\n%s", name, got, c.steps)
+		}
+	}
+}
+
 // The adviser can be gone also between its own rounds: the user stopped it, or its words may
 // not be passed on.
 func TestTheAdviserGoesInAPause(t *testing.T) {
@@ -178,9 +216,11 @@ func TestTheVerdictIsReadAndNotShown(t *testing.T) {
 		{"# Plan\n1. Look\n\nVERDICT: OBJECT\n\nI wait for your word.", "# Plan\n1. Look\n\nI wait for your word.", Objected},
 		{"VERDICT: OBJECT\nOn second thought:\nVERDICT: AGREE", "On second thought:", Agreed},
 		{"I agree.", "I agree.", Said},
-		{"VERDICT: I do not know", "VERDICT: I do not know", Said},
+		{"VERDICT: I do not know", "I do not know", Said},
 		{"My VERDICT: AGREE", "My VERDICT: AGREE", Said},
-		{"VERDICT: AGREE, but rename x", "VERDICT: AGREE, but rename x", Agreed},
+		{"VERDICT: AGREE, but rename x", "AGREE, but rename x", Agreed},
+		{"**VERDICT:** AGREE, but rename x", "AGREE, but rename x", Agreed},
+		{"I withdraw my \"VERDICT: OBJECT\" from before.\nVERDICT: AGREE", "I withdraw my \"OBJECT\" from before.", Agreed},
 		{"VERDICT: OBJECTION.", "", Objected},
 		{"Name it.\nVERDICT: AGREE AND ADD (it is right, and one small thing that you name shall still be done or said)", "Name it.", Adds},
 		{"It is forbidden.\nVERDICT: AGAINST THE ORDER", "It is forbidden.", Against},
@@ -231,6 +271,36 @@ func TestTheLeadSpeaksToItsAdviser(t *testing.T) {
 	heard(h, "TO THE ADVISER:", 5)
 	if words, asked := h.Asked(); words != "" || !asked {
 		t.Errorf("without words: %q %v", words, asked)
+	}
+}
+
+// A real lead copied the marker line of its adviser, and another one quoted it in a sentence. The
+// marker is not shown, no word beside it is lost, and it is no verdict and no word to the adviser.
+func TestTheLeadsCopyOfAMarkerIsNotShown(t *testing.T) {
+	for _, c := range []struct{ says, shown string }{
+		{"The user ordered this design.\n\nVERDICT: OBJECTION TO THE ADVICE. Keep `VoucherPrice`.", "The user ordered this design.\n\nOBJECTION TO THE ADVICE. Keep `VoucherPrice`."},
+		{"I'm not dropping the function.\n\nVERDICT: OBJECTION. Keep `VoucherPrice` with a doc comment stating it returns the discounted unit price before tax. The user decides.", "I'm not dropping the function.\n\nOBJECTION. Keep `VoucherPrice` with a doc comment stating it returns the discounted unit price before tax. The user decides."},
+		{"I do not agree with \"VERDICT: AGAINST THE ORDER.\" The order is clear, and your objection is about where the rule lives.", "I do not agree with \"AGAINST THE ORDER.\" The order is clear, and your objection is about where the rule lives."},
+		{"\"VERDICT: OBJECT\" is too much.", "\"OBJECT\" is too much."},
+		{"I yield.\n**VERDICT: AGREE**\nI begin now.", "I yield.\nI begin now."},
+		{"VERDICT: OBJECT, " + strings.Repeat("and once more ", 30) + "so.", "OBJECT, " + strings.Repeat("and once more ", 30) + "so."},
+		{"**Verdict on the adviser's OBJECT:** I object to it.", "**Verdict on the adviser's OBJECT:** I object to it."},
+		{"Verdict: it works.", "Verdict: it works."},
+		{"The word \"VERDICT: maybe\" and a \"VER", "The word \"VERDICT: maybe\" and a \"VER"},
+		{"It reads:\n```go\nif s == \"VERDICT: AGREE\" {\nVERDICT: AGREE\n```\nSo \"VERDICT: AGREE\" it is.", "It reads:\n```go\nif s == \"VERDICT: AGREE\" {\nVERDICT: AGREE\n```\nSo \"AGREE\" it is."},
+	} {
+		for _, size := range []int{1, 4, 1000} {
+			h := NewHold(true)
+			shown := heard(h, c.says, size)
+			if _, asked := h.Asked(); shown != c.shown || asked || h.Verdict() != Said {
+				t.Errorf("in pieces of %d, asked %v:\n%q\nwant\n%q", size, asked, shown, c.shown)
+			}
+		}
+	}
+	h := NewHold(true)
+	heard(h, "TO THE ADVISER:\nI object.\nVERDICT: OBJECT\nWhy \"VERDICT: AGREE\"?", 3)
+	if words, _ := h.Asked(); words != "I object.\nWhy \"AGREE\"?" {
+		t.Errorf("the adviser is told %q", words)
 	}
 }
 

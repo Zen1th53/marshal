@@ -15,6 +15,7 @@ type Words struct {
 	Discuss       bool   // the user asked for a discussion of this message
 
 	Cannot bool   // the adviser cannot answer any more
+	Heard  bool   // the lead was told all of the adviser's words and came to an end without a change in the folder
 	Way    string // what the user chose: Leads, Advisers, Ordered, Aside or empty
 	Adds   string // what the user wrote with that choice
 
@@ -23,6 +24,8 @@ type Words struct {
 	Message string   // the user's
 	Steps   string   // what the lead did, one step in a line
 	Changes string   // what changed in the folder
+	Whole   bool     // at the second look: Changes is all since the user's message, and not the same as at the first
+	Unseen  bool     // at the second look: the folder could not be compared
 	Added   string   // what the user added meanwhile
 	Orders  []string // what the lead gave to workers
 }
@@ -158,7 +161,7 @@ The user's order stands above it. If it is right and belongs to what the user as
 	case "second-look":
 		return w.Lead + ` answers your objection:
 ` + w.lead() + `
-What changed since your first look: ` + or(begin(w.Changes), "nothing") + `
+` + w.since() + `
 Look once more, only at the points you raised. If one stays open, write it so that the user can decide: what is open, what follows from it, what you would do.
 ` + w.decided() + w.goes() + `The last line of your reply is exactly one of these:
 VERDICT: AGREE
@@ -175,7 +178,9 @@ Answer the question first, then say if you see something more important. At most
 
 func (w Words) lastWord() string {
 	said := "Your adviser cannot answer any more. Decide yourself."
-	if !w.Cannot {
+	if w.Heard {
+		said = "You have come to an end, and Marshal sees no change in the folder. So it asked the user."
+	} else if !w.Cannot {
 		said = "Your adviser answers:\n" + w.advice()
 	}
 	switch w.Way {
@@ -199,6 +204,18 @@ func (w Words) wrote() string {
 		return ""
 	}
 	return "The user wrote with it: " + w.Adds + "\n"
+}
+
+// since is what the adviser is told at the second look of what changed after the first.
+func (w Words) since() string {
+	if w.Whole {
+		return "What changed in the folder since the user's message, all of it, which is not the same as at your first look: " + or(begin(w.Changes), "nothing that Marshal can see")
+	}
+	nothing := "nothing"
+	if w.Unseen {
+		nothing = "Marshal could not compare the folder, so look for yourself"
+	}
+	return "What changed since your first look: " + or(begin(w.Changes), nothing)
 }
 
 // decided is what the adviser has to know at a look of what the user decided between the two.

@@ -68,7 +68,7 @@ func TestTheyDiscussBeforeTheWork(t *testing.T) {
 			"2 to-adviser asked to=second, 4 to-adviser went-on to=", "1 guidance guidance-given to=lead, 3 answer answered to=lead"},
 		{"the adviser takes it back at last", []string{doubts, objects, doubts, "b: You are right.\nVERDICT: AGREE"},
 			[]string{"You are right.\nVERDICT: AGREE", "The discussion before the work is over."}, "The user has decided",
-			"2 to-adviser asked to=second, 4 to-adviser asked to=second, 6 to-adviser went-on to=", "1 guidance guidance-given to=lead, 3 answer objected to=lead, 5 answer agreed to=lead"},
+			"2 to-adviser asked to=second, 4 to-adviser asked to=second, 6 to-adviser went-on to=", "1 guidance guidance-given to=lead, 3 answer objected to=lead, 5 answer answered to=lead"},
 		{"without a verdict", []string{doubts, "b: Hm."}, []string{"--- advice ---\nHm.\n--- end"}, "VERDICT",
 			"2 to-adviser asked to=second, 4 to-adviser went-on to=", "1 guidance guidance-given to=lead, 3 answer no-verdict to=lead"},
 	} {
