@@ -280,3 +280,106 @@ func TestImportedReplacementSurvivesUnrelatedForget(t *testing.T) {
 		})
 	}
 }
+
+// A kept note that says a forgotten code among other words is not told, and one click tells it again.
+func TestAForgottenCodeIsNotToldFromAnotherNote(t *testing.T) {
+	h := sourced()
+	entry := keptBy(t, h, Agent, "code", "Warehouse entry code", "The warehouse entry code is QARAQUM-5312.")
+	door := keptBy(t, h, Agent, "door", "Warehouse entry door color", "The warehouse entry door is painted green.")
+	keptBy(t, h, Agent, "language", "Всегда отвечать на русском языке", "В этом проекте всегда отвечайте пользователю по-русски, независимо от того, на каком языке он пишет.")
+	forget(t, h, entry)
+	card := keptBy(t, h, User, "", "Key card", "The key card shows QARAQUM-5312 on its back.")
+	alarm := keptBy(t, h, User, "", "Alarm code", "The alarm code is LOLAZOR-7741.")
+	desk := keptBy(t, h, User, "", "Desk note", "A paper with LOLAZOR-7741 is taped under the desk of the night guard.")
+	forget(t, h, alarm)
+
+	const question = "Where is a paper taped, and what does it show?"
+	views := func() map[string]string {
+		all := engineViews(t, h, question)
+		all["question"] = asked(t, h, "tools/call", `{"name":"memory_recall","arguments":{"question":"`+question+`"}}`)
+		return all
+	}
+	for view, text := range views() {
+		if strings.Contains(text, "LOLAZOR") || strings.Contains(text, "7741") {
+			t.Errorf("%s tells the forgotten code: %s", view, text)
+		}
+		if view == "worker" || view == "question" { // only what fits the question
+			continue
+		}
+		// The user kept the key card after its code was forgotten.
+		for _, free := range []string{"painted green", "по-русски", "QARAQUM-5312 on its back"} {
+			if !strings.Contains(text, free) {
+				t.Errorf("%s leaves out %q: %s", view, free, text)
+			}
+		}
+	}
+	if !shownNow(t, h, desk.ID).Withheld {
+		t.Error("the note with the forgotten code is not marked")
+	}
+	if shownNow(t, h, door.ID).Withheld || shownNow(t, h, card.ID).Withheld {
+		t.Error("a note without the forgotten code is marked")
+	}
+	answer := "It is taped under the desk. It shows LOLAZOR-7741."
+	if must[Replay](t)(h.Replay()).Allow([]string{"later"}, time.Now(), question, answer) {
+		t.Error("a later answer with the forgotten code is told")
+	}
+
+	if err := h.TellAgain(desk.ID, desk.Changed); err != nil {
+		t.Fatal(err)
+	}
+	if shownNow(t, h, desk.ID).Withheld {
+		t.Error("still marked after the click")
+	}
+	for view, text := range views() {
+		if !strings.Contains(text, "LOLAZOR-7741") {
+			t.Errorf("%s does not tell the note after the click: %s", view, text)
+		}
+	}
+}
+
+func TestWhichNotesAForgottenCodeWithholds(t *testing.T) {
+	for _, c := range []struct {
+		forgotten, title, body string
+		withheld               bool
+	}{
+		{"The gate code is 4417.", "Guard room", "Behind the gate; say 4417 there.", true},
+		{"The gate code is 4417.", "Ask for 4417", "The guard knows it.", true},
+		{"The locker is KEY-12.", "Spare", "Boots lie in key-12 now.", true},
+		{"Call +998 90 123 45 67.", "Plumber", "Has the number 90 123 45 67 too.", true},
+		{"The word is HERONLAKE.", "Guard room", "Say HERONLAKE at the door.", true},
+
+		{"The gate code is 4417.", "Guard room", "The gate code is 5528.", false},
+		{"Delivery takes 3 days.", "Returns", "Accepted within 3 days.", false},
+		{"Ofis 5-qavatda.", "Oshxona", "U ham 5-qavatda, chapda.", false},
+		{"Send the export as JSON.", "Reports", "They are JSON files.", false},
+		{"The warehouse is closed.", "Door", "The warehouse has a green door.", false},
+	} {
+		h := sourced()
+		note := keptBy(t, h, User, "", c.title, c.body)
+		forget(t, h, keptBy(t, h, User, "", "Private", c.forgotten))
+		if got := shownNow(t, h, note.ID).Withheld; got != c.withheld {
+			t.Errorf("forgotten %q, kept %q: %q: withheld is %v", c.forgotten, c.title, c.body, got)
+		}
+		if told := must[string](t)(h.ForNewSession(6000)); strings.Contains(told, c.body) == c.withheld {
+			t.Errorf("forgotten %q: %s", c.forgotten, told)
+		}
+	}
+}
+
+// A code counts also when the forgotten note said it only earlier, and after many later deletions.
+func TestAnEarlierForgottenCodeWithholdsANote(t *testing.T) {
+	h := sourced()
+	note := keptBy(t, h, User, "", "Desk note", "A paper with LOLAZOR-7741 is taped under the desk.")
+	alarm := keptBy(t, h, User, "", "Alarm code", "The alarm code is LOLAZOR-7741.")
+	if err := h.EditSeen(alarm.ID, Text{"Alarm code", "The alarm is out of order.", Fact}, alarm.Changed); err != nil {
+		t.Fatal(err)
+	}
+	forget(t, h, shownNow(t, h, alarm.ID))
+	if !shownNow(t, h, note.ID).Withheld {
+		t.Error("the earlier code is told")
+	}
+	pruneDeletions(t, h)
+	if !shownNow(t, h, note.ID).Withheld {
+		t.Error("the code is told again after later deletions")
+	}
+}

@@ -66,8 +66,9 @@ type forgotten struct {
 }
 
 // AllowsMemory reports whether engines are told a kept note. The user kept it, so it is
-// withheld only when it comes from a forgotten turn, says nothing but a forgotten wording,
-// or has an untraced engine source. A later decision to keep it takes precedence.
+// withheld only when it comes from a forgotten turn, says a forgotten code or nothing but a
+// forgotten wording, or has an untraced engine source. A later decision to keep it takes
+// precedence.
 func (r Rules) AllowsMemory(m Memory) bool {
 	decided := m.decided()
 	for _, f := range r.forgets {
@@ -79,7 +80,8 @@ func (r Rules) AllowsMemory(m Memory) bool {
 				return false
 			}
 		}
-		if slices.ContainsFunc(m.Sources, func(key string) bool { return f.excluded[key] }) || f.excluded.holds(m.Body) {
+		if slices.ContainsFunc(m.Sources, func(key string) bool { return f.excluded[key] }) ||
+			f.excluded.holds(m.Body) || f.excluded.codeIn(m.Title) || f.excluded.codeIn(m.Body) {
 			return false
 		}
 	}
@@ -175,14 +177,20 @@ func digest(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func split(text string) []string {
+	return strings.FieldsFunc(text, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.Is(unicode.So, r)
+	})
+}
+
+func numbered(word string) bool { return strings.ContainsFunc(word, unicode.IsNumber) }
+
 // Keep word pairs, numbers and longer words. A short word counts on its
 // own when it is the whole title, body or reply.
 func scan(text string, visit func(string, bool) bool) bool {
-	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.Is(unicode.So, r)
-	})
+	words := split(strings.ToLower(text))
 	for i, w := range words {
-		standalone := len(words) == 1 || utf8.RuneCountInString(w) >= 6 || strings.IndexFunc(w, unicode.IsNumber) >= 0
+		standalone := len(words) == 1 || utf8.RuneCountInString(w) >= 6 || numbered(w)
 		if visit(w, standalone) || i > 0 && visit(words[i-1]+" "+w, true) {
 			return true
 		}
@@ -237,6 +245,33 @@ func (e Exclusions) holds(text string) bool {
 		words = true
 		return !e[digest(part)] && !e[digest("short:"+part)]
 	}) && words
+}
+
+// shortestCode is how many letters and digits a code has at least. A shorter number, as in
+// "3 days", says nothing of a forgotten note.
+const shortestCode = 4
+
+// codeIn reports whether a text says a code of these wordings, among whatever other words: a
+// word with a number, together with what is written before it without a space, as in KEY-12,
+// or with other numbers in a row, as in 90 123 45 67; or a long word in capitals.
+func (e Exclusions) codeIn(text string) bool {
+	before, size := "", 0 // the word before, and the length of the forgotten part that ends there
+	for _, field := range strings.Fields(text) {
+		for i, written := range split(field) {
+			w := strings.ToLower(written)
+			together := i > 0 || numbered(before) && numbered(w)
+			if !together || !e[digest(before+" "+w)] {
+				size = 0
+			}
+			size += utf8.RuneCountInString(w)
+			capitals := written != w && written == strings.ToUpper(written) && utf8.RuneCountInString(w) >= 6
+			if (numbered(w) && size >= shortestCode || capitals) && e[digest(w)] {
+				return true
+			}
+			before = w
+		}
+	}
+	return false
 }
 
 // Excluded returns the fingerprints without exposing the removed bodies.
