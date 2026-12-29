@@ -3,6 +3,8 @@ package backup
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,8 +23,19 @@ type Taken struct {
 	Count int       `json:"count"`
 }
 
-// Goes decides about one record, named as "<kind>/<key>.record". read gives its bytes.
-type Goes func(name string, read func() ([]byte, error)) bool
+// Goes decides about one record, named as "<kind>/<key>.record". read gives its bytes. stuck
+// says that it should go and has to stay, or that this cannot be told, because of what the
+// project itself has.
+type Goes func(name string, read func() ([]byte, error)) (goes, stuck bool)
+
+// Out is what has to go. Each may be nil.
+type Out struct {
+	Record Goes
+	Lines  func(journal []byte) []byte // the journal without it, or nil when it has nothing
+	// File does this to a file. It says whether it did anything, and with an error whether
+	// there still is something.
+	File func(journal string) (did, holds bool, err error)
+}
 
 // Left is what could not be cleaned.
 type Left struct {
@@ -30,7 +43,7 @@ type Left struct {
 	Made   time.Time // zero when that is not known
 	Folder string    // of the project; "" when that is not known
 	Why    string
-	Holds  bool // it has records that should go; otherwise nobody could look
+	Holds  bool // it has something that should go; otherwise nobody could look
 }
 
 const (
@@ -41,18 +54,20 @@ const (
 	unwritable  = "Marshal could not write this copy anew."
 	unreadable  = "This copy cannot be read."
 	halfSaved   = "A copy that was not saved to the end could not be removed."
+	stuckHere   = "The project has no good record of its own that could take their place."
 	asideStayed = "What an earlier restore left could not be cleaned."
 )
 
 var errMoved = errors.New("Another program changed this copy.")
 
-// Clean takes the records that go out of every copy that is ours. A copy is written anew
+// Clean takes what has to go out of every copy that is ours. A copy is written anew
 // beside itself, checked, and only then takes its own place, so at any moment the one or
-// the other is there, whole. All else in it stays the same byte for byte, and it says when
-// and how many went. A copy that cannot be cleaned stays as it is and is returned.
+// the other is there, whole. All else in it stays the same byte for byte, and it says when,
+// and how many records went. A copy that cannot be cleaned stays as it is and is returned.
+// One of which only a part can go is cleaned and returned.
 //
 // It can be cut off anywhere and done again. What it left beside goes with DropUnfinished.
-func (s *Shelf) Clean(ctx context.Context, ours func(Manifest) bool, goes Goes) (cleaned int, left []Left, err error) {
+func (s *Shelf) Clean(ctx context.Context, ours func(Manifest) bool, out Out) (cleaned int, left []Left, err error) {
 	entries, err := os.ReadDir(s.Dir)
 	if err != nil {
 		if _, none := os.Lstat(s.Dir); errors.Is(none, fs.ErrNotExist) {
@@ -68,7 +83,7 @@ func (s *Shelf) Clean(ctx context.Context, ours func(Manifest) bool, goes Goes) 
 		if !ok || !copyID.MatchString(id) {
 			continue
 		}
-		did, stays := s.clean(id, ours, goes)
+		did, stays := s.clean(id, ours, out)
 		if did {
 			cleaned++
 		}
@@ -87,9 +102,9 @@ func (s *Shelf) Clean(ctx context.Context, ours func(Manifest) bool, goes Goes) 
 	return cleaned, left, err
 }
 
-func (s *Shelf) clean(id string, ours func(Manifest) bool, goes Goes) (did bool, left Left) {
+func (s *Shelf) clean(id string, ours func(Manifest) bool, out Out) (did bool, left Left) {
 	for range 3 {
-		did, stays, err := s.cleanOnce(id, ours, goes)
+		did, stays, err := s.cleanOnce(id, ours, out)
 		if !errors.Is(err, errMoved) {
 			return did, stays
 		}
@@ -98,7 +113,7 @@ func (s *Shelf) clean(id string, ours func(Manifest) bool, goes Goes) (did bool,
 	return false, left
 }
 
-func (s *Shelf) cleanOnce(id string, ours func(Manifest) bool, goes Goes) (did bool, left Left, err error) {
+func (s *Shelf) cleanOnce(id string, ours func(Manifest) bool, out Out) (did bool, left Left, err error) {
 	left = Left{ID: id}
 	left.Made, _ = time.Parse(idTime, id[:min(len(id), len(idTime))])
 	why := func(text string, holds bool) (bool, Left, error) {
@@ -129,44 +144,70 @@ func (s *Shelf) cleanOnce(id string, ours func(Manifest) bool, goes Goes) (did b
 	if !m.Made.IsZero() {
 		left.Made = m.Made
 	}
-	out := map[string]bool{}
-	look := func(name string, read func() ([]byte, error)) {
-		if recordName.MatchString(name) && goes(strings.TrimPrefix(name, records+"/"), read) {
-			out[name] = true
+	mine := ours(m) // what only another project knows of is its own
+	gone := map[string]bool{}
+	var lines []byte // of the journal, when it changes
+	stuck, broken := false, false
+	for _, one := range z.File {
+		read := func() ([]byte, error) {
+			data, err := bytesOf(one)
+			broken = broken || err != nil
+			return data, err
+		}
+		switch {
+		case recordName.MatchString(one.Name) && out.Record != nil:
+			goes, stays := out.Record(strings.TrimPrefix(one.Name, records+"/"), read)
+			if goes {
+				gone[one.Name] = true
+			}
+			stuck = stuck || stays && mine
+		case one.Name == journal && out.Lines != nil && mine:
+			if data, err := read(); err == nil {
+				if lines = out.Lines(data); lines != nil && errSays == nil && !m.has(journal, data) {
+					broken = true // it would look whole if it was written anew
+				}
+			}
 		}
 	}
-	for _, one := range z.File {
-		look(one.Name, func() ([]byte, error) {
-			in, err := one.Open()
-			if err != nil {
-				return nil, err
-			}
-			defer in.Close()
-			return io.ReadAll(in)
-		})
-	}
+	goes := len(gone) > 0 || lines != nil
 	switch {
 	case errSays != nil && !errors.Is(errSays, errNewer):
-		return why(errSays.Error(), len(out) > 0)
-	case len(out) == 0:
+		return why(errSays.Error(), goes || stuck)
+	case !goes && !stuck && !broken:
 		return false, Left{}, nil
 	case errSays != nil:
-		return why(errSays.Error(), true)
-	case !ours(m):
+		return why(errSays.Error(), goes || stuck)
+	case broken:
+		return why(ErrDamaged.Error(), goes || stuck)
+	case !mine:
 		return why(notOurs, true)
 	case !is.Mode().IsRegular():
 		return why(linked, true)
+	case !goes:
+		return why(stuckHere, true)
 	}
 
-	m.Files = slices.DeleteFunc(m.Files, func(f file) bool { return out[f.Name] })
-	m.Taken = append(m.Taken, Taken{time.Now().UTC(), len(out)})
+	m.Files = slices.DeleteFunc(m.Files, func(f file) bool { return gone[f.Name] })
+	for i := range m.Files {
+		if lines != nil && m.Files[i].Name == journal {
+			m.Files[i] = about(journal, lines)
+		}
+	}
+	m.Taken = append(m.Taken, Taken{time.Now().UTC(), len(gone)})
 	err = s.beside(func(to *os.File) error {
 		w := zip.NewWriter(to)
 		for _, one := range z.File {
-			if one.Name == manifest || out[one.Name] {
+			if one.Name == manifest || gone[one.Name] {
 				continue
 			}
-			if err := w.Copy(one); err != nil { // as it is packed
+			if one.Name != journal || lines == nil {
+				err = w.Copy(one) // as it is packed
+			} else if to, bad := w.Create(journal); bad != nil {
+				err = bad
+			} else {
+				_, err = to.Write(lines)
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -181,6 +222,9 @@ func (s *Shelf) cleanOnce(id string, ours func(Manifest) bool, goes Goes) (did b
 		return os.Rename(name, s.file(id))
 	})
 	switch {
+	case err == nil && stuck:
+		left.Why, left.Holds = stuckHere, true
+		return true, left, nil
 	case err == nil:
 		return true, Left{}, nil
 	case errors.Is(err, ErrDamaged):
@@ -188,6 +232,26 @@ func (s *Shelf) cleanOnce(id string, ours func(Manifest) bool, goes Goes) (did b
 	}
 	left.Why, left.Holds = unwritable, true
 	return false, left, err
+}
+
+func bytesOf(one *zip.File) ([]byte, error) {
+	in, err := one.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	return io.ReadAll(in) // fails when its checksum does not fit
+}
+
+// about is what a copy says about a file with these bytes.
+func about(name string, data []byte) file {
+	sum := sha256.Sum256(data)
+	return file{name, int64(len(data)), hex.EncodeToString(sum[:])}
+}
+
+// has reports whether the copy says that this file has these bytes.
+func (m Manifest) has(name string, data []byte) bool {
+	return slices.Contains(m.Files, about(name, data))
 }
 
 // HasUnfinished reports whether there is a file of a copy that was not saved to the end,
@@ -219,16 +283,24 @@ func (s *Shelf) DropUnfinished() (left []Left) {
 	return left
 }
 
-// CleanAside takes the records that go out of the folders in which FinishUnplanned kept
-// what was there before, and all that saves left there which did not end: none runs there.
-func CleanAside(home string, goes Goes) (cleaned int, left []Left, err error) {
+// CleanAside takes what has to go out of the folders in which FinishUnplanned kept
+// what was there before, and what the copy had, and all that saves left there which did not
+// end: none runs there.
+func CleanAside(home string, out Out) (cleaned int, left []Left, err error) {
 	folders, err := beginning(home, aside)
 	if err != nil {
 		return 0, nil, err
 	}
 	for _, name := range folders {
-		removed, holds, failed := 0, false, false
+		removed, holds, failed, stuck := 0, false, false, false
 		for _, part := range []string{"old", "new"} {
+			if out.File != nil {
+				did, still, err := out.File(filepath.Join(home, name, part, journal))
+				if did {
+					removed++
+				}
+				failed, holds = failed || err != nil, holds || still
+			}
 			root := filepath.Join(home, name, part, records)
 			bad := filepath.WalkDir(root, func(at string, e fs.DirEntry, err error) error {
 				if err != nil {
@@ -241,8 +313,12 @@ func CleanAside(home string, goes Goes) (cleaned int, left []Left, err error) {
 				if bad != nil || !e.Type().IsRegular() {
 					return bad
 				}
-				if !strings.HasPrefix(e.Name(), unfinished) && !goes(filepath.ToSlash(rel), func() ([]byte, error) { return os.ReadFile(at) }) {
-					return nil
+				if !strings.HasPrefix(e.Name(), unfinished) {
+					goes, stays := out.asks(rel, at, func(error) { failed = true })
+					stuck = stuck || stays
+					if !goes {
+						return nil
+					}
 				}
 				if err := os.Remove(at); err != nil && !errors.Is(err, fs.ErrNotExist) {
 					failed, holds = true, true
@@ -256,8 +332,11 @@ func CleanAside(home string, goes Goes) (cleaned int, left []Left, err error) {
 		if removed > 0 {
 			cleaned++
 		}
-		if failed {
-			one := Left{Why: asideStayed, Holds: holds}
+		if failed || stuck {
+			one := Left{Why: asideStayed, Holds: holds || stuck}
+			if !failed {
+				one.Why = stuckHere
+			}
 			if info, err := os.Lstat(filepath.Join(home, name)); err == nil {
 				one.Made = info.ModTime()
 			}
@@ -267,8 +346,28 @@ func CleanAside(home string, goes Goes) (cleaned int, left []Left, err error) {
 	return cleaned, left, nil
 }
 
-// CleanRecords takes the records that go out of a folder in which a copy was unpacked.
-func CleanRecords(root string, goes Goes) error {
+// asks is Record for a file. bad is told when it cannot be read.
+func (out Out) asks(rel, at string, bad func(error)) (goes, stuck bool) {
+	if out.Record == nil {
+		return false, false
+	}
+	return out.Record(filepath.ToSlash(rel), func() ([]byte, error) {
+		data, err := os.ReadFile(at)
+		if err != nil {
+			bad(err)
+		}
+		return data, err
+	})
+}
+
+// CleanUnpacked takes what has to go out of the records and the journal of a copy that was
+// unpacked. A record that is stuck stays.
+func CleanUnpacked(root string, out Out) error {
+	if out.File != nil {
+		if _, _, err := out.File(filepath.Join(filepath.Dir(root), journal)); err != nil {
+			return err
+		}
+	}
 	return filepath.WalkDir(root, func(at string, e fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -277,10 +376,14 @@ func CleanRecords(root string, goes Goes) error {
 			return err
 		}
 		rel, err := filepath.Rel(root, at)
-		if err == nil && goes(filepath.ToSlash(rel), func() ([]byte, error) { return os.ReadFile(at) }) {
-			err = os.Remove(at)
+		if err != nil {
+			return err
 		}
-		return err
+		var bad error
+		if goes, _ := out.asks(rel, at, func(err error) { bad = err }); goes {
+			return os.Remove(at)
+		}
+		return bad
 	})
 }
 

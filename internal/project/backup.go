@@ -24,7 +24,7 @@ type Copy struct {
 	Size   int64  // bytes
 
 	Taken   int       // how many records CleanCopies has taken out of it
-	TakenAt time.Time // the last time; zero when it never did
+	TakenAt time.Time // the last time, also when only names in its journal went; zero when it never did
 }
 
 // Stay names a kind of record that outlasts the restore of a copy. Each one that is
@@ -39,6 +39,14 @@ type Stay struct {
 	// that took this one's words over, or "". When that one is gone, so are these words. It
 	// may be nil.
 	Within func(record []byte) string
+	// Tells is asked for the bytes of a record of Kind, here and in a copy: whether it says
+	// words that one written now does not say any more, such as a title. One in a copy that
+	// does goes too, when the record of the kind Removes is gone here and what says so here
+	// does not tell. It counts only together with Removes, and may be nil.
+	Tells func(record []byte) bool
+	// Lines is asked for a line of the journal that has something in Here: whether that has
+	// to go. The line itself stays, with its time, kind and text. It may be nil.
+	Lines func(Line) bool
 }
 
 var (
@@ -104,7 +112,8 @@ func (p *Project) CheckCopy(id string) error { return p.copies.Check(id) }
 // stays; a missing one is brought back.
 //
 // What stays names the records that outlast this, such as what the user has forgotten
-// since the copy was made: forgetting is not undone by an older copy.
+// since the copy was made: forgetting is not undone by an older copy. Titles and names that
+// have to go, as Tells and Lines say, are not brought back either.
 //
 // Stop work first and keep the Presence through restore and restart.
 // Reopen project data before accepting work again.
@@ -143,20 +152,21 @@ func (p *Project) RestoreCopy(id string, stays ...Stay) (before Copy, err error)
 		return Copy{}, err
 	}
 	defer written()
-	goes, err := p.goneNow(stays) // before what stays is taken along
+	out, err := p.outNow(stays) // before what stays is taken along
 	if err != nil {
 		return Copy{}, err
 	}
 	saved, err := p.copies.Restore(id, p.home, backup.Manifest{Project: p.ID, Folder: p.Folder}, state.ValidRecord, func(records string) error {
+		// First, because a trace that goes out of the copy needs the one from here in its place.
+		if err := backup.CleanUnpacked(records, out); err != nil {
+			return err
+		}
 		for _, s := range stays {
 			if err := p.records.Stay(state.Store{Dir: records}, s.Kind, s.Removes); err != nil {
 				return err
 			}
 		}
-		if goes == nil {
-			return nil
-		}
-		return backup.CleanRecords(records, goes)
+		return nil
 	})
 	if saved.ID != "" {
 		before = p.outwardCopy(saved)
