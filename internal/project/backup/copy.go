@@ -30,6 +30,7 @@ type Manifest struct {
 	Places  []string  `json:"places,omitempty"`
 	Absent  []string  `json:"absent,omitempty"` // named, but not there when the copy was made
 	Files   []file    `json:"files"`
+	Taken   []Taken   `json:"taken,omitempty"` // an older Marshal reads past it
 }
 
 type file struct {
@@ -52,6 +53,7 @@ const (
 	journal  = "journal.jsonl"
 	records  = "records"
 	places   = "places"
+	idTime   = "20060102-150405" // begins the ID of a copy
 )
 
 var (
@@ -72,6 +74,8 @@ func single(place string) bool { return strings.Contains(place, ".") }
 // Shelf is the folder with the copies of all projects of this user.
 type Shelf struct {
 	Dir string
+
+	naming sync.Mutex // held to remove a copy, or to put a cleaned one in its place
 
 	mu    sync.Mutex
 	wakes map[chan struct{}]bool // one for each Changed that runs
@@ -132,7 +136,7 @@ func (s *Shelf) save(home string, m Manifest) (Copy, error) {
 				if err == nil && !e.IsDir() && !e.Type().IsRegular() {
 					return errors.New("Marshal cannot copy a link or special file.")
 				}
-				if err != nil || !e.Type().IsRegular() || root == records && strings.HasPrefix(e.Name(), ".new-") { // a save that did not end
+				if err != nil || !e.Type().IsRegular() || root == records && strings.HasPrefix(e.Name(), unfinished) { // a save that did not end
 					return err
 				}
 				rel, err := filepath.Rel(home, at)
@@ -154,11 +158,7 @@ func (s *Shelf) save(home string, m Manifest) (Copy, error) {
 				return err
 			}
 		}
-		w, err := z.Create(manifest)
-		if err == nil {
-			err = json.NewEncoder(w).Encode(m)
-		}
-		return errors.Join(err, z.Close())
+		return end(z, m)
 	})
 }
 
@@ -178,34 +178,44 @@ func put(z *zip.Writer, name, from string) (file, error) {
 }
 
 // keep writes a copy beside the others, checks it, and only then names it.
-func (s *Shelf) keep(made time.Time, write func(*os.File) error) (Copy, error) {
+func (s *Shelf) keep(made time.Time, write func(*os.File) error) (c Copy, err error) {
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return Copy{}, err
 	}
-	f, err := os.CreateTemp(s.Dir, ".new-*") // mode 0600
+	err = s.beside(write, func(name string, m Manifest) error {
+		if made.IsZero() {
+			made = m.Made
+		}
+		random := make([]byte, 4)
+		rand.Read(random) // never fails
+		id := made.UTC().Format(idTime) + "-" + hex.EncodeToString(random)
+		if err := os.Rename(name, s.file(id)); err != nil {
+			return err
+		}
+		s.wake()
+		c, err = s.read(id)
+		return err
+	})
+	return c, err
+}
+
+// beside writes a file beside the copies and hands it to then when it is a whole copy.
+// What then does not rename is removed.
+func (s *Shelf) beside(write func(*os.File) error, then func(name string, m Manifest) error) error {
+	f, err := os.CreateTemp(s.Dir, unfinished+"*") // mode 0600
 	if err != nil {
-		return Copy{}, err
+		return err
 	}
 	defer os.Remove(f.Name()) // finds nothing after the rename
 	err = write(f)
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return Copy{}, err
+		return err
 	}
 	m, err := check(f.Name(), nil)
 	if err != nil {
-		return Copy{}, err
+		return err
 	}
-	if made.IsZero() {
-		made = m.Made
-	}
-	random := make([]byte, 4)
-	rand.Read(random) // never fails
-	id := made.UTC().Format("20060102-150405") + "-" + hex.EncodeToString(random)
-	if err := os.Rename(f.Name(), s.file(id)); err != nil {
-		return Copy{}, err
-	}
-	s.wake()
-	return s.read(id)
+	return then(f.Name(), m)
 }
 
 // Take adds a copy that was carried here from elsewhere, when it is whole.
@@ -299,7 +309,9 @@ func (s *Shelf) Remove(id string) error {
 		return nil
 	}
 	if err == nil {
+		s.naming.Lock()
 		err = os.Remove(file)
+		s.naming.Unlock()
 		s.wake()
 	}
 	return err

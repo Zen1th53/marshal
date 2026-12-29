@@ -22,6 +22,9 @@ type Copy struct {
 	Same   bool   // of this project, or of the same folder
 	Safety bool   // made by itself, just before another copy was brought back
 	Size   int64  // bytes
+
+	Taken   int       // how many records CleanCopies has taken out of it
+	TakenAt time.Time // the last time; zero when it never did
 }
 
 // Stay names a kind of record that outlasts the restore of a copy. Each one that is
@@ -31,6 +34,11 @@ type Stay struct {
 	// Removes is a kind, or "". A record of it that is gone now, while one of Kind with
 	// the same key says so, does not come back from the copy.
 	Removes string
+	// Within is asked for the bytes of a record of the kind Removes that is no longer here
+	// and that nothing says anything about. It names the key of another record of the kind
+	// that took this one's words over, or "". When that one is gone, so are these words. It
+	// may be nil.
+	Within func(record []byte) string
 }
 
 var (
@@ -51,6 +59,11 @@ func (p *Project) SaveCopy(places ...string) (Copy, error) {
 		return Copy{}, err
 	}
 	defer release()
+	written, err := p.writeCopies()
+	if err != nil {
+		return Copy{}, err
+	}
+	defer written()
 	c, err := p.copies.Save(p.home, backup.Manifest{Project: p.ID, Folder: p.Folder, Places: places})
 	if err != nil {
 		return Copy{}, err
@@ -73,7 +86,7 @@ func (p *Project) Copies() (all []Copy, unreadable int, err error) {
 const lookAgain = 2 * time.Second
 
 // CopiesChanged sends a signal each time when Copies has another answer than before: a
-// copy was saved, added or removed. What is done through this Project is told at once,
+// copy was saved, added, cleaned or removed. What is done through this Project is told at once,
 // what another Marshal does within two seconds. Each
 // window takes a channel of its own, and calls Copies after that, so that it misses
 // none. Signals that are not taken become one. It is closed when ctx ends.
@@ -125,13 +138,25 @@ func (p *Project) RestoreCopy(id string, stays ...Stay) (before Copy, err error)
 			return Copy{}, ErrOpenElsewhere
 		}
 	}
+	written, err := p.writeCopies()
+	if err != nil {
+		return Copy{}, err
+	}
+	defer written()
+	goes, err := p.goneNow(stays) // before what stays is taken along
+	if err != nil {
+		return Copy{}, err
+	}
 	saved, err := p.copies.Restore(id, p.home, backup.Manifest{Project: p.ID, Folder: p.Folder}, state.ValidRecord, func(records string) error {
 		for _, s := range stays {
 			if err := p.records.Stay(state.Store{Dir: records}, s.Kind, s.Removes); err != nil {
 				return err
 			}
 		}
-		return nil
+		if goes == nil {
+			return nil
+		}
+		return backup.CleanRecords(records, goes)
 	})
 	if saved.ID != "" {
 		before = p.outwardCopy(saved)
@@ -155,6 +180,11 @@ func (p *Project) OpenCopy(id string) (io.ReadCloser, error) {
 // TakeCopy adds a copy that OpenCopy gave, on this computer or another one. It
 // only puts it into the list; a damaged one is refused.
 func (p *Project) TakeCopy(from io.Reader) (Copy, error) {
+	written, err := p.writeCopies()
+	if err != nil {
+		return Copy{}, err
+	}
+	defer written()
 	c, err := p.copies.Take(from)
 	if err != nil {
 		return Copy{}, err
@@ -171,8 +201,15 @@ func (p *Project) RemoveCopy(id string) error {
 }
 
 func (p *Project) outwardCopy(c backup.Copy) Copy {
-	return Copy{
+	out := Copy{
 		ID: c.ID, Made: c.Made, Name: filepath.Base(c.Folder), Size: c.Size, Safety: c.Safety,
-		Same: c.Project == p.ID || c.Folder == p.Folder,
+		Same: p.same(c.Manifest),
 	}
+	for _, t := range c.Taken {
+		out.Taken += t.Count
+		out.TakenAt = t.At
+	}
+	return out
 }
+
+func (p *Project) same(m backup.Manifest) bool { return m.Project == p.ID || m.Folder == p.Folder }
