@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -125,6 +126,8 @@ func (w *window) openMemory(m Remembered) {
 	n := w.needs.Memory
 	sure := false
 	why := &editor.Text{} // for Forget
+	const inFiles = "Saved copies of this project and the files that the engines keep on this computer can still hold these words."
+	stays, asked := inFiles, 0 // only the answer to the newest asking counts
 	var p *page
 	forget := func() {
 		if p.waiting {
@@ -162,8 +165,8 @@ func (w *window) openMemory(m Remembered) {
 		rows = append(append(rows, gap()), words(m.Body, screen.Normal, 0, width)...)
 		rows = append(rows, gap())
 		if sure {
-			const warning = "Marshal will stop sending engines this memory and all earlier messages from every conversation in this project. " +
-				"You can still see your conversations. Marshal cannot take back what it already sent to providers. You cannot undo this."
+			warning := "Marshal will stop sending engines this memory and all earlier messages from every conversation in this project. " +
+				"You can still see your conversations. " + stays + " Marshal cannot take back what it already sent to providers. You cannot undo this."
 			rows = append(rows, words(warning, screen.Normal, 0, width)...)
 			return append(rows, push("Keep it", func() { sure, p.sheet.field, w.moved = false, nil, w.now() }), push("Yes, forget it", forget))
 		}
@@ -178,6 +181,24 @@ func (w *window) openMemory(m Remembered) {
 			rows = append(rows, push("Forget it", func() {
 				sure, w.moved = true, w.now()
 				p.sheet.field, p.sheet.label, p.sheet.enter = why, "Why? It can stay empty", forget
+				if n.Stays == nil {
+					return
+				}
+				stays = inFiles // until the copies are counted anew
+				asked++
+				asking := asked
+				w.later(func() func() {
+					said := cmp.Or(strings.TrimSpace(n.Stays()), inFiles)
+					return func() {
+						if asking != asked || said == stays {
+							return
+						}
+						stays = said
+						if sure && w.page == p {
+							w.moved = w.now() // the buttons can stand elsewhere now
+						}
+					}
+				})
 			}))
 		}
 		return rows
