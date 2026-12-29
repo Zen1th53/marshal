@@ -370,7 +370,7 @@ func toWebEvent(e conversation.Event) web.Event {
 	out := web.Event{
 		Kind: toWebKind[e.Kind], Conversation: e.Conversation, Text: e.Text, On: e.On, Mode: e.PermissionMode,
 		Activity: toWebActivity(e.Activity), Question: toWebQuestion(e.Question),
-		Facts: toWebFacts(e.Facts), Stopped: e.Stopped, EndedByMarshal: e.EndedByMarshal, Turn: e.Turn, Steps: convert(e.Steps, toWebStep), Quiet: web.Quiet(e.Quiet),
+		Facts: toWebFacts(e.Facts), Stopped: e.Stopped, EndedByMarshal: e.EndedByMarshal, Unchanged: e.Unchanged, Turn: e.Turn, Steps: convert(e.Steps, toWebStep), Quiet: web.Quiet(e.Quiet),
 		SignIn: toWebSignIn(e.SignIn), Missing: e.Missing || e.Useless || e.AccountGone, Limited: e.Limited, Held: e.Held, Second: e.Voice == conversation.SeatSecond,
 	}
 	switch {
@@ -433,7 +433,7 @@ func toWebTurn(t conversation.Turn) web.Turn {
 		Engine: toWebEngineID(t.Engine), Model: t.Model, Effort: t.Effort, Mode: t.PermissionMode,
 		Reply: toWebReply(t.Notes, t.Reply),
 		State: toWebTurnState[t.State], Failure: t.Failure, Button: toWebButton(t.Button), Facts: toWebFacts(t.Facts), CutOff: t.CutOff, EndedByMarshal: t.EndedByMarshal,
-		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless || t.AccountGone, Limited: t.Limited, Held: t.Held, Steps: convert(t.Steps, toWebStep), After: t.After, Withheld: t.Withheld,
+		SignIn: toWebSignIn(t.SignIn), Missing: t.Missing || t.Useless || t.AccountGone, Limited: t.Limited, Held: t.Held, Steps: convert(t.Steps, toWebStep), After: t.After, Withheld: t.Withheld, Unchanged: t.Unchanged,
 	}
 	if t.Second != nil {
 		out.Who = toWebWho[t.Who]
