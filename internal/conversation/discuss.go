@@ -653,7 +653,7 @@ func (t *talk) ends(stop context.Context) Event {
 	live.ended(SeatLead)
 	live.ended(SeatSecond)
 	t.h.tellEnd(live, last, turn.Facts)
-	r, ended := t.a.ends(t.second.Err() != nil || t.number == 0)
+	r, ended := t.a.ends(stop.Err() != nil || t.second.Err() != nil || t.number == 0) // second ends a moment after stop
 	r.CutOff = r.CutOff && turn.CutOff
 	t.a.tell(ended)
 	turn.SecondReply = &r
