@@ -516,6 +516,11 @@ func TestTheAdviserWritesNothingInALook(t *testing.T) {
 			} else {
 				adviser.says <- Event{Kind: ActivityStep, Activity: Activity{ID: "w", Title: "Write mine.go", State: ActivityStarted}}
 				adviser.says <- Event{Kind: Asked, Question: Question{ID: "q", Text: "May I write mine.go?", Choices: []Choice{{ID: "y"}, {ID: "n", No: true}}}}
+				eventually(t, "the adviser is told no", func() bool { // an engine waits for it with its step
+					d.mu.Lock()
+					defer d.mu.Unlock()
+					return len(d.answers) > 0
+				})
 				adviser.says <- Event{Kind: ActivityStep, Activity: Activity{ID: "w", State: ActivityFailed}}
 				adviser.reply("I read it.\nVERDICT: AGREE")
 			}
