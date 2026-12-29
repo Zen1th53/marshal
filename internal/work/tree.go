@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/work/connect"
+	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/ownership"
+	"github.com/Zen1th53/marshal/internal/work/prepare"
 )
 
 // TreeHead is one existing head returned by lookup. Head and Folder are
@@ -224,6 +226,9 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 			}
 			c.BeforeJoin, c.Result = result, joined
 		}
+	}
+	if joining && base != "" && c.Result != "" {
+		c.Result = deliver.NameBranches(ctx, deliver.Git(h.workers.Git), putFiles, k.Top, base, c.Result, prepare.CommitTitle)
 	}
 	if h.needs.CheckTree == nil || base == "" || c.Result == "" {
 		return "", errors.New("Marshal could not check the changes against the project tree.")

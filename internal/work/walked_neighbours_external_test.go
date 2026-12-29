@@ -172,6 +172,26 @@ func TestASecondBranchDoesNotBlockTheFirstWork(t *testing.T) {
 	}
 }
 
+// A worker gave price its first card with the branches that it saw. Meanwhile the user ordered another
+// one there, and no card above could name it.
+func TestTheFirstCardNamesABranchOrderedMeanwhile(t *testing.T) {
+	b := shopBench(t, grownShop)
+	first := b.shipping(oneLineCard)
+	for name, text := range stampFiles {
+		write(t, b.repo, name, text)
+	}
+	if err := b.CommitTree(t.Context(), []string{"price/stamp/doc.go", "price/stamp/node.json"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.press(first.ID, true, ""); err != nil {
+		t.Fatal("not merged by one Accept: ", err)
+	}
+	b.holds(newDoes, "discount", "gift-wrap", "stamp")
+	if r := b.run(first.ID); r.State != RunAccepted || len(r.Breaks) > 0 {
+		t.Errorf("%+v", r)
+	}
+}
+
 // The other ways in which the two can meet in that card.
 func TestWhatTheTwoWroteInACardIsKept(t *testing.T) {
 	oneLine := with(grownShop, map[string]string{"price/node.json": oneLineCard})

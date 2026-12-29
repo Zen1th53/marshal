@@ -140,6 +140,7 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 			for _, name := range slices.Sorted(maps.Keys(after)) {
 				was, there := before[name]
 				switch {
+				case there && slices.Contains(a, "--diff-filter=A"):
 				case there && was == after[name]:
 				case slices.Contains(a, "--name-only"):
 					out += name + "\x00"
@@ -154,6 +155,12 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 				default:
 					out += "A\x00" + name + "\x00"
 				}
+			}
+			return out, "", 0
+		case "ls-tree":
+			var out string
+			for _, name := range slices.Sorted(maps.Keys(r.files[last])) {
+				out += "100644 blob 0123abcd\t" + name + "\x00"
 			}
 			return out, "", 0
 		case "show":

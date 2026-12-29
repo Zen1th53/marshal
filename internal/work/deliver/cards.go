@@ -2,6 +2,7 @@ package deliver
 
 import (
 	"context"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -86,4 +87,69 @@ func joinCards(ctx context.Context, git Git, top, out string) (files []Text, ok 
 		}
 	}
 	return files, true
+}
+
+// NameBranches gives the cards that are the first ones of their folders the branches in there which the
+// user's branch had already: whoever wrote such a card may not have seen them. ours is the tip of the
+// user's branch and made the merge into it. It returns made itself when no name is missing, and also
+// when that cannot be found out: no work is refused for it.
+func NameBranches(ctx context.Context, git Git, put Put, top, ours, made, title string) string {
+	out, _, code := git(ctx, top, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--diff-filter=A", ours, made)
+	first := slices.DeleteFunc(split(out), func(file string) bool { return !treeCard(file) })
+	if code != 0 || len(first) == 0 {
+		return made
+	}
+	var there [2]map[string]string // the mode of each card of ours and of made
+	for i, commit := range []string{ours, made} {
+		out, _, code := git(ctx, top, "ls-tree", "-r", "-z", "--full-tree", commit)
+		if code != 0 {
+			return made
+		}
+		there[i] = map[string]string{}
+		for _, entry := range split(out) {
+			about, file, _ := strings.Cut(entry, "\t")
+			if mode, _, _ := strings.Cut(about, " "); treeCard(file) && (mode == "100644" || mode == "100755") {
+				there[i][file] = mode
+			}
+		}
+	}
+	var files []Text
+	for _, file := range first {
+		var children []string
+		for _, card := range slices.Sorted(maps.Keys(there[0])) {
+			branch := path.Dir(card)
+			if branch != "." && path.Dir(branch) == path.Dir(file) && there[1][card] != "" && cards.Child(path.Base(branch)) {
+				children = append(children, path.Base(branch))
+			}
+		}
+		if len(children) == 0 || there[1][file] == "" {
+			continue
+		}
+		text, _, code := git(ctx, top, "show", made+":"+file)
+		if named, missing := cards.Naming(text, children); code == 0 && missing {
+			files = append(files, Text{Path: file, Mode: there[1][file], Text: named})
+		}
+	}
+	if len(files) == 0 {
+		return made
+	}
+	tree, err := put(ctx, top, made, files)
+	if err != nil {
+		return made
+	}
+	named, _, code := git(ctx, top, "commit-tree", tree, "-p", made, "-m", title)
+	if code != 0 || strings.TrimSpace(named) == "" {
+		return made
+	}
+	return strings.TrimSpace(named)
+}
+
+// treeCard reports whether a file is a card that the check of the tree reads. Data for tests, the
+// folders of tools and the packages of others are no part of the tree.
+func treeCard(file string) bool {
+	folders, name := path.Split(file)
+	return name == cards.Name && !slices.ContainsFunc(strings.Split(folders, "/"), func(folder string) bool {
+		return strings.HasPrefix(folder, ".") || folder == "testdata" ||
+			slices.Contains([]string{"node_modules", "vendor", "__pycache__"}, strings.ToLower(folder))
+	})
 }

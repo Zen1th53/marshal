@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,6 +261,9 @@ func connectionGit(t *testing.T, files ...string) func(context.Context, string, 
 				return "", "", 128
 			}
 		case "diff-tree":
+			if slices.Contains(args, "--diff-filter=A") {
+				return "", "", 0 // no first card
+			}
 			if args[len(args)-2] == "combined" && args[len(args)-1] == "joined" {
 				var out string
 				for _, file := range files {
@@ -738,6 +742,9 @@ export const label = off(3);`
 			}
 			return content, "", 0
 		case "diff-tree":
+			if slices.Contains(args, "--diff-filter=A") {
+				return "", "", 0 // it has no branch to name beside this one
+			}
 			changes := status + "\x00" + file + "\x00"
 			if path == "site/node.json" {
 				changes += "M\x00site/main.js\x00"
