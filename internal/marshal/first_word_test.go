@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -344,6 +345,31 @@ func TestFirstWordInTheTerminal(t *testing.T) {
 	if all := e.chats(r.opened.Folder); all[0].Resume != "" || all[1].Resume == "" {
 		t.Errorf("it is not the earlier session that was made ready: %+v", all)
 	}
+}
+
+// The model is changed in an older conversation, and that is the choice for the next new one too. The
+// engine that waited for that one with the model of before follows when the reply has ended.
+func TestTheWaitingEngineFollowsAChoiceInAnOlderConversation(t *testing.T) {
+	r, e := watched(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	needs, older := r.needsOfTerminal(nil), ""
+	soonTrue(t, "the models", r.modelsRead)
+	first := e.expect(t, "opened", "large", "").session
+	for ev := range needs.Send(t.Context(), terminal.Message{Text: "one", Engine: "played", Model: "large"}) {
+		older = cmp.Or(ev.Conversation, older)
+	}
+	e.expect(t, "sent", "large", first)
+	waits := e.expect(t, "opened", "large", "").session // for the next new conversation
+	needs.GetReady(t.Context(), terminal.Next{Conversation: older, Lead: terminal.Choice{EngineID: "played", ModelID: "small"}})
+	e.expect(t, "changed", "small", first)
+	for range needs.Send(t.Context(), terminal.Message{Text: "two", Conversation: older, Engine: "played", Model: "small"}) {
+	}
+	e.expect(t, "changing mode", "small", first)
+	e.expect(t, "sent", "small", first)
+	if m := r.startsWith(t).ModelID; m != "small" {
+		t.Fatalf("a new conversation begins with %q", m)
+	}
+	e.expect(t, "changed", "small", waits)
 }
 
 // turning is two engines of which the first turns out to be signed out when it is asked for

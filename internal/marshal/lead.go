@@ -65,6 +65,8 @@ func (r *root) leadChosen(id string, v conversation.Voice) {
 	}
 	if err != nil {
 		r.note("conversation", "The model that was chosen last could not be saved.")
+	} else if id != "" {
+		r.next.moved.Store(true)
 	}
 }
 

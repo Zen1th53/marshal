@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
@@ -20,6 +21,8 @@ type nextNew struct {
 	chosen *conversation.Message
 	start  settings.Start // what the settings said then
 	begun  int            // how many new conversations have begun
+
+	moved atomic.Bool // the lead was changed in an earlier conversation, and the engine that waits does not have it yet
 }
 
 // already is how many new conversations have begun. Whoever is told a choice asks it first.
@@ -72,7 +75,8 @@ func (r *root) getReady(m conversation.Message) {
 	r.conversation.PrepareFor(m)
 }
 
-// prepareNew opens the engine for the next new conversation, unless it waits already.
+// prepareNew opens the engine for the next new conversation. One that waits already is only changed
+// when the lead was changed since, in an earlier conversation.
 func (r *root) prepareNew() {
 	if m, chosen := r.next.now(r.start()); chosen {
 		r.conversation.PrepareFor(m)
@@ -81,7 +85,12 @@ func (r *root) prepareNew() {
 	lead := r.lead()
 	engine := cmp.Or(lead.Engine, r.leading())
 	if slices.ContainsFunc(r.usable(), func(e engines.Engine) bool { return e.Name == engine && e.Found }) {
-		r.conversation.Prepare(conversation.Message{Engine: engine, Model: lead.Model, Effort: lead.Effort})
+		m := conversation.Message{Engine: engine, Model: lead.Model, Effort: lead.Effort}
+		if r.next.moved.Swap(false) {
+			r.conversation.PrepareFor(m)
+		} else {
+			r.conversation.Prepare(m)
+		}
 	}
 }
 
