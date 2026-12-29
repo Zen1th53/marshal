@@ -66,8 +66,8 @@ func (s *Shelf) wake() {
 	}
 }
 
-// names are the files of the copies with their sizes: one that was cleaned has another. So
-// none has to be opened. It is false when the folder cannot be read.
+// names are the files of the copies with their sizes and times: one that was cleaned has
+// others. So none has to be opened. It is false when the folder cannot be read.
 func (s *Shelf) names() ([]string, bool) {
 	entries, err := os.ReadDir(s.Dir)
 	if err != nil {
@@ -76,11 +76,11 @@ func (s *Shelf) names() ([]string, bool) {
 	var all []string
 	for _, e := range entries {
 		if strings.HasSuffix(e.Name(), suffix) {
-			size := int64(-1)
+			size, at := int64(-1), int64(0)
 			if info, err := e.Info(); err == nil {
-				size = info.Size()
+				size, at = info.Size(), info.ModTime().UnixNano()
 			}
-			all = append(all, fmt.Sprint(e.Name(), " ", size))
+			all = append(all, fmt.Sprint(e.Name(), " ", size, " ", at))
 		}
 	}
 	return all, true

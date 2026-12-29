@@ -73,8 +73,9 @@ func carry(from, to string) error {
 // its key, and it is not here any more. Stay judges the same way. within may be nil. It is
 // asked for the bytes of one that is not here and that no record of kind has the key of: it
 // names the key of the record that took over what this one said, or "". It goes with that one.
-// The function is nil when nothing is gone.
-func (s Store) Gone(kind, removes string, within func([]byte) string) (func(file string, read func() ([]byte, error)) bool, error) {
+// stuck means that it cannot be told, because something here cannot be read. The function is
+// nil when nothing is gone.
+func (s Store) Gone(kind, removes string, within func([]byte) string) (func(file string, read func() ([]byte, error)) (goes, stuck bool), error) {
 	entries, err := os.ReadDir(s.kindDir(kind))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, unreadable
@@ -95,27 +96,90 @@ func (s Store) Gone(kind, removes string, within func([]byte) string) (func(file
 	if len(gone) == 0 {
 		return nil, nil
 	}
-	return func(file string, read func() ([]byte, error)) bool {
+	return func(file string, read func() ([]byte, error)) (goes, stuck bool) {
 		dir, base, _ := strings.Cut(file, "/")
 		if dir != name(removes) {
-			return false
+			return false, false
 		}
 		if gone[base] {
-			return true
+			return true, false
 		}
 		if within == nil {
-			return false
+			return false, false
 		}
 		if there, err := s.has(removes, base); there || err != nil {
-			return false
+			return false, err != nil
 		}
 		data, err := read()
 		if err != nil {
-			return false
+			return false, false // whoever gave read knows it
 		}
 		_, saved, _ := bytes.Cut(data, []byte("\n"))
 		key := within(saved)
-		return key != "" && gone[name(key)+suffix]
+		return key != "" && gone[name(key)+suffix], false
+	}, nil
+}
+
+// Trace is a kind whose records say that one of another kind is gone. Tells is asked for the
+// bytes of one: whether it says words that it should not say any more. It may be nil.
+type Trace struct {
+	Kind  string
+	Tells func(record []byte) bool
+}
+
+// Outdated returns a function that tells of a record in another place, by its file as
+// "<kind>/<name>", whether it is a trace that has to go because it tells. That is so when the
+// record of the kind removes is gone here, and the traces of it here can be read and do not
+// tell: those take its place then. A damaged one goes too, as nobody knows what is in it. When
+// a trace here is damaged, or tells as well, or there is none, the other one is stuck: it can
+// be the only one that says so.
+func (s Store) Outdated(removes string, traces []Trace) (func(file string, read func() ([]byte, error)) (goes, stuck bool), error) {
+	quiet := map[string]bool{} // for what is gone: whether all that says so here is as it should be
+	tells := map[string]func([]byte) bool{}
+	for _, t := range traces {
+		if t.Tells != nil {
+			tells[name(t.Kind)] = t.Tells
+		}
+		entries, err := os.ReadDir(s.kindDir(t.Kind))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, unreadable
+		}
+		for _, e := range entries {
+			if !strings.HasSuffix(e.Name(), suffix) {
+				continue // a put that did not end
+			}
+			there, err := s.has(removes, e.Name())
+			if err != nil {
+				return nil, unreadable
+			}
+			if there {
+				continue
+			}
+			r, err := read(filepath.Join(s.kindDir(t.Kind), e.Name()))
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // deleted since the folder was read
+			}
+			before, known := quiet[e.Name()]
+			quiet[e.Name()] = (before || !known) && err == nil && (t.Tells == nil || !t.Tells(r.Bytes))
+		}
+	}
+	return func(file string, read func() ([]byte, error)) (goes, stuck bool) {
+		dir, base, _ := strings.Cut(file, "/")
+		asked := tells[dir]
+		if asked == nil {
+			return false, false
+		}
+		if there, err := s.has(removes, base); there || err != nil {
+			return false, err != nil
+		}
+		data, err := read()
+		if err != nil {
+			return false, false // whoever gave read knows it
+		}
+		if r, err := parse(dir, base, data); err == nil && !asked(r.Bytes) {
+			return false, false
+		}
+		return quiet[base], !quiet[base]
 	}, nil
 }
 
