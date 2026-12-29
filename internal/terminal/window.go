@@ -83,6 +83,7 @@ type window struct {
 	behind   bool    // the conversation on the screen may lack something
 	stale    bool    // what is on the screen of it is not right any more, though nothing is missing
 	catching bool    // that is being looked up
+	opening  string  // the conversation that was read for the screen last
 
 	notices []Said          // what Marshal has said and the user has not put away
 	merged  map[string]bool // the branches whose work the user has accepted

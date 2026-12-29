@@ -315,6 +315,9 @@ func (w *window) open(id string) {
 func (w *window) openAgain(id string) { w.openWith(w.change, id, nil) }
 
 func (w *window) openWith(change func(string, func() (func(), error)), id string, follow follower) {
+	if !w.busy { // else nothing is opened now
+		w.opening = id
+	}
 	change("This conversation could not be opened.", func() (func(), error) {
 		s, err := w.stands(id, follow, false)
 		return func() {
