@@ -141,21 +141,22 @@ func (s State) Warned() bool {
 
 // Undone reports whether the lead came to an end with nothing done and something speaks for it that
 // an order was left out: the lead held back by itself to say something to its adviser, or the two
-// spoke about advice that is against the order. Whatever they said to each other then, the user
-// has to decide. An unchanged folder alone says nothing, since many a message needs no change. That
+// spoke and the adviser was against the order or has not taken an objection back. The user has to
+// decide then. An unchanged folder alone says nothing, since many a message needs no change. That
 // the lead held back in a discussion which the user asked for says nothing either: it was told to.
 func (s State) Undone() bool {
 	if !s.Idle || s.Settled || s.Decided {
 		return false
 	}
-	spoke, against := false, false
+	spoke, against, open := false, false, false
 	for _, r := range s.Rounds {
 		if r.Kind == Work && r.Result == Asked {
 			return true
 		}
 		spoke, against = spoke || r.Result == Asked, against || r.Result == Against
+		open = r.Result == Objected || open && r.Result != Agreed
 	}
-	return spoke && against
+	return spoke && (against || open)
 }
 
 // Refused reports whether the adviser said last that something was not to be done or not done.

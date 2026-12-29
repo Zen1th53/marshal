@@ -138,6 +138,8 @@ func TestTheCourseWhereNothingWasDone(t *testing.T) {
 		"the user lets go of it":                            {"guides asks agrees works0 works0", State{Aside: true}, "guidance work answer work order last-word over"},
 		"it held back only because it was told to":          {"guides asks agrees works0", State{Discuss: true}, "guidance stand answer work over"},
 		"so, and they agree only at last":                   {"guides asks objects asks agrees works0", State{Discuss: true}, "guidance stand answer stand answer last-word over"},
+		"told to, and an objection is only answered":        {"guides asks objects asks answers works0 works+ agrees", State{Discuss: true}, "guidance stand answer stand answer last-word order last-word look over"},
+		"told to, and an objection gets no verdict":         {"guides asks objects asks says works0 works+ agrees", State{Discuss: true}, "guidance stand answer stand answer last-word order last-word look over"},
 		"told to, and once more by itself":                  {"guides asks agrees asks agrees works0 works+ agrees", State{Discuss: true}, "guidance stand answer work answer last-word order last-word look over"},
 		"told to, and the advice was against the order":     {"against asks agrees works0 works+ agrees", State{Discuss: true}, "guidance stand answer work order last-word look over"},
 		"the user chose a way":                              {"guides asks objects asks objects works0", State{}, "guidance work answer work answer way last-word over"},
