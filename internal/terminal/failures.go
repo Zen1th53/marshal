@@ -131,7 +131,7 @@ func (w *window) otherAccounts(rows []row, r Run, engine string) []row {
 			label += between + mode.Name
 		}
 		rows = append(rows, push(label, func() {
-			w.startJob(job{what: "build", id: r.ID, title: "Build: " + r.name()}, "Go on from what is done: "+r.name(), nil, c,
+			w.startJob(job{what: "build", id: r.ID, title: "Build: " + r.name()}, "Go on from what is done: "+r.name(), nil, &pick{choice: c, touched: true},
 				func(ctx context.Context, c Choice) <-chan Event { return n.GoOn(ctx, r.ID, c) })
 		}))
 	}

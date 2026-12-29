@@ -18,6 +18,9 @@ type job struct {
 	what  string // "plan", "build", "review", "look", "design", "goal" or "check"; see jobResult
 	run   string // of a review and of the tests: the run it looks at
 	title string
+	task  string // of a build: the ID of the task, "" for another piece of work; "anew" of a plan that splits the tasks differently
+	draft string // what its order was in the message box, which it leaves with the beginning
+	aside bool   // it began beside an open page, which stays
 
 	with        Choice // what it was given to
 	ran         Run    // or the run that it follows, when that alone says what it was given to
@@ -180,11 +183,9 @@ func (w *window) openPlan() {
 			w.notice = "Write first what is to be done."
 			return
 		}
-		if w.startJob(job{what: "plan", title: "Plan"}, order, taken, with.now(w), func(ctx context.Context, c Choice) <-chan Event {
+		w.startJob(job{what: "plan", title: "Plan", draft: draft}, order, taken, with, func(ctx context.Context, c Choice) <-chan Event {
 			return w.needs.Work.Plan(ctx, order, taken, c)
-		}) && draft != "" && w.written() == draft {
-			w.emptyBox()
-		}
+		})
 	}
 	w.openSheet(&sheet{title: "Plan", wide: true, back: w.openFunctions, field: text, label: "What is to be done?", enter: start,
 		rows: func(width int) []row {
@@ -203,7 +204,7 @@ func (w *window) build(t Task, with *pick) {
 		name = t.Do
 	}
 	text := strings.Join(slices.DeleteFunc([]string{t.Title, t.Do}, func(s string) bool { return strings.TrimSpace(s) == "" }), "\n")
-	w.startJob(job{what: "build", title: "Build: " + name}, text, nil, with.now(w), func(ctx context.Context, c Choice) <-chan Event {
+	w.startJob(job{what: "build", title: "Build: " + name, task: t.ID}, text, nil, with, func(ctx context.Context, c Choice) <-chan Event {
 		return w.needs.Work.Build(ctx, t, c)
 	})
 }
@@ -367,18 +368,6 @@ func (w *window) openTasks() {
 	})
 }
 
-// startJob begins a job and shows it. It reports whether there was an engine for
-// it: the functions have to be told which one.
-func (w *window) startJob(j job, order string, files []File, c Choice, stream func(context.Context, Choice) <-chan Event) bool {
-	if c.EngineID == "" {
-		w.notice = "No engine is ready for this yet."
-		return false
-	}
-	j.with, j.permission = c, c.Permission
-	w.beginJob(j, order, files, func(ctx context.Context) <-chan Event { return stream(ctx, c) })
-	return true
-}
-
 // beginJob is startJob for what needs no engine, or has one already.
 func (w *window) beginJob(j job, order string, files []File, stream func(context.Context) <-chan Event) {
 	ctx, cancel := context.WithCancel(w.ctx)
@@ -394,8 +383,10 @@ func (w *window) follow(j job, order string, files []File, t *turn, stream func(
 	}
 	w.add(k, e)
 	w.jobs = append(w.jobs, k)
-	w.closePage()
-	w.look(k)
+	if !j.aside {
+		w.closePage()
+		w.look(k)
+	}
 	w.begin(k, t, stream)
 }
 
