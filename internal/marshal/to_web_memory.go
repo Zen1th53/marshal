@@ -37,6 +37,7 @@ func (r *root) memoryOfWeb() web.MemoryNeeds {
 		},
 		TellAgain: func(id string, seen time.Time) error { return r.thenWithheld(r.memory.TellAgain(id, seen)) },
 		Forget:    r.forgetMemory,
+		Stays:     r.staysAfterForget,
 		History: func(id string) ([]web.MemoryStep, error) {
 			all, err := r.memory.History(id)
 			return convert(all, func(s memory.Step) web.MemoryStep {

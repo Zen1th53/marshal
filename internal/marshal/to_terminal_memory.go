@@ -43,6 +43,7 @@ func (r *root) memoryOfTerminal() terminal.Memory {
 		},
 		TellAgain: func(id string, seen time.Time) error { return r.thenWithheld(r.memory.TellAgain(id, seen)) },
 		Forget:    r.forgetMemory,
+		Stays:     r.staysAfterForget,
 		History: func(id string) ([]terminal.MemoryStep, error) {
 			all, err := r.memory.History(id)
 			return convert(all, func(s memory.Step) terminal.MemoryStep {

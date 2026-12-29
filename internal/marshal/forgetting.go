@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -77,13 +78,36 @@ func (r *root) forgetMemory(id, why string, seen time.Time) error {
 		return nil
 	})
 	if err == nil {
-		r.before.say(notice{forgets: true, text: memory.ForgetNotice + " It may have been said in other words too, so engines are not told anything that was said before now. You still see all your conversations."})
+		r.before.say(notice{forgets: true, text: memory.ForgetNotice + " It may have been said in other words too, so engines are not told anything that was said before now. You still see all your conversations. " + r.staysAfterForget()})
 		if r.before.isAway(withheldNotes) { // this Forget can withhold others than those that the user has read of
 			r.before.say(notice{id: withheldNotes})
 		}
 		r.tellWithheld()
 	}
 	return err
+}
+
+// staysAfterForget says where the words of a memory can still be after a Forget, which takes
+// them from neither place. A copy can be from before the memory, so nothing says that they are there.
+func (r *root) staysAfterForget() string {
+	const engines = "The files that the engines keep on this computer can hold them too, and are not Marshal's to clean."
+	all, unreadable, err := r.opened.Copies()
+	of := 0
+	for _, c := range all {
+		if c.Same {
+			of++
+		}
+	}
+	copies := fmt.Sprintf("%d saved copies of this project, made before now, can still hold these words. ", of)
+	switch {
+	case err != nil || unreadable > 0:
+		copies = "Saved copies of this project, made before now, can still hold these words. "
+	case of == 0:
+		return "The files that the engines keep on this computer can still hold these words, and are not Marshal's to clean."
+	case of == 1:
+		copies = "1 saved copy of this project, made before now, can still hold these words. "
+	}
+	return copies + engines
 }
 
 const withheldNotes = "withheld-memories"
