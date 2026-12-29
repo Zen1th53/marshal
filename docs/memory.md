@@ -31,7 +31,8 @@ The same thing can have been said in other words, in another language or by the 
 - You still see all your conversations. An engine that you go on with starts anew and knows only what you write from then on.
 - A worker that was open gets nothing more; click **Go on** and a new one takes over.
 - What was sent to a provider before cannot be taken back.
-- Saved copies from before, and the files that the engines keep on this computer, can still hold the words. Marshal says so when it asks you and after your click, and how many copies there are. It deletes neither: remove a copy under [Saved copies](settings.md#saved-copies) when you want it gone.
+- Marshal takes the memory out of the saved copies of this project too. All else in a copy stays, and it can still be brought back. A line tells you how many copies were cleaned, and names each one that could not be, such as a damaged one: remove it under [Saved copies](settings.md#saved-copies) when you want the words gone.
+- The files that the engines keep on this computer can still hold the words. Marshal does not change those.
 - Bringing back a saved copy from before does not bring the forgotten memory back.
 
 - Orders and reports of work from before are not told to engines either.

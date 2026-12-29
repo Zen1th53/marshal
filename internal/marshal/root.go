@@ -35,6 +35,7 @@ type root struct {
 	here       *project.Presence // holds the project, so that no other Marshal opens it
 	life       context.Context   // ends when the root closes
 	end        context.CancelFunc
+	cleaning   cleaning       // of the saved copies
 	beside     sync.WaitGroup // what is done beside the turns, and ends with life
 	joining    sync.Map       // the runs that a click connects now
 	marks      sync.Mutex     // one look at the user's folder at a time
@@ -110,6 +111,7 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 		r.close()
 		return nil, err
 	}
+	r.cleanCopies(false)                           // what the last end cut off, or could not be done then
 	r.beside.Go(func() { r.work.ResumeReviews() }) // those that the last end of Marshal cut off
 	return r, nil
 }

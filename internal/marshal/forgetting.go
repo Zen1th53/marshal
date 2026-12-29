@@ -41,8 +41,8 @@ const (
 // staysForgotten are the records that outlast a saved copy: what was forgotten since it was
 // made is not brought back by it.
 var staysForgotten = []project.Stay{
-	{Kind: "memory-gone", Removes: "memory"},
-	{Kind: "memory-excluded", Removes: "memory"},
+	{Kind: "memory-gone", Removes: "memory", Within: tookOver},
+	{Kind: "memory-excluded", Removes: "memory", Within: tookOver},
 	{Kind: forgottenKind},
 }
 
@@ -83,31 +83,25 @@ func (r *root) forgetMemory(id, why string, seen time.Time) error {
 			r.before.say(notice{id: withheldNotes})
 		}
 		r.tellWithheld()
+		r.cleanCopies(true)
 	}
 	return err
 }
 
-// staysAfterForget says where the words of a memory can still be after a Forget, which takes
-// them from neither place. A copy can be from before the memory, so nothing says that they are there.
+// staysAfterForget says what a Forget does with the saved copies, and where the words can still
+// be after it.
 func (r *root) staysAfterForget() string {
-	const engines = "The files that the engines keep on this computer can hold them too, and are not Marshal's to clean."
-	all, unreadable, err := r.opened.Copies()
-	of := 0
-	for _, c := range all {
-		if c.Same {
-			of++
-		}
-	}
-	copies := fmt.Sprintf("%d saved copies of this project, made before now, can still hold these words. ", of)
+	const engines = "The files that the engines keep on this computer can still hold these words, and are not Marshal's to clean."
+	of, unsure := r.ownCopies()
 	switch {
-	case err != nil || unreadable > 0:
-		copies = "Saved copies of this project, made before now, can still hold these words. "
-	case of == 0:
-		return "The files that the engines keep on this computer can still hold these words, and are not Marshal's to clean."
+	case unsure:
+		return "Marshal takes this memory out of the saved copies of this project too, and tells you which it cannot clean. " + engines
 	case of == 1:
-		copies = "1 saved copy of this project, made before now, can still hold these words. "
+		return "Marshal takes this memory out of the saved copy of this project too, and tells you if it cannot. " + engines
+	case of > 1:
+		return fmt.Sprintf("Marshal takes this memory out of the %d saved copies of this project too, and tells you which it cannot clean. ", of) + engines
 	}
-	return copies + engines
+	return engines
 }
 
 const withheldNotes = "withheld-memories"

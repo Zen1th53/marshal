@@ -35,6 +35,9 @@ func (r *root) copiesOfWeb() web.CopiesNeeds {
 		Open:    r.openCopy,
 		Take: func(from io.Reader) error {
 			_, err := r.opened.TakeCopy(from)
+			if err == nil {
+				r.cleanCopies(false) // it can be from before a Forget
+			}
 			return err
 		},
 	}
