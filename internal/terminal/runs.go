@@ -233,7 +233,7 @@ func (w *window) openRun(id string, back func()) {
 		rows = append(rows, again...)
 		if ended && n.Review != nil && !r.Reviewing {
 			rows = append(rows, push("Let fresh eyes look at it", func() {
-				w.startJob(job{what: "review", run: id, title: "Review: " + r.name()}, "Review: "+r.name(), nil, with.now(w),
+				w.startJob(job{what: "review", run: id, title: "Review: " + r.name()}, "Review: "+r.name(), nil, with,
 					func(ctx context.Context, c Choice) <-chan Event { return n.Review(ctx, id, c) })
 			}))
 		}

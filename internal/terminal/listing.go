@@ -120,9 +120,6 @@ func (w *window) takeEngines(engines []Engine, choice Choice) {
 	if w.page != nil && w.page.ofEngines() {
 		settle = w.page.hold(w)
 	}
-	if w.page != nil && changed {
-		w.moved = w.now() // a click must not press what has just come there
-	}
 	w.engines = engines
 	if w.picks == 0 && w.main.conversation == "" { // else what is on the screen stays
 		w.choice = choice
@@ -130,6 +127,11 @@ func (w *window) takeEngines(engines []Engine, choice Choice) {
 	w.rename()
 	w.beginsIn()
 	settle()
+	// A click must not press what has just come there. A page that says the same as before
+	// takes no click away.
+	if p := w.page; changed && p != nil && (p.ofEngines() || !reflect.DeepEqual(p.shown, p.preview(w, w.possible()).Rows)) {
+		w.moved = w.now()
+	}
 	if changed && w.listing == 0 && w.page != nil && w.page.kind == enginesPage {
 		w.askStates() // by its models an engine tells whether somebody is signed in
 	}

@@ -55,9 +55,10 @@ type window struct {
 	stating int           // how often that is being asked for now
 	choice  Choice        // as the user made it, or as it was given; see present
 
-	main *talk   // the conversation
-	at   *talk   // what is on the screen: main or one of jobs
-	jobs []*talk // of the functions, since the window was opened
+	main  *talk        // the conversation
+	at    *talk        // what is on the screen: main or one of jobs
+	jobs  []*talk      // of the functions, since the window was opened
+	early []earlyOrder // what waits for an engine, in its order
 
 	setup       string    // what Head.Progress says is being done
 	listing     int       // how often the engines are being asked for now
@@ -228,6 +229,7 @@ func (w *window) run(ctx context.Context) {
 		}
 		w.takeWaiting()
 		if !w.leaving {
+			w.beginEarly()
 			w.getReady()
 			w.call()
 			w.paint()
