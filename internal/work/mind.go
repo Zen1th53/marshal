@@ -298,7 +298,7 @@ func (h *Head) keepSteps(j *job) {
 // what the commands printed only the end is kept, and of long runs only that of the
 // last ones; Activity.Cut says so. Of what was changed the beginning is kept.
 func (h *Head) Steps(run string) ([]Event, error) {
-	if j := h.job(run); j != nil && j.what == "build" {
+	if j := h.job(run); j != nil && j.what == "build" && !j.isUnborn() {
 		h.keepSteps(j)
 	}
 	r, found, err := h.needs.Store.Load(stepsKind, run)
@@ -346,6 +346,9 @@ type Job struct {
 	Asks     bool         // its Question is whether it may start at all; Answer takes the click as for every other
 	Waits    string       // as Run.Waits: when it is not empty, nobody works at it now, so do not count it among what runs
 	With     EngineChoice // who does it, as in an order; a model that is empty is the engine's usual one; empty for "check"
+
+	unborn bool      // as about.unborn
+	said   time.Time // when its words were written, for one that has no run yet
 }
 
 // Jobs returns what runs here now, the oldest first, also what was ordered in the
@@ -356,7 +359,10 @@ func (h *Head) Jobs() []Job {
 		mode := h.modeOf(j)
 		j.mu.Lock()
 		mode = cmp.Or(mode, j.terms.Mode)
-		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Ordered: j.began, Mode: mode, With: j.with, Paused: j.paused, Asks: j.start != nil, Waits: j.waits}
+		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Ordered: j.began, Mode: mode, With: j.with, Paused: j.paused, Asks: j.start != nil, Waits: j.waits, said: j.began}
+		if j.unborn {
+			one.unborn, one.said = true, j.about.said
+		}
 		if !j.admitted.IsZero() {
 			one.Started = j.admitted
 		}
