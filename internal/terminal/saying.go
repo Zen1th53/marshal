@@ -24,13 +24,21 @@ func (w *window) askNotices() {
 	})
 }
 
+// takenBack is the notice that was taken back last, and where it stood.
+type takenBack struct {
+	id string
+	at int
+}
+
 // takeSaid puts one behind the others, or in the place of the one with its ID. Work that waits
-// comes before what is only good to know.
+// comes before what is only good to know, and what comes after a Forget before what was there.
 func (w *window) takeSaid(s Said) {
 	at := -1
 	if s.ID != "" {
 		at = slices.IndexFunc(w.notices, func(o Said) bool { return o.ID == s.ID })
 	}
+	back := w.vacated
+	w.vacated = takenBack{}
 	gone := s.Gone || strings.TrimSpace(s.Text) == "" || w.merged[s.Which]
 	switch {
 	case gone:
@@ -39,6 +47,7 @@ func (w *window) takeSaid(s Said) {
 			return
 		}
 		w.notices = slices.Delete(w.notices, at, at+1)
+		w.vacated = takenBack{s.ID, at}
 	case at >= 0:
 		if w.notices[at] == s {
 			return
@@ -50,8 +59,13 @@ func (w *window) takeSaid(s Said) {
 		at = len(w.notices)
 		if s.Forgotten {
 			at = 0
+		} else if at > 0 && w.notices[0].Forgotten { // it can be what that card promises to tell
+			for at = 1; at < len(w.notices) && w.notices[at].Forgotten; at++ {
+			}
+		} else if s.ID != "" && s.ID == back.id { // it was taken back only to be said anew
+			at = min(back.at, at)
 		} else if s.Opens == SaidBranch {
-			if other := slices.IndexFunc(w.notices, func(o Said) bool { return !o.Forgotten && o.Opens != SaidBranch }); other >= 0 {
+			if other := slices.IndexFunc(w.notices, func(o Said) bool { return o.Opens != SaidBranch }); other >= 0 {
 				at = other
 			}
 		}
