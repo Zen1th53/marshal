@@ -57,13 +57,6 @@ Fixed:
 - **Forget it** also takes the words that an edit had left on the disk when the computer or Marshal was cut off in the middle of saving. What is left of other cut-off saves goes at the next start.
 - Quotations of a forgotten memory and the earlier turns it came from are held back from the engines in more cases.
 
-Known limits:
-
-- After **discuss with the adviser**, an order that both models quietly leave undone can end without a question. The replies of both are on the screen, but there is no button. The same can happen without a discussion, when the lead leaves an order undone without turning to its adviser and the adviser did not speak against it. Give the order again.
-- A question can still come after a message that needed no change, when the lead asks its adviser something of its own accord.
-- The question “Grow the branch …?” of an order that you gave on the Web is shown there, and not in the terminal.
-- A Forget does not reach saved copies or the files that the engines keep. Remove a copy under **Settings → Saved copies** when it must not hold the words any more.
-
 ## 1.1.1
 
 Repairs what 1.1.0 did wrong, and leaves more to you.
