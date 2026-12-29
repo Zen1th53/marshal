@@ -42,11 +42,12 @@ func Add(steps []Step, s Step) (kept, discarded []Step) {
 	return steps, discarded
 }
 
-// Gone is what stays of a memory that was dropped or forgotten. Its text does not.
+// Gone is what stays of a memory that was dropped or forgotten. Its text does not, and of
+// a forgotten one no word.
 type Gone struct {
 	Excluded map[string]bool `json:"excluded,omitempty"`
 	ID       string          `json:"id"`
-	Title    string          `json:"title"`
+	Title    string          `json:"title"` // empty for a forgotten one; earlier versions kept it
 	Kind     string          `json:"kind"`
 	By       string          `json:"by"`
 	// Conversation is where it was proposed; empty also when it went before this was noted.

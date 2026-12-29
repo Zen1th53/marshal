@@ -11,7 +11,8 @@ import (
 
 var errNotConnected = errors.New("the memory of this project is not open")
 
-// Connect gives this branch the store of the open project.
+// Connect gives this branch the store of the open project. When it returns, the titles that
+// earlier versions kept of forgotten memories are gone, unless Gone says that they are not.
 func (h *Head) Connect(n Needs) {
 	n.Store = h.counted(n.Store)
 	h.needs = n
@@ -32,6 +33,7 @@ func (h *Head) Connect(n Needs) {
 		},
 		Delete: n.Store.Delete,
 	}}
+	h.dropEarlierTitles()
 }
 
 // Propose adds a candidate, which waits for the user. When the same text already
@@ -144,8 +146,9 @@ func (h *Head) TellAgain(id string, seen time.Time) error {
 // ForgetNotice is shown after Forget succeeds.
 const ForgetNotice = "Marshal will not send this fact again, but it cannot take back what it already sent to a provider."
 
-// Forget removes a candidate or a kept memory with all its earlier texts. Its title
-// stays in Gone, with the user's reason, which may be empty. seen is as in ChooseSeen.
+// Forget removes a candidate or a kept memory with its title and all its earlier texts.
+// Gone still says that there was one, with the user's reason, which may be empty. seen is
+// as in ChooseSeen.
 func (h *Head) Forget(id, why string, seen time.Time) error {
 	release, lockErr := h.beginChange()
 	if lockErr != nil {

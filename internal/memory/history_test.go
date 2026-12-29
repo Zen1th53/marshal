@@ -37,12 +37,12 @@ func TestHistoryAndBringingBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	gone := must[[]Gone](t)(h.Gone())
-	if len(gone) != 1 || gone[0].Title != "Port" || !gone[0].Kept || gone[0].Why != "We use a socket now." {
+	if len(gone) != 1 || gone[0].Title != "" || !gone[0].Kept || gone[0].Why != "We use a socket now." {
 		t.Fatalf("%+v", gone)
 	}
 	for _, kind := range []string{"memory", "memory-gone"} { // forgotten is forgotten
 		for _, r := range must[[]Record](t)(h.needs.Store.List(kind)) {
-			if bytes.Contains(r.Bytes, []byte("It is")) {
+			if bytes.Contains(r.Bytes, []byte("It is")) || bytes.Contains(r.Bytes, []byte("Port")) {
 				t.Fatal("the text is still kept:", string(r.Bytes))
 			}
 		}

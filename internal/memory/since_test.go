@@ -96,8 +96,8 @@ func TestAnOpenSessionIsToldWhatTheUserDecided(t *testing.T) {
 	do(h.Forget(cents.ID, "", time.Time{}))
 	afterForget := next(&told, "c1")
 	says(afterForget, "No longer kept: a note was forgotten.")
-	if strings.Contains(afterForget, "Money") || must[[]Gone](t)(h.Gone())[0].Title != "Money" {
-		t.Error("only the user should see the forgotten title", afterForget)
+	if strings.Contains(afterForget, "Money") || must[[]Gone](t)(h.Gone())[0].Title != "" {
+		t.Error("nobody should see the forgotten title", afterForget)
 	}
 	says(next(&other, "c2"), "No longer kept")
 }
@@ -200,7 +200,7 @@ func TestANoteForgottenBetweenTheTwoLooksIsToldLater(t *testing.T) {
 	h := connected()
 	port := kept(t, h, "Port", "It is 8080.")
 	_, told, _ := h.Since(Told{}, "c1", 3000)
-	list, forget := h.needs.Store.List, true
+	list, forget := h.needs.Store.List, false
 	needs := h.needs
 	needs.Store.List = func(kind string) ([]Record, error) {
 		found, err := list(kind)
@@ -212,6 +212,7 @@ func TestANoteForgottenBetweenTheTwoLooksIsToldLater(t *testing.T) {
 	}
 	reader := New()
 	reader.Connect(needs)
+	forget = true
 	first, told, _ := reader.Since(told, "c1", 3000)
 	second, _, _ := reader.Since(told, "c1", 3000)
 	if first != "" || strings.Contains(second, "Port") || !strings.Contains(second, "No longer kept: a note was forgotten.") {
