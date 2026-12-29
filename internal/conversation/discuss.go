@@ -19,6 +19,8 @@ const (
 	adviserLine = "Waiting for the adviser…"
 	lookLine    = "The adviser looks at the result…"
 
+	unchangedLine = "Marshal sees no change in the folder."
+
 	forgotMeanwhile = "A memory was forgotten meanwhile, so the result was not shown to the adviser."
 )
 
@@ -55,6 +57,7 @@ type talk struct {
 	chose   []pair.Choice // all that the user decided, for the adviser's looks
 	advised []string      // what the adviser said before the work
 	against string        // with which words it first spoke against the order, while it holds to that
+	unseen  bool          // the folder could not be compared then
 	looked  string        // what had changed in the folder at the first look
 	owed    *Exchange     // the round whose words go to the other one now, until they are sent
 	ended   reply.Result  // how the last round of the lead ended
@@ -558,6 +561,7 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 		live.round.advice = pair.Tell(kind, w)
 	}
 	live.continuing, live.arrived, live.from = false, "", left{}
+	t.state.Idle = false // until it has come to an end again
 	t.begins(kind, SeatLead)
 	live.tell(Event{Kind: Progress, Text: sendingLine})
 	result := t.h.replies(stop, live, t.m, t.isNew, turn)
@@ -590,7 +594,9 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 		case pair.Repair:
 			t.words = pair.Words{Text: textOf(parts), Changes: changes(parts)}
 			if t.turn.Second != nil && t.second.Err() == nil {
-				switch out := t.outcome(); { // a command changes files too, and no step tells it
+				out := t.outcome()
+				t.idles(out, stepsOf(parts) != "")
+				switch { // a command changes files too, and no step tells it
 				case out.Unseen:
 					t.words.Unseen = true
 				case out.Changes != t.looked:
@@ -598,6 +604,9 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 				}
 			}
 		case pair.Addition:
+			if t.turn.Second != nil && t.second.Err() == nil {
+				t.idles(t.outcome(), stepsOf(parts) != "")
+			}
 		default:
 			t.looksAt(became == pair.Asked, stepsOf(parts) != "")
 		}
@@ -616,7 +625,9 @@ func (t *talk) looksAt(asks, stepped bool) {
 	}
 	out := t.outcome()
 	own := changes(t.turn.Reply)
-	t.state.Idle = t.h.needs.Outcome != nil && !asks && own == "" && len(out.Orders) == 0 && !out.Look && !(out.Unseen && stepped)
+	if !asks {
+		t.idles(out, stepped)
+	}
 	if t.state.Undone() { // the user is asked at once
 		return
 	}
@@ -628,6 +639,12 @@ func (t *talk) looksAt(asks, stepped bool) {
 		Message: toSaid(Turn{Text: t.turn.Text, Files: t.turn.Files, About: t.turn.About}).User, Text: lastWords(t.turn.Reply),
 		Steps: stepsOf(t.turn.Reply), Changes: cmp.Or(out.Changes, own), Added: addedIn(t.turn.Reply), Orders: out.Orders,
 	}
+}
+
+// idles notes whether the lead has come to an end with nothing done.
+func (t *talk) idles(out Outcome, stepped bool) {
+	t.unseen = out.Unseen
+	t.state.Idle = t.h.needs.Outcome != nil && changes(t.turn.Reply) == "" && len(out.Orders) == 0 && !out.Look && !(out.Unseen && stepped)
 }
 
 // outcome is what was done in this turn, as far as it is known outside.
@@ -644,6 +661,8 @@ func (t *talk) ends(stop context.Context) Event {
 	t.closes(pair.Over)
 	live.desk.Close()
 	last := turn.ends(live, t.ended)
+	turn.Unchanged = turn.State == TurnFinished && t.state.Unchanged() && !t.unseen
+	last.Unchanged = turn.Unchanged
 	if stop.Err() != nil { // also when only a look was ended by it
 		t.h.holdWaiting(live)
 	}
