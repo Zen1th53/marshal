@@ -31,8 +31,10 @@ type Goes func(name string, read func() ([]byte, error)) (goes, stuck bool)
 // Out is what has to go. Each may be nil.
 type Out struct {
 	Record Goes
-	Lines  func(journal []byte) []byte        // the journal without it, or nil when it has nothing
-	File   func(journal string) (bool, error) // does this to a file, and says whether it had something
+	Lines  func(journal []byte) []byte // the journal without it, or nil when it has nothing
+	// File does this to a file. It says whether it did anything, and with an error whether
+	// there still is something.
+	File func(journal string) (did, holds bool, err error)
 }
 
 // Left is what could not be cleaned.
@@ -293,11 +295,11 @@ func CleanAside(home string, out Out) (cleaned int, left []Left, err error) {
 		removed, holds, failed, stuck := 0, false, false, false
 		for _, part := range []string{"old", "new"} {
 			if out.File != nil {
-				did, err := out.File(filepath.Join(home, name, part, journal))
+				did, still, err := out.File(filepath.Join(home, name, part, journal))
 				if did {
 					removed++
 				}
-				failed = failed || err != nil
+				failed, holds = failed || err != nil, holds || still
 			}
 			root := filepath.Join(home, name, part, records)
 			bad := filepath.WalkDir(root, func(at string, e fs.DirEntry, err error) error {
@@ -362,7 +364,7 @@ func (out Out) asks(rel, at string, bad func(error)) (goes, stuck bool) {
 // unpacked. A record that is stuck stays.
 func CleanUnpacked(root string, out Out) error {
 	if out.File != nil {
-		if _, err := out.File(filepath.Join(filepath.Dir(root), journal)); err != nil {
+		if _, _, err := out.File(filepath.Join(filepath.Dir(root), journal)); err != nil {
 			return err
 		}
 	}

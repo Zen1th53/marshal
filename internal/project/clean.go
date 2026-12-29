@@ -90,12 +90,7 @@ func (p *Project) cleanJournal(stays []Stay) []LeftCopy {
 	if which == nil {
 		return nil
 	}
-	holds := false
-	_, err := p.journal.Empty(func(l logs.Line) bool {
-		goes := which(l)
-		holds = holds || goes
-		return goes
-	})
+	_, holds, err := p.journal.Empty(which)
 	if err == nil {
 		return nil
 	}
@@ -116,7 +111,7 @@ func whichLines(stays []Stay) func(logs.Line) bool {
 func (p *Project) outNow(stays []Stay) (out backup.Out, err error) {
 	if which := whichLines(stays); which != nil {
 		out.Lines = func(journal []byte) []byte { return logs.Emptied(journal, which) }
-		out.File = func(journal string) (bool, error) { return logs.Journal{File: journal}.Empty(which) }
+		out.File = func(journal string) (did, holds bool, err error) { return logs.Journal{File: journal}.Empty(which) }
 	}
 	out.Record, err = p.goneNow(stays)
 	return out, err

@@ -11,32 +11,32 @@ import (
 )
 
 // Empty takes the names out of the lines that which chooses: their Here is empty then. It
-// reports whether there was anything to do. The names are written over with spaces in their
+// reports whether it did anything, and with an error whether there still are names. The names are written over with spaces in their
 // own place, and the file is not made anew. So whoever appends meanwhile loses nothing and
 // waits for nothing, and no line is moved. It can be cut off anywhere: each line can be read
 // at any moment, and the next call does the rest. A line that cannot be read stays.
-func (j Journal) Empty(which func(Line) bool) (did bool, err error) {
+func (j Journal) Empty(which func(Line) bool) (did, holds bool, err error) {
 	for {
 		data, err := os.ReadFile(j.File)
 		if errors.Is(err, fs.ErrNotExist) {
-			return did, nil
+			return did, false, nil
 		}
 		if err != nil {
-			return did, errors.New("The journal of this project cannot be read.")
+			return did, false, errors.New("The journal of this project cannot be read.")
 		}
 		if todo := over(data, which); len(todo) > 0 {
 			if err := j.write(todo); err != nil {
-				return did, errors.New("Marshal could not write to the journal of this project.")
+				return did, true, errors.New("Marshal could not write to the journal of this project.")
 			}
 			did = true
 		}
 		if bytes.HasSuffix(data, []byte("\n")) || len(data) == 0 {
-			return did, nil
+			return did, false, nil
 		}
 		// The last line has no end. Either a crash cut it short, or somebody writes it now.
 		time.Sleep(10 * time.Millisecond)
 		if info, err := os.Stat(j.File); err != nil || info.Size() <= int64(len(data)) {
-			return did, nil
+			return did, false, nil
 		}
 	}
 }

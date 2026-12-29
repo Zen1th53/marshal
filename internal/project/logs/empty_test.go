@@ -72,11 +72,11 @@ func TestEmptyingThatWasCutOff(t *testing.T) {
 			}
 			at := fmt.Sprint("step ", cut, ", try ", try)
 			check(at, false)
-			if _, err := j.Empty(which); err != nil {
+			if _, _, err := j.Empty(which); err != nil {
 				t.Fatal(err)
 			}
 			check(at+", again", true)
-			if did, err := j.Empty(which); did || err != nil {
+			if did, _, err := j.Empty(which); did || err != nil {
 				t.Fatalf("%s: there was still something to do, %v", at, err)
 			}
 		}

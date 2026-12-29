@@ -513,3 +513,30 @@ func TestTitlesLeaveWhatWasKeptAside(t *testing.T) {
 	}
 	gone(t, state, rareWord)
 }
+
+// A journal that has names and cannot be written holds them, whoever looks at it: one that
+// was kept aside, and one where only a part of a name is left, which looks like none.
+func TestJournalThatStillHoldsNamesSaysSo(t *testing.T) {
+	p := openIn(t, t.TempDir(), t.TempDir())
+	logNote(t, p, rareWord, "kept.")
+	line, err := os.ReadFile(p.journal.File)
+	requireOK(t, err)
+	writeIn(t, p.home, map[string]string{"aside-1/new/journal.jsonl": string(line)})
+	aside := filepath.Join(p.home, "aside-1", "new", "journal.jsonl")
+	half := bytes.Replace(line, []byte("The note"), []byte("        "), 1)
+	requireOK(t, os.WriteFile(p.journal.File, half, 0o600))
+	for _, file := range []string{aside, p.journal.File} {
+		requireOK(t, os.Chmod(file, 0o400))
+	}
+	did := cleanTitles(t, p)
+	if len(did.Left) != 2 || !did.Left[0].Holds || !did.Left[1].Holds {
+		t.Errorf("%+v", did)
+	}
+	for _, file := range []string{aside, p.journal.File} {
+		requireOK(t, os.Chmod(file, 0o600))
+	}
+	if did := cleanTitles(t, p); did.Folders != 1 || len(did.Left) != 0 {
+		t.Errorf("%+v", did)
+	}
+	gone(t, p.home, rareWord)
+}
