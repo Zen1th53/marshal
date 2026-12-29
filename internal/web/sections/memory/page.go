@@ -111,7 +111,7 @@ type Step struct {
 
 // Gone is what stays of a memory that was dropped or forgotten.
 type Gone struct {
-	Title string    `json:"title"`
+	Title string    `json:"title"` // empty when it was forgotten
 	Kind  string    `json:"kind"`
 	By    string    `json:"by"`
 	Kept  bool      `json:"kept"` // false: it was only a proposal
@@ -295,7 +295,15 @@ func (p *Page) Read(ask func(string) string) any {
 		return answer("steps", append([]Step{}, steps...), err)
 	case what == "gone" && n.Gone != nil:
 		gone, err := n.Gone()
-		return answer("gone", append([]Gone{}, gone...), err)
+		gone = append([]Gone{}, gone...)
+		for i, g := range gone {
+			// Earlier records can still have the name of a forgotten memory. Only a
+			// proposal is dropped, and without a reason.
+			if g.Kept || g.Why != "" {
+				gone[i].Title = ""
+			}
+		}
+		return answer("gone", gone, err)
 	case what == "told" && n.NotTold != nil:
 		hidden, err := n.NotTold()
 		return answer("hidden", append([]Hidden{}, hidden...), err)

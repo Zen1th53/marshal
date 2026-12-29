@@ -264,7 +264,7 @@ func TestTheHistoryOfAMemoryOnThePage(t *testing.T) {
 	b.section("memory", "console-memory.js")
 	b.run(`const m = {id: "m1", title: "Tabs", body: "Use tabs.", kind: "preference", by: "user", made: "2026-01-01T09:00:00Z", changed: "2026-01-02T09:00:00.123456789Z"};
 	  answers["/api/places/memory?what=history"] = {status: "done", steps: [{what: "changed", at: "2026-01-02T09:00:00.123456789Z", before: {title: "Spaces", body: "Use spaces."}}], trouble: ""};
-	  answers["/api/places/memory?what=gone"] = {status: "done", gone: [{title: "Port", kind: "fact", kept: true, why: "Wrong", at: "2026-01-01T09:00:00Z"}], trouble: ""};
+	  answers["/api/places/memory?what=gone"] = {status: "done", gone: [{title: "", kind: "fact", kept: true, why: "Wrong", at: "2026-01-01T09:00:00Z"}], trouble: ""};
 	  answers["/api/places/memory?what=told"] = {status: "done", hidden: [{reader: "", author: "codex"}], trouble: ""};
 	  answers["/api/places/memory?find"] = {entries: [m], trouble: ""};
 	  show({memory: {ready: true, waiting: [], trouble: "", version: 1, can: {edit: true, delete: true, history: true, bringback: true, gone: true, told: true, write: true, take: true}}})`)
@@ -275,7 +275,7 @@ func TestTheHistoryOfAMemoryOnThePage(t *testing.T) {
 	b.run(`press(slot, "Forget it"); slot.querySelector(".me-why input").value = "Wrong"; press(slot, "Yes, forget it")`)
 	b.last(`"delete"`, `"why":"Wrong"`, `"seen":"2026-01-02T09:00:00.123456789Z"`)
 	b.run(`press(slot, "What was forgotten")`)
-	b.says(`slot.querySelector(".pl-drawer").textContent`, "Port", "“Wrong”")
+	b.says(`slot.querySelector(".pl-drawer").textContent`, "A fact was forgotten", "“Wrong”")
 	b.run(`press(slot, "What engines tell each other")`)
 	b.run(`slot.querySelector('.pl-drawer [aria-label="Who is told what Codex did"]').querySelectorAll("button").find(n => n.textContent === "Everybody").click()`)
 	b.last(`"tell",{"reader":"","author":"codex","told":true}`)
