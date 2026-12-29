@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	staysInFiles = "Saved copies of this project and the files that the engines keep on this computer can still hold these words."
+	staysInFiles = "Marshal takes this memory out of any saved copies of this project too, and tells you which it cannot clean. The files that the engines keep on this computer can still hold these words, and are not Marshal's to clean."
 	staysWhy     = `slot.querySelector(".me-why").textContent`
 )
 
@@ -67,7 +67,7 @@ func TestLateAnswerToAForgetQuestion(t *testing.T) {
 func TestForgottenListSaysWhereWordsCanBe(t *testing.T) {
 	b := askedToForget(t)
 	b.run(`answers = {"/api/places/memory?what=gone": {status: "done", gone: [{title: "Old", kind: "fact", kept: true, at: "2026-01-01T09:00:00Z"}]}}; press(slot, "What was forgotten")`)
-	b.says(`slot.textContent`, "Only the names are listed here.", staysInFiles)
+	b.says(`slot.textContent`, "Only the names are listed here.", "Saved copies that Marshal has not cleaned can still hold their words. So can the files that the engines keep on this computer, which are not Marshal's to clean.")
 	if b.run(`slot.textContent.includes("themselves are gone")`).ToBoolean() {
 		t.Error("the page says that the words are gone")
 	}
