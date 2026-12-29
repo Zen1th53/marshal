@@ -81,12 +81,13 @@ func TestAcceptSaysWhatItStillNeeds(t *testing.T) {
 	}
 }
 
-// priceGrew is finished work that gave price its first card, while a branch was ordered in price.
+// priceGrew is finished work that gave price its first card, while a branch was ordered in price. The
+// card has a field that Marshal does not know, so Marshal does not write it anew to name that branch.
 func priceGrew(t *testing.T) (*Head, *history) {
 	t.Helper()
 	five := attempt{folder: "price", order: "10 percent off when somebody buys five or more pieces of one good.", project: oldShop,
 		worker: map[string]string{"price/price.go": strings.Replace(oldShop["price/price.go"], "return p.Cents * n *", "if n >= 5 {\n\t\treturn p.Cents * n * (100 + Tax) / 100 * 90 / 100\n\t}\n\treturn p.Cents * n *", 1),
-			"price/node.json": `{"address":"price","does":"Works out what a customer pays.","children":[]}`}}
+			"price/node.json": `{"address":"price","does":"Works out what a customer pays.","children":[],"owner":"the shop"}`}}
 	h, r := five.waits(t, nil, cardBreaks)
 	grown := maps.Clone(five.project)
 	grown["price/gift-wrap/node.json"] = `{"address":"price/gift-wrap","does":"Gives the fee for wrapped pieces.","children":[]}`
