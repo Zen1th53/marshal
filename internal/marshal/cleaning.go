@@ -104,12 +104,12 @@ func saidOfCleaning(did project.Cleaned, err error, forgot bool) (text string, l
 	if err != nil {
 		said = append(said, "Not all saved copies could be looked at, so some can still hold forgotten words. The next start of Marshal tries again.")
 	}
-	holds := false
+	holds, copies := false, false
 	for _, l := range did.Left {
 		if !l.Holds && !forgot { // nobody can tell, and the page of the copies counts those
 			continue
 		}
-		holds = holds || l.Holds
+		holds, copies = holds || l.Holds, copies || l.Holds && l.ID != ""
 		name := "Files of an earlier restore or copy"
 		if l.ID != "" {
 			name = strings.TrimSpace("The copy " + l.Name)
@@ -126,7 +126,10 @@ func saidOfCleaning(did project.Cleaned, err error, forgot bool) (text string, l
 		lines = append(lines, name+": "+can+" "+l.Why)
 	}
 	if holds {
-		said = append(said, "Marshal could not clean what stands below, and tries again at its next start. To be rid of the words now, remove the copy under Saved copies.")
+		said = append(said, "Marshal could not clean what stands below, and tries again at its next start.")
+		if copies {
+			said = append(said, "To be rid of the words now, remove the copy under Saved copies.")
+		}
 	} else if len(lines) > 0 {
 		said = append(said, "Marshal could not look into what stands below.")
 	}
