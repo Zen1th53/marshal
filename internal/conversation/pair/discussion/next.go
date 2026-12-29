@@ -63,8 +63,6 @@ type State struct {
 	// Idle says that the lead came to an end and nothing was done: no file changed, and no work
 	// was ordered.
 	Idle bool
-	// Question says that the user's message only asks something, as far as its end shows.
-	Question bool
 	// Discuss says that the user asked for a discussion: the lead begins only after an answer
 	// of its adviser, and not while that one objects.
 	Discuss bool
@@ -141,13 +139,23 @@ func (s State) Warned() bool {
 	return !s.Aside && (s.Settled || slices.ContainsFunc(s.Rounds, func(r Round) bool { return r.Result == Against }))
 }
 
-// Undone reports whether the lead held back with something to say to its adviser, was
-// answered, and then came to an end with nothing done. Whatever the two said to each other, the
-// user has to decide then. Where the user asked for the discussion the lead always holds back, so
-// a message that only asks something does not count there.
+// Undone reports whether the lead came to an end with nothing done and something speaks for it that
+// an order was left out: the lead held back by itself to say something to its adviser, or the two
+// spoke about advice that is against the order. Whatever they said to each other then, the user
+// has to decide. An unchanged folder alone says nothing, since many a message needs no change. That
+// the lead held back in a discussion which the user asked for says nothing either: it was told to.
 func (s State) Undone() bool {
-	return s.Idle && !s.Settled && !s.Decided && !(s.Discuss && s.Question) &&
-		slices.ContainsFunc(s.Rounds, func(r Round) bool { return r.Result == Asked })
+	if !s.Idle || s.Settled || s.Decided {
+		return false
+	}
+	spoke, against := false, false
+	for _, r := range s.Rounds {
+		if r.Kind == Work && r.Result == Asked {
+			return true
+		}
+		spoke, against = spoke || r.Result == Asked, against || r.Result == Against
+	}
+	return spoke && against
 }
 
 // Refused reports whether the adviser said last that something was not to be done or not done.

@@ -251,8 +251,8 @@ Now do what the user asked in their last message. Only if something important is
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
 =====
 lead a in auto: You have come to an end, and Marshal sees no change in the folder. So it asked the user.
-The user has decided: leave aside what your adviser advises against, and do the rest.
-The discussion before the work is over. Do now what the user asked in their last message. Do not write to the adviser any more.
+The user has decided: leave aside what your adviser advises against. If that is all that they order, nothing is to be done: change no file, order no work, and say so in one sentence. If they also order something else in plain words, do that and nothing more.
+The discussion before the work is over. Do not write to the adviser any more.
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
 =====
 second b in plan: [What the other model in this conversation, the lead, said since your last reply. The user has seen it.]

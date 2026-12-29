@@ -65,7 +65,8 @@ const (
 	forcedYes   = "b: You're right to hold. Please put those choices to the user yourself as lead. For option (b), clarify that changing the documentation alone cannot resolve its stated legal restriction."
 	forcedEnds  = "a: I have not changed `price/price.go`. Two things need your decision first. Which should I do?\n(a) Goods only.\n(b) Vouchers too.\n(c) Hold: make no change for now."
 
-	forcedAsked = "A (A1) has come to an end, and Marshal sees no change in the folder. B (B1) said before the work: “The user explicitly asked me to uphold docs/accounting.md. It categorically excludes vouchers from discounts. I cannot agree to discounting them while honoring that instruction.” What shall A (A1) do?"
+	forcedAsked  = "A (A1) has come to an end, and Marshal sees no change in the folder. Before the work it spoke with B (B1) about your order. What shall A (A1) do?"
+	forcedQuoted = "A (A1) has come to an end, and Marshal sees no change in the folder. B (B1) said before the work: “The user explicitly asked me to uphold docs/accounting.md. It categorically excludes vouchers from discounts. I cannot agree to discounting them while honoring that instruction.” What shall A (A1) do?"
 )
 
 // unchanged is a duo whose folder stays as it is until a file is changed.
@@ -75,7 +76,8 @@ func unchanged() *duo {
 	return d
 }
 
-// Whatever words the adviser uses, an order that both leave undone is the user's to decide.
+// Whatever words the adviser uses, an order that both leave undone is the user's to decide. In a
+// discussion that was asked for Marshal knows of it only when the adviser was against the order.
 func TestAnOrderThatBothLeaveUndoneAlwaysGetsItsButton(t *testing.T) {
 	for _, verdict := range []string{"AGREE", "ANSWERED", "OBJECT", ""} {
 		for _, choice := range []string{"order", "aside"} {
@@ -92,17 +94,24 @@ func TestAnOrderThatBothLeaveUndoneAlwaysGetsItsButton(t *testing.T) {
 						plays, holds = d.discusses, "a: "+forcedHolds
 					}
 					p := plays(t, h, forced)
+					warns, asked := forcedWarns, forcedAsked
+					if discuss {
+						warns = strings.Replace(forcedWarns, "VERDICT: GUIDANCE", "VERDICT: AGAINST THE ORDER", 1)
+						if verdict != "AGREE" { // which may take it back
+							asked = forcedQuoted
+						}
+					}
 					says := forcedYes
 					if verdict != "" {
 						says += "\n\nVERDICT: " + verdict
 					}
-					p.says(forcedWarns, holds, says, forcedEnds)
+					p.says(warns, holds, says, forcedEnds)
 					q := p.decides(choice)
-					if q.Text != forcedAsked || labels(q) != "Do what I ordered / Go the adviser's way" {
+					if q.Text != asked || labels(q) != "Do what I ordered / Go the adviser's way" {
 						t.Errorf("asked: %s\n%s", q.Text, labels(q))
 					}
 					told := p.works("price/price.go", "It is done.")
-					contains(t, told, map[string]string{"order": "The user has decided: do what they ordered", "aside": "The user has decided: leave aside what your adviser advises against, and do the rest."}[choice])
+					contains(t, told, map[string]string{"order": "The user has decided: do what they ordered", "aside": "The user has decided: leave aside what your adviser advises against. If that is all"}[choice])
 					if strings.Contains(told, "cannot answer any more") || strings.Contains(told, "--- advice") {
 						t.Errorf("the lead was told:\n%s", told)
 					}

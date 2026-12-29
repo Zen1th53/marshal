@@ -74,8 +74,8 @@ func TestTheUserEndsADiscussionThatWasAskedFor(t *testing.T) {
 	}
 }
 
-// How a discussion that was asked for goes when one of them does not keep to it. The user only
-// asked something, so nobody asks them why nothing was done.
+// How a discussion that was asked for goes when one of them does not keep to it. The message
+// needs no change, so nobody asks why there is none, unless the lead held back by itself.
 func TestADiscussionThatWasAskedForGoesOn(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -127,7 +127,9 @@ func TestADiscussionThatWasAskedForGoesOn(t *testing.T) {
 			p.says("b: Good.\nVERDICT: AGREE", doubts)
 			p.says("b: So.\nVERDICT: ANSWERED")
 			contains(t, p.says("a: 5 cents."), "Do not write to the adviser any more.")
-		}, "2 to-adviser asked to=second, 4 to-adviser asked to=second, 6 to-adviser went-on to="},
+			p.decides("aside") // it held back once more, and by itself
+			p.says("a: 5 cents, as I said.")
+		}, "2 to-adviser asked to=second, 4 to-adviser asked to=second, 6 to-adviser went-on to=, 7 to-adviser went-on to="},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := newDuo()
