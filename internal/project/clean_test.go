@@ -25,8 +25,10 @@ const rareWord = "QARAQUM"
 // goneNotes says what is forgotten as the root does it: a trace for each note that went.
 var goneNotes = []Stay{{Kind: "gone", Removes: "note"}, {Kind: "last"}}
 
-// holding lists every file below dir that has the word in its bytes. A copy is a ZIP, so
-// what is in it is unpacked first.
+// holding lists every place below dir that has the word: a file, or a file in a copy, which
+// is a ZIP and is unpacked for it. How a ZIP packs a short text depends on the version of Go:
+// since 1.27 it can lie there readable, before that it did not. So a copy itself is listed
+// only when the word is in its bytes and in none of its files.
 func holding(t *testing.T, dir, word string) (files []string) {
 	t.Helper()
 	requireOK(t, filepath.WalkDir(dir, func(at string, e fs.DirEntry, err error) error {
@@ -38,12 +40,10 @@ func holding(t *testing.T, dir, word string) (files []string) {
 			return err
 		}
 		name, _ := filepath.Rel(dir, at)
-		if bytes.Contains(data, []byte(word)) {
-			files = append(files, name)
-		}
+		readable, before := bytes.Contains(data, []byte(word)), len(files)
 		z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 		if err != nil {
-			return nil // no ZIP
+			z = &zip.Reader{} // no ZIP
 		}
 		for _, f := range z.File {
 			in, err := f.Open()
@@ -58,6 +58,9 @@ func holding(t *testing.T, dir, word string) (files []string) {
 			if bytes.Contains(data, []byte(word)) {
 				files = append(files, name+": "+f.Name)
 			}
+		}
+		if readable && len(files) == before {
+			files = append(files, name)
 		}
 		return nil
 	}))
