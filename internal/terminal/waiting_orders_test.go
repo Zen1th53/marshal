@@ -303,3 +303,64 @@ func TestPlanAndSplitDifferentlyAreTwoOrders(t *testing.T) {
 	close(listed)
 	gives(t, orders, "plan a pond one", "split a pond one")
 }
+
+// lined is a window with three orders under way, of which the first has not gone out yet.
+func lined(t *testing.T) (s *seat, orders chan string, release func()) {
+	t.Helper()
+	needs, listed, orders := noted(t)
+	begun, free := make(chan struct{}), make(chan struct{})
+	needs.Work.Build = func(ctx context.Context, one Task, _ Choice) <-chan Event {
+		if one.ID == "1" {
+			close(begun)
+			<-free
+		}
+		orders <- one.Title
+		return atWork(ctx)
+	}
+	s = sit(t, needs)
+	s.menu("Functions")
+	s.tap("  Build")
+	for _, name := range []string{"  Dig", "  Fill", "  Plant"} {
+		s.tap(name)
+		s.sees(looking)
+	}
+	close(listed)
+	<-begun
+	s.sees("[ Stop this work ]")
+	return s, orders, func() { close(free) }
+}
+
+// An order that is stopped while another one goes out before it does not go out, and lets
+// no later one overtake.
+func TestStoppedOrderDoesNotGoOut(t *testing.T) {
+	s, orders, release := lined(t)
+	s.post(func(w *window) { w.stop(w.jobs[1]) })
+	gives(t, orders)
+	release()
+	gives(t, orders, "Dig", "Plant")
+}
+
+func TestOrdersInLineEndWithTheWindow(t *testing.T) {
+	s, orders, release := lined(t)
+	s.post(func(w *window) { w.leaving = true })
+	gives(t, orders)
+	release()
+	<-s.left
+	gives(t, orders, "Dig")
+}
+
+// Who writes a message when no engine comes goes on writing it.
+func TestNoEngineLeavesTheMessageBox(t *testing.T) {
+	needs, listed, orders := noted(t)
+	s := sit(t, needs)
+	s.ordersAPond()
+	s.tap("[ Close ]")
+	s.press("hello")
+	s.sees("hello")
+	listed <- errors.New("none")
+	s.sees("Not begun: Build: a pond.")
+	s.press(" there")
+	s.sees("hello there")
+	s.until("keep the message", func() bool { return s.within(func(w *window) bool { return w.written() == "hello there" }) })
+	gives(t, orders)
+}

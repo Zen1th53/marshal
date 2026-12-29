@@ -81,12 +81,17 @@ func (w *window) beginEarly() {
 		before = gone
 		e.job.aside = w.page != nil && w.page != e.page
 		w.startJob(e.job, e.order, e.files, e.with, func(ctx context.Context, c Choice) <-chan Event {
-			defer close(gone)
 			if previous != nil {
 				select {
 				case <-previous:
-				case <-ctx.Done():
+				case <-ctx.Done(): // it does not go out, and the next one waits for those before
+					go func() { <-previous; close(gone) }()
+					return nil
 				}
+			}
+			defer close(gone)
+			if ctx.Err() != nil {
+				return nil
 			}
 			return e.stream(ctx, c)
 		})
@@ -100,10 +105,11 @@ func (w *window) beginEarly() {
 }
 
 // notBegun says that there is no engine for these. The page with the words of the last one
-// comes back when no other is open; the others are named.
+// comes back when no other is open and no message is being written; the others are named.
 func (w *window) notBegun(none []earlyOrder) {
-	if w.page == nil {
-		w.page, w.boxed, w.moved = none[len(none)-1].page, false, w.now()
+	last := none[len(none)-1]
+	if said := w.written(); w.page == nil && (said == "" || said == last.job.draft) {
+		w.page, w.boxed, w.moved = last.page, false, w.now()
 	}
 	var names []string
 	for _, e := range none {
