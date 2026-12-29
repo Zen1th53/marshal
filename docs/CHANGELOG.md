@@ -1,27 +1,5 @@
 # Changelog
 
-## Next
-
-Changed:
-
-- When the lead and its adviser both leave undone what you ordered, you are asked with the two buttons whatever the adviser said of it. The question quotes the first objection to your order.
-- At its second look the adviser is also shown what a command of the lead changed. Where Marshal could not compare the folder it says so, and no longer that nothing changed.
-- What an accepted work is called is the same everywhere: the line in the conversation, **Activity** and **Logs** say that it was accepted into your branch, and no longer merged.
-- The map of the code follows the imports of a script by the settings of its own folder, finds names of one letter too, and reads a large project faster. The index of an earlier version is built again by itself, once.
-
-Fixed:
-
-- An order that was already worked on before the project was kept as a tree can be given again: it is asked about like any new one and grows its branch. Before, the same order did nothing of that after a **Decline**.
-- A second model that you choose on the Web for a new conversation is also there when you begin one in the terminal.
-- When you answer a worker with **No** in the terminal, the step that it leaves out is shown as declined on the Web too, and no longer as failed.
-- Declined work no longer offers **Accept** in the terminal.
-- On a slow disk a message that is sent right after a click on a model no longer waits for the start of a second engine, and the click is not taken for the conversation after it.
-- In the terminal an order that you give while Marshal is still looking for the engines waits and begins as soon as one is there. Several orders all begin, in the order you gave them. Before, an order was refused in that moment and had to be clicked again.
-- **Quit** in the terminal counts a worker that has just begun once, and not twice.
-- On the Web the buttons of finished work are off until its worker has really ended. Before, a click in that moment was refused.
-- **Forget it** also takes the words that an edit had left on the disk when the computer or Marshal was cut off in the middle of saving. What is left of other cut-off saves goes at the next start.
-- Quotations of a forgotten memory and the earlier turns it came from are held back from the engines in more cases.
-
 ## 1.1.2
 
 The second model of a conversation advises the first before the work and looks at the result after it. Repairs what the first days with 1.1.1 showed.
@@ -32,8 +10,10 @@ Changed:
 - **discuss with the adviser**, beside **Send**, asks for a discussion of that one message: the lead first tells its adviser whether it agrees, what it will do and what it has against the advice, and is told to change nothing before the answer. After that message the choice from before is back.
 - The lead can also ask its adviser something, or object, without that click. When they still do not agree before the work, it waits for one click: **Go the lead's way** or **Go the adviser's way**. The adviser is told what you chose when it looks at the result, and is asked to object only where the work itself is wrong or not as you decided.
 - Your order stands above the advice, and both models are told so. When the adviser says that something you ordered should not be done, or was left out, you are asked with one click: **Do what I ordered**, or **Go the adviser's way** before the work and **Leave it as it is** after it. Before the work the question quotes what the adviser is against.
+- When the lead holds back by itself and nothing is done in the end, you are asked too: **Do what I ordered**, or **Go the adviser's way**. You are also asked when the adviser was against your order, or did not take an objection back. The question quotes only what the adviser said against your order and has not taken back. After **discuss with the adviser**, a message that needed no change ends without a question once the two agree.
+- After **Go the adviser's way** the lead is told to change nothing when the advice was against all of your order.
 - When the adviser agrees and names one small thing that is still missing, the lead does it in the same reply.
-- When the lead has changed something or given orders to workers, the adviser looks at the result. If it objects, the lead repairs it or says why not, and the adviser looks once more. It does not see yet what workers make of the orders.
+- When the lead has changed something or given orders to workers, the adviser looks at the result. If it objects, the lead repairs it or says why not, and the adviser looks once more. It does not see yet what workers make of the orders. At its second look it is also shown what a command of the lead changed. Where Marshal could not compare the folder it says so, and not that nothing changed.
 - The plan of a first tree is made by the lead alone.
 - Both windows show every part of the discussion with its number and how it ended, also after a restart. **Activity** has a line for each.
 - An adviser that cannot be reached, or takes too long, does not stop the work: its column says why, and the lead goes on alone. It is no longer said that one “fell silent” and the other answered. **Stop** ends one of the two or both, also while one only waits for the other.
@@ -42,6 +22,9 @@ Changed:
 - **Decline** takes the folder of a new branch, and its line in the card above, out of your branch again when nothing else was put into it, and the card says so. The branches of a project's first tree keep theirs.
 - In the terminal finished work has the buttons **Accept into \<branch\>** and **Decline**, as on the Web. What waits for that says “until … is accepted or declined”.
 - A worker from which nothing has come for 20 seconds, while no step of it is under way, is shown as standing still and no longer as writing. **Stop and send again** gives it its work once more, in both windows.
+- The question before **Forget it**, and the line after it, say in how many saved copies of this project the words can still be, and that the files of the engines on this computer can hold them too. Forgetting changes neither.
+- What an accepted work is called is the same everywhere: the line in the conversation, **Activity** and **Logs** say that it was accepted into your branch, and no longer merged.
+- The map of the code follows the imports of a script by the settings of its own folder, finds names of one letter too, and reads a large project faster. The index of an earlier version is built again by itself, once.
 
 Fixed:
 
@@ -52,7 +35,7 @@ Fixed:
 - When Codex falls silent for minutes in the middle of a sentence and then writes its reply anew, the broken part is taken away, in both windows and after a restart. A part that ended with a full stop, and the report of a worker, can still stand there twice.
 - A worker that solves a conflict with work you accepted before is told to keep what both orders ask for. Where a part of the order gave way, the card says so before you accept.
 - After **Forget it** during a reply, a line says that the result was not shown to the adviser. When Marshal held a message back because of it, the page no longer offers to go on with one of the two models.
-- When you answer a worker with **No**, the step that it leaves out is shown as declined in the terminal, and no longer as failed, also when you clicked on the Web.
+- When you answer a worker with **No**, the step that it leaves out is shown as declined in both windows, and no longer as failed, whichever of them you clicked in.
 - When an editor or an engine looks at the Git status just while Marshal commits a new branch, Marshal tries again for a moment. When it still cannot commit it, the next order from a window does so first. Before, the worker of a second order began without the new branch.
 - A branch in Go counts as connected also when the code above it calls the methods of its type. A type that nothing calls is still no connection.
 - A branch in Python counts as connected with every usual form of import, such as `from tools import stars`, when the name is used.
@@ -63,6 +46,23 @@ Fixed:
 - On a phone the title of the first page no longer lies under the menu button.
 - The offer to study the project no longer moves the message box when it comes.
 - A new tab at the plain address of a Marshal that this browser already knows opens by itself, instead of “This page is not signed in”.
+- When accepted work brings the first card of a folder, the card also names the branches that grew there meanwhile. Before, such a branch was missing from the card, and choosing **Keep separate** for it left it out for good.
+- An order that was already worked on before the project was kept as a tree can be given again: it is asked about like any new one and grows its branch. Before, the same order did nothing of that after a **Decline**.
+- A second model that you choose on the Web for a new conversation is also there when you begin one in the terminal.
+- Declined work no longer offers **Accept** in the terminal.
+- On a slow disk a message that is sent right after a click on a model no longer waits for the start of a second engine, and the click is not taken for the conversation after it.
+- In the terminal an order that you give while Marshal is still looking for the engines waits and begins as soon as one is there. Each of several orders begins once; their workers can start together. Before, an order was refused in that moment and had to be clicked again.
+- **Quit** in the terminal counts a worker that has just begun once, and not twice.
+- On the Web the buttons of finished work are off until its worker has really ended. Before, a click in that moment was refused.
+- **Forget it** also takes the words that an edit had left on the disk when the computer or Marshal was cut off in the middle of saving. What is left of other cut-off saves goes at the next start.
+- Quotations of a forgotten memory and the earlier turns it came from are held back from the engines in more cases.
+
+Known limits:
+
+- After **discuss with the adviser**, an order that both models quietly leave undone ends without a question. The lead says in its reply what it did not do, and the adviser's words stand beside it, but there is no button. Send the order again without the discussion.
+- A question can still come after a message that needed no change, when the lead asks its adviser something of its own accord.
+- The question “Grow the branch …?” of an order that you gave on the Web is shown there, and not in the terminal.
+- A Forget does not reach saved copies or the files that the engines keep. Remove a copy under **Settings → Saved copies** when it must not hold the words any more.
 
 ## 1.1.1
 

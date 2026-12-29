@@ -42,7 +42,7 @@ Marshal carries the words of one model to the other, one after the other inside 
 3. **You decide, when they do not come together.** If they still do not agree before the work, it waits for one click: **Go the lead's way** or **Go the adviser's way**. Both are told what you chose.
 4. **A look at the result.** When the lead has changed a file or given orders to workers, the adviser looks at that. If it objects, the lead repairs it or says why not, and the adviser looks once more. If it agrees and names one small thing that is still missing, the lead does that too.
 
-Your order stands above the advice, and both are told so. If the adviser says that something you ordered should not be done, or that it was left out on purpose, you are asked: **Do what I ordered**, or **Go the adviser's way** before the work and **Leave it as it is** after it.
+Your order stands above the advice, and both are told so. If the adviser says that something you ordered should not be done, or that it was left out on purpose, you are asked: **Do what I ordered**, or **Go the adviser's way** before the work and **Leave it as it is** after it. You are also asked when the lead holds back by itself and nothing is done in the end.
 
 The lead stands on the left and the adviser on the right. In a narrow window they stand one below the other, the lead first. A small line with a number stands over each part, such as **1 · Guidance for the lead** or **5 · Look at the result**, so you see in which order they spoke. Another one below tells how it ended, such as **The adviser objects.** or, when it only repeats what you have already decided about, **The adviser holds to what it said before you decided.** All of it stays when you open the conversation again later.
 
