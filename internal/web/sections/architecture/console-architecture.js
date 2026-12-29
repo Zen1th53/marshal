@@ -223,6 +223,131 @@ function edgeMidpoint(points) {
   return best;
 }
 
+// ---- a first level that is too large for the screen
+// Its names could not be read where the layout of the level is shown whole. So its areas are
+// put into rows that fill the room there is, and a line is one curve that goes around the parts
+// between its ends.
+const bigLetter = 9.4; // about how wide a letter in the name of an area is there
+const readable = 12; // the height in pixels below which a name on the map is not shown at first
+
+// The narrowest box in which each of these names stands on two lines, whole.
+function boxFor(names) {
+  for (let width = 170; width < 260; width += 10) {
+    const limit = Math.floor((width - 22) / 10.4);
+    if (names.every(name => twoLines(name, limit).every(line => line.length <= limit))) return width;
+  }
+  return 260;
+}
+
+// Room on a narrow screen has no end downwards: the page scrolls there.
+function arrange(layout, areas, room, nameOf, endsOf) {
+  const all = layout.nodes.map(n => n.id), free = new Set(all), width = boxFor(all.map(nameOf)), height = 78, endless = room.height === Infinity;
+  const wires = (layout.edges || []).map(edge => ({ edge, ends: endsOf(edge.id) })).filter(w => w.ends && w.ends.from !== w.ends.to);
+  // Who uses the others stands before those that are used.
+  const flow = new Map(all.map(id => [id, 0]));
+  for (const { edge, ends } of wires) { const n = edge.both ? 0 : edge.holds?.length || 1; flow.set(ends.from, flow.get(ends.from) + n); flow.set(ends.to, flow.get(ends.to) - n); }
+  const first = (a, b) => flow.get(b) - flow.get(a) || all.indexOf(a) - all.indexOf(b);
+  const groups = areas.map(area => ({ area, parts: area.parts.filter(id => free.delete(id)).sort(first) })).filter(g => g.parts.length);
+  const mean = g => g.parts.reduce((sum, id) => sum + flow.get(id), 0) / g.parts.length;
+  groups.sort((a, b) => mean(b) - mean(a));
+  for (const id of [...free].sort(first)) groups.push({ area: null, parts: [id] });
+  const most = Math.max(...groups.map(g => g.parts.length)), side = 18, head = 40, foot = 18, edge = 18;
+  // The widest gaps that leave the names readable: a line is easier to follow in them.
+  let best = null;
+  for (const [gapX, gapY, between] of endless ? [[36, 30, 34]] : [[90, 70, 84], [64, 54, 66], [40, 36, 46], [28, 26, 30]]) {
+    // An area is as wide as its parts, and at least as its name.
+    const wideOf = (columns, i) => Math.max(columns * width + (columns - 1) * gapX + 2 * side, groups[i].area ? Math.min(groups[i].area.name.length * bigLetter + 28, 330) : 0), highOf = rows => rows * height + (rows - 1) * gapY + head + foot;
+    for (let rows = 1; rows <= most; rows++) {
+      const columns = groups.map(g => Math.ceil(g.parts.length / rows)), widths = new Set();
+      for (let i = 0; i < groups.length; i++) for (let j = i, sum = -between; j < groups.length; j++) widths.add(sum += wideOf(columns[j], j) + between);
+      for (const limit of widths) {
+        if (columns.some((n, i) => wideOf(n, i) > limit)) continue;
+        const shelves = [];
+        let used = Infinity;
+        columns.forEach((n, i) => {
+          if (used + between + wideOf(n, i) > limit) { shelves.push([]); used = -between; }
+          shelves.at(-1).push(i);
+          used += between + wideOf(n, i);
+        });
+        const high = shelves.map(shelf => highOf(Math.max(...shelf.map(i => Math.ceil(groups[i].parts.length / columns[i])))));
+        const total = { width: limit + 2 * edge, height: high.reduce((a, b) => a + b + between, -between) + 2 * edge };
+        const scale = Math.min(room.width / (total.width + 28), room.height / (total.height + 28), endless ? 0.66 : Infinity);
+        if (!best || scale > best.scale + 0.001 || scale > best.scale - 0.001 && total.height < best.total.height) best = { scale, shelves, columns, high, limit, total, wideOf, highOf, gapX, gapY, between };
+      }
+    }
+    if (best.scale * 19 >= readable * 1.2) break;
+  }
+  const { shelves, columns, high, limit, wideOf, highOf, gapX, gapY, between } = best;
+  // Where everything stands when the areas and their parts come in this order.
+  function put(order, inner) {
+    const nodes = new Map(), frames = [];
+    let y = edge, next = 0, fits = true;
+    shelves.forEach((shelf, row) => {
+      const here = shelf.map(() => order[next++]);
+      // The row is filled: what is left is given to its areas.
+      const left = limit - here.reduce((sum, i) => sum + wideOf(columns[i], i) + between, -between), more = Math.min(Math.max(left, 0) / here.reduce((n, i) => n + columns[i], 0), 70);
+      if (left < -0.5) fits = false;
+      let x = edge + (left - more * here.reduce((n, i) => n + columns[i], 0)) / 2;
+      for (const i of here) {
+        const parts = inner[i], wide = columns[i], w = wideOf(wide, i) + more * wide, step = width + gapX + more, inset = (w - (wide - 1) * step - width) / 2, rows = Math.ceil(parts.length / wide), spare = high[row] - highOf(rows);
+        if (groups[i].area) frames.push({ area: groups[i].area, at: { x, y, width: w, height: high[row], name: 27 } });
+        parts.forEach((id, k) => {
+          const line = Math.floor(k / wide), mine = Math.min(wide, parts.length - line * wide);
+          nodes.set(id, { id, x: x + inset + (k % wide) * step + (wide - mine) * step / 2, y: y + head + line * (height + gapY) + spare * (line + 1) / (rows + 1), width, height });
+        });
+        x += w + between;
+      }
+      y += high[row] + between;
+    });
+    return { nodes, frames, fits };
+  }
+  // How hard its lines are to follow: they are long, or they go under a box that is not theirs.
+  function trouble(nodes) {
+    let sum = 0;
+    for (const { ends } of wires) {
+      const a = nodes.get(ends.from), b = nodes.get(ends.to), dx = b.x - a.x, dy = b.y - a.y;
+      sum += Math.hypot(dx, dy);
+      for (const n of nodes.values()) {
+        if (n === a || n === b) continue;
+        const t = Math.max(0, Math.min(1, ((n.x - a.x) * dx + (n.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+        if (Math.abs(a.x + t * dx - n.x) < width / 2 && Math.abs(a.y + t * dy - n.y) < height / 2) sum += 260;
+      }
+    }
+    return sum;
+  }
+  let order = groups.map((_, i) => i), inner = groups.map(g => g.parts), now = put(order, inner), least = trouble(now.nodes);
+  const swapped = (list, i, j) => list.map((x, k) => k === i ? list[j] : k === j ? list[i] : x);
+  const same = (i, j) => columns[i] === columns[j] && Math.ceil(groups[i].parts.length / columns[i]) === Math.ceil(groups[j].parts.length / columns[j]) || shelves.some(s => s.includes(order.indexOf(i)) && s.includes(order.indexOf(j)));
+  for (let round = 0, better = wires.length <= 400; better && round < 8; round++) {
+    better = false;
+    const attempt = (o, n) => { const then = put(o, n), sum = trouble(then.nodes); if (then.fits && sum < least - 1) { [order, inner, now, least, better] = [o, n, then, sum, true]; } };
+    for (let i = 0; i < order.length; i++) for (let j = i + 1; j < order.length; j++) if (same(order[i], order[j])) attempt(swapped(order, i, j), inner);
+    for (let g = 0; g < groups.length; g++) for (let i = 0; i < inner[g].length; i++) for (let j = i + 1; j < inner[g].length; j++) attempt(order, inner.map((list, k) => k === g ? swapped(list, i, j) : list));
+  }
+  const nodes = layout.nodes.map(n => now.nodes.get(n.id));
+  const edges = wires.map(({ edge, ends }) => ({ ...edge, ...curve(now.nodes.get(ends.from), now.nodes.get(ends.to), nodes, best.total.width) }));
+  return { nodes, edges, frames: now.frames, width: best.total.width, height: best.total.height, scale: best.scale, arranged: [gapX, ...shelves.map(shelf => shelf.map(i => columns[i]).join("+"))].join(" ") };
+}
+
+// One curve from box to box. It bends as little as it can without going under another box.
+function curve(from, to, nodes, width) {
+  const mid = n => [n.x + n.width / 2, n.y + n.height / 2], a = mid(from), b = mid(to), far = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const others = nodes.filter(n => n !== from && n !== to), within = (n, [x, y], room) => x > n.x - room && x < n.x + n.width + room && y > n.y - room && y < n.y + n.height + room;
+  let best = null;
+  for (const bend of [0, 0.08, -0.08, 0.16, -0.16, 0.26, -0.26, 0.38, -0.38, 0.52, -0.52, 0.7, -0.7]) {
+    const c = [(a[0] + b[0]) / 2 - (b[1] - a[1]) * bend, (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend];
+    const on = t => [0, 1].map(i => (1 - t) ** 2 * a[i] + 2 * t * (1 - t) * c[i] + t * t * b[i]);
+    let start = 0, end = 1, cost = Math.abs(bend) * far;
+    while (start < 0.5 && within(from, on(start), 5)) start += 0.004;
+    while (end > 0.5 && within(to, on(end), 5)) end -= 0.004;
+    for (let t = start; t <= end; t += 0.025) { const p = on(t); if (p[0] < 0 || p[0] > width) cost += 40; for (const n of others) if (within(n, p, 6)) cost += 60; }
+    if (!best || cost < best.cost) best = { cost, on, start, end };
+  }
+  // The piece between the boxes is again a curve of this kind.
+  const { on, start, end } = best, p = on(start), q = on(end), m = on((start + end) / 2), c = [0, 1].map(i => 2 * m[i] - (p[i] + q[i]) / 2), short = n => n.toFixed(1);
+  return { points: [p, m, q], label_at: m, d: "M" + p.map(short).join(" ") + "Q" + c.map(short).join(" ") + " " + q.map(short).join(" ") };
+}
+
 const count = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
 const severities = ["error", "warning", "info"];
 const statuses = ["open", "planned", "fixing", "fixed", "verified"];
@@ -360,17 +485,23 @@ export function architecture(root, actions = {}) {
   let stage, peek, peekTimer, foot, level, watcher;
   let wide = "", wideBefore = ""; // "" | "window" | "screen"
   const places = new Map();       // by drawing, where the reader left it
+  const arrangements = new Map(); // and how it was arranged then
+  let arranged = "";              // how a large first level was put into the room, or ""
+  let bundles = new Map();        // the lines that hold several connections, by their id
   let lastCompareRef = "", compareDiff = null;
 
   // The areas of the drawing that is on screen, with the parts of them that are on it.
   const areasHere = () => logic || !snapshot ? [] : (snapshot.groups?.[view] || []).map(a => ({ ...a, parts: (a.parts || []).filter(id => nodes.has(id) || snapshot.layouts[view]?.nodes.some(n => n.id === id)) })).filter(a => a.parts.length);
   const layerOn = id => id === "changes" ? showsChanges : layers[id];
-  const drawing = () => logic ? "logic:" + logic : "map:" + view;
+  const drawing = () => logic ? "logic:" + logic : "map:" + view + arranged;
   const layouts = () => Object.keys(snapshot?.layouts || {}).filter(id => snapshot.layouts[id].nodes?.length).sort();
   const logicViews = () => Object.keys(snapshot?.logic?.layouts || {}).filter(id => snapshot.logic.layouts[id].nodes?.length).sort();
   // A step or a connection by the name a person reads.
   const nameOf = id => logic ? snapshot.logic.labels?.[id] || id : snapshot?.parts?.[id]?.name || id;
-  const ends = id => logic ? snapshot.logic.ends?.[id] && { from: snapshot.logic.ends[id][0], to: snapshot.logic.ends[id][1] } : snapshot.connections?.[id];
+  const ends = id => logic ? snapshot.logic.ends?.[id] && { from: snapshot.logic.ends[id][0], to: snapshot.logic.ends[id][1] } : snapshot.connections?.[id] || bundles.get(id);
+  // The connections of the map that a line on the screen stands for.
+  const held = id => bundles.get(id)?.holds || [id];
+  const between = c => c.both ? " ↔ " : " → ";
   // Inside a part, a box with its ID stands for the files that belong to no part in it. It
   // has a name of its own there, and nothing to open.
   const ownFiles = id => !logic && view === "sub:" + id && snapshot?.own?.[id] || null;
@@ -386,6 +517,8 @@ export function architecture(root, actions = {}) {
   const logicLinksOf = id => (snapshot?.logic?.links?.[id] || []).filter(name => logicViews().includes(name));
 
   const changeOf = id => compareDiff?.partChanges[id] || compareDiff?.edgeChanges[id] || "";
+  // One change for all that a line holds.
+  const lineChange = id => { const all = [...new Set(held(id).map(changeOf))]; return all.length === 1 ? all[0] : "changed"; };
   const changedParts = () => [...diagrams.keys()].filter(changeOf);
 
   const findingsOf = id => snapshot?.findings?.[id] || [];
@@ -439,6 +572,10 @@ export function architecture(root, actions = {}) {
     nodes = new Map();
     diagrams = new Map();
     for (const name of layouts()) for (const node of snapshot.layouts[name].nodes) if (name !== "sub:" + node.id) diagrams.set(node.id, name);
+    bundles = new Map(layouts().flatMap(name => (snapshot.layouts[name].edges || []).filter(e => e.holds)).map(e => {
+      const own = e.holds.map(id => snapshot.connections[id]);
+      return [e.id, { from: e.ends[0], to: e.ends[1], both: !!e.both, holds: e.holds, stated: own.every(c => c?.stated) }];
+    }));
     const cmpRef = live.compare?.ref || "";
     compareDiff = live.compare?.snapshot && snapshot ? diffSnapshots(live.compare.snapshot, snapshot) : null;
     if (cmpRef && cmpRef !== lastCompareRef) {
@@ -711,7 +848,8 @@ export function architecture(root, actions = {}) {
     });
     const revisions = snapshot.revisions || [];
     if (actions.look) side("Code", "Look in the code", "look");
-    if (!snapshot.selected && actions.conform) {
+    // A draft is no accepted map yet: there is nothing to compare the code with.
+    if (!snapshot.selected && !snapshot.proposal && actions.conform) {
       const check = button(live.busy === "conform" ? "Comparing…" : "Compare with the code", event => actions.conform(event.currentTarget), { "aria-label": "Compare with the code", class: "ca-choice" });
       check.disabled = !!live.busy;
       right.append(check);
@@ -750,6 +888,11 @@ export function architecture(root, actions = {}) {
       const accessHead = element("p", null, { class: "ca-help-access" });
       accessHead.append(element("b", "Access letters"), element("span", "R = read · W = write · X = execute · RX = read & execute · RWX = read, write & execute"));
       box.append(accessHead);
+      if (live.study) {
+        const study = element("p");
+        study.append(element("span", live.study.text), button(live.study.name, event => live.study.press(event.currentTarget)));
+        box.append(study);
+      }
     }, "How to use the map");
     const zoom = element("div", null, { class: "ca-zoom", role: "group", "aria-label": "Zoom" });
     level = button("100%", () => lens.actual(true), { "aria-label": "Actual size", title: "Actual size (1)", class: "ca-level" });
@@ -976,12 +1119,49 @@ export function architecture(root, actions = {}) {
     }
   }
 
-  function draw(layout) {
-    const fresh = drawn !== layout, position = places.get(drawing());
+  // The room in which a drawing is shown whole, in pixels.
+  const roomFor = at => { const box = at.getBoundingClientRect(); return { width: box.width, height: box.height }; };
+  // A large first level is arranged for the room; one that can be read as it is stays.
+  let kept = null, refitted = "";
+  const narrow = room => room.width < 700 && !wide;
+  function fitting(layout, room) {
+    if (logic || view.startsWith("sub:") || !layout.nodes.length || !room.width || !room.height) return layout;
+    if (Math.min(room.width / (layout.width + 28), room.height / (layout.height + 28)) * 19 >= readable) return layout;
+    const long = room.width < 700, was = kept?.from === layout && kept.long === long ? kept.to : null;
+    const next = arrange(layout, areasHere(), long ? { width: room.width, height: Infinity } : room, titleOf, ends);
+    // What the reader has seen stays where it is, until something else is clearly larger.
+    const still = was && Math.min(room.width / (was.width + 28), long ? 0.66 : room.height / (was.height + 28));
+    if (still && next.scale < still * 1.08) was.scale = still;
+    else kept = { from: layout, to: next, long };
+    return kept.to;
+  }
+
+  function draw(stored) {
+    const grid = element("div", null, { class: "ca-grid" });
+    const field = element("div", null, { class: "ca-field" });
+    stage = element("div", null, { class: "ca-stage" });
+    peek = element("div", null, { class: "ca-peek", role: "tooltip", "data-shown": "false" });
+    foot = element("div", null, { class: "ca-foot" });
+    inspector = element("aside", null, { "aria-label": "Component details", "aria-live": "polite" });
+    field.append(stage, foot);
+    grid.append(field, inspector);
+    graph.append(grid);
+    // The room is measured with all that stands around it.
+    grid.setAttribute("data-side", slides ? "none" : "open");
+    canvas = shape("svg");
+    stage.append(canvas);
+    drawFoot(stored);
+    const room = roomFor(stage), layout = fitting(stored, room);
+    stage.replaceChildren();
+    arranged = layout.arranged ? " " + layout.arranged : "";
+    // A place on one arrangement says nothing on another.
+    const as = arranged + (arranged && room.width < 700 && wide ? " wide" : ""), had = arrangements.get(drawing());
+    const fresh = drawn !== layout, position = had === undefined || had === as ? places.get(drawing()) : undefined;
+    arrangements.set(drawing(), as);
     drawn = layout;
     drawnAs = drawing();
     const svg = canvas = shape("svg", {
-      class: "ca-canvas" + (fresh ? " ca-fresh" : ""),
+      class: "ca-canvas" + (fresh ? " ca-fresh" : "") + (arranged ? " ca-arranged" : ""),
       role: "group", tabindex: 0,
       "aria-label": "Architecture diagram. Arrow keys pan, plus and minus zoom, Home fits."
     });
@@ -1007,15 +1187,18 @@ export function architecture(root, actions = {}) {
     small.onclick = toSmall(true);
     small.onpointermove = event => { if (event.buttons & 1) toSmall(false)(event); };
     if (position) lens.restore(position);
-    const grid = element("div", null, { class: "ca-grid" });
-    const field = element("div", null, { class: "ca-field" });
-    stage = element("div", null, { class: "ca-stage" });
-    peek = element("div", null, { class: "ca-peek", role: "tooltip", "data-shown": "false" });
-    foot = element("div", null, { class: "ca-foot" });
     stage.append(svg, small, peek);
-    field.append(stage, foot);
-    drawFoot(layout);
-    inspector = element("aside", null, { "aria-label": "Component details", "aria-live": "polite" });
+    paintLayers();
+    if (arranged && narrow(room) && field.style) {
+      field.style.height = "auto";
+      stage.style.flex = "none";
+      stage.style.height = Math.ceil((layout.height + 28) * layout.scale) + "px";
+    } else if (arranged && !position) {
+      // Where the whole of it could not be read, its beginning is seen first.
+      const whole = Math.min(room.width / (layout.width + 28), room.height / (layout.height + 28)), good = Math.max(readable / 19, Math.min(layout.scale, 0.66));
+      const start = (all, size) => Math.min(all / 2, size / good / 2 - 14);
+      if (whole < good - 0.01) lens.move(start(layout.width, room.width), start(layout.height, room.height), good / whole);
+    }
     if (typeof ResizeObserver === "function") {
       let size = "";
       watcher = new ResizeObserver(() => {
@@ -1023,34 +1206,36 @@ export function architecture(root, actions = {}) {
         if (!svg.isConnected || svg !== canvas || now === size) return;
         size = now;
         hidePeek();
+        // Another room can want another arrangement; the same one is not tried twice.
+        if (now !== refitted && fitting(stored, box) !== layout) { refitted = now; return redraw(); }
         lens.resized();
       });
       watcher.observe(svg);
     }
     const list = element("div", null, { class: "ca-list", role: "group", "aria-label": "Components" });
-    grid.append(field, inspector);
-    graph.append(grid, list);
-    const marker = shape("marker", { id: arrow, orient: "auto", markerWidth: 9, markerHeight: 9, refX: 8, refY: 4.5 });
+    graph.append(list);
+    const marker = shape("marker", { id: arrow, orient: "auto-start-reverse", markerWidth: arranged ? 14 : 9, markerHeight: arranged ? 14 : 9, viewBox: "0 0 9 9", refX: 8, refY: 4.5, ...(arranged && { markerUnits: "userSpaceOnUse" }) });
     marker.append(shape("path", { d: "M1 1L8 4.5L1 8", class: "ca-tip" }));
     svg.append(marker);
-    drawAreas(svg, layout);
+    const tops = drawAreas(svg, layout);
     lines = [];
     const later = Math.max(1, layout.width);
     for (const edge of layout.edges || []) {
-      const d = softPath(edge.points), connection = ends(edge.id);
-      const wire = shape("path", { d, "marker-end": "url(#" + arrow + ")" });
+      const d = edge.d || softPath(edge.points), connection = ends(edge.id), n = held(edge.id).length;
+      const wire = shape("path", { d, "marker-end": "url(#" + arrow + ")", ...(connection?.both && { "marker-start": "url(#" + arrow + ")" }), ...(n > 1 && { style: "stroke-width:" + Math.min(4, 1.2 + n * 0.16).toFixed(1) }) });
       if (connection?.stated) wire.setAttribute("stroke-dasharray", "2 4");
       if (!connection) wire.append(shape("title", {}, edge.caption || edge.id));
-      const edgeProblems = !logic && connection ? problemsOf(edge.id) : [];
+      const edgeProblems = !logic && connection ? held(edge.id).flatMap(problemsOf) : [];
       const g = shape("g", {
         class: "ca-edge", style: "--at:" + (edge.points[0][0] / later * 8 + 2).toFixed(1),
-        "data-change": connection && !logic && changeOf(edge.id) || "",
+        "data-change": connection && !logic && lineChange(edge.id) || "",
         "data-problem": edgeProblems.length ? worstSeverity(edgeProblems) : "",
-        "aria-label": connection ? titleOf(connection.from) + " to " + titleOf(connection.to) + (connection.stated ? ", added by the engine" : "") : edge.caption || edge.id
+        "aria-label": connection ? titleOf(connection.from) + (connection.both ? " and " : " to ") + titleOf(connection.to) + (n > 1 ? ", " + n + " connections" : "") + (connection.stated ? ", added by the engine" : "") : edge.caption || edge.id
       });
       // A thin line is hard to hit: a wide one, unseen, takes the press.
       const hit = shape("path", { d, class: "ca-hit" });
       g.append(wire, hit);
+      if (n > 1) g.append(shape("text", { class: "ca-kind ca-count", x: (edge.label_at || edge.points[0])[0], y: (edge.label_at || edge.points[0])[1] + (edge.d ? 6 : 0), "text-anchor": "middle" }, String(n)));
       // A line without a condition is named after its ends, which stand there already.
       if (logic && edge.label_at && edge.caption && !edge.caption.includes(" → ")) {
         g.append(shape("text", { class: "ca-kind ca-guard", x: edge.label_at[0], y: edge.label_at[1] - 9, "text-anchor": "middle" }, edge.caption));
@@ -1075,6 +1260,7 @@ export function architecture(root, actions = {}) {
         event.stopPropagation();
       };
     }
+    svg.append(...tops);
     if (logic) {
       // Who does a step stands above its lane.
       const lanes = new Map();
@@ -1159,7 +1345,7 @@ export function architecture(root, actions = {}) {
       svg.append(group);
       list.append(chip);
     }
-    const chosen = nodes.has(selected) ? selected : null, line = lines.some(l => l.id === picked) ? picked : "";
+    const chosen = nodes.has(selected) ? selected : null, line = lines.some(l => l.id === picked || held(l.id).includes(picked)) ? picked : "";
     region = new Set([...region].filter(id => nodes.has(id)));
     if (!region.size && sideTab === "region") sideTab = "";
     choose(null, "", true);
@@ -1196,10 +1382,10 @@ export function architecture(root, actions = {}) {
       group.setAttribute("data-chosen", String(region.has(key)));
     }
     for (const { id: name, g, d, connection: c, own } of lines) {
-      const linked = one ? name === line : together ? !!c && region.has(c.from) && region.has(c.to) : !!id && !!c && (c.from === id || c.to === id);
+      const linked = one ? name === line || held(name).includes(line) : together ? !!c && region.has(c.from) && region.has(c.to) : !!id && !!c && (c.from === id || c.to === id);
       const edgeMatchesFilter = dimming && (
-        ((pointed === "changes" || !pointed && focusOn === "changes") && !!changeOf(name)) ||
-        ((pointed === "problems" || !pointed && (focusOn === "problems" || kindFilter === "problems" || severity || (statusFilter && statuses.includes(statusFilter)))) && problemsOf(name).length > 0)
+        ((pointed === "changes" || !pointed && focusOn === "changes") && !!lineChange(name)) ||
+        ((pointed === "problems" || !pointed && (focusOn === "problems" || kindFilter === "problems" || severity || (statusFilter && statuses.includes(statusFilter)))) && held(name).some(id => problemsOf(id).length))
       );
       // The lines of what is open can be reached with the keyboard as well.
       if (c) g.setAttribute("tabindex", linked ? "0" : "-1");
@@ -1243,7 +1429,7 @@ export function architecture(root, actions = {}) {
       item.onpointerleave = () => { if (pointed) look(""); };
       row.append(item);
     }
-    if (!logic && layout.edges?.some(edge => ends(edge.id)?.stated)) row.append(element("small", "The engine added the dotted lines."));
+    if (!logic && layout.edges?.some(edge => held(edge.id).some(id => ends(id)?.stated))) row.append(element("small", "The engine added the dotted lines."));
     const area = button("Pick an area", () => { framing = !framing; frameMode(); }, { "aria-label": "Pick an area", title: "Draw a frame around the parts you mean", "aria-pressed": String(framing), class: "ca-layer ca-area" });
     const hint = element("p", null, { class: "ca-hint" });
     foot.append(row, hint, area);
@@ -1310,22 +1496,28 @@ export function architecture(root, actions = {}) {
     return frames;
   }
   function drawAreas(svg, layout) {
-    const areas = areasHere(), all = framesOf(areas, layout.nodes);
+    // The ground of an area lies under the lines. Its frame and its name lie over them, and the
+    // name takes the press that is meant for it.
+    const areas = areasHere(), all = layout.frames || framesOf(areas, layout.nodes), letter = arranged ? bigLetter : 7.2, tops = [];
     for (const area of areas) {
       const pick = () => gather(area.parts, area);
-      const frames = all.filter(f => f.area === area);
+      const frames = all.filter(f => f.area.id === area.id);
       for (const [i, { at: { x, y, width, height, name: line } }] of frames.entries()) {
         const g = shape("g", { class: "ca-group", role: "button", tabindex: i ? -1 : 0, "aria-label": "Area " + area.name });
         // The name ends with its frame: the next one begins there. A letter takes 7 pixels or so.
-        const place = frames.length > 1 ? " " + (i + 1) + "/" + frames.length : "", name = cutTo(area.name, Math.floor((width - 24) / 7.2) - place.length);
-        g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("text", { x: x + 12, y: y + line }, name + place));
+        const place = frames.length > 1 ? " " + (i + 1) + "/" + frames.length : "", name = cutTo(area.name, Math.floor((width - 24) / letter) - place.length);
+        const ground = shape("rect", { class: "ca-ground", x, y, width, height, rx: 16 }), high = arranged ? 26 : 20;
+        g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("rect", { class: "ca-plate", x: x + 6, y: y + line - high + 6, width: Math.min(width - 12, (name + place).length * letter + 14), height: high, rx: 6 }), shape("text", { x: x + 12, y: y + line }, name + place));
+        ground.onclick = pick;
         if (frames.length > 1) g.append(shape("title", {}, area.name + " is one area. It is drawn in " + frames.length + " places, because other parts stand between its own."));
         else if (name !== area.name) g.append(shape("title", {}, area.name));
         g.onclick = pick;
         g.onkeydown = event => { if (event.key !== "Enter" && event.key !== " ") return; event.preventDefault(); event.stopPropagation(); pick(); };
-        svg.append(g);
+        svg.append(ground);
+        tops.push(g);
       }
     }
+    return tops;
   }
   // area is the named one that was chosen, if it was one.
   function gather(ids, area = null) {
@@ -1409,15 +1601,16 @@ export function architecture(root, actions = {}) {
   }
   function peekLine(card, id) {
     const c = ends(id);
-    card.append(element("b", nameOf(c.from) + " → " + nameOf(c.to)));
+    card.append(element("b", nameOf(c.from) + between(c) + nameOf(c.to)));
     if (logic) {
       const when = drawn.edges.find(e => e.id === id)?.caption;
       if (when && !when.includes(" → ")) card.append(element("p", when));
       return;
     }
-    const bad = problemsOf(id).length;
+    const bad = held(id).flatMap(problemsOf).length;
+    if (c.holds) card.append(element("p", count(c.holds.length, "connection")));
     if (c.carries) card.append(element("p", cutTo(c.carries, 170)));
-    const more = [changeOf(id), bad && count(bad, "problem")].filter(Boolean).join(" · ");
+    const more = [lineChange(id), bad && count(bad, "problem")].filter(Boolean).join(" · ");
     if (more) card.append(element("small", more));
   }
 
@@ -1437,6 +1630,8 @@ export function architecture(root, actions = {}) {
       // The whole page goes along, so that answers and questions stay on the screen.
       document.documentElement?.requestFullscreen?.().catch(() => { if (wide === "screen") widen("window"); });
     } else if (had === "screen" && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    // On a narrow screen the map has the height it needs in the page, and that of the window here.
+    if (arranged && !!had !== !!next && roomFor(stage).width < 700) redraw();
   }
   // The browser itself ends the full screen, with Escape too.
   const screenChanged = () => { if (wide === "screen" && !document.fullscreenElement) widen(wideBefore); };
@@ -1491,6 +1686,7 @@ export function architecture(root, actions = {}) {
     const inside = element("div", null, { class: "ca-inside" });
     inspector.append(inside);
     const hasSide = !!(id || line || returning || sideTab);
+    inspector.setAttribute("data-idle", String(!hasSide));
     if (hasSide) inspector.parentNode?.setAttribute("data-side", slides ? "over" : "open");
     if (returning) drawReturn(inside);
     else if (sideTab === "info") drawRevisionInfo(inside);
@@ -1548,7 +1744,7 @@ export function architecture(root, actions = {}) {
     const what = logic ? "step" : "part", title = regionArea?.name || count(ids.length, what) + " chosen";
     topic(host, title, () => canvas);
     askButton(host, regionArea?.name || (ids.length === 1 ? nameOf(ids[0]) : count(ids.length, what) + ": " + list(ids.map(nameOf), 3)),
-      !logic && { kind: "area", id: regionArea?.id || "", parts: ids, lines: inner.map(l => l.id) });
+      !logic && { kind: "area", id: regionArea?.id || "", parts: ids, lines: inner.flatMap(l => held(l.id)) });
     if (!logic && !snapshot.selected && actions.comment) host.append(button("Ask for a change of these", () => {
       returnText = ids.map(nameOf).join(", ") + ": " + returnText;
       returning = true;
@@ -1561,7 +1757,7 @@ export function architecture(root, actions = {}) {
     for (const id of ids) row(host, nameOf(id), logic ? snapshot.logic.actors?.[id] || "" : cutTo(snapshot.parts?.[id]?.purpose, 90), () => nodes.has(id) ? choose(id) : reveal(id));
     if (inner.length) {
       heading(host, "Connections between them");
-      for (const l of inner) row(host, nameOf(l.connection.from) + " → " + nameOf(l.connection.to), logic ? "" : l.connection.carries || "", () => choose(null, l.id));
+      for (const l of inner) row(host, nameOf(l.connection.from) + between(l.connection) + nameOf(l.connection.to), logic ? "" : l.connection.carries || (l.connection.holds ? count(l.connection.holds.length, "connection") : ""), () => choose(null, l.id));
     }
   }
   function heading(host, text) { host.append(element("h3", text)); }
@@ -1867,6 +2063,7 @@ export function architecture(root, actions = {}) {
     const files = own ? own.file_count : detail?.file_count;
     if (files) facts.append(element("dt", "Files"), element("dd", String(files)));
     if (facts.children.length) host.append(facts);
+    if (files && actions.files && !snapshot.selected) drawFiles(host, id, !!own);
     if (!layerOn("logic") && steps.length) {
       heading(host, "How it works");
       for (const name of steps) row(host, name, "", () => showLogic(name));
@@ -1874,6 +2071,24 @@ export function architecture(root, actions = {}) {
     if (snapshot.proposal) changeButton(host, id);
     drawBuilder(host, id);
     copyLink(host, id);
+  }
+
+  // The names of its files. Many of them stand behind one press.
+  function drawFiles(host, id, own) {
+    const box = element("ul", null, { class: "ca-files", "aria-label": "Files of " + titleOf(id) });
+    host.append(box);
+    actions.files(id, own).then(d => {
+      if (d?.status !== "done") return;
+      const names = d.files || [], few = names.length > 10 ? names.slice(0, 8) : names, add = list => box.append(...list.map(name => element("li", name)));
+      add(few);
+      if (few === names) return;
+      const all = button("Show all " + d.total, () => {
+        all.remove();
+        add(names.slice(few.length));
+        if (d.total > names.length) box.append(element("li", "and " + (d.total - names.length) + " more"));
+      }, { "aria-label": "Show all files of " + titleOf(id), class: "ca-quiet ca-small-btn" });
+      box.after(all);
+    });
   }
 
   // Who builds the part. Every press is kept at once.
@@ -1973,8 +2188,9 @@ export function architecture(root, actions = {}) {
 
   // One connection: who sends, who receives, what goes over it and how it is known.
   function drawLine(host, id) {
-    const c = ends(id), title = titleOf(c.from) + " → " + titleOf(c.to), change = changeOf(id);
-    topic(host, title, () => lines.find(l => l.id === id)?.g);
+    const c = ends(id), title = titleOf(c.from) + between(c) + titleOf(c.to), change = changeOf(id);
+    topic(host, title, () => lines.find(l => l.id === id || held(l.id).includes(id))?.g);
+    if (c.holds) return drawHeld(host, c, title);
     const facts = element("dl");
     const fact = (name, value) => { if (value) facts.append(element("dt", name), element("dd", value)); };
     if (logic) fact("When", drawn.edges.find(e => e.id === id)?.caption);
@@ -1991,6 +2207,19 @@ export function architecture(root, actions = {}) {
     if (logic) return;
     if (snapshot.proposal) changeButton(host, id);
     copyLink(host, id);
+  }
+  // A line that holds several connections: each of them, one press away.
+  function drawHeld(host, c, title) {
+    askButton(host, title, { kind: "area", parts: [c.from, c.to], lines: c.holds });
+    host.append(element("p", count(c.holds.length, "connection") + " between the two.", { class: "ca-muted" }));
+    for (const id of c.holds) for (const f of problemsOf(id)) problem(host, f, id);
+    for (const [from, to] of [[c.from, c.to], [c.to, c.from]]) {
+      const some = c.holds.filter(id => snapshot.connections[id].from === from);
+      if (some.length) heading(host, titleOf(from) + " → " + titleOf(to));
+      for (const id of some) row(host, snapshot.connections[id].carries || "One connection", [changeOf(id), snapshot.connections[id].stated && "stated"].filter(Boolean).join(" · "), () => choose(null, id));
+    }
+    heading(host, "Between");
+    for (const key of [c.from, c.to]) row(host, titleOf(key), snapshot.parts?.[key]?.purpose || "", () => nodes.has(key) ? choose(key) : reveal(key));
   }
   // One step of a logic drawing, and where it leads.
   function drawStep(host, id) {
@@ -2056,8 +2285,8 @@ export function architecture(root, actions = {}) {
     return true;
   }
 
-  const drawnHere = id => lines.some(l => l.id === id);
-  const drawnIn = id => layouts().find(name => (snapshot.layouts[name].edges || []).some(e => e.id === id)) || "";
+  const drawnHere = id => lines.some(l => l.id === id || held(l.id).includes(id));
+  const drawnIn = id => layouts().find(name => (snapshot.layouts[name].edges || []).some(e => e.id === id || e.holds?.includes(id))) || "";
   function revealLine(id) {
     const name = drawnIn(id);
     if (!name || !ends(id)) return false;
@@ -2071,7 +2300,7 @@ export function architecture(root, actions = {}) {
       redraw();
     }
     choose(null, id);
-    lines.find(l => l.id === id)?.g.focus();
+    lines.find(l => l.id === id || held(l.id).includes(id))?.g.focus();
     return true;
   }
 

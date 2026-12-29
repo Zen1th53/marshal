@@ -80,6 +80,7 @@ export function mountConsoleArchitecture(slot, component, controller) {
     if (can.conform) out.conform = button => press(button, "conform");
     // What happens in a part, who builds it, and how its problems stand.
     if (can.readpart) out.readPart = (id, name, button) => press(button, "readpart", {id, name});
+    if (can.files) out.files = (id, own) => controller.get("/api/places/map?" + new URLSearchParams({what: "files", text: id, own: own ? "1" : ""})).then(r => r.ok ? r.d : null, () => null);
     if (can.inside) out.inside = id => controller.get("/api/places/map?" + new URLSearchParams({what: "inside", text: id})).then(r => r.ok ? r.d : null, () => null);
     if (can.builder) out.builder = (id, who, button) => press(button, "builder", {id, ...who});
     if (can.plan) out.plan = (id, on, button) => press(button, "plan", {id, on});
@@ -163,7 +164,10 @@ export function mountConsoleArchitecture(slot, component, controller) {
     const job = state.drawing || null, running = job?.state === "running";
     const now = !state.ready ? "missing" : running ? "drawing" : offline && !snapshot ? "offline" : phase || (state.state === "loading" ? "loading" : state.state === "failed" ? "failed" : "");
     const named = who => who?.engine ? [engineName(who.engine), modelName(who.model), levelName(who.effort)].filter(Boolean).join(" · ") : "";
+    // An offer that was put off stands in no way: it waits in the menu of the map.
+    const tree = frame.places?.tree, later = !past && !offline && tree?.Offer?.Study && !tree.Offer.Show && !tree.Study && !tree.Running;
     const live = {
+      study: later && controller.study ? {name: tree.Offer.Study, text: tree.Offer.Text, press: controller.study} : null,
       grow: !past && !offline && frame.places?.tree?.CanGrow && !frame.places.tree.Suggestion && !frame.places.tree.Running ? controller.grow : null,
       draws: named(running ? job.who : state.draws), reads: named(state.reads),
       phase: now, job, index: state.index || null, indexed: state.indexed, busy: state.busy, trouble: state.trouble,
@@ -173,7 +177,7 @@ export function mountConsoleArchitecture(slot, component, controller) {
     };
     // How far a drawing or a reading is stands over the map. The map itself is
     // not drawn anew for it, so that a frame can be drawn on it meanwhile.
-    const still = {...live, grow: !!live.grow, talks: null, job: [job?.state, job?.part], index: null, compare: compared && [compared.ref, compared.phase]}, key = JSON.stringify([count, snapshot ? still : live, report, offline, past && [past.ref, past.phase]]), news = JSON.stringify([job, live.index, live.talks]);
+    const still = {...live, grow: !!live.grow, study: live.study?.name, talks: null, job: [job?.state, job?.part], index: null, compare: compared && [compared.ref, compared.phase]}, key = JSON.stringify([count, snapshot ? still : live, report, offline, past && [past.ref, past.phase]]), news = JSON.stringify([job, live.index, live.talks]);
     if (key === renderKey) {
       if (news !== told) { told = news; map.tell(live); }
       return;

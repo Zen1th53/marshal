@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,5 +155,42 @@ func TestSkillsChangesAndOwnCommand(t *testing.T) {
 	b.run(`answers["/api/places/team"] = {status: "done", skills: [{name: "deploy", about: "Puts it online.", engine: "claude", whose: "plug-in", plugin: "tools"}]};
 	  show({team: {can: {skills: true}}}); press(slot, "Show the skills of the engines")`)
 	b.says(`slot.textContent`, "deploy", "Puts it online.", "from the plug-in tools")
+	b.calm()
+}
+
+// A part names its files, and many of them only after a press.
+func TestFilesOfAPart(t *testing.T) {
+	needs := newOutside().needs()
+	needs.Map = web.MapNeeds{
+		Show: func(web.MapLook) (web.Drawing, error) {
+			return web.Drawing{Revision: 1, Digest: "one", Accepted: true, Parts: []web.MapBox{{ID: "store", Name: "Store", Files: 600}}}, nil
+		},
+		Files: func(part string, own bool) ([]string, error) {
+			if part != "store" {
+				return nil, errors.New("There is no such part.")
+			}
+			if own {
+				return []string{"store/own.go"}, nil
+			}
+			return strings.Split(strings.Repeat("store/a.go ", 599)+"store/z.go", " "), nil
+		},
+	}
+	_, p := openWith(t, needs)
+	p.shows("places.map.can.files", true)
+	all := p.json("GET", "/api/places/map?what=files&text=store", nil)
+	if at(all, "total") != 600.0 || len(at(all, "files").([]any)) != 500 {
+		t.Errorf("it names %v of %v files", len(at(all, "files").([]any)), at(all, "total"))
+	}
+	if own := p.json("GET", "/api/places/map?what=files&text=store&own=1", nil); at(own, "files.0") != "store/own.go" {
+		t.Errorf("its own files are %v", own)
+	}
+	p.says(p.json("GET", "/api/places/map?what=files&text=other", nil), "refused", "There is no such part.")
+
+	b := mountMap(t, p.json("GET", "/api/architecture", nil), fields{"places": fields{"map": fields{"ready": true, "state": "map", "can": fields{"files": true}}}})
+	b.run(`found = {status: "done", total: 600, files: Array.from({length: 500}, (_, i) => "store/f" + i + ".go")}; press(slot, "Select Store")`)
+	b.says(`asked.at(-1)`, "what=files", "text=store")
+	b.says(`slot.querySelector(".ca-files").children.length + slot.querySelector(".ca-files").textContent`, "8", "store/f0.go")
+	b.run(`press(slot, "Show all files of Store")`)
+	b.says(`slot.querySelector(".ca-files").textContent`, "store/f499.go", "and 100 more")
 	b.calm()
 }

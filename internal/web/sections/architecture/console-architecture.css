@@ -1,6 +1,6 @@
 /* The Architecture view: one row of words, one row of controls, one map. */
 #console-shell .ca-root:where([data-review]) {
-  min-width:0; background:var(--bg); color:var(--text); overflow-wrap:anywhere;
+  min-width:0; background:var(--bg); color:var(--text); overflow-wrap:break-word;
   font:15px/1.55 var(--sans);
 }
 #console-map { padding:26px max(20px, calc((100% - 1320px) / 2)) 28px; }
@@ -68,7 +68,8 @@
   display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; text-align:left; padding:6px 10px;
 }
 #console-shell .ca-results b { color:var(--text); font-weight:600; }
-#console-shell .ca-results span { font-size:12.5px; font-weight:400; text-align:right; }
+#console-shell .ca-results:not(:empty) { min-width:min(440px,calc(100vw - 40px)); }
+#console-shell .ca-results span { min-width:0; font-size:12.5px; font-weight:400; text-align:right; }
 #console-shell .ca-results p { margin:6px 10px; color:var(--muted); font-size:13px; }
 #console-shell .ca-results p:empty { display:none; }
 #console-shell .ca-pop p { display:grid; margin:0; padding:6px 10px; font-size:13px; line-height:1.45; }
@@ -245,7 +246,7 @@
 #console-shell .ca-problem { position:relative; display:grid; gap:3px; margin:12px 0; padding:10px 12px 10px 26px; background:var(--panel); border-radius:var(--radius); font-size:14px; }
 #console-shell .ca-problem span { color:var(--muted); font-size:13px; }
 #console-shell .ca-problem-meta { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:2px; }
-#console-shell .ca-pill { display:inline-flex; align-items:center; padding:1px 8px; border-radius:var(--radius-round); font:600 11.5px/1.45 var(--mono); background:var(--panel-2); color:var(--muted); }
+#console-shell .ca-pill { display:inline-flex; flex:none; align-items:center; padding:1px 8px; border-radius:var(--radius-round); font:600 11.5px/1.45 var(--mono); background:var(--panel-2); color:var(--muted); }
 #console-shell .ca-info-card > b + .ca-pill { margin-left:8px; }
 #console-shell .ca-pill-ok { color:var(--ok); background:var(--ok-bg); }
 #console-shell .ca-pill-warn { color:var(--warn); background:color-mix(in oklab,var(--warn) 14%,var(--panel)); }
@@ -260,6 +261,8 @@
 #console-shell .ca-picks button { padding:4px 11px; text-align:left; color:var(--text); background:var(--panel); border-color:var(--control-edge); font-weight:400; }
 #console-shell .ca-picks [aria-pressed="true"] { border-color:var(--accent); color:var(--accent); font-weight:600; }
 #console-shell .ca-fn-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); font-size:13.5px; }
+#console-shell .ca-fn-row > :first-child { min-width:0; }
+#console-shell .ca-files { list-style:none; margin:4px 0 8px; padding:0; color:var(--muted); font:12.5px/1.7 var(--mono); }
 #console-shell .ca-info-card, #console-shell .ca-cmp-card { padding:10px 12px; margin:8px 0; background:var(--panel); border-radius:var(--radius); font-size:13.5px; }
 #console-shell .ca-root:where([data-review]) .ca-cmp-title { min-height:32px; padding:0; color:var(--text); font:600 14px/1.3 var(--sans); text-align:left; }
 #console-shell .ca-cmp-dl { margin:6px 0 0; }
@@ -324,6 +327,7 @@
   #console-shell .ca-root[data-wide] .ca-grid { grid-template-rows:minmax(0,1fr) auto; }
   #console-shell .ca-root[data-wide] .ca-field { height:auto; }
   #console-shell .ca-root[data-wide] .ca-grid[data-side] aside { max-height:42dvh; }
+  #console-shell .ca-root[data-wide] .ca-grid[data-side] aside[data-idle="true"] { display:none; }
 }
 @media (max-width:640px) {
   #console-map { padding:18px 14px 20px; }
@@ -341,6 +345,7 @@
   #console-shell .ca-right > :is([aria-label="Revision details"],.ca-menu:has([aria-label="History"]),.ca-zoom) { order:3; }
   #console-shell .ca-controls { position:relative; }
   #console-shell .ca-controls button { padding-inline:10px; white-space:nowrap; }
+  #console-shell .ca-controls .ca-results button { white-space:normal; }
   #console-shell .ca-menu { position:static; }
   #console-shell .ca-small { display:none; }
   #console-shell .ca-foot { flex-wrap:wrap; padding:4px 6px; }
@@ -353,7 +358,7 @@
   #console-shell .ca-list { display:flex; flex-wrap:wrap; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  #console-shell :is(.ca-node,.ca-edge,.ca-small,.ca-peek) { transition:opacity var(--motion-base) var(--motion-ease); }
+  #console-shell :is(.ca-node,.ca-small,.ca-peek) { transition:opacity var(--motion-base) var(--motion-ease); }
   #console-shell .ca-grid[data-side="over"] aside { animation:ca-slide var(--motion-panel) var(--motion-arrive); }
   #console-shell .ca-root[data-wide] .ca-graph { animation:ca-room var(--motion-panel) var(--motion-arrive); }
   #console-shell .ca-hint { transition:opacity var(--motion-base) var(--motion-ease); }
@@ -389,11 +394,21 @@
 #console-shell .ch-view button { border:0; }
 
 /* A named area: a quiet frame under its parts. */
-#console-shell .ca-group { cursor:pointer; }
-#console-shell .ca-group rect { fill:color-mix(in oklab,var(--accent) 4%,transparent); stroke:var(--line); stroke-width:1.5; vector-effect:non-scaling-stroke; }
+#console-shell :is(.ca-group,.ca-ground) { cursor:pointer; outline:none; }
+#console-shell .ca-ground { fill:color-mix(in oklab,var(--accent) 4%,transparent); }
+#console-shell .ca-group rect { fill:none; stroke:var(--line); stroke-width:1.5; vector-effect:non-scaling-stroke; pointer-events:stroke; }
+#console-shell .ca-group .ca-plate { fill:color-mix(in oklab,var(--accent) 4%,var(--panel)); stroke:none; pointer-events:all; }
 #console-shell .ca-group text { fill:var(--muted); font:500 14px/1 var(--sans); }
-#console-shell .ca-group:is(:hover,:focus-visible) rect { stroke:var(--accent); }
-#console-shell .ca-canvas:not([data-layers~="areas"]) .ca-group { display:none; }
+#console-shell :is(.ca-group:is(:hover,:focus-visible),.ca-ground:hover) rect:first-child { stroke:var(--accent); }
+#console-shell .ca-canvas:not([data-layers~="areas"]) :is(.ca-group,.ca-ground) { display:none; }
+/* A large first level, put into the room there is: larger words, quieter lines. */
+#console-shell .ca-arranged .ca-group text { font-size:18px; }
+#console-shell .ca-arranged .ca-node .ca-kind { font-size:17px; }
+#console-shell .ca-arranged .ca-edge path:first-child { stroke-opacity:.34; }
+#console-shell .ca-arranged .ca-tip { stroke-opacity:.6; }
+/* How many connections a line holds is told on the lines that are lit. */
+#console-shell .ca-canvas .ca-count { paint-order:stroke; stroke:var(--panel); stroke-width:7px; font-weight:600; visibility:hidden; }
+#console-shell .ca-canvas .ca-linked .ca-count { visibility:visible; fill:var(--accent); font-size:17px; }
 /* Lines of the code beside the map. */
 #console-shell .ca-code-lines { max-height:46vh; margin:8px 0; padding:12px; overflow:auto; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--panel-2); font:12px/1.6 var(--mono); white-space:pre; }
 #console-shell .ca-empty .ca-band { margin-top:14px; }

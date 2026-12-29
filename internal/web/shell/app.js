@@ -1033,6 +1033,7 @@
         press: (button, action, fields) => architectureOffline ? Promise.resolve(null) : pressPlace(button, "map", action, fields),
         feedback: feedback,
         grow: (...args) => mapTree?.grow(...args),
+        study: button => mapTree?.study(button),
         chat: draft => {
           goSection("chat");
           if (draft) $("console-composer").dispatchEvent(new CustomEvent("marshal-draft", {detail: {text: draft}}));

@@ -54,6 +54,13 @@ type room struct {
 	Lies    int    // how far that line lies over what scrolls, in pixels
 	Rolls   int    // how far that can be scrolled; -1 when it is not there
 
+	Lines    int      // the lines on the map
+	Smallest float64  // the height of the smallest name of a part on the map, in pixels
+	AreaName float64  // and of an area
+	Missed   []string // names of areas where a press hits something else
+	Beside   string   // the words beside the map
+	Split    []string // words there that are broken inside
+
 	Moved int    // how far the message box went during the step
 	Lands string // what a click hits then that was aimed at the message box before
 }
@@ -128,7 +135,8 @@ const measureRoom = `(async () => {
     while (scrolls && !(["auto", "scroll"].includes(getComputedStyle(scrolls).overflowY))) scrolls = scrolls.parentElement;
     const lies = told.hidden || !scrolls ? 0 : Math.max(0, Math.round(Math.min(scrolls.getBoundingClientRect().bottom, innerHeight) - told.getBoundingClientRect().top));
     const covered = rows.filter(b => { b.scrollIntoView({block: "nearest", behavior: "instant"}); const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !at || !b.contains(at); }).length;
-    await fetch("/measure", {method: "POST", body: JSON.stringify({Rolls: scrolls ? scrolls.scrollHeight - scrolls.clientHeight : -1, Told: told.hidden ? "" : told.textContent, Buttons: rows.length, Covered: covered, Lies: lies, Aside: Math.round(Math.abs((() => { const w = document.querySelector(".tree-breaks:not(:empty)"); if (!w) return 0; const r = document.createRange(); r.selectNodeContents(w); return r.getBoundingClientRect().left - all.getBoundingClientRect().left; })())), Areas: areas.length, Over: areas.filter(g => right(g.querySelector("text")) > right(g.querySelector("rect"))).length, Title: title.textContent, Clear: points.length > 0 && points.every(n => n && (title.contains(n) || n.contains(title))), Cut: choices.filter(b => b.right > innerWidth).length, Card: [...document.querySelectorAll('.ct-lane[aria-label="Ended last"], .ct-lane[aria-label="Waits for you"]')].map(n => n.innerText).join("\n")})});
+    const more = await (MORE)();
+    await fetch("/measure", {method: "POST", body: JSON.stringify({...more, Rolls: scrolls ? scrolls.scrollHeight - scrolls.clientHeight : -1, Told: told.hidden ? "" : told.textContent, Buttons: rows.length, Covered: covered, Lies: lies, Aside: Math.round(Math.abs((() => { const w = document.querySelector(".tree-breaks:not(:empty)"); if (!w) return 0; const r = document.createRange(); r.selectNodeContents(w); return r.getBoundingClientRect().left - all.getBoundingClientRect().left; })())), Areas: areas.length, Over: areas.filter(g => right(g.querySelector("text")) > right(g.querySelector("rect"))).length, Title: title.textContent, Clear: points.length > 0 && points.every(n => n && (title.contains(n) || n.contains(title))), Cut: choices.filter(b => b.right > innerWidth).length, Card: [...document.querySelectorAll('.ct-lane[aria-label="Ended last"], .ct-lane[aria-label="Waits for you"]')].map(n => n.innerText).join("\n")})});
     one('.ct-lane[aria-label="Ended last"], .ct-lane[aria-label="Waits for you"]')?.scrollIntoView();
     return;
   }
@@ -141,6 +149,10 @@ const measureRoom = `(async () => {
 
 // phoneWide is how many pixels wide the phone is that is drawn.
 var phoneWide = 390
+
+// wideSize is the size of the wide screen that is drawn, and moreOfRoom what else is done and measured
+// in a place, as a function of the page.
+var wideSize, moreOfRoom = [2]string{"1440", "900"}, "async () => ({})"
 
 // drawnIn opens the window in the browser that MARSHAL_PICTURE names, a program that is
 // called with the file of the picture, the address, width, height and milliseconds. The
@@ -206,7 +218,7 @@ func drawnPage(t *testing.T, name string, w *web.Window, place string, phone boo
 	mux.Handle("/", proxy)
 	mux.HandleFunc("/measure.js", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript")
-		_, _ = io.WriteString(w, strings.NewReplacer("STEP", strconv.FormatBool(step != nil), "PLACE", strconv.Quote(place)).Replace(measureRoom))
+		_, _ = io.WriteString(w, strings.NewReplacer("STEP", strconv.FormatBool(step != nil), "MORE", moreOfRoom, "PLACE", strconv.Quote(place)).Replace(measureRoom))
 	})
 	mux.HandleFunc("/sleep", func(_ http.ResponseWriter, q *http.Request) {
 		ms, _ := strconv.Atoi(q.FormValue("ms"))
@@ -227,7 +239,7 @@ func drawnPage(t *testing.T, name string, w *web.Window, place string, phone boo
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(func() { server.CloseClientConnections(); server.Close() })
-	address, width, height := server.URL+"/?"+token, "1440", "900"
+	address, width, height := server.URL+"/?"+token, wideSize[0], wideSize[1]
 	if phone {
 		address, width, height = server.URL+"/phone", "500", "944"
 	}

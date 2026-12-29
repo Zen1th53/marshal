@@ -14,6 +14,7 @@ import (
 
 const (
 	levelsShown = 200 // parts that are drawn from inside
+	filesShown  = 500 // files of a part that are named
 	stepsShown  = 8
 )
 
@@ -250,9 +251,9 @@ func assemble(levels map[string]Drawing, history []Revision, report *Report, pro
 	layouts, groups, parts, connections := fields{}, fields{}, map[string]fields{}, fields{}
 	own := fields{}
 	for inside, d := range levels {
-		view := "architecture"
+		view, arrange := "architecture", joinedView
 		if inside != "" {
-			view = "sub:" + inside
+			view, arrange = "sub:"+inside, layeredView
 		}
 		ids, names, here := []string{}, map[string]string{}, map[string]bool{}
 		for _, b := range d.Parts {
@@ -279,7 +280,7 @@ func assemble(levels map[string]Drawing, history []Revision, report *Report, pro
 			}
 			connections[l.ID] = fields{"from": l.From, "to": l.To, "carries": l.Label, "origin": origin, "stated": l.Stated}
 		}
-		layouts[view] = layeredView(ids, lines, names)
+		layouts[view] = arrange(ids, lines, names)
 		named := []fields{}
 		for _, a := range d.Areas {
 			named = append(named, fields{"id": a.ID, "name": a.Name, "parts": a.Parts})
@@ -363,7 +364,7 @@ func (p *Page) Frame() any {
 		"can": map[string]bool{"index": n.Index != nil, "create": n.CreateWith != nil, "accept": n.Accept != nil, "point": n.Point != nil, "talk": n.Point != nil, "order": n.Point != nil && p.around.Order != nil,
 			"conform": n.Conform != nil, "earlier": n.ShowAt != nil, "restore": n.Restore != nil, "find": n.Find != nil, "uses": n.Uses != nil, "search": n.Search != nil,
 			"related": n.Related != nil, "overview": n.Overview != nil, "lines": n.Lines != nil,
-			"readpart": n.ReadPartWith != nil, "inside": n.Inside != nil, "plan": n.Problems != nil && n.PlanProblem != nil, "builder": n.Builders != nil && n.ChooseBuilder != nil},
+			"readpart": n.ReadPartWith != nil, "inside": n.Inside != nil, "files": n.Files != nil, "plan": n.Problems != nil && n.PlanProblem != nil, "builder": n.Builders != nil && n.ChooseBuilder != nil},
 	}
 	if p.index != nil {
 		out["index"] = fields{"text": p.index.Text, "done": p.index.Done, "total": p.index.Total, "finished": p.index.Finished, "failed": p.index.Failed}
@@ -449,6 +450,13 @@ func (p *Page) Read(ask func(string) string) any {
 			out["made"] = read.Made.Format(time.RFC3339)
 		}
 		return out
+	}
+	if ask("what") == "files" && p.needs.Files != nil {
+		names, err := p.needs.Files(ask("text"), ask("own") != "")
+		if err != nil {
+			return refused(err)
+		}
+		return fields{"status": "done", "files": names[:min(len(names), filesShown)], "total": len(names)}
 	}
 	n, text, offset := p.needs, ask("text"), number("offset")
 	var answer Answer
