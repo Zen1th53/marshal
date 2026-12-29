@@ -414,7 +414,7 @@ func (p *Page) Frame() any {
 	for _, r := range p.runs {
 		row := map[string]any{"id": r.ID, "decision": r.Decision, "joining": r.Joining, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State, "unbuilt": r.unbuilt(),
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
-			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
+			"reviewed": r.Review != nil, "busy": p.busy[r.ID] || p.ends(r),
 			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refusedAs(r), "unsettled": p.refused[r.ID] != nil, "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
@@ -819,6 +819,15 @@ func (p *Page) underway(kind, of string) bool {
 	defer p.mu.Unlock()
 	return slices.ContainsFunc(p.jobs, func(j *job) bool {
 		return j.kind == kind && j.state == "running" && (of == "" || j.run == of || j.from == of || j.task == of)
+	})
+}
+
+// ends reports whether the worker of a run that is over is still ending, or another one goes
+// on from it already. Until then a click on Go on would be refused, so its button waits. The
+// page's mu is held.
+func (p *Page) ends(r Run) bool {
+	return r.State != RunRunning && slices.ContainsFunc(p.jobs, func(j *job) bool {
+		return j.kind == "build" && j.state == "running" && (j.run == r.ID || j.from == r.ID)
 	})
 }
 
