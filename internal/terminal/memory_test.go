@@ -147,6 +147,7 @@ func TestMemoryAsSeen(t *testing.T) {
 	s.tap("[ Remember it ]")
 	s.did(did, "m1Water at dusk|Never at noon.!09:00")
 	s.tap("  Water at dusk", "[ Forget it ]")
+	s.sees("Marshal takes this memory out")
 	s.sees("can still hold these words")
 	s.tap("[ Keep it ]")
 	stays <- "2 saved copies of this project still have it."
@@ -159,6 +160,8 @@ func TestMemoryAsSeen(t *testing.T) {
 
 	s.tap("[ Forgotten ones, files and engines ]", "  What was forgotten")
 	s.sees("“It leaked”")
+	s.sees("Saved copies that Marshal could not clean")
+	s.loses("themselves are gone")
 	s.tap("[ Back ]", "  Save all memories in a file")
 	s.tap("[ Save the memories in this folder ]")
 	s.sees("It is saved in")

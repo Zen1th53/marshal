@@ -126,7 +126,7 @@ func (w *window) openMemory(m Remembered) {
 	n := w.needs.Memory
 	sure := false
 	why := &editor.Text{} // for Forget
-	const inFiles = "Saved copies of this project and the files that the engines keep on this computer can still hold these words."
+	const inFiles = "Marshal takes this memory out of the saved copies of this project too, and tells you which it cannot clean. The files that the engines keep on this computer can still hold these words."
 	stays, asked := inFiles, 0 // only the answer to the newest asking counts
 	var p *page
 	forget := func() {
