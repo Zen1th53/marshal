@@ -89,23 +89,39 @@ func (h *Head) newWorker(ctx context.Context, o BuildOrder, from *kept, told rew
 			return nil, errors.New(orderTooOld)
 		}
 	}
+	o.Terms = o.Terms.in(o.Mode)
+	// begins finds the place and is what must be so before there is a run.
+	begins := func(ctx context.Context) (scope TreeHead, err error) {
+		if held {
+			if scope, err = h.resolve(ctx, task); err != nil {
+				return scope, err
+			}
+			if from != nil && from.Owner != "" && from.Scope != scope {
+				return scope, placeChanged
+			}
+		}
+		if err := h.namelessWork(ctx); err != nil {
+			return scope, err
+		}
+		task.Head, task.Reference = scope.Head, scope.Reference
+		o.Task = task
+		return scope, nil
+	}
+	asks := held && !chat // the tool of an engine waits for the answer whether it began
 	var scope TreeHead
-	if held {
-		scope, err = h.resolve(ctx, task)
-		if err != nil {
+	if !asks {
+		if scope, err = begins(ctx); err != nil {
 			return nil, err
 		}
-		if from != nil && from.Owner != "" && from.Scope != scope {
-			return nil, placeChanged
+	}
+	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk, account: o.account, terms: o.Terms, unborn: asks, task: task, said: o.said}, func(ctx context.Context, j *job) Event {
+		if asks {
+			var err error
+			if scope, err = begins(h.asksPlace(ctx, j)); err != nil {
+				return Event{Kind: Failed, Text: err.Error()}
+			}
+			j.born()
 		}
-	}
-	if err := h.namelessWork(ctx); err != nil {
-		return nil, err
-	}
-	task.Head, task.Reference = scope.Head, scope.Reference
-	o.Task = task
-	o.Terms = o.Terms.in(o.Mode)
-	return h.begin(ctx, about{what: "build", title: task.Title, keep: true, chat: chat, stays: o.Talk, account: o.account, terms: o.Terms}, func(ctx context.Context, j *job) Event {
 		j.scope = scope
 		return h.build(ctx, j, o, from, told, solve)
 	})

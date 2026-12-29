@@ -201,10 +201,10 @@ func (h *Head) toldJobs(runs []Run) []Job {
 		at := slices.IndexFunc(runs, func(r Run) bool { return j.Run != "" && r.ID == j.Run })
 		if at >= 0 {
 			j.Title = runs[at].Task.Title
-		} else if !h.mayTell(j.Ordered, j.Title) {
+		} else if !h.mayTell(j.said, j.Title) {
 			j.Title = earlierWork
 		}
-		if j.Question != nil && !h.mayTell(j.Ordered, j.Question.Text) {
+		if j.Question != nil && !h.mayTell(j.said, j.Question.Text) {
 			j.Question = &Question{ID: j.Question.ID, Text: "(its words are left out)", At: j.Question.At}
 		}
 		if at >= 0 && j.What == "build" {
