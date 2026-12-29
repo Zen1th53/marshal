@@ -24,7 +24,7 @@ An engine helps group those files into readable **parts** and **areas**, while t
 
 Some parts depend on each other without an import: a script starts a program, a package contains it, a page asks a server. When the engine names such a connection it is kept as a kind of its own. On the page it is a **dotted line**, and its details say **Stated, not proved by the code**. In the terminal it stands in a list of its own, **Said by the engine, not found in the code**. If the engine names a connection between two parts in the same language and the code has no such import, it is left out. You can also ask for a connection without an import when you change the map. A connection that Marshal leaves out is named with the reason when the drawing ends.
 
-Files that Marshal cannot read, or in a language whose imports it does not read, are named too: the map then says that their connections could not be checked.
+Code in a language whose imports Marshal does not read is on the map too, without lines of its own; the map says how many such files there are and of which kinds. Files whose imports could not all be followed are named.
 
 Files that the engine forgets stand in a part named after their folder.
 
@@ -41,9 +41,11 @@ Click **Revision** for details of the displayed map. In **History**, click **Ope
 
 ![The whole map of go-task/task with one part chosen: what it is, what uses it, and the buttons to ask about it](img/map-part.png)
 
+The map of a large project opens at a size at which its names can be read; drag it to see the rest. One line joins two parts, however many connections they have. Press it to see each of them, both ways.
+
 Click any **part**, **connection**, or **area** on the map to open its details panel:
 
-- For a part you see how many files it has, and which parts it receives from and sends to. The page draws one level at a time. Open a part to see how its own files are connected with the parts inside it.
+- For a part you see how many files it has and their names, and which parts it receives from and sends to. The page draws one level at a time. Open a part to see how its own files are connected with the parts inside it.
 - On a part, click **Read what happens in it** to ask an engine for a short explanation of the functions and steps inside that part.
 - Click **Ask the Marshal about this** to add the place to your next message. The engine then gets the files and the revision of what you chose, so you do not have to paste paths.
 - On a part you can also write in the box beside it and click **Ask here** or **Give it to a worker**. Check the [Git requirements for workers](workers.md#before-the-first-worker) first.
