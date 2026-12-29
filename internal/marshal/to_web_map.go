@@ -83,6 +83,10 @@ func (r *root) mapOfWeb() web.MapNeeds {
 			in, found, err := m.Inside(part)
 			return web.MapPartRead{Made: in.Made, Old: in.Old}, found, webMapError(err)
 		},
+		Files: func(part string, own bool) ([]string, error) {
+			names, err := m.PartFiles(part, own)
+			return names, webMapError(err)
+		},
 		LastReport: func(ctx context.Context) (web.MapReport, bool, error) {
 			last, found, err := m.LastReport(ctx)
 			return toWebReport(last), found, webMapError(err)
