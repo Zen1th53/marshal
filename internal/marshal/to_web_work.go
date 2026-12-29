@@ -218,7 +218,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 			return r.joinBranch(run, decision, join, connect)
 		},
 		UndoJoin: func(_ context.Context, run, decision string) error { return r.undoJoin(run, decision) },
-		StopJob:  r.stopJob,
+		StopJob:  r.work.Stop,
 		AnswerJob: func(job, question, choice string) error {
 			return r.answeredIn(&r.onPage, job, question, choice, func() error { return r.answerJob(job, question, choice) })
 		},
