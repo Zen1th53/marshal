@@ -23,29 +23,37 @@ type resolver struct {
 type config struct {
 	Extends json.RawMessage `json:"extends"`
 	Options struct {
-		Base  *string             `json:"baseUrl"`
-		Paths map[string][]string `json:"paths"`
+		Resolution string              `json:"moduleResolution"`
+		Base       *string             `json:"baseUrl"`
+		Paths      map[string][]string `json:"paths"`
 	} `json:"compilerOptions"`
 
-	folder string // where the file is
-	base   string // the folder of baseUrl
-	based  bool   // there is a baseUrl
-	paths  map[string][]string
-	from   string // the folder that paths begin at without a baseUrl
-	done   bool
+	resolution    string
+	incomplete    bool
+	defaultConfig bool
+	folder        string // where the file is
+	base          string // the folder of baseUrl
+	based         bool   // there is a baseUrl
+	paths         map[string][]string
+	from          string // the folder that paths begin at without a baseUrl
+	done          bool
 }
 
 // manifest is what a package.json says about names.
 type manifest struct {
-	Name    string          `json:"name"`
-	Main    string          `json:"main"`
-	Module  string          `json:"module"`
-	Types   string          `json:"types"`
-	Typings string          `json:"typings"`
-	Source  string          `json:"source"`
-	Svelte  string          `json:"svelte"`
-	Exports json.RawMessage `json:"exports"`
-	Imports json.RawMessage `json:"imports"`
+	Dependencies map[string]string `json:"dependencies"`
+	Dev          map[string]string `json:"devDependencies"`
+	Peer         map[string]string `json:"peerDependencies"`
+	Optional     map[string]string `json:"optionalDependencies"`
+	Name         string            `json:"name"`
+	Main         string            `json:"main"`
+	Module       string            `json:"module"`
+	Types        string            `json:"types"`
+	Typings      string            `json:"typings"`
+	Source       string            `json:"source"`
+	Svelte       string            `json:"svelte"`
+	Exports      json.RawMessage   `json:"exports"`
+	Imports      json.RawMessage   `json:"imports"`
 }
 
 func (m *manifest) entries() []string {
@@ -85,8 +93,11 @@ func settle(ctx context.Context, paths []string, read Reader) (*resolver, error)
 			c := &config{}
 			_ = json.Unmarshal(plainJSON(data), c)
 			c.folder = path.Dir(p)
+			c.defaultConfig = path.Base(p) == "tsconfig.json" || path.Base(p) == "jsconfig.json"
 			configs[p] = c
-			next = append(next, r.extended(c)...)
+			parents := r.extended(c)
+			c.incomplete = len(c.Extends) > 0 && len(parents) == 0
+			next = append(next, parents...)
 		})
 		if err != nil {
 			return nil, err
@@ -148,6 +159,10 @@ func (r *resolver) inherit(c *config, all map[string]*config, depth int) {
 	for _, p := range r.extended(c) {
 		if from := all[p]; from != nil && from != c {
 			r.inherit(from, all, depth+1)
+			c.incomplete = c.incomplete || from.incomplete
+			if from.resolution != "" {
+				c.resolution = from.resolution
+			}
 			if from.based {
 				c.base, c.based = from.base, true
 			}
@@ -155,6 +170,9 @@ func (r *resolver) inherit(c *config, all map[string]*config, depth int) {
 				c.paths, c.from = from.paths, from.from
 			}
 		}
+	}
+	if c.Options.Resolution != "" {
+		c.resolution = strings.ToLower(c.Options.Resolution)
 	}
 	if c.Options.Base != nil {
 		c.base, c.based = path.Join(c.folder, *c.Options.Base), true
@@ -201,8 +219,8 @@ func plainJSON(data []byte) []byte {
 }
 
 // places lists, in their order, all places that an "exports" or "imports" table
-// gives a name, whatever the condition.
-func places(table json.RawMessage, key string) (out []string, found bool) {
+// gives a name. An empty mode keeps every branch for boundary checks.
+func places(table json.RawMessage, key string, mode conditions) (out []string, found bool) {
 	if len(table) == 0 {
 		return nil, false
 	}
@@ -227,12 +245,12 @@ func places(table json.RawMessage, key string) (out []string, found bool) {
 	} else if key != "." {
 		return nil, false
 	}
-	collect(table, func(p string) { out = append(out, strings.ReplaceAll(p, "*", star)) })
+	collect(table, mode, func(p string) { out = append(out, strings.ReplaceAll(p, "*", star)) })
 	return out, true
 }
 
 // collect visits the texts of a table that are no keys.
-func collect(table json.RawMessage, visit func(string)) {
+func collect(table json.RawMessage, mode conditions, visit func(string)) {
 	in := json.NewDecoder(bytes.NewReader(table))
 	var value func() bool
 	value = func() bool {
@@ -246,8 +264,16 @@ func collect(table json.RawMessage, visit func(string)) {
 		case json.Delim:
 			for in.More() {
 				if t == '{' {
-					if _, err := in.Token(); err != nil {
+					key, err := in.Token()
+					if err != nil {
 						return false
+					}
+					if mode.kind != "" && key != mode.kind && key != "default" && key != "types" && !(key == "node" && !mode.bundler) {
+						var skip json.RawMessage
+						if in.Decode(&skip) != nil {
+							return false
+						}
+						continue
 					}
 				}
 				if !value() {

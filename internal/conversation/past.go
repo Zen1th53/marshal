@@ -26,8 +26,10 @@ func (h *Head) Remark(conversation, text string) error {
 // still running has the state TurnRunning and no reply yet, also while its end is
 // being saved; with any other state it no longer keeps the next message out. Turn.Withheld and Said.Withheld
 // say what engines are not told any more, by the permission for the engine that the
-// conversation goes on with.
+// conversation goes on with. A conversation whose first message is just being saved is opened
+// when that is done.
 func (h *Head) Open(conversation string) (Conversation, error) {
+	h.firstSaved(conversation)
 	c, err := h.open(conversation)
 	if err == nil {
 		markWithheld(h.replay(c.GoesOn.Engine), &c)
@@ -63,7 +65,7 @@ func (h *Head) open(conversation string) (Conversation, error) {
 			// over. Follow tells all that has come, so nothing of it stands here.
 			t.State, t.CutOff, t.EndedByMarshal, t.Reply, t.Notes, t.Steps = TurnRunning, false, false, nil, nil, nil
 			t.Failure, t.Button, t.SignIn = "", nil, nil
-			t.Missing, t.AccountGone, t.Useless, t.Limited = false, false, false, false
+			t.Missing, t.AccountGone, t.Useless, t.Limited, t.Held = false, false, false, false, false
 			t.Facts = t.Facts.begun()
 			if t.SecondReply != nil {
 				t.SecondReply = &SecondReply{State: TurnRunning, Facts: t.SecondReply.Facts.begun()}
@@ -97,6 +99,16 @@ func (h *Head) open(conversation string) (Conversation, error) {
 		}
 	}
 	return c, nil
+}
+
+// firstSaved waits while the first message of a conversation is being saved. A window has the
+// id from the first event of Take, which comes earlier, and would else be told that the
+// conversation is no longer here. The caller may not hold choosing, and no turn may call it
+// before it is saved itself: both would wait for each other.
+func (h *Head) firstSaved(conversation string) {
+	if live := h.runs(conversation); live != nil && h.book.Has(conversation) == history.ErrUnknown {
+		<-live.ready // also when it could not be saved
+	}
 }
 
 // runs returns the running turn of a conversation, or nil.
@@ -139,7 +151,7 @@ func (t Turn) settings() Settings {
 
 // secondCutOff reports whether only the reply of the second was cut off.
 func (t Turn) secondCutOff() bool {
-	return t.Second != nil && t.SecondReply != nil && t.SecondReply.CutOff && !t.CutOff && t.State != TurnRunning
+	return t.Second != nil && t.SecondReply != nil && t.SecondReply.CutOff && !t.CutOff && t.State != TurnRunning && !t.discussed()
 }
 
 // carried is what a copy keeps of the first conversation until something is said in it.
@@ -178,10 +190,16 @@ func (h *Head) Find(ctx context.Context, text string) ([]Found, error) {
 }
 
 // Rename gives a conversation another title.
-func (h *Head) Rename(conversation, title string) error { return h.book.Rename(conversation, title) }
+func (h *Head) Rename(conversation, title string) error {
+	h.firstSaved(conversation)
+	return h.book.Rename(conversation, title)
+}
 
 // Pin puts a conversation before the others in Conversations, or back among them.
-func (h *Head) Pin(conversation string, pinned bool) error { return h.book.Pin(conversation, pinned) }
+func (h *Head) Pin(conversation string, pinned bool) error {
+	h.firstSaved(conversation)
+	return h.book.Pin(conversation, pinned)
+}
 
 // Delete stops the conversation's running turn, closes its session and removes it.
 func (h *Head) Delete(conversation string) error {

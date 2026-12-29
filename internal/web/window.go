@@ -50,6 +50,10 @@ type (
 	Who        = sections.Who
 	Advising   = sections.Advising
 
+	Exchange       = sections.Exchange
+	ExchangeKind   = sections.ExchangeKind
+	ExchangeResult = sections.ExchangeResult
+
 	Notice      = sections.Notice
 	NoticePlace = sections.NoticePlace
 )
@@ -67,6 +71,28 @@ const (
 	Both       = sections.Both
 	OnlyLead   = sections.OnlyLead
 	OnlySecond = sections.OnlySecond
+)
+
+// What two models say to each other: what an Exchange is, and how it ended.
+const (
+	ExchangeGuidance   = sections.ExchangeGuidance
+	ExchangeToAdviser  = sections.ExchangeToAdviser
+	ExchangeAnswer     = sections.ExchangeAnswer
+	ExchangeLook       = sections.ExchangeLook
+	ExchangeRepair     = sections.ExchangeRepair
+	ExchangeSecondLook = sections.ExchangeSecondLook
+	ExchangeDirect     = sections.ExchangeDirect
+
+	ResultGiven        = sections.ResultGiven
+	ResultNothingToAdd = sections.ResultNothingToAdd
+	ResultAnswered     = sections.ResultAnswered
+	ResultAgreed       = sections.ResultAgreed
+	ResultObjected     = sections.ResultObjected
+	ResultNoVerdict    = sections.ResultNoVerdict
+	ResultNotReached   = sections.ResultNotReached
+	ResultStopped      = sections.ResultStopped
+	ResultAsked        = sections.ResultAsked
+	ResultWentOn       = sections.ResultWentOn
 )
 
 // The kinds of events.
@@ -89,6 +115,8 @@ const (
 	StepsTold        = sections.StepsTold
 	TriesAgain       = sections.TriesAgain
 	CommandQuiet     = sections.CommandQuiet
+	WrittenAnew      = sections.WrittenAnew
+	Exchanged        = sections.Exchanged
 )
 
 // The states of an Activity and of a kept Turn.

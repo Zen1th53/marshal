@@ -186,6 +186,9 @@ type Message struct {
 	Steps bool
 	// Waits asks for KindWaits events in the same way. The first one comes at once.
 	Waits bool
+	// Anew asks for KindAnew events in the same way. Without them such a text stays, and the
+	// new one follows it as another paragraph.
+	Anew bool
 }
 
 // File is an attached file.
@@ -206,6 +209,7 @@ const (
 	KindRetry    Kind = "retry"
 	KindQuiet    Kind = "quiet"
 	KindWaits    Kind = "waits" // only when Message.Waits asks for it
+	KindAnew     Kind = "anew"  // only when Message.Anew asks for it
 )
 
 // Event is one step of a reply. The field for its Kind is set; the others are
@@ -226,6 +230,9 @@ type Event struct {
 	// line, such as "Waiting for the first word of Codex…". It holds until the next event of
 	// another kind than KindContext, and is told again where the silence goes on.
 	Waits string
+	// Anew is of KindAnew: the end of the text so far, exactly as it was told. The engine has
+	// given it up and writes it anew, so it is taken away and the next text stands in its place.
+	Anew string
 }
 
 // TodoStep is one line of the engine's own list of what there is to do.

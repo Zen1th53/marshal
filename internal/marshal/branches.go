@@ -75,6 +75,7 @@ const (
 	treeBegun  = "begun"      // begunTree
 	treeGrows  = "grows"      // growing
 	treeCommit = "commit"     // uncommitted
+	treeGrown  = "grown/"     // before the address of a branch that a click has grown
 	checkKind  = "tree-check" // keptCheck, by the run or by the commit
 	placeKind  = "tree-place" // the words of a chosen place, by its reference
 )
@@ -523,10 +524,28 @@ func (r *root) commitTree(ctx context.Context) error {
 	if there, err := r.keptTree(treeCommit, &files); err != nil || !there {
 		return err
 	}
-	if err := r.work.CommitTree(ctx, files.Made, files.Changed); err != nil {
+	err := r.work.CommitTree(ctx, files.Made, files.Changed)
+	for range 6 { // an editor or an engine that looks at the status holds Git's lock for a moment
+		if err == nil || ctx.Err() != nil {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+		err = r.work.CommitTree(ctx, files.Made, files.Changed)
+	}
+	if err != nil {
 		return errors.New("The new files of the tree are there, but in no commit yet. " + sentence(err.Error()))
 	}
 	return r.dropTree(treeCommit)
+}
+
+// commitLeft commits before an order what could not be committed when it was made. The branch is
+// there then, so nobody is asked whether it shall grow, and grow is not called again.
+func (r *root) commitLeft(ctx context.Context) error {
+	if left, err := r.keptTree(treeCommit, &uncommitted{}); err != nil || !left {
+		return err
+	}
+	_, err := delivers(r, func() (bool, error) { return true, r.commitTree(context.WithoutCancel(ctx)) })
+	return err
 }
 
 // sendFirst sends the request of a new project once more, now that its tree is there, in
@@ -653,8 +672,23 @@ func (r *root) grow(ctx context.Context, address, does string) (architecture.Tre
 	if err := r.commitMade(ctx, made.Made, made.Changed, plainly(err)); err != nil {
 		return architecture.TreeHead{}, err
 	}
+	if err := r.keepTree(treeGrown+address, true); err != nil { // else its folder stays when its work is declined
+		r.note("map", "Marshal could not remember that a branch is new.")
+	}
 	r.lookAtTree(nil)
 	return made.TreeHead, nil
+}
+
+// dropBranch takes the folder of a branch away that a click has grown here, after its work was
+// declined. Work commits what is gone. One that has more in it than was made for it stays.
+func (r *root) dropBranch(ctx context.Context, at work.TreeHead) (gone, changed []string, err error) {
+	var grown bool
+	if _, err := r.keptTree(treeGrown+at.Head, &grown); err != nil || !grown {
+		return nil, nil, err
+	}
+	gone, changed, err = r.mapped.RemoveBranch(ctx, at.Head)
+	r.beside.Go(func() { r.lookAtTree(nil) })
+	return gone, changed, plainly(err)
 }
 
 // treeHead is architecture's TreeHead, also when the tree has no map yet.

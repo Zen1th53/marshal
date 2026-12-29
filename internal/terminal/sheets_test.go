@@ -212,12 +212,12 @@ func TestFunctions(t *testing.T) {
 	click("[ Show the result ]")
 	s.sees("Too wet.")
 	s.show("A RUN")
-	click("[ Merge it into your branch ]")
+	click("[ Accept ]")
 	s.sees("Your branch has changes that are not saved.")
-	click("[ Merge it into your branch ]")
+	click("[ Accept ]")
 	s.sees("The work is now in main.")
-	s.sees("merged · ")
-	s.loses("[ Merge it")
+	s.sees("accepted · ")
+	s.loses("[ Accept")
 }
 
 // The first use, an update, a report and a crash.

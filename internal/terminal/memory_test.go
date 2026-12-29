@@ -72,7 +72,7 @@ func TestMemoryAsSeen(t *testing.T) {
 	hidden <- nil
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	stale := true
+	stale, stays := true, make(chan string, 1)
 	needs.Memory = Memory{
 		Waiting: func() ([]Candidate, error) {
 			return []Candidate{{ID: "w", Title: "Use the hose", Replaces: &Remembered{ID: "old", Title: "Use a bucket", Changed: seen.Add(-time.Hour)}, Changed: seen, Choices: []QuestionChoice{{ID: "keep", Label: "Keep"}}}}, nil
@@ -96,6 +96,14 @@ func TestMemoryAsSeen(t *testing.T) {
 			return nil
 		},
 		Forget: func(id, why string, at time.Time) error { did <- id + why + at.Format("15:04"); return nil },
+		Stays: func() string {
+			select {
+			case text := <-stays:
+				return text
+			default:
+				return "" // nobody can say it
+			}
+		},
 		History: func(string) ([]MemoryStep, error) {
 			return []MemoryStep{{What: "kept", At: seen}, {What: "changed", At: seen.Add(time.Hour), By: "you", Before: &MemoryText{"Water at dawn", "Early.", "fact"}}}, nil
 		},
@@ -139,6 +147,12 @@ func TestMemoryAsSeen(t *testing.T) {
 	s.tap("[ Remember it ]")
 	s.did(did, "m1Water at dusk|Never at noon.!09:00")
 	s.tap("  Water at dusk", "[ Forget it ]")
+	s.sees("can still hold these words")
+	s.tap("[ Keep it ]")
+	stays <- "2 saved copies of this project still have it."
+	s.tap("[ Forget it ]")
+	s.sees("2 saved copies of this project")
+	s.loses("can still hold these")
 	s.press("Too wet")
 	s.tap("[ Yes, forget it ]")
 	s.did(did, "m1Too wet09:00")

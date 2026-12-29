@@ -89,7 +89,7 @@ func TestPlaceForRefusedMerge(t *testing.T) {
 	}
 	s := sit(t, n)
 	s.post(func(w *window) { w.openRun("run", w.closePage) })
-	s.tap("[ Merge it into your branch ]", "[ Choose this place ]", "[ Merge it into your branch ]")
+	s.tap("[ Accept ]", "[ Choose this place ]", "[ Accept ]")
 	s.sees("The work is now in main.")
 }
 

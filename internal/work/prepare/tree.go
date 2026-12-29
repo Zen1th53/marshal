@@ -57,3 +57,25 @@ func CommitTree(ctx context.Context, git Git, folder string, made, changed []str
 	}
 	return nil
 }
+
+// DropTree commits that files of the tree are gone, together with the cards that changed for it. When
+// that cannot be, all of them are put back as they are in the last commit.
+func DropTree(ctx context.Context, git Git, folder string, gone, changed []string) error {
+	files := slices.Concat(gone, changed)
+	for _, file := range files {
+		if !fs.ValidPath(file) || strings.Contains(file, "\\") {
+			return errors.New("A tree file is outside the project.")
+		}
+	}
+	with := func(args ...string) bool {
+		_, _, code := git(ctx, folder, slices.Concat([]string{"--literal-pathspecs"}, args, []string{"--"}, files)...)
+		return code == 0
+	}
+	if with("add") && with("commit", "--only", "--quiet", "--no-verify", "--no-gpg-sign", "-m", CommitTitle) {
+		return nil
+	}
+	if !with("restore", "--source=HEAD", "--staged", "--worktree") {
+		return errors.New("Git could not commit that the folder is gone, and could not put its files back. They are in your last commit.")
+	}
+	return errors.New("Git could not commit that it is gone.")
+}

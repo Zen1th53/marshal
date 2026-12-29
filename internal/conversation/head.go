@@ -29,6 +29,7 @@ type Head struct {
 	running  map[string]*running     // by conversation
 	prepared string                  // the conversation to come for which a session was opened; see Prepare
 	looked   string                  // an earlier conversation with a session that got no message yet; see PrepareFor
+	limits   map[Voice]time.Time     // until when a model has no limit left as the adviser
 	left     map[string][]leftBehind // what was chosen before, by conversation; see heard
 	deleting map[string]bool
 	closed   bool
@@ -43,6 +44,7 @@ type Head struct {
 	look     time.Duration  // how often a question about a limit looks whether the reset has come
 	every    time.Duration  // how often a reply is saved while it comes
 	patience time.Duration  // how long an engine may take to accept an addition
+	within   within         // how long the adviser may take
 	tidying  sync.WaitGroup // what still writes after a turn has ended
 }
 

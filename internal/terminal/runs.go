@@ -13,7 +13,7 @@ import (
 )
 
 var runWords = map[RunState]string{RunRunning: "at work", RunFinished: "finished", RunStopped: "stopped",
-	RunFailed: "failed", RunAccepted: "merged", RunDeclined: "put aside"}
+	RunFailed: "failed", RunAccepted: "accepted", RunDeclined: "declined"}
 
 func (r Run) name() string {
 	if name := oneLine(r.Task.Title); name != "" {
@@ -194,9 +194,11 @@ func (w *window) openRun(id string, back func()) {
 		if r.takenUp {
 			rows = append(rows, words("A worker goes on with it now. You decide about it when that one has ended.", screen.Quiet, 0, width)...)
 		}
-		if ended := r.State != RunRunning && r.Branch != ""; ended && r.State != RunAccepted && !r.Empty && len(r.Dropped) > 0 {
+		// Work that was accepted or declined is not merged any more, so nothing warns about that.
+		unmerged := r.State != RunRunning && r.State != RunAccepted && r.State != RunDeclined && r.Branch != "" && !r.Empty
+		if unmerged && len(r.Dropped) > 0 {
 			rows = append(rows, droppedRows(r.Dropped, width)...)
-		} else if ended && r.State != RunAccepted && !r.Empty && w.mends(r) {
+		} else if unmerged && w.mends(r) {
 			rows = append(rows, words("This brings your own changes and those of a worker together. Where both had changed the same place, a line of yours may be gone. Look at the changes before you merge it.", screen.Wrong, 0, width)...)
 		}
 		rows = append(rows, limited...)
@@ -231,7 +233,7 @@ func (w *window) openRun(id string, back func()) {
 		rows = append(rows, again...)
 		if ended && n.Review != nil && !r.Reviewing {
 			rows = append(rows, push("Let fresh eyes look at it", func() {
-				w.startJob(job{what: "review", run: id, title: "Review: " + r.name()}, "Review: "+r.name(), nil, with.now(w),
+				w.startJob(job{what: "review", run: id, title: "Review: " + r.name()}, "Review: "+r.name(), nil, with,
 					func(ctx context.Context, c Choice) <-chan Event { return n.Review(ctx, id, c) })
 			}))
 		}
@@ -243,12 +245,8 @@ func (w *window) openRun(id string, back func()) {
 				decline := func(ctx context.Context, id string) (Delivery, error) {
 					return n.Decline(ctx, id, r.Decision)
 				}
-				label := "Put it aside"
-				if r.decidableBreak() {
-					label = "Decline"
-				}
-				rows = append(rows, push(label, decide(r.Decision, decline, func(Delivery) string {
-					return "The work is put aside. It is not lost: it stays under All workers."
+				rows = append(rows, push("Decline", decide(r.Decision, decline, func(d Delivery) string {
+					return cmp.Or(d.Note, "The work was declined. It is not lost: it stays under All workers.")
 				})))
 			}
 		}
@@ -274,20 +272,18 @@ func (w *window) openRun(id string, back func()) {
 			}
 			w.joinButtons(r, func(label string, do func()) { rows = append(rows, push(label, do)) })
 		}
-		if canDecide && (r.decidableBreak() || !r.breaksTree() && !r.Joining && !r.needsJoin()) {
+		if canDecide && r.State != RunDeclined && (r.decidableBreak() || !r.breaksTree() && !r.Joining && !r.needsJoin()) {
 			conversation := r.Conversation
 			if conversation == "" {
 				conversation = w.main.conversation
 			}
-			into := "your branch"
-			if r.Into != "" {
-				into = r.Into
-			}
-			label := "Merge it into " + into
-			if r.decidableBreak() {
-				label = "Accept"
-			} else if r.GoneOn { // the newest one can have come to nothing
-				label = "Merge this earlier version into " + into
+			label := "Accept"
+			switch {
+			case r.decidableBreak():
+			case r.GoneOn: // the newest one can have come to nothing
+				label = "Merge this earlier version into " + cmp.Or(r.Into, "your branch")
+			case r.Into != "":
+				label = "Accept into " + r.Into
 			}
 			accept := func(ctx context.Context, id string) (Delivery, error) {
 				return n.Accept(ctx, id, r.Decision, conversation)

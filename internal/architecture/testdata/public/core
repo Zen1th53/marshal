@@ -1,0 +1,52 @@
+packages/reactivity/src/index.ts
+1 ref.ts
+23 reactive.ts
+43 computed.ts
+52 effect.ts
+68 dep.ts
+75 effectScope.ts
+81 arrayInstrumentations.ts
+82 constants.ts
+83 watch.ts
+packages/compiler-core/src/index.ts
+1 compile.ts
+4 options.ts
+13 parser.ts
+14 transform.ts
+24 codegen.ts
+31 errors.ts
+39 ast.ts
+40 utils.ts
+41 babelUtils.ts
+42 runtimeHelpers.ts
+45 transforms/vModel.ts
+46 transforms/vOn.ts
+47 transforms/vBind.ts
+48 transforms/noopDirectiveTransform.ts
+49 transforms/vIf.ts
+50 transforms/vFor.ts
+51 transforms/transformExpression.ts
+56 transforms/vSlot.ts
+62 transforms/transformElement.ts
+69 transforms/transformVBindShorthand.ts
+70 transforms/transformSlotOutlet.ts
+71 transforms/cacheStatic.ts
+72 ../../shared/src/index.ts
+75 compat/compatConfig.ts
+packages-private/sfc-playground/src/Header.vue
+2 ../../../packages/vue/src/index.ts
+4 download/download.ts
+5 icons/Sun.vue
+6 icons/Moon.vue
+7 icons/Share.vue
+8 icons/Download.vue
+9 icons/GitHub.vue
+10 icons/Reload.vue
+11 VersionSelect.vue
+packages-private/sfc-playground/src/App.vue
+2 Header.vue
+packages/reactivity/src/effectScope.ts
+207 def effectScope
+216 def getCurrentScope
+227 def onScopeDispose
+208 call EffectScope

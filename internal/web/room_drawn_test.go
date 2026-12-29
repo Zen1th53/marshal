@@ -53,6 +53,9 @@ type room struct {
 	Covered int    // of these, how many cannot be pressed after the page was scrolled to them
 	Lies    int    // how far that line lies over what scrolls, in pixels
 	Rolls   int    // how far that can be scrolled; -1 when it is not there
+
+	Moved int    // how far the message box went during the step
+	Lands string // what a click hits then that was aimed at the message box before
 }
 
 // Reads the page as a user sees it: a part counts only where it is on the screen and
@@ -104,7 +107,11 @@ const measureRoom = `(async () => {
     return n;
   };
   page.scrollTop = PLACE === "end" ? 99999 : -99999;
-  if (PLACE && PLACE !== "end") {
+  if (PLACE.startsWith(".")) {
+    await wait(500);
+    one(PLACE).click();
+    await wait(500);
+  } else if (PLACE && PLACE !== "end") {
     const [place, pressed] = PLACE.split(">");
     one('[data-section="' + place + '"]').click();
     await wait(1500);
@@ -125,10 +132,15 @@ const measureRoom = `(async () => {
     one('.ct-lane[aria-label="Ended last"], .ct-lane[aria-label="Waits for you"]')?.scrollIntoView();
     return;
   }
+  const input = one("#console-composer textarea"), aim = input.getBoundingClientRect(), x = aim.left + aim.width / 2, y = aim.top + aim.height / 2;
   if (STEP) await fetch("/step");
   await wait(1500);
-  await fetch("/measure", {method: "POST", body: JSON.stringify({...read(), Under: under, Slid: slid, Half: half()})});
+  const hit = document.elementFromPoint(x, y), went = {Moved: Math.round(Math.abs(input.getBoundingClientRect().top - aim.top)), Lands: one("#console-composer").contains(hit) ? "" : hit?.textContent.slice(0, 40) || "nothing"};
+  await fetch("/measure", {method: "POST", body: JSON.stringify({...read(), ...went, Under: under, Slid: slid, Half: half()})});
 })();`
+
+// phoneWide is how many pixels wide the phone is that is drawn.
+var phoneWide = 390
 
 // drawnIn opens the window in the browser that MARSHAL_PICTURE names, a program that is
 // called with the file of the picture, the address, width, height and milliseconds. The
@@ -139,7 +151,7 @@ func drawnIn(t *testing.T, name string, needs web.Needs, kept string, phone bool
 }
 
 // drawnAt opens a place of the page before it measures, unless place is empty. "tasks>Accept"
-// also presses a button there, and "end" is the end of the page with the conversation.
+// also presses a button there, ".cp-who" presses what that selects, and "end" is the end of the page with the conversation.
 func drawnAt(t *testing.T, name string, needs web.Needs, kept, place string, phone bool, step func()) room {
 	t.Helper()
 	needsBrowser(t)
@@ -211,7 +223,7 @@ func drawnPage(t *testing.T, name string, w *web.Window, place string, phone boo
 	})
 	mux.HandleFunc("/phone", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = io.WriteString(w, `<body style="margin:0;background:#444"><iframe style="border:0;width:390px;height:844px" src="/?`+token+`"></iframe>`)
+		_, _ = io.WriteString(w, `<body style="margin:0;background:#444"><iframe style="border:0;width:`+strconv.Itoa(phoneWide)+`px;height:844px" src="/?`+token+`"></iframe>`)
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(func() { server.CloseClientConnections(); server.Close() })

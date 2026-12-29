@@ -110,6 +110,9 @@ type Needs struct {
 	// with all of them, and says with how many.
 	Pause    func(run string, on bool) error
 	PauseAll func(on bool) int
+	// SendAgain ends the present answer of a worker that stands Still, and lets it go on in the
+	// same session. Its error is a sentence for the user.
+	SendAgain func(run string) error
 	// Reopen goes on with an ended run that Reopens, in the worker's own session. The
 	// worker then waits for the user's words after each answer, as with Talk.
 	Reopen func(ctx context.Context, run, note string) <-chan Event
@@ -344,6 +347,7 @@ const (
 	ToDo         = "todo"     // Steps: the whole list anew
 	Helpers      = "helpers"  // Steps: the whole list anew
 	ModeIs       = "mode"     // Mode: the permission mode that the engine works in
+	Answered     = "answered" // Question.ID was answered in another window with Answer
 )
 
 // Event is one event of a job. Job is set on every one; for a build it is the
@@ -355,7 +359,10 @@ type Event struct {
 	On       bool
 	Activity Activity
 	Question Question
-	Stopped  bool
+	// Answer is with Answered: the ID of the choice. Empty: the answer before did not arrive, and
+	// the question is open again.
+	Answer  string
+	Stopped bool
 	// EndedByMarshal is with Stopped: Marshal was closed, the user did not stop it. Text
 	// may say so in one sentence.
 	EndedByMarshal bool
@@ -486,9 +493,12 @@ type Run struct {
 	// every window and after a start. Settle has to take exactly these.
 	InTheWay []string `json:"inTheWay"`
 
-	Paused    bool `json:"paused"`    // the user holds it; Waits can say so too
-	Reopens   bool `json:"reopens"`   // its own session can be opened again, see Needs.Reopen
-	Reviewing bool `json:"reviewing"` // a review of it runs now, in whatever window
+	Paused  bool `json:"paused"`  // the user holds it; Waits can say so too
+	Reopens bool `json:"reopens"` // its own session can be opened again, see Needs.Reopen
+	// Still is since when nothing has come from a running worker, while no step of it is under
+	// way. Zero: it works, or it waits for the user.
+	Still     time.Time `json:"-"`
+	Reviewing bool      `json:"reviewing"` // a review of it runs now, in whatever window
 
 	Dropped []Dropped `json:"dropped"` // what of the user's a merge would take away
 }
@@ -559,6 +569,7 @@ type Line struct {
 type Delivery struct {
 	Branch string `json:"branch"`
 	Into   string `json:"into"` // empty after a decline
+	Note   string `json:"note"` // after a decline: what became of the folder of a new branch, or empty
 }
 
 // TreeCheck keeps the first new finding beside the decision on a run.

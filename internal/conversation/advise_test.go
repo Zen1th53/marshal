@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -10,14 +11,19 @@ import (
 	"github.com/Zen1th53/marshal/internal/conversation/reply"
 )
 
-// begun starts a conversation in which both are asked.
-func (d *duo) begun(t *testing.T, h *Head, text string) (events <-chan Event, id string, lead, second *seat) {
+// begun starts a conversation in which both are asked. The second speaks first.
+func (d *duo) begun(t *testing.T, h *Head, text string) (events <-chan Event, id string, second *seat) {
 	t.Helper()
 	events = h.Take(context.Background(), Message{Text: text, Engine: "a", Model: "a1", Second: &Voice{Engine: "b", Model: "b1"}})
 	id = until(t, events, VoiceStarted)[0].Conversation
-	_, lead = d.got(t, "lead a", 1)
 	_, second = d.got(t, "second b", 1)
-	return events, id, lead, second
+	return events, id, second
+}
+
+// sideBySide makes a turn one of the time when both spoke at once, without a discussion.
+func sideBySide(t *Turn) {
+	spoken := func(p Part) bool { return p.Exchange != nil }
+	t.Reply, t.SecondReply.Reply = slices.DeleteFunc(t.Reply, spoken), slices.DeleteFunc(t.SecondReply.Reply, spoken)
 }
 
 // A second that changes a file without asking is stopped, also when its engine ends the reply
@@ -26,23 +32,22 @@ func TestASecondThatWritesIsStopped(t *testing.T) {
 	for _, first := range []bool{false, true} {
 		d := newDuo()
 		h := connected(d.Needs)
-		events, id, lead, second := d.begun(t, h, "Edit it")
+		events, id, second := d.begun(t, h, "Edit it")
 		if first { // it does not wait to be stopped, and ends as if all were well
 			h.needs.Engine.Cancel = func(Session) error { second.says <- Event{Kind: Finished}; return nil }
 		}
 		second.says <- Event{Kind: ActivityStep, Activity: Activity{ID: "1", Title: "Change a.md", State: ActivityStarted, Change: "+ x"}}
 		second.says <- Event{Kind: ActivityStep, Activity: Activity{ID: "1", State: ActivityDone, Change: "+ x"}}
-		all := until(t, events, VoiceEnded)
-		if end := all[len(all)-1]; end.Voice != SeatSecond || !strings.Contains(end.Text, "changed a file") {
-			t.Fatalf("%+v", end)
-		}
+		_, lead := d.got(t, "lead a", 1)
 		if h.seconds.Has(id) {
 			t.Fatal("its session is kept")
 		}
 		lead.reply("fine")
-		rest(t, events)
+		if end := endOf(rest(t, events), SeatSecond); !strings.Contains(end.Text, "changed a file") {
+			t.Fatalf("%+v", end)
+		}
 		turn := last(t, h, id)
-		if a := turn.SecondReply.Reply[0].Activity; turn.State != TurnFinished || turn.SecondReply.State != TurnFailed || a == nil || a.State != ActivityDone || a.Change != "+ x" {
+		if a := turn.SecondReply.Reply[1].Activity; turn.State != TurnFinished || turn.SecondReply.State != TurnFailed || a == nil || a.State != ActivityDone || a.Change != "+ x" {
 			t.Fatalf("%+v %+v", turn, turn.SecondReply)
 		}
 		h.Close()
@@ -57,7 +62,7 @@ func TestAChangeCountsAlsoAfterTheEnd(t *testing.T) {
 	in <- Event{Kind: ActivityStep, Activity: Activity{ID: "1", State: ActivityDone, Change: "+ x"}}
 	in <- Event{Kind: Finished}
 	close(in)
-	for range h.guarded("plan", nil, end, in, func() {}) {
+	for range h.guarded("plan", nil, end, in, func() {}, nil) {
 	}
 	if leftIn(stop, reply.Result{}) == nil {
 		t.Fatal("the change is forgotten")
@@ -68,7 +73,7 @@ func TestAChangeCountsAlsoAfterTheEnd(t *testing.T) {
 func TestARefusedStepOfTheSecondIsDeclined(t *testing.T) {
 	d := newDuo()
 	h := connected(d.Needs)
-	events, id, lead, second := d.begun(t, h, "Edit it")
+	events, id, second := d.begun(t, h, "Edit it")
 	step := func(id string, s ActivityState) {
 		second.says <- Event{Kind: ActivityStep, Activity: Activity{ID: id, Title: "Step " + id, State: s}}
 	}
@@ -78,7 +83,7 @@ func TestARefusedStepOfTheSecondIsDeclined(t *testing.T) {
 	step("2", ActivityStarted)
 	step("2", ActivityFailed)
 	second.reply("Better not.")
-	lead.reply("fine")
+	d.speaks(t, "lead a", 1, "fine")
 	told := map[string]bool{}
 	for _, ev := range rest(t, events) {
 		if ev.Kind == ActivityStep && ev.Activity.State == ActivityFailed {
@@ -86,7 +91,7 @@ func TestARefusedStepOfTheSecondIsDeclined(t *testing.T) {
 		}
 	}
 	saved := last(t, h, id).SecondReply
-	if !told["1"] || told["2"] || !saved.Reply[0].Activity.Declined || saved.Reply[1].Activity.Declined || saved.State != TurnFinished {
+	if !told["1"] || told["2"] || !saved.Reply[1].Activity.Declined || saved.Reply[2].Activity.Declined || saved.State != TurnFinished {
 		t.Fatalf("%v %+v", told, saved)
 	}
 	h.Close()
@@ -124,9 +129,9 @@ func TestWhatTheSecondCanPromiseIsToldBefore(t *testing.T) {
 			t.Errorf("%s: %+v", engine, got)
 		}
 	}
-	events, id, lead, second := d.begun(t, h, "Go")
-	lead.reply("1")
+	events, id, second := d.begun(t, h, "Go")
 	second.reply("2")
+	d.speaks(t, "lead a", 1, "1")
 	rest(t, events)
 	for _, c := range opened {
 		if c.Advises && c.PermissionMode != "plan" {
@@ -153,18 +158,18 @@ func TestEachHearsOnlyWhatIsForIt(t *testing.T) {
 	d.KnownFor = func(string, string) string { return "call memory_remember" }
 	d.KnownForSecond = func(string, string) string { return "prices are in cents" }
 	h := connected(d.Needs)
-	events, id, lead, second := d.begun(t, h, "How?")
-	text, _ := d.got(t, "lead a", 1)
-	contains(t, text, "your own changes", protocol, "call memory_remember")
-	text, _ = d.got(t, "second b", 1)
+	events, id, second := d.begun(t, h, "How?")
+	text, _ := d.got(t, "second b", 1)
 	if strings.Contains(text, protocol) || strings.Contains(text, "hire workers") {
 		t.Fatalf("lead instructions sent to adviser: %s", text)
 	}
-	if contains(t, text, "prices are in cents", "none of the tools"); strings.Contains(text, "memory_remember") {
+	if contains(t, text, "prices are in cents", "You have no tool"); strings.Contains(text, "memory_remember") {
 		t.Fatal(text)
 	}
-	lead.reply("1")
 	second.reply("Keep it\n\nsmall.")
+	text, lead := d.got(t, "lead a", 1)
+	contains(t, text, "your own changes", protocol, "call memory_remember", "Keep it\n\nsmall.")
+	lead.reply("1")
 	rest(t, events)
 
 	events = h.Take(context.Background(), Message{Conversation: id, Text: "And you?", Who: SeatSecond})
@@ -173,7 +178,7 @@ func TestEachHearsOnlyWhatIsForIt(t *testing.T) {
 	rest(t, events)
 	events = h.Take(context.Background(), Message{Conversation: id, Who: SeatLead, Text: "Act on this advice of B (B1):\n\nDo it so."})
 	text, _ = d.got(t, "lead a", 2)
-	if contains(t, text, "Keep it\n\nsmall.", "The user said:\nAnd you?"); strings.Count(strings.Join(strings.Fields(text), " "), "Do it so.") != 1 {
+	if contains(t, text, "The user said:\nAnd you?"); strings.Contains(text, "Keep it") || strings.Count(strings.Join(strings.Fields(text), " "), "Do it so.") != 1 {
 		t.Fatalf("told twice:\n%s", text)
 	}
 	lead.reply("done")
@@ -192,7 +197,8 @@ func TestEachHearsOnlyWhatIsForIt(t *testing.T) {
 	h.Close()
 }
 
-// When only the second was cut off, its message can be sent to it alone once more, or left.
+// When only the second was cut off, as records from the time when both spoke side by side can
+// say, its message can be sent to it alone once more, or left.
 func TestOnlyTheSecondWasCutOff(t *testing.T) {
 	d := newDuo()
 	kinds, mu := map[string]bool{}, sync.Mutex{}
@@ -204,12 +210,15 @@ func TestOnlyTheSecondWasCutOff(t *testing.T) {
 		return save(r)
 	}
 	h := connected(d.Needs)
-	events, id, lead, _ := d.begun(t, h, "How?")
-	lead.reply("Lead is done.")
-	eventually(t, "the lead's reply is saved", func() bool {
-		all, _ := d.Store.List("turn")
-		return len(all) == 1 && strings.Contains(string(all[0].Data), "Lead is done.")
-	})
+	events, id, second := d.begun(t, h, "How?")
+	second.reply("Bet")
+	d.speaks(t, "lead a", 1, "Lead is done.")
+	rest(t, events)
+	must(t, h.changeLast(id, func(t *Turn) error {
+		sideBySide(t)
+		t.SecondReply.State, t.SecondReply.CutOff, t.SecondReply.EndedByMarshal = TurnStopped, true, true
+		return nil
+	}))
 	killed := func() (*Head, *duo) { // what a Marshal finds that starts now
 		other := newDuo()
 		mu.Lock()
@@ -264,7 +273,6 @@ func TestOnlyTheSecondWasCutOff(t *testing.T) {
 	}
 	h3.Close()
 	h.Close()
-	rest(t, events)
 	after := connected(d.Needs)
 	defer after.Close()
 	if cuts, err := after.CutOffs(); err != nil || len(cuts) != 1 || cuts[0].Who != SeatSecond {
@@ -277,7 +285,7 @@ func TestOnlyTheSecondWasCutOff(t *testing.T) {
 func TestAChangeThatItsModeRefusedIsDeclined(t *testing.T) {
 	d := newDuo()
 	h := connected(d.Needs)
-	events, id, lead, second := d.begun(t, h, "Edit it")
+	events, id, second := d.begun(t, h, "Edit it")
 	fails := func(of *seat, id, title, why string) {
 		of.says <- Event{Kind: ActivityStep, Activity: Activity{ID: id, Title: title, State: ActivityStarted}}
 		of.says <- Event{Kind: ActivityStep, Activity: Activity{ID: id, State: ActivityFailed, Output: why}}
@@ -285,8 +293,9 @@ func TestAChangeThatItsModeRefusedIsDeclined(t *testing.T) {
 	fails(second, "s1", "Change a.md", "It did not work.")
 	fails(second, "s2", "Read a.md", "It did not work.")
 	fails(second, "s3", "Change b.md", "")
-	fails(lead, "l1", "Change a.md", "It did not work.")
 	second.reply("Better not.")
+	_, lead := d.got(t, "lead a", 1)
+	fails(lead, "l1", "Change a.md", "It did not work.")
 	lead.reply("fine")
 	told := map[string]bool{}
 	for _, ev := range rest(t, events) {
@@ -296,7 +305,7 @@ func TestAChangeThatItsModeRefusedIsDeclined(t *testing.T) {
 	}
 	turn := last(t, h, id)
 	mine, other := turn.SecondReply.Reply, turn.Reply
-	if len(told) != 4 || !told["s1"] || told["s2"] || told["s3"] || told["l1"] || !mine[0].Activity.Declined || mine[1].Activity.Declined || mine[2].Activity.Declined || other[0].Activity.Declined {
+	if len(told) != 4 || !told["s1"] || told["s2"] || told["s3"] || told["l1"] || !mine[1].Activity.Declined || mine[2].Activity.Declined || mine[3].Activity.Declined || other[1].Activity.Declined {
 		t.Fatalf("%v %+v %+v", told, mine, other)
 	}
 	h.Close()
@@ -309,14 +318,11 @@ func TestAnEngineThatNothingHoldsIsNotAsked(t *testing.T) {
 	d.Engine.Reads = func(string) Reading { return Reading{Modes: d.modes} }
 	h := connected(d.Needs)
 	events := h.Take(context.Background(), Message{Text: "Go", Engine: "a", Second: &Voice{Engine: "b"}})
-	_, lead := d.got(t, "lead a", 1)
-	all := until(t, events, VoiceEnded)
-	end := all[len(all)-1]
-	if end.Voice != SeatSecond || !strings.Contains(end.Text, "B cannot be the second model") || !end.Useless {
+	d.speaks(t, "lead a", 1, "fine")
+	end := endOf(rest(t, events), SeatSecond)
+	if !strings.Contains(end.Text, "B cannot be the second model") || !end.Useless {
 		t.Fatalf("%+v", end)
 	}
-	lead.reply("fine")
-	rest(t, events)
 	if turn := last(t, h, end.Conversation); turn.State != TurnFinished || turn.Useless || !turn.SecondReply.Useless || len(d.opened) != 1 {
 		t.Fatalf("%+v %+v, %d sessions", turn, turn.SecondReply, len(d.opened))
 	}
@@ -360,12 +366,13 @@ func TestWaitingMessageChecksTheSecondAgain(t *testing.T) {
 	d.Engine.Reads = func(string) Reading { return Reading{Holds: holds} }
 	h := connected(d.Needs)
 	defer h.Close()
-	events, id, lead, second := d.begun(t, h, "one")
+	events, id, second := d.begun(t, h, "one")
 	next, err := h.Queue(Message{Conversation: id, Who: SeatSecond, Text: "two"})
 	must(t, err)
+	second.reply("done")
+	_, lead := d.got(t, "lead a", 1)
 	holds = false
 	lead.reply("done")
-	second.reply("done")
 	rest(t, events)
 	eventually(t, "the waiting message is refused", func() bool {
 		got := last(t, h, id)

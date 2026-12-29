@@ -107,12 +107,12 @@ func TestRemovedWordingsOutlastHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.needs.Conversations = func(int) ([]Talk, error) {
-		return []Talk{{ID: "other", Turns: []TalkTurn{{Engine: "first", Asked: "Where?", Answered: "Chilonzor", Sources: []string{"other"}}}}}, nil
+		return []Talk{{ID: "other", Turns: []TalkTurn{{Engine: "first", Asked: "Where?", Answered: "Chilonzor", Sources: []string{"other"}, Oldest: time.Now()}}}}, nil
 	}
 	check := func() {
 		t.Helper()
 		policy := must[Replay](t)(h.Replay())
-		if policy.Allow([]string{"delivery"}, time.Time{}, "Translated") || !policy.Allow([]string{"other"}, time.Time{}, "Independent") {
+		if policy.Allow([]string{"delivery"}, time.Now(), "Translated") || !policy.Allow([]string{"other"}, time.Now(), "Independent") {
 			t.Error("lost source permissions")
 		}
 		if got := must[string](t)(h.LastConversations("new", "second", 4000)); got != "" {
@@ -169,7 +169,7 @@ func TestRemovedValuesInShortReplies(t *testing.T) {
 	}
 	policy := must[Replay](t)(h.Replay())
 	for _, answer := range []string{m.Body, "Blue.", "Code=4417", "**4417**"} {
-		if policy.Allow([]string{"other"}, time.Time{}, answer) {
+		if policy.Allow([]string{"other"}, time.Now(), answer) {
 			t.Error("repeated", answer)
 		}
 	}
@@ -223,6 +223,8 @@ func TestReplayKeepsIndependentTurnsAfterRestart(t *testing.T) {
 	if err := h.Forget(m.ID, "", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
+	// All three turns are recent. Only two share a forgotten source.
+	safe.Oldest, original.Oldest, copyTurn.Oldest = time.Now(), time.Now(), time.Now()
 	reopened := New()
 	reopened.Connect(n)
 	for _, reader := range []string{"first", "second", ""} {
@@ -288,16 +290,16 @@ func TestReplacedSourcesSurviveEdits(t *testing.T) {
 	}
 	policy := must[Replay](t)(h.Replay())
 	for _, id := range []string{"original", "duplicate", "replacement"} {
-		if policy.Allow([]string{id}, time.Time{}, "Translated reply") {
+		if policy.Allow([]string{id}, time.Now(), "Translated reply") {
 			t.Error(id)
 		}
 	}
 	for _, text := range []string{"4417", "5528", "Contact 1"} {
-		if policy.Allow([]string{"other"}, time.Time{}, text) {
+		if policy.Allow([]string{"other"}, time.Now(), text) {
 			t.Error(text)
 		}
 	}
-	if !policy.Allow([]string{"other"}, time.Time{}, "Build succeeded") {
+	if !policy.Allow([]string{"other"}, time.Now(), "Build succeeded") {
 		t.Fatal("unrelated turn hidden")
 	}
 }

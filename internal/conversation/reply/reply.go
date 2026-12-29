@@ -50,6 +50,7 @@ type Result struct {
 	Missing     bool    // with Failure; the engine is not on this computer
 	AccountGone bool    // the chosen account is gone, but the engine may have others
 	Useless     bool    // with Failure; the same message would fail again
+	Held        bool    // with Failure; Marshal kept the message back and the engine was not asked
 	Broken      bool    // the engine did not end its turn; its session is of no use any more
 }
 
@@ -153,6 +154,10 @@ func (r *run) take(ev Event) bool {
 		}
 		r.stopThinking()
 		r.addText(ev.Text)
+	case Anew:
+		if !r.takeBack(ev.Text) {
+			return false
+		}
 	case Thinking:
 		if !ev.On {
 			r.stopThinking()
@@ -253,6 +258,36 @@ func (r *run) addText(piece string) {
 	}
 	r.text.WriteString(piece)
 	r.Parts[len(r.Parts)-1].Text = r.text.String()
+}
+
+// takeBack takes a text away from the end of what the engine has said, because it writes it
+// anew. A thought can stand after it. It reports false when the text is not there.
+func (r *run) takeBack(text string) bool {
+	for n := len(r.Parts) - 1; n >= 0; n-- {
+		p := &r.Parts[n]
+		if p.Text == "" {
+			if p.Thought != "" {
+				continue
+			}
+			return false
+		}
+		rest, is := strings.CutSuffix(p.Text, text)
+		if text == "" || !is {
+			return false
+		}
+		if rest == "" {
+			r.Parts = slices.Delete(r.Parts, n, n+1)
+		} else {
+			p.Text = rest
+		}
+		// The next piece can go on in the last part.
+		r.text.Reset()
+		if last := len(r.Parts); last > 0 {
+			r.text.WriteString(r.Parts[last-1].Text)
+		}
+		return true
+	}
+	return false
 }
 
 // addActivity adds an activity, or brings the same one up to date. Without an id

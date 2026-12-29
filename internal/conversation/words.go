@@ -53,6 +53,10 @@ type Message struct {
 	Second *Voice
 	// Who answers this message where two models are chosen: empty for both, or only one.
 	Who Seat
+	// Discuss asks for a whole discussion of this message: the lead answers its adviser before
+	// it changes anything, and begins only after the adviser has answered. It counts for this
+	// message alone, and does nothing where the adviser is not asked.
+	Discuss bool
 
 	// Origin is a conversation that the user had with an engine itself and goes on with
 	// here, in a new conversation. Marshal cannot read what was said there, so the first
@@ -146,6 +150,9 @@ const (
 	// so it may wait for an input that nobody can give: Quiet. It holds until
 	// something new comes of that activity, and it is not saved.
 	CommandQuiet EventKind = "quiet"
+	// WrittenAnew says that the engine has given up the end of its reply so far and writes it
+	// anew. Text is that end, as it was told: it is taken away, also behind a thought.
+	WrittenAnew EventKind = "anew"
 	// VoiceStarted and VoiceEnded stand around the reply of one of two models: Voice says
 	// which, and Facts names it. They come only where two are chosen, for each that is
 	// asked. VoiceEnded has the facts line, Stopped as in Finished, or in Text why it
@@ -154,6 +161,15 @@ const (
 	// the lead was asked. A window shows no second line for that one.
 	VoiceStarted EventKind = "voice-started"
 	VoiceEnded   EventKind = "voice-ended"
+	// Exchanged stands around each round of a discussion of the two: Exchange, first without
+	// a Result, before the words that belong to it, and once more with it, behind them. Voice
+	// says who speaks. The same exchange stands in the saved reply, where To is put right when
+	// the words did not go out after all; see Part.Exchange. At the end of a round of the
+	// adviser Facts names the model that really answered, which can be another than the
+	// chosen one.
+	// VoiceStarted and VoiceEnded still come once for each of the two, around the whole
+	// discussion.
+	Exchanged EventKind = "exchanged"
 )
 
 // Event is one event of a reply. The engine's stream and the stream Take
@@ -186,6 +202,8 @@ type Event struct {
 	Limit *Limit
 	Added *Added // only with AddedToTurn
 
+	Exchange *Exchange // only with Exchanged
+
 	// Missing is with Failed, and with VoiceEnded that failed: the engine is not on this
 	// computer, so to send the message to it again does not help.
 	Missing     bool
@@ -198,6 +216,10 @@ type Event struct {
 	// Limited is with the same events: a usage limit was the reason, so nothing is broken and
 	// there is nothing to report. Nothing goes out again by itself.
 	Limited bool
+
+	// Held is with the same events: Marshal itself kept the message back, such as after a memory
+	// was forgotten. The engine was not asked, so it did not fall silent and nothing is broken.
+	Held bool
 
 	// Voice says whose reply the event belongs to where two models are chosen. It is empty
 	// for what belongs to the whole turn, and always with one model.
@@ -313,6 +335,12 @@ type Facts struct {
 	Duration  time.Duration `json:"duration"` // nanoseconds; what the user waited, from Sent to the end
 	Sent      time.Time     `json:"sent"`     // when the user's message was sent
 
+	// Worked is how long this one of two that discuss worked itself, in all its rounds: the
+	// time to show, and the one that its tokens belong to. Not in it are the rounds of the
+	// other one, and what was waited for whose way it is or for a limit. 0 is without a
+	// discussion, and then Duration counts.
+	Worked time.Duration `json:"worked,omitempty"`
+
 	// The last ContextFilled of the turn. 0 is not known.
 	ContextUsed int `json:"contextUsed,omitempty"`
 	ContextSize int `json:"contextSize,omitempty"`
@@ -337,7 +365,64 @@ type Part struct {
 	Activity *Activity `json:"activity,omitempty"`
 	Question *Question `json:"question,omitempty"`
 	Added    *Added    `json:"added,omitempty"` // the user's own words, see Head.SendNow
+	// Exchange stands before the parts of one round of a discussion of two models, up to the
+	// next one. Only a turn in which both were asked has any, and an answer of the adviser alone
+	// that was refused; see Exchange.Refused.
+	Exchange *Exchange `json:"exchange,omitempty"`
 }
+
+// Exchange is one round of the discussion of the lead and its adviser: who speaks, to whom and
+// what became of it. Turn.ID and Number name it for good.
+type Exchange struct {
+	Number int  `json:"number"` // 1, 2, 3 … in the order they spoke, over both replies
+	From   Seat `json:"from"`
+	// To is who was told these words. It is empty when they went to the user alone.
+	To     Seat           `json:"to,omitempty"`
+	Kind   ExchangeKind   `json:"kind"`
+	Result ExchangeResult `json:"result,omitempty"` // empty only while it is coming
+	At     time.Time      `json:"at"`               // when it began
+	// CutShort says that the time for it was over, so its words are only a beginning.
+	CutShort bool `json:"cutShort,omitempty"`
+	// Why is a plain sentence with ExchangeNotReached, and where the words were not passed on.
+	Why string `json:"why,omitempty"`
+	// Refused says that Needs.Advised did not take it, so these words go to no other model.
+	Refused bool `json:"refused,omitempty"`
+
+	// Only with Needs.Advised: where it stands, and what was said.
+	Conversation string `json:"-"`
+	Turn         string `json:"-"`
+	Text         string `json:"-"`
+}
+
+// ExchangeKind says what a round is about.
+type ExchangeKind string
+
+const (
+	ExchangeGuidance   ExchangeKind = "guidance"    // the adviser, before the lead begins
+	ExchangeToAdviser  ExchangeKind = "to-adviser"  // the lead works, or says what it has against the advice
+	ExchangeAnswer     ExchangeKind = "answer"      // the adviser answers the lead
+	ExchangeLook       ExchangeKind = "look"        // the adviser looks at the result
+	ExchangeRepair     ExchangeKind = "repair"      // the lead answers the objection
+	ExchangeSecondLook ExchangeKind = "second-look" // the adviser looks at the points it raised
+	ExchangeDirect     ExchangeKind = "direct"      // the adviser alone answers the user
+)
+
+// ExchangeResult is what became of a round. Silence is told as such and never as agreement.
+type ExchangeResult string
+
+const (
+	ExchangeGuided     ExchangeResult = "guidance-given"
+	ExchangeNothing    ExchangeResult = "nothing-to-add"
+	ExchangeAnswered   ExchangeResult = "answered"
+	ExchangeAgreed     ExchangeResult = "agreed"
+	ExchangeObjected   ExchangeResult = "objected"
+	ExchangeNoVerdict  ExchangeResult = "no-verdict"  // it said something, and not whether it agrees
+	ExchangeNotReached ExchangeResult = "not-reached" // it gave no answer of use
+	ExchangeStopped    ExchangeResult = "stopped"     // by the user, by the end of Marshal or, with CutShort, by the clock
+
+	ExchangeAsked  ExchangeResult = "asked"   // the lead said something to its adviser and waits for the answer
+	ExchangeWentOn ExchangeResult = "went-on" // the lead went on without an answer to its adviser
+)
 
 // Turn is one message of the user and the reply to it.
 type Turn struct {
@@ -392,6 +477,7 @@ type Turn struct {
 	AccountGone bool    `json:"accountGone,omitempty"` // with Failure; as in Event
 	Useless     bool    `json:"useless,omitempty"`     // with Failure; as in Event
 	Limited     bool    `json:"limited,omitempty"`     // with Failure; as in Event
+	Held        bool    `json:"held,omitempty"`        // with Failure; as in Event
 	Button      *Button `json:"button,omitempty"`      // with Failure; nil when no click helps
 	SignIn      *SignIn `json:"signIn,omitempty"`      // with Failure; nil when a sign-in is not what helps
 	Facts       Facts   `json:"facts"`
@@ -401,6 +487,8 @@ type Turn struct {
 	// EndedByMarshal and Failure are then the second's, and Reply is empty.
 	Second *Voice `json:"second,omitempty"`
 	Who    Seat   `json:"who,omitempty"` // as in Message
+	// Discuss is as in Message. It is false where the adviser was not asked.
+	Discuss bool `json:"discuss,omitempty"`
 	// SecondReply is what the second said; nil when it was not asked.
 	SecondReply *SecondReply `json:"secondReply,omitempty"`
 }
@@ -424,6 +512,7 @@ type SecondReply struct {
 	AccountGone    bool    `json:"accountGone,omitempty"` // with Failure; as in Event
 	Useless        bool    `json:"useless,omitempty"`
 	Limited        bool    `json:"limited,omitempty"`
+	Held           bool    `json:"held,omitempty"`
 	Button         *Button `json:"button,omitempty"`
 	SignIn         *SignIn `json:"signIn,omitempty"`
 	Facts          Facts   `json:"facts"`

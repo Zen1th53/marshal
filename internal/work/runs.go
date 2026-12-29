@@ -32,6 +32,7 @@ type kept struct {
 	joinUnclear     string
 	WorkerUnclear   string
 	WorkerBreaks    TreeFindings // findings already shown before choosing a connection
+	FoundWith       string       // the commit of the user's branch that a merge was checked with when it found Run.Breaks; empty when the work has them by itself
 	PriorFiles      []string     // paths named in earlier orders for this unmerged work
 	TaskFiles       []string     // exact file list given to this worker
 	PendingTree     *TreeChange  `json:",omitempty"` // combined result for the map after delivery
@@ -82,6 +83,12 @@ type kept struct {
 	// The user's branch as it was brought into this work, and the commit where the two
 	// had parted; both empty when it never was.
 	Met, Since string
+
+	// The version whose conflict this work was to solve, and what of it is not here any more.
+	Earlier, EarlierBase string `json:",omitempty"`
+	Undone               string `json:",omitempty"`
+	// The files of the connection that the version before this one had.
+	Unjoined []string `json:",omitempty"`
 }
 
 func (k *kept) accepted(into string) {
@@ -251,7 +258,7 @@ func (h *Head) runs(look bool) ([]Run, error) {
 		if len(k.Join) > 0 && k.ConnectBranch == nil && k.State == RunFinished && k.Newer == "" && !k.Empty && len(k.Breaks) == 0 {
 			k.Connection = &Connection{Question: "Connect the branch?", Connect: "Connect the branch", Separate: "Keep separate"}
 		}
-		k.Why = k.whyUnbuilt()
+		k.Why = strings.TrimSpace(k.whyUnbuilt() + " " + k.waitsToConnect())
 		if c := k.Connected; c != nil && k.State == RunFinished && k.Newer == "" && !k.connecting {
 			k.Why = strings.TrimSpace(k.Why + " " + c.words(k.Into))
 		}
@@ -261,9 +268,13 @@ func (h *Head) runs(look bool) ([]Run, error) {
 				k.Why = strings.TrimSpace(k.Why + " " + incomplete)
 			}
 			k.Why = strings.TrimSpace(k.Why + " " + droppedWords(k.Dropped, k.Into))
+			k.Why = strings.TrimSpace(k.Why + " " + k.Undone + " " + k.unjoinedWords())
 			if k.State != RunFailed { // that has a reason of its own, mostly the same one
 				k.Why = strings.TrimSpace(k.Why + " " + triedWords(all, k.ID))
 			}
+		}
+		if k.State == RunDeclined {
+			k.Why = strings.TrimSpace(k.Why + " " + k.Folder)
 		}
 		k.Wants = wanted(all, k)
 		if len(k.Breaks) > 0 && k.Wants == WantsWord {
@@ -321,7 +332,7 @@ func (h *Head) live(r *Run) {
 	r.Mode = cmp.Or(h.modeOf(j), r.Mode)
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	r.Waits, r.Silent, r.Talk, r.Paused = j.waits, j.silent, j.talk, j.paused
+	r.Waits, r.Silent, r.Still, r.Talk, r.Paused = j.waits, j.silent, j.still, j.talk, j.paused
 	r.Asks = j.terms.ask && !j.agreed
 	if j.paused {
 		r.Waits = pausedWords

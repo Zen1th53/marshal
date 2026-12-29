@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -66,6 +67,11 @@ func Retry(meta json.RawMessage) string {
 	}
 	return in.Codex.Error.Message
 }
+
+// Silence is how long Codex waits for the next word of its model. Then it asks again and
+// says nothing of the first such try. What had come of a message is lost for it, and the
+// model writes another message instead. Settings of a provider can name another time.
+const Silence = 5 * time.Minute
 
 // Env is the environment of the adapter, without the variables that would give it
 // other settings or another program than the user's Codex has.

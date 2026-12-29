@@ -43,8 +43,9 @@ type Page struct {
 	version        int  // grows with every reading
 	looking        bool // whether own is being read by itself
 	busy           map[string]bool
-	refused        map[string]*refusal // by run, why its work could not be taken in
-	counted        map[string]count    // by run, what an Accept takes in with its connection
+	refused        map[string]*refusal  // by run, why its work could not be taken in
+	resent         map[string]time.Time // by run, the Still for which its work was sent again
+	counted        map[string]count     // by run, what an Accept takes in with its connection
 	own            []OwnChanges
 	reviews        []OwnReview
 	usual          map[string]With // by kind, what works when nothing was chosen, as it was read last
@@ -59,7 +60,7 @@ type Page struct {
 
 // New makes the page. leads names the engine that is used when none was chosen.
 func New(needs Needs, leads func() With) *Page {
-	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, refused: map[string]*refusal{},
+	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, limited: func(string) {}, busy: map[string]bool{}, resent: map[string]time.Time{}, refused: map[string]*refusal{},
 		talk: func() string { return "" }, modes: func() map[string]Modes { return nil }, moved: func() bool { return false }, following: map[string]bool{}}
 }
 
@@ -211,6 +212,11 @@ func (p *Page) read() {
 			delete(p.refused, r.ID)
 		}
 	}
+	for id, since := range p.resent {
+		if !slices.ContainsFunc(runs, func(r Run) bool { return r.ID == id && r.Still.Equal(since) }) {
+			delete(p.resent, id)
+		}
+	}
 	p.queued, p.counted = queued, counted
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
 	p.goal, p.check, p.command, p.shown, p.reviews, p.stand = goal, check, command, talk, reviews, words
@@ -284,11 +290,12 @@ func (p *Page) start(j *job, open func(context.Context) <-chan Event) {
 			p.next++
 			j.take(e, "ask-"+strconv.Itoa(p.next))
 			// Its run says whether it has begun: a build can ask for that first.
+			moves := e.Kind != "" && e.Kind != Progress && !p.still(j).IsZero() // it did stand still
 			fresh := !named && j.run != "" || e.Kind == Asked && j.kind == "build" && len(j.steps) == 0
 			p.mu.Unlock()
 			p.changed()
-			if fresh {
-				named = true
+			if fresh || moves {
+				named = named || fresh
 				p.Again()
 			}
 		}
@@ -399,13 +406,15 @@ func (p *Page) Frame() any {
 		}
 		if why := p.waits(j); why != "" {
 			row["waits"] = why
+		} else if since := p.still(j); !since.IsZero() {
+			row["still"] = since
 		}
 		jobs = append(jobs, row)
 	}
 	for _, r := range p.runs {
 		row := map[string]any{"id": r.ID, "decision": r.Decision, "joining": r.Joining, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State, "unbuilt": r.unbuilt(),
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
-			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
+			"reviewed": r.Review != nil, "busy": p.busy[r.ID] || p.ends(r),
 			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refusedAs(r), "unsettled": p.refused[r.ID] != nil, "inWay": len(r.InTheWay) > 0, "myFiles": append([]string{}, r.InTheWay...),
 			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "cut": p.cut(r), "later": p.replaced(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk, "paused": r.Paused, "reopens": r.Reopens, "reviewing": r.Reviewing}
@@ -414,6 +423,10 @@ func (p *Page) Frame() any {
 		}
 		if p.waitsForWord(r) {
 			row["sentBack"], row["repaired"] = r.sentBack(), r.afterRepair() != ""
+		}
+		row["whyFirst"] = p.whyFirst(r)
+		if first := p.asksFirst(r); first != "" {
+			row["asksFirst"] = first
 		}
 		if r.Connected != "" && !r.Joining { // until then they are of an earlier try
 			row["connected"], row["unconnected"] = r.Connected, r.unconnected()
@@ -476,7 +489,7 @@ func (p *Page) Frame() any {
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
 			"accept": n.Accept != nil, "decline": n.Decline != nil, "settle": n.Settle != nil && n.Accept != nil, "prepare": n.Prepare != nil, "prepareAs": n.PrepareAs != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
 			"fixtree": n.FixTree != nil, "goon": n.GoOn != nil, "goonafter": n.GoOnAfter != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
-			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil, "pause": n.Pause != nil, "pauseall": n.PauseAll != nil, "reopen": n.Reopen != nil,
+			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil, "pause": n.Pause != nil, "sendagain": n.SendAgain != nil, "pauseall": n.PauseAll != nil, "reopen": n.Reopen != nil,
 			"notes": n.SaveNotes != nil, "forget": n.ForgetGoal != nil, "design": n.Design != nil, "reviewplan": n.ReviewPlan != nil,
 			"leftovers": n.Leftovers != nil && n.RemoveLeftovers != nil, "bring": n.Branches != nil && n.Bring != nil},
 	}
@@ -809,6 +822,15 @@ func (p *Page) underway(kind, of string) bool {
 	})
 }
 
+// ends reports whether the worker of a run that is over is still ending, or another one goes
+// on from it already. Until then a click on Go on would be refused, so its button waits. The
+// page's mu is held.
+func (p *Page) ends(r Run) bool {
+	return r.State != RunRunning && slices.ContainsFunc(p.jobs, func(j *job) bool {
+		return j.kind == "build" && j.state == "running" && (j.run == r.ID || j.from == r.ID)
+	})
+}
+
 func (p *Page) find(id string) *job {
 	for _, j := range p.jobs {
 		if j.id == id && j.state == "running" {
@@ -854,7 +876,9 @@ func (p *Page) answer(q request) any {
 		return refused(errors.New("This choice is not offered."))
 	}
 	j.answering = true
-	j.say(asked.Choices[at].refuses())
+	no := asked.Choices[at].refuses()
+	j.say(asked.ID, no)
+	mine := j.refused[asked.ID]
 	p.mu.Unlock()
 	var err error
 	if change || p.needs.AnswerJob == nil {
@@ -865,7 +889,9 @@ func (p *Page) answer(q request) any {
 	p.mu.Lock()
 	j.answering = false
 	if err != nil {
-		j.unsaid()
+		if j.other != asked.ID { // the answer of another window stands
+			j.unsaid(asked.ID)
+		}
 		p.mu.Unlock()
 		return refused(err)
 	}
@@ -873,6 +899,16 @@ func (p *Page) answer(q request) any {
 		j.with = with
 		j.mode = mode
 	}
+	// Whatever was told meanwhile, this is the answer that arrived.
+	if no {
+		j.refused[asked.ID] = mine
+	} else {
+		j.unsaid(asked.ID)
+	}
+	if j.other == asked.ID {
+		j.other = ""
+	}
+	delete(j.gone, asked.ID) // if it is told back, that is nothing new
 	j.settled = asked.ID
 	if j.question == asked {
 		j.question = nil
@@ -941,6 +977,7 @@ type refusal struct {
 	files, conflict []string // what stood in the way then: files of the user, and places with other changes
 	decision        string   // the version of the work that was refused
 	read            bool     // the run has been read since
+	asked           bool     // it only brought up the question about the connection, and that was read
 	own             bool     // it says only that the files stand in the way
 	before          Run      // the run as it stood when that was pressed
 }
@@ -958,13 +995,61 @@ func (p *Page) refusedAs(r Run) string {
 	if w := p.refused[r.ID]; w != nil && w.own && p.needs.Settle != nil && len(w.files) > 0 && slices.Equal(w.files, r.InTheWay) {
 		return ""
 	}
+	if w := p.refused[r.ID]; w != nil && w.asks(r) {
+		return "" // asksFirst tells it
+	}
 	return p.refused[r.ID].words()
+}
+
+// asksFirst is what the card of a run says after an Accept that merged nothing and only brought
+// up the question whether to connect the branch. The run does not tell what was found in the work
+// until that is answered, so the page does, unless the run's own words name it. It needs mu.
+func (p *Page) asksFirst(r Run) string {
+	w := p.refused[r.ID]
+	if w == nil || !w.asks(r) || w.told(r) {
+		return ""
+	}
+	return "Nothing was merged yet. Choose first whether to connect the branch, then accept the work. This was found in it:\n" + strings.Join(w.before.Tree.breaks(), "\n")
+}
+
+// asks reports whether r waits for the answer to a question that was not there before this Accept,
+// in place of the findings that were.
+func (w *refusal) asks(r Run) bool {
+	b := w.before
+	return b.Tree != nil && b.Tree.Refused && b.JoinID == "" && r.JoinID != "" && r.unconnected() && !r.Joining && r.State == RunFinished && (r.Tree == nil || !r.Tree.Refused)
+}
+
+// told reports whether r says by itself what was found in the work before this Accept. It may do so
+// in the words that its worker gets, so only the place of a finding is looked for. What is wrong
+// with a whole file is told there at its first line.
+func (w *refusal) told(r Run) bool {
+	return !slices.ContainsFunc(w.before.Tree.breaks(), func(line string) bool {
+		place, _, _ := strings.Cut(line, ": ")
+		if !strings.Contains(place, ", line ") {
+			place += ", line 1"
+		}
+		return !strings.Contains(r.Why, line) && !strings.Contains(r.Why, place+" ")
+	})
+}
+
+// whyFirst reports whether what a run says of itself stands before everything else on its card:
+// that the project does not build with it, or what was found in it. It needs mu.
+func (p *Page) whyFirst(r Run) bool {
+	w := p.refused[r.ID]
+	return r.unbuilt() || w != nil && w.asks(r) && w.told(r)
 }
 
 // settled reports whether what stood in the way is no longer there as it was. r was read
 // after the refusal. Another version of the work has not been refused yet. Any other
 // refusal stays: nobody tells when that is over.
 func (w *refusal) settled(r Run) bool {
+	if w.asks(r) {
+		w.asked = true
+		return false
+	}
+	if w.asked {
+		return true
+	}
 	if !w.read {
 		// Marshal can have connected the branch anew before anybody looked.
 		if b := w.before; b.ID != "" && !r.Joining && (b.CanUndoJoin != r.CanUndoJoin || b.JoinID != r.JoinID || b.Connected != r.Connected) {

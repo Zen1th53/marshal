@@ -33,6 +33,8 @@
 #console-shell .me-do { display:flex; flex-wrap:wrap; gap:8px; margin-top:20px; }
 #console-shell .me-why { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; padding:14px; background:var(--hover); border-radius:var(--radius-md); }
 #console-shell .me-why p { flex:1 1 100%; font-size:14px; }
+/* Its words can change while the question stands. The buttons below must not move then. */
+#console-shell .me-why .me-stays { min-height:3lh; }
 #console-shell .me-edit { display:grid; gap:10px; }
 #console-shell .me-way li { position:relative; display:flex; gap:13px; padding-bottom:16px; }
 #console-shell .me-way li > i { position:relative; z-index:1; flex:none; width:20px; height:20px; }

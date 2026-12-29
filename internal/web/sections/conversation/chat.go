@@ -103,6 +103,7 @@ type talk struct {
 
 	second  *second // advises beside the lead; nil: one model. It is never changed, only replaced
 	who     Who     // which of the two the next message goes to; empty is both
+	discuss bool    // the two are to discuss the next message, whatever who is; it holds for that one only
 	pairing bool    // the two are being kept
 	removed *removed
 	unkept  bool   // they were changed before the first message had its conversation
@@ -139,6 +140,7 @@ type turn struct {
 	resend       bool
 	silentSince  time.Time // when the engine's silence began, as Marshal told it last; its next sign ends that
 	sign         time.Time // when it gave its last sign
+	handed       time.Time // when the other one of a discussion had ended and its turn came
 	processAlive *bool
 
 	after    []string
@@ -154,6 +156,7 @@ type turn struct {
 	signIn   *SignIn
 	missing  bool   // the engine's program is not here
 	limited  bool   // a usage limit was the reason
+	held     bool   // Marshal itself kept the message back
 	steps    []Step // what the engine wants to do, as it was told last
 	cut      string // why an interrupted turn ended
 	started  time.Time
@@ -195,6 +198,10 @@ type block struct {
 	command  string        // the command in the text of a note
 	question bool          // a kept note with a question
 	quiet    time.Duration // a running command has printed nothing for so long
+	exchange *Exchange     // a note that is the line over an exchange
+	over     bool          // the end of that exchange is written down
+	outcome  bool          // a note that is the line below one
+	closed   bool          // no more text joins this one
 }
 
 // New begins with an empty conversation.
@@ -654,8 +661,12 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 	if t != c.open {
 		return "Another conversation is open now.", false
 	}
-	if t.second != nil && with.who == "" {
-		with.who = cmp.Or(t.who, Both)
+	chosen := t.second != nil && with.who == ""
+	if chosen {
+		with.who, with.discuss = cmp.Or(t.who, Both), t.discuss
+		if t.discuss {
+			with.who = Both
+		}
 	}
 	if t.second != nil && with.who != OnlyLead {
 		if why := c.unfit(t.second.engine); why != "" {
@@ -666,7 +677,13 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 		with.about, with.name, c.open.pointed = c.open.pointed.text, c.open.pointed.name, nil
 	}
 	if c.busy(t) || len(t.shared) > 0 {
-		return c.share(t, text, with)
+		if why, waits = c.share(t, text, with); why == "" && chosen && with.discuss {
+			t.discuss = false
+		}
+		return why, waits
+	}
+	if chosen {
+		t.discuss = false
 	}
 	c.leave(t, text, with)
 	c.changed()
@@ -866,7 +883,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		}
 		r.dropProgress()
 		r.state = "streaming"
-		if n := len(r.blocks); n > 0 && r.blocks[n-1].kind == "text" {
+		if n := len(r.blocks); n > 0 && r.blocks[n-1].kind == "text" && !r.blocks[n-1].closed {
 			r.blocks[n-1].text += event.Text
 			return
 		}
@@ -889,6 +906,8 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 	case TriesAgain:
 		r.dropProgress()
 		r.blocks = append(r.blocks, &block{id: "progress", kind: "retry", state: "running", text: event.Text})
+	case WrittenAnew:
+		r.takeBack(event.Text)
 	case CommandQuiet:
 		r.isQuiet(event.Quiet)
 	case StepsTold:
@@ -953,12 +972,16 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			r.settleText()
 			r.blocks = append(r.blocks, &block{id: c.number("part"), kind: "note", state: "complete", text: event.Text})
 		}
+	case Exchanged:
+		r.exchanged(event.Exchange, c.number)
+		r.facts.Model = cmp.Or(event.Facts.Model, r.facts.Model)
 	case Added:
 		if event.Added != nil {
 			r.original = nil
 			r.addWords(*event.Added, c.number("part"))
 		}
 	case Finished:
+		event.Facts.Model = cmp.Or(event.Facts.Model, r.facts.Model)
 		r.facts = event.Facts
 		if !event.Facts.Sent.IsZero() {
 			r.started = event.Facts.Sent
@@ -988,13 +1011,29 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		if event.Kind == FailedWithButton && event.Button.opens() {
 			r.button = event.Button
 		}
-		r.signIn, r.missing, r.limited = event.SignIn, event.Missing, event.atLimit()
+		r.signIn, r.missing, r.limited, r.held = event.SignIn, event.Missing, event.atLimit(), event.Held
 		// A No is an answer, not a failure of the message.
 		state := "failed"
 		if r.refused {
 			state = "interrupted"
 		}
 		c.finish(t, r, state)
+	}
+}
+
+// takeBack takes the end of what the engine has said away, because it writes it anew.
+func (r *turn) takeBack(text string) {
+	for n := len(r.blocks) - 1; n >= 0; n-- {
+		switch b := r.blocks[n]; b.kind {
+		case "text":
+			if b.text = strings.TrimSuffix(b.text, text); b.text == "" {
+				r.blocks = slices.Delete(r.blocks, n, n+1)
+			}
+			return
+		case "thought", "progress", "retry":
+		default:
+			return
+		}
 	}
 }
 
@@ -1154,6 +1193,7 @@ func (c *Chat) finish(t *talk, r *turn, state string) {
 	r.stopThinking()
 	r.dropProgress()
 	r.settleText()
+	r.endExchange(c.number)
 	for _, b := range r.blocks {
 		if b.state == "running" {
 			b.state = "interrupted"
@@ -1415,7 +1455,7 @@ func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *
 // anew takes away what a reply had told.
 func (r *turn) anew() {
 	r.state, r.cut, r.finished, r.steps, r.thinking, r.heard = "running", "", time.Time{}, nil, false, false
-	r.failure, r.button, r.signIn, r.missing, r.facts, r.untimed = "", Button{}, nil, false, Facts{}, false
+	r.failure, r.button, r.signIn, r.missing, r.held, r.facts, r.untimed, r.handed = "", Button{}, nil, false, false, Facts{}, false, time.Time{}
 	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.id != "files" })
 }
 
@@ -1436,7 +1476,7 @@ func (r *turn) refuse() bool {
 
 func (c *Chat) keptTurn(k Turn) *turn {
 	r := &turn{after: slices.Clone(k.After), withheld: k.Withheld, id: c.number("turn"), kept: k.ID, old: k.ID == "", prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
-		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, limited: k.Limited, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
+		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, limited: k.Limited, held: k.Held, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
 		r.finished, r.untimed = k.Facts.Sent.Add(k.Facts.Duration), k.Facts.Duration <= 0
 	}
@@ -1457,6 +1497,10 @@ func (c *Chat) keptTurn(k Turn) *turn {
 	}
 	no := false // the user said No, and nothing has followed yet
 	for _, p := range k.Reply {
+		if p.Exchange != nil {
+			r.exchanged(*p.Exchange, c.number)
+			continue
+		}
 		b := &block{id: c.number("part"), state: "complete"}
 		right := no
 		no = false
@@ -1499,6 +1543,7 @@ func (c *Chat) keptTurn(k Turn) *turn {
 		}
 		r.blocks = append(r.blocks, b)
 	}
+	r.endExchange(c.number)
 	c.keptSecond(r, k)
 	return r
 }

@@ -56,7 +56,7 @@ func TestMergeIsALineInItsConversation(t *testing.T) {
 					_, _ = w.r.needsOfTerminal(nil).Work.Accept(t.Context(), k.ID, k.Decision, all[0].ID)
 				}
 			}
-			line := "The work of “" + k.Task.Title + "” was merged into main."
+			line := "The work of “" + k.Task.Title + "” was accepted into main."
 			once := func(f frame) bool {
 				below := remarks(f)
 				return len(below) == 1 && slices.Equal(below[0], []string{line})
@@ -641,6 +641,5 @@ func TestLostAccountCallsFromTheTopBar(t *testing.T) {
 		all, _ := r.work.Runs()
 		return len(all) == 1 && all[0].AccountGone
 	})
-	g.click("[ A worker needs another account ]")
-	g.sees(", account ")
+	g.pressesTo("[ A worker needs another account ]", ", account ")
 }

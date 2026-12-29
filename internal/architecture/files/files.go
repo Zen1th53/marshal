@@ -98,13 +98,18 @@ func Folder(ctx context.Context, folder string) (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	dirs := directoryWalk{roots: []*os.Root{root}}
+	defer dirs.close()
 	t := &Tree{each: Reader(folder)}
 	for _, p := range paths {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		info, err := root.Lstat(filepath.FromSlash(p))
+		parent, name, err := dirs.parent(p)
+		if err != nil {
+			continue
+		}
+		info, err := parent.Lstat(name)
 		if err != nil || !info.Mode().IsRegular() {
 			continue // deleted, a link, or another repository inside this one
 		}
@@ -116,11 +121,20 @@ func Folder(ctx context.Context, folder string) (*Tree, error) {
 // Reader visits a list of files in the folder without listing the project again.
 func Reader(folder string) func(context.Context, []string, func(string, []byte, string)) error {
 	return func(ctx context.Context, paths []string, visit func(string, []byte, string)) error {
+		if len(paths) == 0 {
+			return nil
+		}
+		root, err := os.OpenRoot(folder)
+		if err != nil {
+			return err
+		}
+		dirs := directoryWalk{roots: []*os.Root{root}}
+		defer dirs.close()
 		for _, p := range paths {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			data, err := Read(folder, p)
+			data, err := dirs.read(p)
 			if err != nil {
 				visit(p, nil, err.Error())
 				continue
@@ -129,6 +143,74 @@ func Reader(folder string) func(context.Context, []string, func(string, []byte, 
 		}
 		return nil
 	}
+}
+
+// directoryWalk keeps the common ancestors of consecutive paths open for
+// one pass. Each component is checked before descent, even on a cache hit
+// for its parent. Bound the number of descriptors for very deep projects.
+type directoryWalk struct {
+	roots []*os.Root
+	parts []string
+}
+
+func (d *directoryWalk) close() {
+	for _, r := range d.roots {
+		r.Close()
+	}
+}
+
+func (d *directoryWalk) parent(p string) (*os.Root, string, error) {
+	if !fs.ValidPath(p) || p == "." {
+		return nil, "", fmt.Errorf("%q is not a path inside the project", p)
+	}
+	dir, name := path.Split(p)
+	depth := 0
+	for part := range strings.SplitSeq(dir, "/") {
+		if part == "" {
+			break
+		}
+		if depth == 32 {
+			return d.roots[0], filepath.FromSlash(p), nil
+		}
+		if depth == len(d.parts) || d.parts[depth] != part {
+			for _, r := range d.roots[depth+1:] {
+				r.Close()
+			}
+			d.roots = d.roots[:depth+1]
+			d.parts = d.parts[:depth]
+			parent := d.roots[depth]
+			info, err := parent.Lstat(part)
+			if err != nil {
+				return nil, "", err
+			}
+			if !info.IsDir() {
+				return nil, "", fmt.Errorf("%s is not a directory", part)
+			}
+			child, err := parent.OpenRoot(part)
+			if err != nil {
+				return nil, "", err
+			}
+			d.roots = append(d.roots, child)
+			d.parts = append(d.parts, part)
+		}
+		depth++
+	}
+	return d.roots[depth], name, nil
+}
+
+func (d *directoryWalk) read(p string) ([]byte, error) {
+	if Hidden(p) {
+		return nil, fmt.Errorf("%s is not shown: it is private or not part of the project's code", p)
+	}
+	parent, name, err := d.parent(p)
+	if err != nil {
+		return nil, err
+	}
+	f, err := openBelow(parent, name)
+	if err != nil {
+		return nil, err
+	}
+	return readFile(f, p)
 }
 
 // Names lists the paths of Folder without looking at the files, which is much
@@ -159,6 +241,10 @@ func Read(folder, p string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return readFile(f, p)
+}
+
+func readFile(f *os.File, p string) ([]byte, error) {
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
 	if err != nil {
@@ -197,13 +283,17 @@ func open(folder, p string) (*os.File, error) {
 		return nil, err
 	}
 	defer root.Close()
+	return openBelow(root, p)
+}
+
+func openBelow(root *os.Root, p string) (*os.File, error) {
 	for i := range len(p) + 1 {
 		if i < len(p) && p[i] != '/' {
 			continue
 		}
 		info, err := root.Lstat(filepath.FromSlash(p[:i]))
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("%s does not exist", p)
+			return nil, missing(p)
 		}
 		if err != nil {
 			return nil, err
@@ -217,6 +307,14 @@ func open(folder, p string) (*os.File, error) {
 	}
 	return root.Open(filepath.FromSlash(p))
 }
+
+// missing is a file that is not there. It reads as a sentence for the user, and
+// errors.Is still knows it as fs.ErrNotExist.
+type missing string
+
+func (p missing) Error() string { return string(p) + " does not exist" }
+
+func (p missing) Unwrap() error { return fs.ErrNotExist }
 
 // list names candidates, sorted. Links and folders may still be among them.
 func list(ctx context.Context, folder string) ([]string, error) {

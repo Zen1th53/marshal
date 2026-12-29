@@ -144,6 +144,7 @@ const (
 	WorkToDo         = sections.WorkToDo
 	WorkHelpers      = sections.WorkHelpers
 	WorkModeIs       = sections.WorkModeIs
+	WorkAnswered     = sections.WorkAnswered
 	CheckPassed      = sections.CheckPassed
 	CheckFailed      = sections.CheckFailed
 	CheckNotRun      = sections.CheckNotRun

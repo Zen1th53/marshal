@@ -198,12 +198,15 @@ func TestAdviserRetryKeepsLeadMode(t *testing.T) {
 		Engine: "claude", Model: "haiku",
 		Second: &Voice{Engine: "claude", Model: "sonnet"},
 	})
-	_, lead := d.got(t, "lead claude", 1)
-	d.got(t, "second claude", 1)
-	lead.reply("I don't know the gate code word or who keeps it.")
-	first := until(t, events, VoiceEnded)[0]
+	d.speaks(t, "second claude", 1, "I do")
+	d.speaks(t, "lead claude", 1, "I don't know the gate code word or who keeps it.")
+	first := rest(t, events)[0]
+	must(t, h.changeLast(first.Conversation, func(t *Turn) error { // only the adviser was cut off
+		sideBySide(t)
+		t.SecondReply.State, t.SecondReply.CutOff, t.SecondReply.EndedByMarshal = TurnStopped, true, true
+		return nil
+	}))
 	h.Close()
-	rest(t, events)
 
 	h = connected(d.Needs)
 	defer h.Close()

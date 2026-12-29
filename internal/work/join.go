@@ -3,6 +3,7 @@ package work
 import (
 	"context"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 
@@ -253,7 +254,7 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 		return fail(err)
 	}
 	if k.JoinBase != k.Base {
-		tip, err = deliver.Combine(ctx, deliver.Git(git), k.Top, into, k.Branch, k.Task.Title, k.JoinBase, tip)
+		tip, err = deliver.Combine(ctx, deliver.Git(git), putFiles, k.Top, into, k.Branch, k.Task.Title, k.JoinBase, tip)
 		if err != nil {
 			return fail(err)
 		}
@@ -314,8 +315,9 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 				}
 			}
 			err = h.checkJoin(ctx, *k, tip, joined, let)
-			if errors.As(err, &others) && unsure {
-				others.Unsure = true
+			if errors.As(err, &others) {
+				others.Unsure = unsure
+				others.Callers = h.leftBroken(ctx, j, *k, main, tip, others.Files)
 				err = others
 			}
 		}
@@ -333,6 +335,9 @@ func (h *Head) prepareJoin(ctx context.Context, j *job, k *kept, repair string) 
 			return nil
 		}
 		return err
+	}
+	if b := k.Builds; b != nil && b.State == CheckFailed {
+		message += "\n" + workOrder + b.Output
 	}
 	if repair != "" {
 		message += "\n" + repair
@@ -382,8 +387,11 @@ func (h *Head) checkJoin(ctx context.Context, k kept, before, after string, aske
 	return connect.Check(ctx, connect.Git(h.workers.Git), k.Top, k.Sub, k.Scope.Folder, before, after, asked)
 }
 
+// parentCard is the card above the branch of this work, in the repository.
+func (k kept) parentCard() string { return k.Sub + path.Join(path.Dir(k.Scope.Folder), "node.json") }
+
 func (h *Head) applyJoin(ctx context.Context, k kept, combined string) (string, error) {
-	result, err := connect.Apply(ctx, connect.Git(h.workers.Git), k.Top, combined, k.Joined)
+	result, err := connect.Apply(ctx, connect.Git(h.workers.Git), k.Top, combined, k.Joined, k.parentCard())
 	if errors.Is(err, connect.Conflict) {
 		if saveErr := h.updateRun(k.ID, func(now *kept) error {
 			if now.JoinJob != k.JoinJob || now.Joined != k.Joined {

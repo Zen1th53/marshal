@@ -3,6 +3,7 @@ package work
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/work/check"
@@ -55,4 +56,20 @@ func (h *Head) callers(ctx context.Context, j *job, k kept, main func() compiled
 		left = slices.DeleteFunc(slices.Clone(left), func(file string) bool { return slices.Contains(more, file) })
 	}
 	return needed, false, nil
+}
+
+// leftBroken are the files that do not compile with the work alone, when a connection changed files
+// that the worker had changed too. Another try would mostly do the same, but the worker can bring
+// those files along.
+func (h *Head) leftBroken(ctx context.Context, j *job, k kept, main func() compiled, tip string, files []string) []string {
+	out, _, code := h.workers.Git(ctx, k.Top, "diff-tree", "-r", "-z", "--no-renames", "--name-only", k.JoinBase, tip)
+	made := strings.Split(out, "\x00")
+	if code != 0 || !slices.ContainsFunc(files, func(file string) bool { return slices.Contains(made, k.Sub+file) || slices.Contains(made, file) }) || !main().builds() {
+		return nil
+	}
+	c := h.compile(ctx, k, j.id+"-work", tip)
+	if c.code == 0 || !check.Started(c.code, c.output) {
+		return nil
+	}
+	return check.Named(c.output)
 }

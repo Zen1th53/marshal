@@ -50,18 +50,17 @@ func TestTheSecondWritesNoPlansWithoutAnEnd(t *testing.T) {
 	d := newDuo()
 	h := connected(d.Needs)
 	events := h.Take(context.Background(), Message{Text: "Go", Engine: "a", Second: &Voice{Engine: "b"}})
-	_, lead := d.got(t, "lead a", 1)
 	_, second := d.got(t, "second b", 1)
 	second.says <- planOf("First plan")
 	second.says <- planOf("Next plan") // its Cancel then ends the reply as failed
-	all := until(t, events, VoiceEnded)
-	if end := all[len(all)-1]; end.Voice != SeatSecond || end.Text != "" || end.Stopped {
+	contains(t, d.speaks(t, "lead a", 1, "fine"), "First plan")
+	all := rest(t, events)
+	if end := endOf(all, SeatSecond); end.Kind != VoiceEnded || end.Text != "" || end.Stopped {
 		t.Fatalf("the end: %+v", end)
 	}
-	lead.reply("fine")
-	id := rest(t, events)[0].Conversation
+	id := all[0].Conversation
 	r := last(t, h, id).SecondReply
-	if r.State != TurnFinished || len(r.Reply) != 1 || strings.TrimSpace(r.Reply[0].Text) != "First plan" {
+	if r.State != TurnFinished || len(r.Reply) != 2 || strings.TrimSpace(r.Reply[1].Text) != "First plan" {
 		t.Fatalf("saved: %+v", r)
 	}
 	h.Close()

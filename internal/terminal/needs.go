@@ -115,12 +115,13 @@ type Needs struct {
 
 	// GetReady tells what the next message goes to, before it is written, so that the engine
 	// can be open for it: when a model, an effort, a permission mode or a second model is
-	// chosen, also by another window, and when a conversation is opened or a new one is
-	// begun. At the start it is not called: then it is what is usual, which nobody needs to
-	// tell. It returns without waiting for the engine. The calls come one after the other;
-	// the newest counts, and what was got ready before and not used can go. The same can be
-	// told again, and what is open for it already then stays. Send need not wait for it, and
-	// says everything itself. It may be nil.
+	// chosen, in an earlier conversation also by another window, and when one is opened. Of a
+	// new conversation only what the user has chosen in this window is told, not at the start
+	// and not when one is begun: the rest is what Engines and Two.Next say. It returns
+	// without waiting for the engine. The calls come one after the other; the newest counts,
+	// and what was got ready before and not used can go. The same can be told again, and what
+	// is open for it already then stays. Send need not wait for it, and says everything
+	// itself. It may be nil.
 	GetReady func(ctx context.Context, n Next)
 
 	// Project returns the project that is open.
@@ -181,6 +182,10 @@ type Needs struct {
 // each event of the second has Event.Second, each model that was asked ends with its own
 // Finished or Failed, in any order, and the channel is closed after both. The end of the
 // context of Send, and StopReply, stop both. ReplyEnded is told when both have ended.
+//
+// The two can also discuss inside a turn: they speak one after the other, each several
+// times, in the same stream. Each model still ends once, when the discussion is over, and
+// an Exchanged event tells who is about to say what; see Exchange.
 type Two struct {
 	// Choose keeps with a conversation which two models answer from the next message on.
 	// Without an engine in second there is only one; it is told so too, that every window
@@ -191,6 +196,12 @@ type Two struct {
 	// Stop stops one reply of the named turn, returning an error if it ended. The
 	// stopped one ends with Finished and Stopped. It may be nil: then only both can be stopped.
 	Stop func(ctx context.Context, conversation, turn string, second bool) error
+	// Next is the second model that was chosen in another window for the next new conversation,
+	// without an engine when there is none. It is asked together with Engines, whose choice is
+	// the lead beside it, and by itself when a new conversation is begun: no message is sent
+	// before that answer, so it must not take long. It may be nil, and is not asked without
+	// Choose.
+	Next func(ctx context.Context) Choice
 }
 
 // Who says which of two models are to answer a message.
@@ -355,6 +366,9 @@ type Message struct {
 	// name. Without an engine in it only one model is chosen.
 	Second Choice
 	To     Who // which of the two are to answer
+	// Discuss, with To Both and a Second: the two are to discuss this message before the
+	// lead changes anything. It is asked for with each message of its own.
+	Discuss bool
 }
 
 // Next is what the next message goes to, in the fields that it will have itself, except that
@@ -387,6 +401,53 @@ const (
 	Retry                                  // Text is one plain sentence: why the engine tries again by itself
 	Quiet                                  // Title and Took: this command runs and has printed nothing for so long
 	Helpers                                // Steps: the helpers that the engine gave work to, whole each time; none takes them away
+	Exchanged                              // Exchange: told before its words, and with the same Number and a Result after them
+	WrittenAnew                            // Text, the end of the answer so far, is taken away, also behind a thought: the engine writes it anew
+)
+
+// Exchange is one time that one of the two models speaks to the other in the discussion
+// about a message, or that the lead goes on after it. It belongs to the column of the one
+// who speaks, and stands before the words.
+type Exchange struct {
+	Number int // within the turn, from 1, over both columns
+	Kind   ExchangeKind
+	Result ExchangeResult // empty while it goes on
+	// CutShort says that the time for it was over, so its words are only a beginning. Why
+	// is a plain sentence: why the adviser was not reached, or its words not passed on.
+	CutShort bool
+	Why      string
+	Refused  bool // these words go to no other model, so nothing may offer to pass them on
+}
+
+// ExchangeKind is what an Exchange is.
+type ExchangeKind string
+
+// The kinds. The lead speaks in ToAdviser and Repair, the adviser in the others.
+const (
+	ExchangeGuidance   ExchangeKind = "guidance"   // before the lead begins
+	ExchangeToAdviser  ExchangeKind = "to-adviser" // the lead works, or says what it has against the advice; the Result tells which
+	ExchangeAnswer     ExchangeKind = "answer"
+	ExchangeLook       ExchangeKind = "look"   // at the result
+	ExchangeRepair     ExchangeKind = "repair" // or why not
+	ExchangeSecondLook ExchangeKind = "second-look"
+	ExchangeDirect     ExchangeKind = "direct" // to the user alone; told only where it was Refused
+)
+
+// ExchangeResult is how an Exchange ended.
+type ExchangeResult string
+
+// The results. Silence is not agreement, so a lead that goes on has only gone on.
+const (
+	ResultGiven        ExchangeResult = "guidance-given"
+	ResultNothingToAdd ExchangeResult = "nothing-to-add"
+	ResultAnswered     ExchangeResult = "answered"
+	ResultAgreed       ExchangeResult = "agreed"
+	ResultObjected     ExchangeResult = "objected"
+	ResultNoVerdict    ExchangeResult = "no-verdict"
+	ResultNotReached   ExchangeResult = "not-reached"
+	ResultStopped      ExchangeResult = "stopped" // also when its time was over
+	ResultAsked        ExchangeResult = "asked"
+	ResultWentOn       ExchangeResult = "went-on"
 )
 
 // ActivityState is how far the use of a tool is.
@@ -441,6 +502,10 @@ type Event struct {
 	Limited        bool         // with Failed of a conversation: a used-up limit is the reason, so there is nothing to report
 	Permission     string       // ID of the permission mode the engine is in now
 	Files          []File
+	Exchange       Exchange // of Exchanged
+	// Held, with Failed: Marshal itself kept the message back, such as after a memory was
+	// forgotten. The engine was not asked.
+	Held bool
 }
 
 // ToDoStep is one line of the engine's own list. A State of 0 is not begun yet.
@@ -510,6 +575,9 @@ type Past struct {
 	After    []string     // quiet lines after the entire turn, supplied once
 	Notes    []string     // of a reply: the sentences of its Note events
 	Stopped  bool         // the user stopped this reply
+	Held     bool         // with Failure: as in Event
+	Limited  bool         // with Failure: as in Event
+	Answered string       // of a reply, failed or not: the model that answered, "" when not told
 	// EndedByMarshal, with Stopped: it was not the user, Marshal itself ended. It stays
 	// after the user has decided about a CutOff.
 	EndedByMarshal bool
@@ -553,6 +621,9 @@ type PastPiece struct {
 	Question *PastQuestion
 	Added    *Message // what the user said while the reply was coming; only its Text and Files count
 	Thought  string   // what the engine thought
+	Note     string   // one plain sentence that stands at this place of the reply
+	// Exchange stands before the words it belongs to, with its Result when it has ended.
+	Exchange *Exchange
 }
 
 // PastQuestion is a question that was asked, with the words of the answer, ""
@@ -768,6 +839,8 @@ type Work struct {
 	// Tell writes to a worker that is at work. Words that the user gives with a no to one of
 	// its questions go this way too, right after AnswerJob.
 	Tell func(ctx context.Context, run, words string) error
+	// SendAgain ends the answer of a worker that stands Still, and lets it go on.
+	SendAgain func(run string) error
 	// Pause holds a worker without ending it, and Resume lets it go on. PauseAll and
 	// ResumeAll do so with all of them and say how many there were.
 	Pause, Resume       func(run string) error
@@ -1017,6 +1090,7 @@ type Run struct {
 	InTheWay  []string
 	Asks      bool   // with RunRunning: the user has not said yes to its start, so nothing is done yet
 	Paused    bool   // with RunRunning: the user has paused it
+	Still     bool   // with RunRunning: nothing comes from it and no step of it is under way; see Work.SendAgain
 	Open      bool   // with RunRunning: its session stays open for more words, see Work.Reopen
 	Reviewing bool   // a review of it runs now
 	Reopens   bool   // it has ended, and its own session can be opened again
@@ -1078,7 +1152,10 @@ type DiffLine struct {
 
 // Delivery says where the work is now. Into is "" when it was not merged. It can
 // be set together with an error: then the work is merged and something else failed.
-type Delivery struct{ Branch, Into string }
+type Delivery struct {
+	Branch, Into string
+	Note         string // after a decline: what became of the folder of a new branch, or empty
+}
 
 // Memory is what Marshal remembers of this project, and what waits for the user's
 // yes or no. Without Search there is no page of the memories.
@@ -1101,8 +1178,11 @@ type Memory struct {
 	Add func(title, body, kind string) error
 
 	// All that follows may be nil. why may be "".
-	EditSeen  func(id, title, body, kind string, seen time.Time) error
-	Forget    func(id, why string, seen time.Time) error
+	EditSeen func(id, title, body, kind string, seen time.Time) error
+	Forget   func(id, why string, seen time.Time) error
+	// Stays says in whole sentences where the words of a memory can still be after a Forget,
+	// such as in how many saved copies. It is asked when the user is asked whether to forget one.
+	Stays     func() string
 	TellAgain func(id string, seen time.Time) error
 	// History is what happened to a memory, the oldest first. BringBack gives it the
 	// Before of the step with this At again.

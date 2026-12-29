@@ -43,7 +43,7 @@ func TestTaskList(t *testing.T) {
 	next := b.Build(ctx, BuildOrder{Task: task})
 	id := (<-next).Job
 	until(t, "the branch reservation", func() bool {
-		return strings.Contains(b.run(id).Waits, "merged or put aside")
+		return strings.Contains(b.run(id).Waits, "accepted or declined")
 	})
 	if _, err := b.Decline(ctx, stopped); err != nil {
 		t.Fatal(err)
@@ -113,7 +113,12 @@ func TestTasksOneByOne(t *testing.T) {
 		t.Error(err)
 	}
 	b.DropTask(two.ID)
-	if tasks, _ := b.Tasks(); len(tasks) != 2 || tasks[1] != three || b.DropTask(two.ID) == nil {
+	tasks, _ := b.Tasks()
+	if len(tasks) != 2 || !tasks[1].Said.After(three.Said) { // none of its old words is left, so it is as new as they are
+		t.Fatalf("%+v", tasks)
+	}
+	three.Said = tasks[1].Said
+	if tasks[1] != three || b.DropTask(two.ID) == nil {
 		t.Errorf("%+v", tasks)
 	}
 }

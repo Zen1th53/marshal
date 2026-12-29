@@ -27,8 +27,11 @@ func (w *window) quit() {
 	}
 	w.counting = true
 	var here []string
+	var unnamed []time.Time // when those began that have no ID yet
 	for _, k := range w.jobs {
-		if k.turn != nil && k.job.what == "build" {
+		if k.turn != nil && k.job.what == "build" && !k.job.told {
+			unnamed = append(unnamed, k.turn.since)
+		} else if k.turn != nil && k.job.what == "build" {
 			here = append(here, k.job.id)
 		}
 	}
@@ -43,7 +46,7 @@ func (w *window) quit() {
 			defer w.closeOnPanic()
 			var a activity
 			if w.needs.Work.Runs != nil {
-				a.workers, a.unknown = w.runsBeside(here)
+				a.workers, a.unknown = w.runsBeside(here, unnamed)
 			}
 			a.busy = w.needs.Busy != nil && w.needs.Busy()
 			found <- a
@@ -61,8 +64,10 @@ func (w *window) quit() {
 }
 
 // runsBeside counts the workers of this Marshal that this window did not start.
-// One that cannot be watched runs in another Marshal, and goes on there.
-func (w *window) runsBeside(here []string) (workers int, unknown bool) {
+// One that cannot be watched runs in another Marshal, and goes on there. A worker of this
+// window gets its ID with its first event only, and the list can have it before that: as
+// many as are unnamed are taken for those, but none that began earlier.
+func (w *window) runsBeside(here []string, unnamed []time.Time) (workers int, unknown bool) {
 	all, err := w.needs.Work.Runs()
 	n := 0
 	for _, r := range all {
@@ -81,6 +86,10 @@ func (w *window) runsBeside(here []string) (workers int, unknown bool) {
 				}
 			}()
 		}
+		if at := slices.IndexFunc(unnamed, func(began time.Time) bool { return r.Started.IsZero() || !r.Started.Before(began) }); at >= 0 {
+			unnamed = slices.Delete(unnamed, at, at+1)
+			continue
+		}
 		n++
 	}
 	return n, err != nil
@@ -94,6 +103,7 @@ func (w *window) quitWith(workers int, known, busy bool) {
 			workers++
 		}
 	}
+	workers += len(w.early) // they are ordered, and begin as soon as there is an engine
 	if w.main.turn != nil {
 		replies++
 	}

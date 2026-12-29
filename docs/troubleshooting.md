@@ -27,6 +27,8 @@ Marshal looks for `claude`, `codex`, and `agy` on your `PATH`.
 
 The page says how long the engine has not answered and whether it still runs, also when a reply stands still in the middle. Click **Stop and send again** on the Web or in the terminal. The network or the provider can be slow too.
 
+A worker from which nothing comes any more is shown on **Tasks** as standing still, with the same button. It gives the worker its work once more.
+
 ## An engine does not know what I kept
 
 After **Forget it**, engines are told nothing that was said before, and a kept memory that says only what you forgot is held back too. Click **Tell engines again** beside it on **Memory**. See [What forgetting does](memory.md#what-forgetting-does). What an engine has to know now, tell it in your message.

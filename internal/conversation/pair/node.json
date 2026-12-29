@@ -2,6 +2,7 @@
   "address": "conversation/pair",
   "does": "Two models in one conversation: the lead is the Marshal, the second only advises.",
   "children": [
+    "discussion",
     "quiet",
     "refused",
     "told"

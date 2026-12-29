@@ -14,8 +14,8 @@ type Past struct {
 	CutAt        int           // ended after so many minutes, because the user let it work no longer; else 0
 	Whole        bool          // it came to its end by itself, so Took is the whole time
 
-	Decided bool // it says something about the engine: merged, declined, failed or sent back
-	Good    bool // merged at the first try
+	Decided bool // it says something about the engine: accepted, declined, failed or sent back
+	Good    bool // accepted at the first try
 }
 
 // Fewest is how many workers there have to be before they say anything.
@@ -62,7 +62,7 @@ func count(minutes int) string {
 // clear is how much better, in parts of 100, an engine has to be to be named.
 const clear = 20
 
-// Engine suggests the engine whose work was merged at the first try clearly more often
+// Engine suggests the engine whose work was accepted at the first try clearly more often
 // than that of every other. engine is empty when there is nothing to suggest.
 func Engine(all []Past) (engine, why string) {
 	type score struct {
@@ -91,7 +91,7 @@ func Engine(all []Past) (engine, why string) {
 	share := func(s score) int { return s.good * 100 / s.all }
 	slices.SortStableFunc(scores, func(a, b score) int { return share(b) - share(a) })
 	first, next := scores[0], scores[1]
-	figures := fmt.Sprintf("work of %s was merged at the first try %d times out of %d, that of %s %d times out of %d", first.name, first.good, first.all, next.name, next.good, next.all)
+	figures := fmt.Sprintf("work of %s was accepted at the first try %d times out of %d, that of %s %d times out of %d", first.name, first.good, first.all, next.name, next.good, next.all)
 	if share(first)-share(next) < clear {
 		return "", "No engine was clearly better: " + figures + "."
 	}

@@ -131,6 +131,7 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		if waits != "" {
 			turns[len(turns)-1]["waits"] = waits
 		}
+		r.drawResting(t.asked, turns[len(turns)-1])
 		if t.asked != nil {
 			r.holdSteps(t.asked, turns[len(turns)-1])
 		}
@@ -232,7 +233,7 @@ func (t *talk) spent() (tokens, speed int) {
 }
 
 func (r *turn) rate() int {
-	if took := r.facts.Duration.Seconds(); took >= 1 {
+	if took := r.took().Seconds(); took >= 1 {
 		return int(float64(r.facts.TokensOut)/took + .5)
 	}
 	return 0
@@ -345,8 +346,8 @@ func (r *turn) advice() string {
 	if r.state != "failed" {
 		return why
 	}
-	if r.missing {
-		return why // it is not here the next time either
+	if r.missing || r.held {
+		return why // it is not here the next time either, or is kept back again
 	}
 	return why + " Send your message again."
 }
@@ -413,6 +414,11 @@ func drawTurn(r *turn) map[string]any {
 		if b.kind == "progress" || b.kind == "retry" {
 			at["kind"], at["note"] = "note", b.kind
 		}
+		if b.exchange != nil {
+			at["exchange"] = "heading"
+		} else if b.outcome {
+			at["exchange"] = "outcome"
+		}
 		if b.quiet > 0 && b.state == "running" {
 			at["quiet"] = quietWords(b.quiet)
 		}
@@ -478,6 +484,9 @@ func drawTurn(r *turn) map[string]any {
 	}
 	if !r.finished.IsZero() && !r.untimed {
 		t["finishedAt"] = stamp(r.finished)
+		if r.discusses() {
+			t["tookMs"] = r.took().Milliseconds()
+		}
 	}
 	if r.facts.TokensIn > 0 {
 		t["inputTokens"] = r.facts.TokensIn
@@ -494,7 +503,7 @@ func drawTurn(r *turn) map[string]any {
 	if r.state == "failed" || r.failure != "" {
 		t["advice"] = r.advice()
 		t["failure"] = r.failure
-		t["limited"] = r.limited || usageLimit(r.failure) // that is no fault to report
+		t["limited"] = r.limited || r.held || usageLimit(r.failure) // that is no fault to report
 		if r.button.Title != "" {
 			t["button"] = fields{"title": r.button.Title, "address": r.button.Address}
 		}

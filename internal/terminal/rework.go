@@ -62,11 +62,14 @@ func (w *window) rework(r Run, with *pick, back func()) []row {
 	var rows []row
 	start := func(label, order string, mends bool, do func(context.Context, string, Choice) <-chan Event) {
 		rows = append(rows, push(label, func() {
-			w.startJob(job{what: "build", id: r.ID, title: "Build: " + r.name(), mends: mends}, order, nil, with.now(w),
+			w.startJob(job{what: "build", id: r.ID, title: "Build: " + r.name(), mends: mends}, order, nil, with,
 				func(ctx context.Context, c Choice) <-chan Event { return do(ctx, r.ID, c) })
 		}))
 	}
 	if r.State == RunRunning {
+		if r.Still && !r.Paused && n.SendAgain != nil {
+			rows = append(rows, push("Stop and send again", func() { w.sendAgain(r.ID, back) }))
+		}
 		if n.Tell != nil {
 			rows = append(rows, push("Write to the worker", func() { w.openTell(r.ID, back) }))
 		}
@@ -140,7 +143,7 @@ func (w *window) openReturn(r Run, with *pick, back func()) {
 			w.notice = "Write first what is to be different."
 			return
 		}
-		w.startJob(job{what: "build", id: r.ID, title: "Build: " + r.name()}, order, nil, with.now(w),
+		w.startJob(job{what: "build", id: r.ID, title: "Build: " + r.name()}, order, nil, with,
 			func(ctx context.Context, c Choice) <-chan Event { return w.needs.Work.Return(ctx, r.ID, order, c) })
 	}
 	w.openSheet(&sheet{title: "Send it back", wide: true, back: back, field: text, label: "What is to be different?", enter: send,
@@ -208,7 +211,7 @@ func (w *window) openReplan() {
 			w.notice = "Write first how it is to be split."
 			return
 		}
-		w.startJob(job{what: "plan", title: "Plan"}, said, nil, with.now(w),
+		w.startJob(job{what: "plan", title: "Plan", task: "anew"}, said, nil, with,
 			func(ctx context.Context, c Choice) <-chan Event { return w.needs.Work.Replan(ctx, said, c) })
 	}
 	w.openSheet(&sheet{title: "Split it differently", wide: true, back: w.openBuild, field: text, label: "What is to be different?", enter: start,
@@ -220,8 +223,10 @@ func (w *window) running() []*talk {
 	return slices.DeleteFunc(slices.Clone(w.jobs), func(k *talk) bool { return k.turn == nil || k.turn.stopped || !w.stoppable(k) })
 }
 
-// stopAll stops them, and the workers that were started elsewhere.
+// stopAll stops them, and the workers that were started elsewhere. What waits for an engine
+// does not begin.
 func (w *window) stopAll(also []Run) {
+	w.early = nil
 	for _, k := range w.running() {
 		w.stop(k)
 	}
@@ -275,7 +280,7 @@ func (w *window) openSource(s Source) {
 			return nil
 		}
 		return append(with.rows(w), push("Let fresh eyes look at it", func() {
-			w.startJob(job{what: "look", run: s.ID, title: "Review: " + s.Name}, "Review: "+s.Name, nil, with.now(w),
+			w.startJob(job{what: "look", run: s.ID, title: "Review: " + s.Name}, "Review: "+s.Name, nil, with,
 				func(ctx context.Context, c Choice) <-chan Event { return n.ReviewChanges(ctx, s.ID, c) })
 		}), gap())
 	})

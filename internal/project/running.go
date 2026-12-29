@@ -146,7 +146,7 @@ func (p *Project) warn(text string) {
 // Stop startup on any error, including ErrOpenElsewhere. Call it once
 // for a Marshal with windows; a helper that only reads the project does not. When the
 // Marshal before was killed here, the journal says so from now on. What a killed one left
-// among the system's temporary files is removed.
+// among the system's temporary files is removed, and the records it had not saved to the end.
 func (p *Project) Enter() (*Presence, error) {
 	p.life.Lock()
 	defer p.life.Unlock()
@@ -185,6 +185,7 @@ func (p *Project) Enter() (*Presence, error) {
 		}
 	}
 	backup.ClearStages(p.home)
+	p.dropUnfinished()
 	state.ClearEarlier()
 	e, err := running.Enter(p.running, running.Marshal{Project: p.ID, Folder: p.Folder, Started: time.Now().UTC()})
 	if err != nil {
@@ -194,6 +195,21 @@ func (p *Project) Enter() (*Presence, error) {
 	p.owner = &Presence{entry: e, project: p, release: release}
 	p.closed = false
 	return p.owner, nil
+}
+
+// dropUnfinished removes what saves that were cut off left of their records, also of those
+// that were deleted since. Every save holds the data lock, so none runs while this has it
+// alone. When somebody uses the data just now, it is left for the next start.
+func (p *Project) dropUnfinished() {
+	if !p.records.HasUnfinished() {
+		return
+	}
+	release, err := running.Lock(filepath.Join(p.home, "data.lock"), false)
+	if err != nil {
+		return
+	}
+	defer release()
+	p.records.DropAllUnfinished()
 }
 
 // Leave takes this program off the list. Call it once, at the end.

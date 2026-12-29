@@ -84,6 +84,7 @@ func (r *root) plan(ctx context.Context, o work.PlanOrder) <-chan work.Event {
 }
 
 func (r *root) build(ctx context.Context, o work.BuildOrder) <-chan work.Event {
+	ctx = context.WithValue(ctx, newOrderKey{}, true)
 	return r.job("build", "Build", "Build"+named(work.TitleOf(o.Task)), func() <-chan work.Event {
 		return r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Build(ctx, o) })
 	})
@@ -135,7 +136,7 @@ func (r *root) noteOrdered(h work.Happening) {
 		return
 	}
 	kind, what := h.What, map[string]string{"plan": "Plan", "design": "Design", "build": "Build", "review": "Review", "check": "Test run", "join": "Connection",
-		"merge": "Merge", "decline": "Putting aside"}[h.What]
+		"merge": "Accept", "decline": "Decline"}[h.What]
 	if kind == "design" {
 		kind = "plan"
 	}
@@ -146,6 +147,8 @@ func (r *root) noteOrdered(h work.Happening) {
 	short := how
 	if (kind == "merge" || kind == "decline") && strings.HasPrefix(how, "failed") {
 		short = "failed." // the reason names files
+	} else if kind == "merge" && strings.HasPrefix(how, "has to wait") {
+		short = "has to wait."
 	}
 	r.noteHere(kind, what+" "+short, what+named(h.Title)+" "+how)
 }
@@ -365,8 +368,8 @@ func (r *root) noteMerge(run, conversation string, merged bool, d work.Delivery,
 		if !r.merges.tells(run, merged) {
 			return ""
 		}
-		here := "The work" + named(r.titleOf(run)) + " was merged into " + d.Into + "."
-		r.noteHere("merge", "The work of a build was merged.", here)
+		here := "The work" + named(r.titleOf(run)) + " was accepted into " + d.Into + "."
+		r.noteHere("merge", "The work of a build was accepted.", here)
 		if at := r.savedRun(run).Conversation; at != "" {
 			if _, err := r.conversation.Open(at); err == nil {
 				conversation = at
@@ -377,8 +380,10 @@ func (r *root) noteMerge(run, conversation string, merged bool, d work.Delivery,
 		} else if err := r.conversation.Remark(conversation, here); err != nil { // the merge is there all the same
 			r.note("conversation", "The line about a merge could not be saved in its conversation.")
 		}
+	} else if errors.Is(err, work.ErrConnectingAgain) || errors.Is(err, work.ErrNotYet) { // the normal course: made again after another Accept, or the user has to choose first
+		r.noteHere("merge", "Accept has to wait.", "Accept"+named(r.titleOf(run))+" has to wait: "+err.Error())
 	} else if err != nil {
-		r.noteHere("merge", "Merge failed.", "Merge"+named(r.titleOf(run))+" failed: "+err.Error()) // it names files
+		r.noteHere("merge", "Accept failed.", "Accept"+named(r.titleOf(run))+" failed: "+err.Error()) // it names files
 	}
 	return untold
 }

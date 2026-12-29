@@ -145,7 +145,13 @@ func TestMemoryPage(t *testing.T) {
 	b.run(`press(slot, "Edit"); const area = slot.querySelector("textarea"); area.value = "Use spaces."; area.oninput(); show({memory: {...kept, version: 3}})`)
 	b.run(`press(slot, "Save")`)
 	b.last(`"edit"`, `"id":"m1"`, `"body":"Use spaces."`, `"kind":"preference"`)
-	b.run(`press(slot, "Forget it")`)
+	b.run(`answers = {"/api/places/memory?what=stays": {status: "refused", text: "This is not offered here."}, ...answers}; press(slot, "Forget it")`)
+	b.says(`slot.querySelector(".me-why").textContent`, "Saved copies of this project and the files that the engines keep on this computer can still hold these words.")
+	b.run(`press(slot, "Keep it"); answers["/api/places/memory?what=stays"] = {status: "done", stays: "2 saved copies of this project still have it.", trouble: ""}; press(slot, "Forget it")`)
+	b.says(`slot.querySelector(".me-why").textContent`, "2 saved copies of this project still have it.")
+	if got := b.says(`slot.querySelector(".me-why").textContent`); strings.Contains(got, "can still hold these words") {
+		t.Errorf("both sentences stand there: %s", got)
+	}
 	b.says(`slot.querySelector(".me-why").textContent`, "will not send this to any engine again", "Marshal also stops sending engines what was said in this project before now, in every conversation.", "Your conversations stay", "cannot take back", "provider", "Yes, forget it", "Keep it")
 	b.run(`press(slot, "Yes, forget it")`)
 	b.last(`"delete"`, `"m1"`)
@@ -427,4 +433,22 @@ func TestWideMapOpensInFull(t *testing.T) {
 		t.Fatal("the opening view cuts off part of the map")
 	}
 	b.calm()
+}
+
+// What a Forget leaves is asked of the root when the page asks for it, and is not offered without it.
+func TestWhatAForgetLeavesIsRead(t *testing.T) {
+	const says = "1 saved copy of this project can still hold these words."
+	needs := newOutside().needs()
+	needs.Memory = web.MemoryNeeds{Search: func(string) ([]web.Memory, error) { return nil, nil }, Stays: func() string { return says }}
+	_, p := openWith(t, needs)
+	got := p.json("GET", "/api/places/memory?what=stays", nil)
+	if at(got, "status") != "done" || at(got, "stays") != says {
+		t.Errorf("%v", got)
+	}
+	needs = newOutside().needs()
+	needs.Memory = web.MemoryNeeds{Search: func(string) ([]web.Memory, error) { return nil, nil }}
+	_, p = openWith(t, needs)
+	if got = p.json("GET", "/api/places/memory?what=stays", nil); at(got, "status") == "done" {
+		t.Errorf("%v", got)
+	}
 }

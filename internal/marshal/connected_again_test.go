@@ -34,4 +34,15 @@ func TestAConnectionMadeAgainIsTold(t *testing.T) {
 	if why := w.accept(k); why != "" || !strings.Contains(w.read("main.js"), refundsLines) {
 		t.Errorf("not merged: %q", why)
 	}
+	lines, err := w.r.needsOfWeb().Logs.LastLines(50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := ""
+	for _, l := range lines {
+		said += l.Text + "\n"
+	}
+	if !strings.Contains(said, "Accept of “Give refunds” has to wait: The connection no longer fits.") || strings.Contains(said, "failed") {
+		t.Errorf("Logs say %s", said)
+	}
 }

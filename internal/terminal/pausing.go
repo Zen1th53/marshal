@@ -67,6 +67,20 @@ func (w *window) setPaused(run string, paused bool, then func()) {
 	})
 }
 
+// sendAgain ends the answer of a worker that stands still, and lets it go on.
+func (w *window) sendAgain(run string, then func()) {
+	w.later(func() func() {
+		err := w.needs.Work.SendAgain(run)
+		return func() {
+			w.notice = "The worker goes on."
+			if err != nil {
+				w.notice = sentence(err)
+			}
+			then()
+		}
+	})
+}
+
 // nowPaused notes it at once; askJobs would do so a little later.
 func (w *window) nowPaused(k *talk, paused bool) {
 	if k == nil {

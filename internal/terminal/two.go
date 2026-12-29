@@ -9,8 +9,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
 
-// Two models in one conversation: the lead is its Marshal, the second advises. The lead
-// is the choice of the window, as when it is alone. While both answer, the reply of the
+// Two models in one conversation: the lead is its Marshal, the second advises it. The lead
+// is the choice of the window, as when it is alone. While both speak, the reply of the
 // second is a talk of its own beside the conversation; when the turn has ended it becomes
 // a part of it.
 
@@ -37,6 +37,9 @@ type head struct {
 	choice Choice
 	name   string // engine and model
 	second bool
+	// answered is the model that the facts of the reply name, "" while they name none. It
+	// can be another one than the chosen one.
+	answered string
 }
 
 func (h head) text() string {
@@ -56,6 +59,41 @@ func (h head) facts(f Facts) Facts {
 func (w *window) headOf(c Choice, second bool) *head {
 	n := w.nameParts(c)
 	return &head{choice: c, name: cmp.Or(inWords(n.Engine, n.Model), "The other model"), second: second}
+}
+
+// answeredBy names a reply by the model that has answered.
+func (w *window) answeredBy(h head, model string) head {
+	if model == "" {
+		return h
+	}
+	h.answered = model
+	n := w.nameParts(h.choice)
+	_, model = w.named(h.choice.EngineID, w.stoodFor(Facts{Engine: h.choice.EngineID, Model: model}))
+	h.name = inWords(n.Engine, model)
+	return h
+}
+
+// headAnswered names the reply that is coming in a talk by the model that has answered,
+// over each of its parts.
+func (w *window) headAnswered(k *talk, t *turn, model string) {
+	if t.by == nil || model == "" {
+		return
+	}
+	h := w.answeredBy(*t.by, model)
+	t.by = &h
+	for i := len(k.entries) - 1; i >= 0; i-- {
+		e := &k.entries[i]
+		if e.Kind == screen.You && e.Note == "" { // an earlier turn
+			return
+		}
+		if old, ok := k.heads[e.Key]; ok && old.second == h.second {
+			k.heads[e.Key] = h
+			if text := h.text(); text != e.Text {
+				e.Text = text
+				e.Rev++
+			}
+		}
+	}
 }
 
 // nameParts are the names of a choice, also of one that is not in the list of engines now.
@@ -79,8 +117,8 @@ func (w *window) renameHead(k *talk, e *screen.Entry) {
 	if !ok {
 		return
 	}
-	h = *w.headOf(h.choice, h.second)
-	if t := k.turn; t != nil && t.by != nil && t.by.choice == h.choice {
+	h = w.answeredBy(*w.headOf(h.choice, h.second), h.answered)
+	if t := k.turn; t != nil && t.by != nil && t.by.choice == h.choice && t.by.answered == h.answered {
 		t.by = &h
 	}
 	if text := h.text(); text != e.Text {
@@ -117,6 +155,7 @@ func (k *talk) join(b *talk) {
 	}
 	k.facts, k.buttons = merged(k.facts, b.facts), merged(k.buttons, b.buttons)
 	k.signIns, k.heads = merged(k.signIns, b.signIns), merged(k.heads, b.heads)
+	k.exchanges = merged(k.exchanges, b.exchanges)
 	k.beside = nil
 }
 
@@ -204,7 +243,9 @@ func (w *window) takeSecond(k *talk, t *turn, e Event) {
 	w.take(b, b.turn, e)
 }
 
-// fellSilent says which of the two gave no reply, and offers to go on with the other.
+// fellSilent says which of the two gave no reply, and offers to go on with the other. In a
+// discussion, or after a limit or a sign-in, nothing is said: the lines there tell what
+// happened, and nobody has answered in its place. The offer stands under them.
 func (w *window) fellSilent(k *talk, t *turn, s silence) {
 	if t.by == nil || !w.paired() {
 		return
@@ -214,11 +255,22 @@ func (w *window) fellSilent(k *talk, t *turn, s silence) {
 	if t.by.second {
 		other = w.present()
 	}
-	e := w.say(k, screen.Entry{Kind: screen.Facts, Text: s.text()})
-	s.key = e.Key
-	w.silent = append(w.silent, s)
+	if t.held { // the engine was not asked
+		return
+	}
+	var e *screen.Entry
+	if t.openAt != 0 || t.excused { // what happened is told already
+		e = k.entry(w.lastKey)
+	} else {
+		e = w.say(k, screen.Entry{Kind: screen.Facts, Text: s.text()})
+		s.key = e.Key
+		w.silent = append(w.silent, s)
+	}
 	if b := w.main.beside; b != nil && b.trouble && w.main.trouble {
 		w.dropOffers() // neither of them has answered
+		return
+	}
+	if e == nil { // nothing was said for the offer to stand under
 		return
 	}
 	alone := "0"
@@ -258,16 +310,15 @@ func (w *window) offerAdvice(key int, whole bool) {
 		return
 	}
 	var buttons []screen.Button
-	if _, all := w.main.reply(key); whole && replyText(all) != "" {
+	if whole && w.advice(key) != "" {
 		buttons = append(buttons, screen.Button{ID: numbered(letLeadAct, key), Label: "Let the lead act on this"})
 	}
 	w.offer(e, append(buttons, screen.Button{ID: numbered(pairButton, swapPair), Label: "Swap"})...)
 }
 
-// letLeadAct sends a reply of the second to the lead as the next message.
+// letLeadAct sends advice of the second to the lead as the next message.
 func (w *window) letLeadAct(key int) {
-	_, all := w.main.reply(key)
-	text := replyText(all)
+	text := w.advice(key)
 	if text == "" || !w.paired() || !slices.Contains(w.offers, key) {
 		return
 	}
@@ -275,15 +326,30 @@ func (w *window) letLeadAct(key int) {
 		w.notice = "One moment, something is being changed."
 		return
 	}
-	n := w.nameParts(w.second)
+	author := w.writerOf(key)
 	w.dropOffers()
-	w.sendMessage(Message{Text: "Act on this advice of " + inWords(n.Engine, n.Model) + ":\n\n" + text, To: OnlyLead})
+	w.sendMessage(Message{Text: "Act on this advice of " + author + ":\n\n" + text, To: OnlyLead})
+}
+
+// writerOf is the name over the reply of the adviser that has the entry with that key.
+func (w *window) writerOf(key int) string {
+	k := w.main.holds(key)
+	name := ""
+	for _, e := range k.entries {
+		if h, ok := k.heads[e.Key]; ok && h.second {
+			name = h.name
+		}
+		if e.Key == key {
+			break
+		}
+	}
+	return name
 }
 
 // withSecond says in a message which second model there is and who answers.
 func (w *window) withSecond(m Message) Message {
 	if m.Second = w.second; !w.paired() {
-		m.To = Both
+		m.To, m.Discuss = Both, false
 	} else {
 		m.Second = w.whole(w.second)
 	}
@@ -370,7 +436,7 @@ func (w *window) takePair(lead, second Choice) {
 	}
 	w.choosing = false
 	if w.second = second; !w.paired() {
-		w.who = Both
+		w.who, w.discuss = Both, false
 	}
 	w.pairs++
 	w.moved = w.now()
@@ -564,7 +630,7 @@ func (w *window) pairRows(p *page) []screen.Row {
 	if w.paired() {
 		second, remove = name(w.second), "Remove"
 	}
-	rows := []screen.Row{{Button: screen.Button{Label: "Two models answer"}, Head: true},
+	rows := []screen.Row{{Button: screen.Button{Label: "A lead and an adviser"}, Head: true},
 		{Button: button(listLead, "The lead: "+name(w.present()))},
 		{Button: button(listSecond, "The second: "+second), Side: button(removeSecond, remove)}}
 	if w.paired() {
@@ -576,7 +642,8 @@ func (w *window) pairRows(p *page) []screen.Row {
 			rows = append(rows, r.Row)
 		}
 	}
-	say("The second only advises: Marshal opens its engine in reading mode, where there is one, and says no to every change it asks for.", screen.Quiet)
+	say("The second is the adviser: it advises the lead before the work and looks at it after.", screen.Quiet)
+	say("It may change no file: Marshal opens its engine in reading mode, where there is one, and says no to every change it asks for.", screen.Quiet)
 	if e := w.engine(w.second.EngineID); w.paired() && !p.ofSecond && e.AsSecond != "" { // else it stands in the list
 		say(oneLine(e.AsSecond), screen.Normal)
 	}
@@ -653,5 +720,5 @@ func (w *window) effortOfSecond(i int) {
 
 // recipientsForDraft keeps painting, cursor movement and pointer placement on the same grid.
 func (w *window) recipientsForDraft() screen.Writing {
-	return screen.Writing{Who: w.whoButtons(), WhoNow: w.who.At(), Opener: screen.Button{ID: recipients}, Choosing: w.choosing, Highlight: w.highlight}
+	return screen.Writing{Who: w.whoButtons(), WhoNow: answers.At(w.who, w.discuss), Opener: screen.Button{ID: recipients}, Choosing: w.choosing, Highlight: w.highlight}
 }

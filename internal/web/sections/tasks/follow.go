@@ -114,11 +114,11 @@ func (s stand) words() string {
 	runs := []string{}
 	for _, r := range s.runs {
 		if r.State == RunRunning {
-			r = Run{ID: r.ID, State: r.State, Tree: r.Tree, Waits: r.Waits, Next: r.Next, Paused: r.Paused, Reviewing: r.Reviewing}
+			r = Run{ID: r.ID, State: r.State, Tree: r.Tree, Waits: r.Waits, Next: r.Next, Paused: r.Paused, Reviewing: r.Reviewing, Still: r.Still}
 		}
 		r.Report = ""
 		// Decision and connection fields are private to the buttons, but can change alone.
-		one, _ := json.Marshal([]any{r, r.Decision, r.JoinID, r.Joining, r.CanUndoJoin})
+		one, _ := json.Marshal([]any{r, r.Decision, r.JoinID, r.Joining, r.CanUndoJoin, r.Still})
 		runs = append(runs, string(one))
 	}
 	slices.Sort(runs)
@@ -148,7 +148,8 @@ func (p *Page) jobsNow() {
 				j.question, j.settled, fresh = nil, now.Question.ID, true
 			}
 		case now.Question == nil && j.question != nil && j.askedAt.Before(asked):
-			j.question, fresh = nil, true // it was answered in another window
+			j.overtaken() // it was answered in another window
+			fresh = true
 		case now.Question != nil && j.question == nil && now.Question.ID != j.settled:
 			p.next++
 			j.ask(*now.Question, "ask-"+strconv.Itoa(p.next))

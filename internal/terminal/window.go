@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/terminal/actions"
+	"github.com/Zen1th53/marshal/internal/terminal/answers"
 	"github.com/Zen1th53/marshal/internal/terminal/attention"
 	"github.com/Zen1th53/marshal/internal/terminal/device"
 	"github.com/Zen1th53/marshal/internal/terminal/editor"
@@ -54,14 +55,16 @@ type window struct {
 	stating int           // how often that is being asked for now
 	choice  Choice        // as the user made it, or as it was given; see present
 
-	main *talk   // the conversation
-	at   *talk   // what is on the screen: main or one of jobs
-	jobs []*talk // of the functions, since the window was opened
+	main  *talk        // the conversation
+	at    *talk        // what is on the screen: main or one of jobs
+	jobs  []*talk      // of the functions, since the window was opened
+	early []earlyOrder // what waits for an engine, in its order
 
 	setup       string    // what Head.Progress says is being done
 	listing     int       // how often the engines are being asked for now
 	listingFrom time.Time // since when
-	freshList   int       // request for the saved choice when starting a conversation
+	freshList   int       // the first request that tells what a new conversation begins with
+	freshPairs  int       // what pairs was when that conversation began
 	lists       int       // how often they were asked for at all
 	listed      int       // which of these is shown
 	complete    bool      // a whole list has come
@@ -163,6 +166,7 @@ type window struct {
 
 	choosing  bool // the recipient choices are open
 	highlight int  // keyboard position among them
+	discuss   bool // the two are to discuss the message in the box first
 }
 
 func newWindow(n Needs, d *device.Device) *window {
@@ -177,7 +181,7 @@ func (w *window) run(ctx context.Context) {
 	defer w.device.Close()
 	w.openTree()
 	w.refresh()
-	w.loadEngines()
+	w.beginNew()
 	w.followLook()
 	w.followNews()
 	w.askNotices()
@@ -225,6 +229,7 @@ func (w *window) run(ctx context.Context) {
 		}
 		w.takeWaiting()
 		if !w.leaving {
+			w.beginEarly()
 			w.getReady()
 			w.call()
 			w.paint()
@@ -408,10 +413,10 @@ func (w *window) happened(e device.Event, open bool) {
 	if w.choosing && w.paired() {
 		switch e.Kind {
 		case device.Up, device.Left:
-			w.highlight = (w.highlight + 2) % 3
+			w.highlight = (w.highlight + len(answers.All) - 1) % len(answers.All)
 			return
 		case device.Down, device.Right:
-			w.highlight = (w.highlight + 1) % 3
+			w.highlight = (w.highlight + 1) % len(answers.All)
 			return
 		case device.Enter:
 			w.act(numbered(whoAnswers, w.highlight))
@@ -565,7 +570,7 @@ func (w *window) act(id string) {
 	case recipients:
 		if w.paired() {
 			w.closePage()
-			w.choosing, w.highlight = !w.choosing, w.who.At()
+			w.choosing, w.highlight = !w.choosing, answers.At(w.who, w.discuss)
 		}
 	case actions.Quit:
 		w.quit()
@@ -973,6 +978,8 @@ func (w *window) state(k *talk) string {
 		return "One moment"
 	case t == nil:
 		return "Ready"
+	case w.leftOut(k) && !t.stopped:
+		return stoppedWord
 	case t.stopped || t.ending && !t.ended:
 		return "Stopping"
 	case k.asking() != nil:
@@ -985,6 +992,8 @@ func (w *window) state(k *talk) string {
 		return "Waiting"
 	case k.progress != "" || k == w.main && w.setup != "":
 		return "Getting ready"
+	case w.awaits(k) != "":
+		return w.awaits(k)
 	default:
 		return t.word(k, w.now())
 	}
@@ -1024,6 +1033,9 @@ func (w *window) movingOf(k *talk) screen.Moving {
 			return screen.Moving{Reply: true, Word: cmp.Or(oneLine(k.job.standing), w.state(k)), Still: true}
 		}
 		return screen.Moving{}
+	}
+	if w.leftOut(k) && !t.stopped {
+		return screen.Moving{Reply: true, Word: stoppedWord, Still: true}
 	}
 	m := screen.Moving{Reply: true, Word: w.state(k), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since) - t.rested}
 	if line != "" {

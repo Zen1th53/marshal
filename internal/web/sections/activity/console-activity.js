@@ -15,7 +15,7 @@ const answers = {decline: "It was refused", expired: "It expired before it was a
 // Work that really went into the project. The other lines of this kind tell that a merge
 // began or failed, or that a result was declined. A title is the user's own text, so the
 // end of the line decides.
-const came = e => e.kind === "merge" && /^(?:The work(?: of “.*”)? was merged(?: into [^“”]+)?|Merge(?: of “.*”)? finished)\.$/s.test(e.text || "");
+const came = e => e.kind === "merge" && /^(?:The work(?: of “.*”)? was (?:merged|accepted)(?: into [^“”]+)?|(?:Merge|Accept)(?: of “.*”)? finished)\.$/s.test(e.text || "");
 
 // Ids say nothing to a reader.
 export const plain = text => String(text || "").replace(hex, "…");

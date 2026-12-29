@@ -109,7 +109,7 @@ func (h *Head) writes(ctx context.Context, k kept, ours, theirs string) ([]strin
 	if a.ours == ours && a.theirs == theirs {
 		return a.writes, true
 	}
-	files, known := deliver.Writes(ctx, git.Run, k.Top, ours, theirs)
+	files, known := deliver.Writes(ctx, git.Run, putFiles, k.Top, ours, theirs)
 	if known {
 		h.looking.Lock()
 		defer h.looking.Unlock()

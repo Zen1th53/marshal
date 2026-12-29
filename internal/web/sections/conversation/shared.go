@@ -13,7 +13,7 @@ const queueEvery = time.Second
 func (m Queued) revision() int { return int(crc32.ChecksumIEEE([]byte(m.Text))) }
 
 func (m Queued) same(other Queued) bool {
-	return m.ID == other.ID && m.Text == other.Text && m.Held == other.Held && m.About == other.About && m.Who == other.Who && slices.Equal(m.Files, other.Files)
+	return m.ID == other.ID && m.Text == other.Text && m.Held == other.Held && m.About == other.About && m.Who == other.Who && m.Discuss == other.Discuss && slices.Equal(m.Files, other.Files)
 }
 
 // watchQueue reads what waits in the open conversation until the window closes.

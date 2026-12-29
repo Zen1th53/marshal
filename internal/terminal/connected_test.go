@@ -45,8 +45,8 @@ func TestConnectionSaysWhatBroke(t *testing.T) {
 		connected bool
 		button    string
 	}{
-		"does not build, no findings":    {nil, true, "Merge it into main"},
-		"does not build, old breaks":     {&TreeCheck{Findings: oldBreaks}, true, "Merge it into main"},
+		"does not build, no findings":    {nil, true, "Accept into main"},
+		"does not build, old breaks":     {&TreeCheck{Findings: oldBreaks}, true, "Accept into main"},
 		"does not build, a new break":    {&TreeCheck{Refused: true, First: sideways, Findings: []TreeFinding{{Text: sideways}}}, true, "Accept"},
 		"failed connection, no findings": {nil, false, "Connect the branch"},
 		"failed connection, not checked": {&TreeCheck{Unclear: true, First: unknown, Findings: []TreeFinding{{Text: unknown, Unknown: true}, oldBreaks[0]}}, false, "Connect the branch"},

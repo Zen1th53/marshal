@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/conversation"
 	"github.com/Zen1th53/marshal/internal/engines"
@@ -19,18 +20,34 @@ type nextNew struct {
 	mu     sync.Mutex
 	chosen *conversation.Message
 	start  settings.Start // what the settings said then
+	begun  int            // how many new conversations have begun
+
+	moved atomic.Bool // the lead was changed in an earlier conversation, and the engine that waits does not have it yet
 }
 
-func (n *nextNew) keep(m conversation.Message, start settings.Start) {
+// already is how many new conversations have begun. Whoever is told a choice asks it first.
+func (n *nextNew) already() int {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.chosen, n.start = &m, start
+	return n.begun
 }
 
+// keep does nothing when the conversation that the choice was for has begun since: the one
+// after it does not begin with what was chosen for that one.
+func (n *nextNew) keep(m conversation.Message, start settings.Start, begun int) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.begun == begun {
+		n.chosen, n.start = &m, start
+	}
+}
+
+// forget is called when a new conversation begins.
 func (n *nextNew) forget() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.chosen = nil
+	n.begun++
 }
 
 // now is what was chosen, as long as the settings say the same of a new conversation as
@@ -50,14 +67,16 @@ func (r *root) getReady(m conversation.Message) {
 		m.Conversation = ""
 	}
 	if m.Conversation == "" {
+		begun := r.next.already()
 		m.Engine = cmp.Or(m.Engine, r.lead().Engine, r.leading())
-		r.leadChosen("", leadOf(m))
-		r.next.keep(m, r.start())
+		r.next.keep(m, r.start(), begun)
+		defer r.leadChosen("", leadOf(m)) // it is saved last: on a slow disk the message would overtake what is made ready for it
 	}
 	r.conversation.PrepareFor(m)
 }
 
-// prepareNew opens the engine for the next new conversation, unless it waits already.
+// prepareNew opens the engine for the next new conversation. One that waits already is only changed
+// when the lead was changed since, in an earlier conversation.
 func (r *root) prepareNew() {
 	if m, chosen := r.next.now(r.start()); chosen {
 		r.conversation.PrepareFor(m)
@@ -66,7 +85,12 @@ func (r *root) prepareNew() {
 	lead := r.lead()
 	engine := cmp.Or(lead.Engine, r.leading())
 	if slices.ContainsFunc(r.usable(), func(e engines.Engine) bool { return e.Name == engine && e.Found }) {
-		r.conversation.Prepare(conversation.Message{Engine: engine, Model: lead.Model, Effort: lead.Effort})
+		m := conversation.Message{Engine: engine, Model: lead.Model, Effort: lead.Effort}
+		if r.next.moved.Swap(false) {
+			r.conversation.PrepareFor(m)
+		} else {
+			r.conversation.Prepare(m)
+		}
 	}
 }
 

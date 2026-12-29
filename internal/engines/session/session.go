@@ -137,6 +137,7 @@ type kind struct {
 	early       bool // it tells the account and the limits without a session
 	helpers     []string
 	retry       func(meta json.RawMessage) string // what went wrong before another try, or ""
+	silence     time.Duration                     // after which it writes a message anew without a word, or 0; see anew.go
 	ways        []string                          // of a sign-in that the adapter does by itself, the best one first
 	services    func(env []string) []string
 	limitWords  bool                      // a used-up limit is told in words only
@@ -160,7 +161,7 @@ var kinds = map[string]kind{
 		title: codex.Title, signInPage: codex.SignInPage, modes: codex.Modes, usualMode: codex.UsualMode, free: codex.Free, carries: true, reads: codex.Reads, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 		ownWords: codex.OwnWords, asks: codex.Asks, abort: codex.Abort, own: codexTool, uses: codexUse,
-		early: true, helpers: codex.Helpers, retry: codex.Retry, ways: codex.SignInWays, command: codex.Command, step: codex.Step,
+		early: true, helpers: codex.Helpers, retry: codex.Retry, silence: codex.Silence, ways: codex.SignInWays, command: codex.Command, step: codex.Step,
 	},
 	"antigravity": {
 		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode, free: antigravity.Free, loose: antigravity.Loose,

@@ -74,14 +74,19 @@ func (r *root) lastTalks(most int) ([]memory.Talk, error) {
 	return talks, err
 }
 
-// answerOf is the text of a reply, "" while it is coming.
+// answerOf is the text of a reply, "" while it is coming. What the lead said to its adviser is
+// no answer to the user.
 func answerOf(t conversation.Turn) string {
 	if t.State == conversation.TurnRunning {
 		return ""
 	}
 	var said []string
+	toAdviser := false
 	for _, p := range t.Reply {
-		if p.Text != "" {
+		if p.Exchange != nil {
+			toAdviser = p.Exchange.Result == conversation.ExchangeAsked
+		}
+		if p.Text != "" && !toAdviser {
 			said = append(said, p.Text)
 		}
 	}

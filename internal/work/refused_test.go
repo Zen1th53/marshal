@@ -5,6 +5,7 @@ package work
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -24,6 +25,7 @@ type history struct {
 	files  map[string]map[string]string // by commit or tree
 	parent map[string]string
 	index  map[string]map[string]string // by work folder
+	log    string                       // the commits of main, as git log prints them for a list
 }
 
 func newHistory(folder string, project, worker map[string]string) *history {
@@ -45,7 +47,7 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 		case "var":
 			return "Worker", "", 0
 		case "log":
-			return "", "", 0
+			return r.log, "", 0
 		case "symbolic-ref":
 			return "main", "", 0
 		case "merge-base":
@@ -58,6 +60,9 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 				return r.sub, "", 0
 			case "HEAD^{commit}":
 				return r.refs["main"], "", 0
+			}
+			if commit, tree := strings.CutSuffix(last, "^{tree}"); tree && r.files[commit] != nil {
+				return commit, "", 0
 			}
 			id, ok := r.refs[strings.TrimSuffix(strings.TrimPrefix(last, "refs/heads/"), "^{commit}")]
 			if !ok {
@@ -126,14 +131,23 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 				a = a[:len(a)-1]
 				last = a[len(a)-1]
 			}
-			before, after := r.files[a[len(a)-2]], r.files[last]
+			from := a[len(a)-2]
+			if commit, first := strings.CutSuffix(from, "^1"); first {
+				from = r.parent[commit]
+			}
+			before, after := r.files[from], r.files[last]
 			var out string
 			for _, name := range slices.Sorted(maps.Keys(after)) {
 				was, there := before[name]
 				switch {
+				case there && slices.Contains(a, "--diff-filter=A"):
 				case there && was == after[name]:
 				case slices.Contains(a, "--name-only"):
 					out += name + "\x00"
+				case slices.Contains(a, "--patch"):
+					out += patch(name, was, after[name])
+				case slices.Contains(a, "--raw"):
+					out += ":100644 100644 a b M\x00" + name + "\x00"
 				case a[0] == "diff":
 					out += "1\t0\t" + name + "\n"
 				case there:
@@ -141,6 +155,12 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 				default:
 					out += "A\x00" + name + "\x00"
 				}
+			}
+			return out, "", 0
+		case "ls-tree":
+			var out string
+			for _, name := range slices.Sorted(maps.Keys(r.files[last])) {
+				out += "100644 blob 0123abcd\t" + name + "\x00"
 			}
 			return out, "", 0
 		case "show":
@@ -173,6 +193,27 @@ func (r *history) git(t *testing.T) func(context.Context, string, ...string) (st
 		t.Error(a)
 		return "", "", 1
 	}
+}
+
+// patch is what git prints for a changed file, as one place.
+func patch(name, was, now string) string {
+	old, new := strings.Split(strings.TrimSuffix(was, "\n"), "\n"), strings.Split(strings.TrimSuffix(now, "\n"), "\n")
+	at := 0
+	for at < min(len(old), len(new)) && old[at] == new[at] {
+		at++
+	}
+	old, new = old[at:], new[at:]
+	for len(old) > 0 && len(new) > 0 && old[len(old)-1] == new[len(new)-1] {
+		old, new = old[:len(old)-1], new[:len(new)-1]
+	}
+	out := fmt.Sprintf("diff --git a/%s b/%s\n@@ -%d,%d +%d,%d @@\n", name, name, at+1, len(old), at+1, len(new))
+	for _, line := range old {
+		out += "-" + line + "\n"
+	}
+	for _, line := range new {
+		out += "+" + line + "\n"
+	}
+	return out
 }
 
 func write(t *testing.T, folder, name, text string) {
@@ -220,6 +261,7 @@ type attempt struct {
 	project, worker map[string]string
 	join            []string
 	why             string // what the card said before
+	builds          *Built // what the compiler said of the work alone
 	turns           []map[string]string
 	says            string                                                          // what the engine writes at the end of each turn
 	sub             string                                                          // the project's folder in its repository, as in history
@@ -269,7 +311,7 @@ func (c attempt) connect(t *testing.T) (h *Head, r *history, sent []string, last
 	if c.compiler != nil {
 		h.runTests = c.compiler
 	}
-	k := kept{Run: Run{ID: "run", Task: Task{Title: c.order}, Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Join: c.join, Why: c.why}, Top: n.Folder, Sub: c.sub, Owner: "run", Scope: TreeHead{Head: c.folder, Folder: c.folder}, Choice: EngineChoice{Engine: "played"}}
+	k := kept{Run: Run{ID: "run", Task: Task{Title: c.order}, Branch: "topic", Commit: "worker", Base: "base", Into: "main", State: RunFinished, Join: c.join, Why: c.why, Builds: c.builds}, Top: n.Folder, Sub: c.sub, Owner: "run", Scope: TreeHead{Head: c.folder, Folder: c.folder}, Choice: EngineChoice{Engine: "played"}}
 	if err := h.save(k); err != nil {
 		t.Fatal(err)
 	}

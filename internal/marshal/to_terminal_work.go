@@ -75,7 +75,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			if !runs {
 				return nil, false
 			}
-			return relayUntil(ctx, events, r.toTerminalWorkEvent), true
+			return r.toTerminalWork(ctx, events), true
 		},
 		Diff: func(ctx context.Context, run string) (terminal.Diff, error) {
 			d, err := r.work.Diff(ctx, run)
@@ -83,16 +83,20 @@ func (r *root) workOfTerminal() terminal.Work {
 		},
 		Accept: func(ctx context.Context, run, decision, conversation string) (terminal.Delivery, error) {
 			d, err := r.accept(ctx, run, decision, conversation)
-			return terminal.Delivery(d), err
+			return toTerminalDelivery(d), err
 		},
 		FixAgain: func(_ context.Context, run, decision, words string) error { return r.fixBeside(run, decision, words) },
 		AcceptPast: func(ctx context.Context, run, decision, conversation string, files []string, aside bool) (terminal.Delivery, string, error) {
 			d, said, err := r.acceptPast(ctx, run, decision, conversation, files, aside)
-			return terminal.Delivery(d), said, err
+			return toTerminalDelivery(d), said, err
 		},
 		Decline: func(ctx context.Context, run, decision string) (terminal.Delivery, error) {
 			d, err := r.decline(ctx, run, decision)
-			return terminal.Delivery(d), err
+			out := toTerminalDelivery(d)
+			if err == nil {
+				out.Note = r.savedRun(run).Folder
+			}
+			return out, err
 		},
 		Usual: func(what string) terminal.Choice {
 			if what != "build" { // the setting speaks of workers
@@ -128,6 +132,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			return r.ofTerminal(r.rework(r.untilClosed(ctx), work.ReworkOrder{Run: run, Solve: true, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
 		Tell:      func(_ context.Context, run, words string) error { return r.work.Say(run, words, true) },
+		SendAgain: r.work.SendAgain,
 		Pause:     r.work.Pause,
 		Resume:    r.work.Resume,
 		PauseAll:  r.work.PauseAll,
@@ -230,10 +235,14 @@ func (r *root) workOfTerminal() terminal.Work {
 			_, err := delivers(r, func() (work.Run, error) { return r.work.Bring(ctx, branch) })
 			return err
 		},
-		StopJob:   r.stopJob,
-		AnswerJob: r.answerJob,
+		StopJob: r.stopJob,
+		AnswerJob: func(job, question, choice string) error {
+			return r.answeredIn(&r.inTerminal, job, question, choice, func() error { return r.answerJob(job, question, choice) })
+		},
 		AnswerJobWith: func(job, question, choice string, with terminal.Choice) error {
-			return r.answerJobWith(job, question, choice, fromTerminalChoice(with), r.modeOfOrder(with.EngineID, with.Permission))
+			return r.answeredIn(&r.inTerminal, job, question, choice, func() error {
+				return r.answerJobWith(job, question, choice, fromTerminalChoice(with), r.modeOfOrder(with.EngineID, with.Permission))
+			})
 		},
 	}
 }
@@ -278,10 +287,10 @@ func (r *root) untilClosed(ctx context.Context) context.Context {
 
 // ofTerminal converts the events of a job that the terminal window begins.
 func (r *root) ofTerminal(in <-chan work.Event) <-chan terminal.Event {
-	return relay(in, func(e work.Event) terminal.Event {
+	return r.toTerminalWork(context.Background(), relay(in, func(e work.Event) work.Event {
 		r.begun.add(e.Job)
-		return r.toTerminalWorkEvent(e)
-	})
+		return e
+	}))
 }
 
 func toTerminalTask(t work.Task) terminal.Task {
@@ -302,7 +311,7 @@ func toTerminalRun(k work.Run) terminal.Run {
 		Effort: k.Effort, TokensIn: int(k.TokensIn), TokensOut: int(k.TokensOut), Files: k.Files, Added: k.Added, Removed: k.Removed,
 		Conflict: len(k.Conflict) > 0, Empty: k.Empty, GoneOn: k.Newer != "", Next: k.Newer, From: k.From, Settled: (k.Limit != nil || k.AccountGone) && k.Wants == "", CutOff: k.Wants == work.WantsCut, Warning: k.Waits,
 		Mode: terminal.Permission{ID: k.Mode.ID, Name: k.Mode.Name}, ReviewWhy: k.ReviewWhy,
-		AccountGone: k.AccountGone, InTheWay: k.InTheWay, Asks: k.Asks, Paused: k.Paused, Open: k.Talk, Reviewing: k.Reviewing, Reopens: k.Reopens,
+		AccountGone: k.AccountGone, InTheWay: k.InTheWay, Asks: k.Asks, Paused: k.Paused, Still: !k.Still.IsZero(), Open: k.Talk, Reviewing: k.Reviewing, Reopens: k.Reopens,
 	}
 	out.Dropped = convert(k.Dropped, func(d work.Dropped) terminal.Dropped { return terminal.Dropped(d) })
 	out.Check, out.Review, out.Limit = toTerminalCheckRun(k.Check), toTerminalReview(k.Review), toTerminalLimit(k.Limit)
@@ -312,6 +321,9 @@ func toTerminalRun(k work.Run) terminal.Run {
 			who = "The engine that was to connect it says:"
 		}
 		out.Why = strings.TrimSpace(out.Why + "\n" + who + "\n" + c.Said)
+	}
+	if !k.Still.IsZero() {
+		out.Warning = "Nothing has come from it since " + k.Still.Local().Format("15:04:05") + ". The engine or the network may be slow."
 	}
 	if k.Silent {
 		out.Warning = "It has said nothing for a long time."
@@ -414,3 +426,7 @@ var (
 		work.ActivityFailed:  terminal.ActivityFailed,
 	}
 )
+
+func toTerminalDelivery(d work.Delivery) terminal.Delivery {
+	return terminal.Delivery{Branch: d.Branch, Into: d.Into}
+}

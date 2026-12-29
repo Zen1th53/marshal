@@ -109,7 +109,8 @@ func (w *wood) says(args ...string) string {
 	w.Helper()
 	cmd := exec.Command(w.git, args...)
 	cmd.Dir = w.folder
-	var warned strings.Builder // no part of the answer
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0") // a status asked meanwhile would keep Marshal from committing
+	var warned strings.Builder                             // no part of the answer
 	cmd.Stderr = &warned
 	out, err := cmd.Output()
 	if err != nil {
@@ -684,6 +685,7 @@ func TestChosenPlaceChanged(t *testing.T) {
 	k = w.run("the work after a restart", "greeting", finished)
 	const changed = "This place changed. Choose it again."
 	// Going on with the work is refused too, and does not take the question away.
+	w.p.buttonsOn(k.ID)
 	if got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "goon", "id": k.ID}); got["status"] != "done" {
 		t.Fatalf("%v", got)
 	}
@@ -763,7 +765,7 @@ func TestOneWorkerInABranch(t *testing.T) {
 		w.run("it has begun", strings.Fields(words)[1], func(web.Run) bool { return true })
 	}
 	w.run("the second waits", "second", func(k web.Run) bool {
-		return strings.Contains(k.Waits, "Waits until the work on this branch is merged")
+		return strings.Contains(k.Waits, "Waits until the work on this branch is accepted")
 	})
 	first := w.run("the first", "slow", finished)
 	if k := w.run("the second still waits", "second", func(web.Run) bool { return true }); k.State != web.RunRunning || k.Waits == "" {

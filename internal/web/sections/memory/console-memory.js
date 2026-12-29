@@ -6,6 +6,8 @@ import {sectionDraft, make, press, drawing, plural, ago, moment, heading, choice
 
 const kinds = {decision: ["Decisions", "Decision"], preference: ["Preferences", "Preference"], fact: ["Facts", "Fact"], warning: ["Warnings", "Warning"]};
 const kindOf = e => kinds[e.kind] ? e.kind : "fact";
+// True of every Forget: it deletes neither of these.
+const inFiles = "Saved copies of this project and the files that the engines keep on this computer can still hold these words.";
 
 const art = () => drawing("0 0 460 190", [
   "M60 58c0-10 24-18 54-18s54 8 54 18-24 18-54 18-54-8-54-18z", "M60 58v40c0 10 24 18 54 18s54-8 54-18V58", "M60 98v40c0 10 24 18 54 18s54-8 54-18V98",
@@ -206,7 +208,7 @@ export function mountConsoleView(slot, board) {
   function showGone(b) {
     return tell("gone").then(d => {
       if (!d || gone) return;
-      const host = page(b, "gone", "What was forgotten", d.gone.length ? "Only the names stay. The words themselves are gone." : "Nothing was forgotten yet."), list = make("ol", "me-way");
+      const host = page(b, "gone", "What was forgotten", d.gone.length ? "Only the names are listed here. " + inFiles : "Nothing was forgotten yet."), list = make("ol", "me-way");
       if (d.trouble) host.append(make("p", "me-lost", d.trouble));
       for (const g of d.gone) list.append(stepRow(g.title || "A memory", [g.kept ? kinds[kindOf(g)][1] : "Was only proposed", moment(g.at), g.why && "“" + g.why + "”"].filter(Boolean).join(" · ")));
       host.append(list);
@@ -304,6 +306,8 @@ export function mountConsoleView(slot, board) {
     if (!waits) acts.append(copyLink("memory", e.id, e.title || "this memory"));
     host.append(acts);
     if (mode === "forget") {
+      const stays = make("p", "me-stays", inFiles);
+      board.get("/api/places/memory?what=stays").then(r => { const said = r.d?.stays?.trim(); if (said) stays.textContent = said; }, () => {}); // else inFiles is still true
       const box = make("div", "me-why"), why = make("input", "cv-find", null, {type: "text", "aria-label": "Why, if you want to say", placeholder: "Why, if you want to say"});
       const forget = press("Yes, forget it", async b => {
         const done = await send(b, "delete", {id: e.id, why: why.value.trim(), seen: e.changed});
@@ -316,6 +320,7 @@ export function mountConsoleView(slot, board) {
       }, "pl-main");
       box.append(
         make("p", "", "Marshal will not send this to any engine again, even from earlier conversations. Marshal also stops sending engines what was said in this project before now, in every conversation. Your conversations stay, and you still see everything."),
+        stays,
         make("p", "", "Marshal cannot take back what it already sent to a provider. You cannot undo this."),
         why, forget, press("Keep it", () => { mode = ""; paintRecord(); }, "pl-edge"));
       host.append(box);

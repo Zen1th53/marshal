@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/work/connect"
+	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/ownership"
+	"github.com/Zen1th53/marshal/internal/work/prepare"
 )
 
 // TreeHead is one existing head returned by lookup. Head and Folder are
@@ -212,7 +214,7 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 			return "", err
 		}
 		if k.ConnectBranch == nil {
-			return "", errors.New("Choose whether to connect the branch before merging.")
+			return "", notYet(connectFirst)
 		}
 		if *k.ConnectBranch {
 			if k.Joined == "" {
@@ -224,6 +226,9 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 			}
 			c.BeforeJoin, c.Result = result, joined
 		}
+	}
+	if joining && base != "" && c.Result != "" {
+		c.Result = deliver.NameBranches(ctx, deliver.Git(h.workers.Git), putFiles, k.Top, base, c.Result, prepare.CommitTitle)
 	}
 	if h.needs.CheckTree == nil || base == "" || c.Result == "" {
 		return "", errors.New("Marshal could not check the changes against the project tree.")
@@ -237,6 +242,7 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 		return "", err
 	}
 	changed := !slices.Equal(k.Breaks, findings) || unclear != k.Unclear
+	shown := k.Breaks
 	k.Breaks = findings
 	if joining {
 		k.PendingTree = &c
@@ -251,9 +257,52 @@ func (h *Head) checkedTree(ctx context.Context, k *kept, base, result string, jo
 	}
 	k.Unclear = unclear
 	if joining && changed {
-		return "", staleDecision
+		return "", k.foundNow(shown, base)
 	}
 	return c.Result, nil
+}
+
+// foundAtMerge refuses an Accept because the check of the merge found something else than the card
+// said. The work itself is the same. with is the commit of the user's branch, when it has moved.
+type foundAtMerge struct{ text, with string }
+
+func (f *foundAtMerge) Error() string { return f.text }
+func (f *foundAtMerge) Unwrap() error { return ErrNotYet }
+
+func (k kept) foundNow(shown TreeFindings, base string) *foundAtMerge {
+	why, with := "The work was checked once more", ""
+	if base != k.Base {
+		why, with = "Your branch "+k.Into+" has changed since this work was made", base
+	}
+	fresh := slices.DeleteFunc(slices.Clone(k.Breaks), func(b TreeBreak) bool { return slices.Contains(shown, b) })
+	text := "Nothing was merged yet. " + why
+	switch {
+	case len(fresh) > 0:
+		text += ", and together they break a rule of the tree: " + fresh[0].String()
+		if with == "" {
+			text = "Nothing was merged yet. " + why + ", and it breaks a rule of the tree: " + fresh[0].String()
+		}
+		if len(fresh) > 1 {
+			text += fmt.Sprintf(" The same goes for %d more.", len(fresh)-1)
+		}
+		text += " Choose Fix again to have that put right, or Accept once more to merge it as it is."
+	case k.Unclear != "":
+		text += ". The check now says: " + k.Unclear + " Look at it, and choose Accept again to merge it."
+	default:
+		text += ", and the check does not find any more what the card said. Choose Accept again to merge it."
+	}
+	return &foundAtMerge{text, with}
+}
+
+// connectFirst answers an Accept of work that waits to be connected.
+const connectFirst = "Nothing was merged yet. Choose whether to connect the branch before merging. Press Connect the branch or Keep separate, then Accept."
+
+// waitsToConnect puts the findings back on the card while it asks whether to connect the branch.
+func (k kept) waitsToConnect() string {
+	if k.Connection == nil || len(k.WorkerBreaks) == 0 {
+		return ""
+	}
+	return connectFirst + " The work still has what the check found:\n" + k.WorkerBreaks.Error()
 }
 
 // Connection gives the window the question and labels for the run's Join lines.

@@ -197,6 +197,7 @@ func TestGoneAccountIsAskedForAWorker(t *testing.T) {
 						Runs []struct {
 							ID                string
 							AccountGone, Held bool
+							Busy              bool // its buttons are off
 							Limit             any
 							Accounts          []struct{ ID, Name string }
 						}
@@ -206,7 +207,7 @@ func TestGoneAccountIsAskedForAWorker(t *testing.T) {
 			soonTrue(t, "the other account on the page", func() bool {
 				_ = json.Unmarshal([]byte(p.get("/api/board")), &d)
 				runs := d.Places.Work.Runs
-				return len(runs) == 1 && runs[0].AccountGone && runs[0].Held && len(runs[0].Accounts) == 1
+				return len(runs) == 1 && runs[0].AccountGone && runs[0].Held && !runs[0].Busy && len(runs[0].Accounts) == 1
 			})
 			run := d.Places.Work.Runs[0]
 			if run.Limit != nil || run.Accounts[0].ID != "claude" || run.Accounts[0].Name != "a…@example.org" || len(e.opened) != 0 {

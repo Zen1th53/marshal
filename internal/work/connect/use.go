@@ -56,6 +56,7 @@ func goUses(file, text string, leads leading) (map[string]int, bool) {
 		// nothing else in the file explains.
 		is = func(id *ast.Ident) bool { return id.Obj == nil && !others[id.Name] && !others[plainName(id.Name)] }
 	}
+	of := valuesOf(f, is)
 	uses := map[string]int{}
 	unused := map[ast.Expr]bool{} // a value given to nothing but "_", or only a type
 	onlyType := func(t ast.Expr) {
@@ -98,10 +99,112 @@ func goUses(file, text string, leads leading) (map[string]int, bool) {
 			if id, ok := n.X.(*ast.Ident); ok && is(id) && !unused[n] {
 				uses[n.Sel.Name]++
 			}
+		case *ast.CallExpr:
+			if method, ok := n.Fun.(*ast.SelectorExpr); ok && of.has(method.X) {
+				uses[method.Sel.Name]++
+			}
 		}
 		return true
 	})
 	return uses, true
+}
+
+// values finds the values in a file whose type is one of the branch. A branch can be used only
+// through the methods of such a value, as in "var cart basket.Cart" and then "cart.Set(id, 1)".
+type values struct {
+	is     func(*ast.Ident) bool // the name of the branch's package
+	fields map[string]bool       // struct fields by name; false when another field of that name has another type
+}
+
+func valuesOf(f *ast.File, is func(*ast.Ident) bool) values {
+	v := values{is, map[string]bool{}}
+	ast.Inspect(f, func(n ast.Node) bool {
+		s, ok := n.(*ast.StructType)
+		if !ok {
+			return true
+		}
+		for _, field := range s.Fields.List {
+			names := field.Names
+			if t, ok := bare(field.Type).(*ast.SelectorExpr); ok && len(names) == 0 {
+				names = []*ast.Ident{t.Sel} // an embedded type gives its name
+			}
+			for _, name := range names {
+				same, seen := v.fields[name.Name]
+				v.fields[name.Name] = v.typed(field.Type) && (same || !seen)
+			}
+		}
+		return true
+	})
+	return v
+}
+
+// bare is a type without its pointer.
+func bare(t ast.Expr) ast.Expr {
+	if p, ok := t.(*ast.StarExpr); ok {
+		return p.X
+	}
+	return t
+}
+
+// typed reports whether a type is one of the branch, or a list or map of it.
+func (v values) typed(t ast.Expr) bool {
+	switch t := t.(type) {
+	case *ast.SelectorExpr:
+		id, ok := t.X.(*ast.Ident)
+		return ok && v.is(id)
+	case *ast.StarExpr:
+		return v.typed(t.X)
+	case *ast.ParenExpr:
+		return v.typed(t.X)
+	case *ast.ArrayType:
+		return v.typed(t.Elt)
+	case *ast.Ellipsis:
+		return v.typed(t.Elt)
+	case *ast.MapType:
+		return v.typed(t.Value)
+	}
+	return false
+}
+
+func (v values) has(x ast.Expr) bool {
+	switch x := x.(type) {
+	case *ast.ParenExpr:
+		return v.has(x.X)
+	case *ast.StarExpr:
+		return v.has(x.X)
+	case *ast.UnaryExpr:
+		return x.Op == token.AND && v.has(x.X)
+	case *ast.IndexExpr:
+		return v.has(x.X)
+	case *ast.SelectorExpr:
+		return v.fields[x.Sel.Name]
+	case *ast.Ident:
+		if x.Obj == nil {
+			return false
+		}
+		switch d := x.Obj.Decl.(type) {
+		case *ast.ValueSpec:
+			return v.typed(d.Type)
+		case *ast.Field:
+			return v.typed(d.Type)
+		case *ast.AssignStmt:
+			return v.assigned(d, x.Name)
+		}
+	}
+	return false
+}
+
+// assigned reports whether a short declaration gives this name such a value: itself, or one of a
+// list or map in a loop.
+func (v values) assigned(d *ast.AssignStmt, name string) bool {
+	at := slices.IndexFunc(d.Lhs, func(l ast.Expr) bool { id, ok := l.(*ast.Ident); return ok && id.Name == name })
+	if at < 0 {
+		return false
+	}
+	if loop, ok := d.Rhs[0].(*ast.UnaryExpr); ok && loop.Op == token.RANGE {
+		return at == 1 && v.has(loop.X)
+	}
+	return len(d.Lhs) == len(d.Rhs) && v.has(d.Rhs[at])
 }
 
 // plainName is a name as a folder and its package have it in common, such as giftwrap for gift-wrap.
@@ -131,8 +234,6 @@ var invocation = regexp.MustCompile(`<?[\w.$]+\s*\([^;\n]*|<[\w.$]+|[\w.$]+\s*[:
 // "a as b" and "a: b" are used as b.
 var scriptImport = regexp.MustCompile(`(?s)\bimport\s+([^;"'()]*?)\s+from\s*["']([^"'\n]+)["']`)
 var scriptRequire = regexp.MustCompile(`(?s)\b(?:const|let|var)\s+([^=;]+?)\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*["']([^"'\n]+)["']`)
-var pythonFrom = regexp.MustCompile(`(?m)^\s*from\s+([\w.]+)\s+import\s+(\([^)]*\)|[^\n]+)`)
-var pythonImport = regexp.MustCompile(`(?m)^\s*import\s+([\w.]+)\s+as\s+(\w+)`)
 var importedName = regexp.MustCompile(`([\w$]+)(?:\s*(?:\bas\b|:)\s*([\w$]+))?`)
 
 // leading tells whether an import path of one file leads into the branch.
@@ -143,6 +244,9 @@ func fromParent(file, folder string) leading {
 	if path.Ext(file) == ".go" {
 		return func(from string) bool { return from == folder || strings.HasSuffix(from, "/"+folder) }
 	}
+	if path.Ext(file) == ".py" {
+		return pythonLeads(file, folder, true)
+	}
 	return func(from string) bool { return fromBranch(from, folder) }
 }
 
@@ -152,10 +256,7 @@ func fromAnywhere(file, folder, module string) leading {
 	case ".go":
 		return func(from string) bool { return module != "" && from == module+"/"+folder }
 	case ".py":
-		return func(from string) bool {
-			from = strings.ReplaceAll(from, ".", "/")
-			return from == folder || strings.HasPrefix(from, folder+"/")
-		}
+		return pythonLeads(file, folder, false)
 	}
 	return func(from string) bool {
 		target := path.Join(path.Dir(file), from)
@@ -192,19 +293,13 @@ func imported(text string, leads leading) (names []string) {
 	for _, found := range scriptRequire.FindAllStringSubmatch(text, -1) {
 		take(found[2], found[1])
 	}
-	for _, found := range pythonFrom.FindAllStringSubmatch(text, -1) {
-		take(found[1], found[2])
-	}
-	for _, found := range pythonImport.FindAllStringSubmatch(text, -1) {
-		take(found[1], found[2])
-	}
-	return names
+	return append(names, pythonNames(text, leads)...)
 }
 
 // takenFrom matches a name that this file imports from the branch, or the name of the branch itself.
-func takenFrom(text, folder string) *regexp.Regexp {
+func takenFrom(text, folder string, leads leading) *regexp.Regexp {
 	names := []string{"(?i:" + regexp.QuoteMeta(path.Base(folder)) + ")"}
-	for _, name := range imported(text, func(from string) bool { return fromBranch(from, folder) }) {
+	for _, name := range imported(text, leads) {
 		names = append(names, regexp.QuoteMeta(name))
 	}
 	return regexp.MustCompile(`(?:^|[^\w$])(?:` + strings.Join(names, "|") + `)(?:$|[^\w$])`)
@@ -229,7 +324,8 @@ func handedOn(text string, leads leading) map[string]int {
 		}
 	}
 	names := imported(onlyTypes.ReplaceAllString(text, ""), leads)
-	for _, re := range []*regexp.Regexp{scriptExport, scriptImport, scriptRequire, pythonFrom, pythonImport, longText, shortText} {
+	text = withFormats(withoutImports(text))
+	for _, re := range []*regexp.Regexp{longText, shortText} {
 		text = re.ReplaceAllString(text, ";")
 	}
 	text = template.ReplaceAllStringFunc(text, func(s string) string { return strings.Join(inTemplate.FindAllString(s, -1), ";") })
@@ -245,6 +341,15 @@ func handedOn(text string, leads leading) map[string]int {
 			uses[name]++
 		}
 	}
+	for _, name := range names {
+		if !strings.Contains(name, ".") {
+			continue
+		}
+		whole := regexp.MustCompile(`(?:^|[^\w.])` + regexp.QuoteMeta(name) + `(?:$|\W)`) // a whole module of Python
+		if count := len(whole.FindAllString(text, -1)); count > 0 {
+			uses[name] = count
+		}
+	}
 	return uses
 }
 
@@ -254,7 +359,7 @@ func addedCall(file, before, after, folder string) bool {
 	for i, text := range []string{before, after} {
 		text = withoutComments(file, text)
 		handed[i] = handedOn(text, fromParent(file, folder))
-		child := takenFrom(text, folder)
+		child := takenFrom(text, folder, fromParent(file, folder))
 		for _, re := range []*regexp.Regexp{scriptImport, scriptRequire, pythonFrom, pythonImport} {
 			text = re.ReplaceAllString(text, ";") // an import alone uses nothing
 		}

@@ -50,11 +50,11 @@ func (h *Head) wouldBuild(ctx context.Context, k kept, id string) (b *Built, on 
 		with = "connection"
 	}
 	if on != k.Base || k.Joined != "" {
-		if after, err = deliver.Combine(ctx, git, k.Top, into, k.Branch, k.Task.Title, on, k.Commit); err != nil {
+		if after, err = deliver.Combine(ctx, git, putFiles, k.Top, into, k.Branch, k.Task.Title, on, k.Commit); err != nil {
 			return nil, ""
 		}
 		if k.Joined != "" {
-			if after, err = connect.Apply(ctx, connect.Git(git), k.Top, after, k.Joined); err != nil {
+			if after, err = connect.Apply(ctx, connect.Git(git), k.Top, after, k.Joined, k.parentCard()); err != nil {
 				return nil, ""
 			}
 		}
@@ -124,7 +124,7 @@ func (h *Head) tellUnbuilt(ctx context.Context, run, decision string) (on string
 	if err != nil {
 		return "", err
 	}
-	return "", errors.New("Nothing was merged yet. " + b.Why + " Send the work back, or choose Accept again to merge it as it is.")
+	return "", notYet("Nothing was merged yet. " + b.Why + " Send the work back, or choose Accept again to merge it as it is.")
 }
 
 // whyUnbuilt puts the sentence first, where no window cuts it off. A connection says itself how the

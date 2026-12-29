@@ -104,7 +104,7 @@ func (h *Head) reserve(k *kept, engine string, rules Rules) (string, error) {
 			return "", err
 		}
 		if owner == "" {
-			return "Waits until the work on this branch is merged or put aside.", nil
+			return "Waits until the work on this branch is accepted or declined.", nil
 		}
 	}
 	h.mu.Lock()
@@ -147,11 +147,11 @@ func (h *Head) beforeRun(run string) (why, never string) {
 	case runs[i].State == RunAccepted:
 		return "", ""
 	case runs[i].State == RunDeclined:
-		return "", "It did not start, because the work on “" + runs[i].Task.Title + "” was put aside."
+		return "", "It did not start, because the work on “" + runs[i].Task.Title + "” was declined."
 	case runs[i].State == RunFinished && runs[i].Empty && !runs[i].Reviewing:
 		return "", "It did not start, because the work on “" + runs[i].Task.Title + "” changed nothing, so there is nothing to merge."
 	}
-	why = "Waits until the work on “" + runs[i].Task.Title + "” is merged."
+	why = "Waits until the work on “" + runs[i].Task.Title + "” is accepted."
 	if runs[i].State != Running && !runs[i].Reviewing { // then it waits for the user
 		why = strings.TrimSpace(why + " " + runs[i].Follow)
 	}
@@ -186,11 +186,14 @@ func (h *Head) before(task string) string {
 	if len(names) == 0 {
 		return ""
 	}
-	return "Waits until the work on " + strings.Join(names, " and ") + " is merged."
+	return "Waits until the work on " + strings.Join(names, " and ") + " is accepted."
 }
 
 // beat is how often a worker is looked after, and minute what the rules count in.
 var beat, minute = time.Second, time.Minute
+
+// standsStill is after how long without a sign a worker counts as standing still, as in a conversation.
+var standsStill = 20 * time.Second
 
 // mind looks after a worker until ended is called: it ends one that works longer
 // than the user lets it, tells when one is silent, and keeps its steps. Time in
@@ -214,12 +217,16 @@ func (h *Head) mind(j *job) (ended func()) {
 			j.mu.Lock()
 			waits := len(j.asked) > 0 || j.idle || j.paused
 			if waits {
-				j.heard = now
+				j.heard, j.still = now, time.Time{}
 			} else {
 				worked += passed
 			}
 			quiet, minutes := !j.silent && rules.Silent > 0 && now.Sub(j.heard) > time.Duration(rules.Silent)*minute, int(now.Sub(j.heard)/minute)
 			j.silent = j.silent || quiet
+			stands := !waits && j.session != nil && j.still.IsZero() && len(j.under) == 0 && now.Sub(j.heard) >= standsStill
+			if stands {
+				j.still = j.heard
+			}
 			over := j.over == "" && rules.Minutes > 0 && worked > time.Duration(rules.Minutes)*minute
 			if over {
 				j.cutAt = rules.Minutes
@@ -227,8 +234,10 @@ func (h *Head) mind(j *job) (ended func()) {
 			}
 			grown := len(j.events)
 			j.mu.Unlock()
-			if quiet {
+			if stands || quiet {
 				h.changed()
+			}
+			if quiet {
 				j.step("silent", fmt.Sprintf("Nothing was heard from the worker for %d minutes. You can wait, ask it, or stop it", minutes), ActivityStarted)
 			}
 			if over {

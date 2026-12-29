@@ -170,6 +170,15 @@ func only(all []Event, who Seat) string {
 	return strings.Join(kinds, " ")
 }
 
+// endOf is the end of one of the two.
+func endOf(all []Event, who Seat) Event {
+	at := slices.IndexFunc(all, func(e Event) bool { return e.Kind == VoiceEnded && e.Voice == who })
+	if at < 0 {
+		return Event{}
+	}
+	return all[at]
+}
+
 func contains(t *testing.T, text string, parts ...string) {
 	t.Helper()
 	for _, p := range parts {
@@ -179,8 +188,7 @@ func contains(t *testing.T, text string, parts ...string) {
 	}
 }
 
-// Both answer side by side in one stream, the second in its reading mode and without
-// questions; each hears the other with the next message; it stays over a restart and a swap.
+// Both speak in one stream, the second in its reading mode and without questions; each hears the other with the next message; it stays over a restart and a swap.
 func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 	d := newDuo()
 	h := connected(d.Needs)
@@ -198,17 +206,17 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 		}
 		close(done)
 	}()
-	text, lead := d.got(t, "lead a", 1)
-	contains(t, text, "in ask", "You are the Marshal")
 	text, second := d.got(t, "second b", 1)
-	contains(t, text, "in plan", "You only advise", "A (A1)", "The user's message:\n\nHow?")
+	contains(t, text, "in plan", "You are the adviser", "A (A1)", "The user's message:\n\nHow?")
 	if strings.Contains(text, "You are the Marshal") {
 		t.Fatal("the second was told that it is the Marshal")
 	}
 
-	lead.says <- Event{Kind: TextPiece, Text: "I "}
 	second.says <- Event{Kind: Asked, Question: Question{ID: "q", Text: "Change it?", Plan: "1. Look", Choices: []Choice{{ID: "y"}, {ID: "n", No: true}}}}
 	second.reply("Better not.")
+	text, lead := d.got(t, "lead a", 1)
+	contains(t, text, "in ask", "You are the Marshal", "1. Look", "Better not.")
+	lead.says <- Event{Kind: TextPiece, Text: "I "}
 	running, err := h.Open(id)
 	must(t, err)
 	eventually(t, "the second's reply is saved while the lead goes on", func() bool {
@@ -221,10 +229,10 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 	lead.reply("did it.")
 	<-done
 	all := rest(t, other)
-	if got := only(all, SeatSecond); got != "voice-started progress progress progress text text voice-ended" {
+	if got := only(all, SeatSecond); got != "voice-started exchanged progress progress progress text text exchanged voice-ended" {
 		t.Fatalf("the second told: %s", got)
 	}
-	if got := only(all, SeatLead); got != "voice-started progress progress progress text text voice-ended" {
+	if got := only(all, SeatLead); got != "voice-started progress exchanged progress progress progress text text exchanged voice-ended" {
 		t.Fatalf("the lead told: %s", got)
 	}
 	if got := only(all, ""); got != "progress finished" || all[len(all)-1].Kind != Finished || seen[len(seen)-1].Kind != Finished {
@@ -236,25 +244,28 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 		return slices.Equal(d.answers, []string{"second b q=n"})
 	})
 	turn := last(t, h, id)
-	if turn.Reply[0].Text != "I did it." || turn.SecondReply.State != TurnFinished ||
-		turn.SecondReply.Facts.Model != "B1" || len(turn.SecondReply.Reply) != 1 || turn.PermissionMode != "ask" {
+	if turn.Reply[1].Text != "I did it." || turn.SecondReply.State != TurnFinished ||
+		turn.SecondReply.Facts.Model != "B1" || len(turn.SecondReply.Reply) != 2 || turn.PermissionMode != "ask" {
 		t.Fatalf("saved: %+v %+v", turn, turn.SecondReply)
 	}
 	if found, _ := h.Find(context.Background(), "better not"); len(found) != 1 {
 		t.Fatal("the second's reply is not found")
 	}
 
-	// Only the lead, then only the second, then both again: each hears what it missed.
+	// Only the lead, then only the second, then both again: each hears what it missed, and
+	// nothing that it heard in the discussion.
 	events = h.Take(context.Background(), Message{Conversation: id, Text: "L", Who: SeatLead})
 	text, _ = d.got(t, "lead a", 2)
-	contains(t, text, "B (B1) said:", "Better not.", "advice and no order")
+	if strings.Contains(text, "Better not.") {
+		t.Fatalf("the lead is told again:\n%s", text)
+	}
 	lead.reply("Lead alone.")
 	if got := only(rest(t, events), SeatSecond); got != "" {
 		t.Fatalf("the second was asked: %s", got)
 	}
 	events = h.Take(context.Background(), Message{Conversation: id, Text: "S", Who: SeatSecond})
 	text, _ = d.got(t, "second b", 2)
-	contains(t, text, "I did it.", "The user said:\nL", "Lead alone.", "only advise")
+	contains(t, text, "I did it.", "The user said:\nL", "Lead alone.", "you answer the user directly", "change nothing")
 	second.reply("Second alone.")
 	all = rest(t, events)
 	if turn = last(t, h, id); turn.Engine != "a" || turn.Reply != nil || turn.State != TurnFinished || turn.EngineSession != "key of lead a" || all[len(all)-1].Facts.Engine != "B" {
@@ -265,17 +276,17 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 	h.Close()
 	h = connected(d.Needs)
 	events = h.Take(context.Background(), Message{Conversation: id, Text: "Both"})
-	text, lead = d.got(t, "lead a", 3)
-	contains(t, text, "The user said:\nS", "Second alone.")
-	if strings.Contains(text, "Better not.") || lead.Resume != "key of lead a" {
-		t.Fatalf("the lead goes on in %q with:\n%s", lead.Resume, text)
-	}
 	_, second = d.got(t, "second b", 3)
 	if second.Resume != "key of second b" || second.mode != "plan" {
 		t.Fatalf("the second goes on in %+v", second)
 	}
-	lead.reply("1")
 	second.reply("Do it so.")
+	text, lead = d.got(t, "lead a", 3)
+	contains(t, text, "The user said:\nS", "Second alone.", "Do it so.")
+	if strings.Contains(text, "Better not.") || lead.Resume != "key of lead a" {
+		t.Fatalf("the lead goes on in %q with:\n%s", lead.Resume, text)
+	}
+	lead.reply("1")
 	rest(t, events)
 
 	// They change places, over a restart too; what waits follows.
@@ -291,15 +302,15 @@ func TestTwoModelsAnswerInOneConversation(t *testing.T) {
 		t.Fatalf("after the swap: %+v", c.GoesOn)
 	}
 	events = h.Take(context.Background(), Message{Conversation: id, Text: "Now you"})
+	text, second = d.got(t, "second a", 1)
+	contains(t, text, "in plan", "You are the adviser", "B (B1)")
+	second.reply("y")
 	text, lead = d.got(t, "lead b", 1)
 	contains(t, text, "in auto", "You are the Marshal", "I did it.", "Better not.")
-	text, second = d.got(t, "second a", 1)
-	contains(t, text, "in plan", "You only advise", "B (B1)")
 	if lead.Resume != "" || second.Resume != "" {
 		t.Fatal("a role was taken into the other place")
 	}
 	lead.reply("x")
-	second.reply("y")
 	rest(t, events)
 
 	copied, err := h.Copy(id, "")
@@ -338,26 +349,29 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 		return events
 	}
 	events := ask("one")
-	_, lead := d.got(t, "lead a", 1)
 	_, second := d.got(t, "second a", 1)
+	second.reply("Still here.")
+	_, lead := d.got(t, "lead a", 1)
 	lead.says <- Event{Kind: Failed, Text: "The limit is reached.", Limit: &Limit{Until: time.Now().Add(time.Hour)}}
-	all := until(t, events, VoiceEnded)
+	// The user is asked, as with one model: nobody else goes on.
+	all := until(t, events, Asked)
+	must(t, h.Answer(id, all[len(all)-1].Question.ID, "stop"))
+	all = until(t, events, VoiceEnded)
 	end := all[len(all)-1]
 	if end.Voice != SeatLead || end.Text != "The limit is reached." || !end.Limited {
 		t.Fatalf("%+v", end)
 	}
-	second.reply("Still here.")
-	if all = rest(t, events); all[len(all)-1].Kind != Failed || slices.ContainsFunc(all, func(e Event) bool { return e.Kind == Asked }) {
+	if all = rest(t, events); all[len(all)-1].Kind != Failed {
 		t.Fatalf("%+v", all)
 	}
 	if turn := last(t, h, id); turn.State != TurnFailed || turn.SecondReply.State != TurnFinished {
 		t.Fatalf("%+v", turn)
 	}
 
-	// Each has its own Stop, and that of the last one is Stop.
+	// The Stop of the lead is that of the turn: without it there is nothing to advise.
 	events = ask("two")
+	d.speaks(t, "second a", 2, "Goes on.")
 	_, _ = d.got(t, "lead a", 2)
-	_, _ = d.got(t, "second a", 2)
 	if !h.StopOneTurn(id, started.Turn, SeatLead) {
 		t.Fatal("lead did not stop")
 	}
@@ -365,16 +379,15 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 	if end = all[len(all)-1]; end.Voice != SeatLead || !end.Stopped || end.EndedByMarshal {
 		t.Fatalf("%+v", end)
 	}
-	second.reply("Goes on.")
 	if all = rest(t, events); !all[len(all)-1].Stopped {
 		t.Fatalf("%+v", all)
 	}
-	if turn := last(t, h, id); turn.State != TurnStopped || turn.EndedByMarshal || turn.SecondReply.State != TurnFinished {
+	if turn := last(t, h, id); turn.State != TurnStopped || turn.EndedByMarshal || turn.SecondReply.State != TurnStopped || turn.SecondReply.EndedByMarshal {
 		t.Fatalf("%+v", turn)
 	}
 	events = ask("three")
+	d.speaks(t, "second a", 3, "Goes on.")
 	_, _ = d.got(t, "lead a", 3)
-	_, _ = d.got(t, "second a", 3)
 	h.StopTurn(id, started.Turn)
 	rest(t, events)
 	if turn := last(t, h, id); turn.State != TurnStopped || turn.SecondReply.State != TurnStopped || turn.SecondReply.EndedByMarshal {
@@ -384,19 +397,20 @@ func TestOneOfTwoFallsSilent(t *testing.T) {
 	// The second goes on alone, as the Marshal, and its other session is closed. What
 	// waited for the old lead goes to it.
 	events = ask("four")
+	d.speaks(t, "second a", 4, "2")
 	_, _ = d.got(t, "lead a", 4)
 	_, err := h.Queue(Message{Conversation: id, Text: "five", Engine: "a", Model: "a1", Who: SeatSecond})
 	must(t, err)
 	alone(t, h, id, SeatSecond)
-	_, _ = d.got(t, "second a", 4)
 	lead.reply("1")
-	second.reply("2")
 	rest(t, events)
 	text, lead := d.got(t, "lead a", 5)
-	if lead.Model != "a2" || lead.Resume == "" {
+	if lead.Model != "a2" || lead.Resume != "key of lead a" {
 		t.Fatalf("goes on in %+v", lead)
 	}
-	contains(t, text, "in auto", "A (A2) said:\n2")
+	if contains(t, text, "in auto"); strings.Contains(text, "A (A2) said:\n2") {
+		t.Fatalf("this session heard it in the discussion:\n%s", text)
+	}
 	if h.seconds.Has(id) {
 		t.Fatal("the second's session is still open")
 	}
@@ -433,17 +447,16 @@ func TestTheSecondOnlyAdvises(t *testing.T) {
 		}
 		h := connected(d.Needs)
 		events := h.Take(context.Background(), Message{Text: "Go", Engine: "a", Second: &Voice{Engine: "b"}})
-		_, lead := d.got(t, "lead a", 1)
 		if c.says != nil {
 			_, second := d.got(t, "second b", 1)
 			second.says <- *c.says
 		}
-		all := until(t, events, VoiceEnded)
-		if end := all[len(all)-1]; end.Voice != SeatSecond || !strings.Contains(end.Text, c.failure) {
+		d.speaks(t, "lead a", 1, "fine")
+		all := rest(t, events)
+		if end := endOf(all, SeatSecond); !strings.Contains(end.Text, c.failure) {
 			t.Errorf("%s: %+v", c.what, end)
 		}
-		lead.reply("fine")
-		if all = rest(t, events); all[len(all)-1].Kind != Finished {
+		if all[len(all)-1].Kind != Finished {
 			t.Errorf("%s: the lead did not go on: %+v", c.what, all)
 		}
 		if c.says == nil && len(d.sent) != 1 {
@@ -495,15 +508,12 @@ func TestStopOneTurn(t *testing.T) {
 	})
 	first := until(t, events, VoiceStarted)[0]
 	id := first.Conversation
-	_, lead := d.got(t, "lead a", 1)
-	_, second := d.got(t, "second a", 1)
-	lead.reply("First lead.")
-	second.reply("First adviser.")
+	d.speaks(t, "second a", 1, "First adviser.")
+	d.speaks(t, "lead a", 1, "First lead.")
 	rest(t, events)
 
 	events = h.Take(context.Background(), Message{Conversation: id, Text: "two"})
 	turn := until(t, events, VoiceStarted)[0].Turn
-	d.got(t, "lead a", 2)
 	d.got(t, "second a", 2)
 	_, err := h.Queue(Message{Conversation: id, Text: "three"})
 	must(t, err)
@@ -513,17 +523,17 @@ func TestStopOneTurn(t *testing.T) {
 	if !h.StopOneTurn(id, turn, SeatSecond) {
 		t.Fatal("could not stop the adviser")
 	}
-	all := until(t, events, VoiceEnded)
-	if end := all[len(all)-1]; end.Voice != SeatSecond || !end.Stopped || end.EndedByMarshal {
-		t.Fatalf("unexpected voice ending: %+v", end)
-	}
+	d.got(t, "lead a", 2)
 	if h.StopOneTurn(id, turn, SeatSecond) || texts(t, h, id) != "three" {
 		t.Fatal("stopping the adviser affected the lead or held the queue")
 	}
 	if !h.StopOneTurn(id, turn, SeatLead) {
 		t.Fatal("could not stop the remaining lead")
 	}
-	all = rest(t, events)
+	all := rest(t, events)
+	if end := endOf(all, SeatSecond); !end.Stopped || end.EndedByMarshal {
+		t.Fatalf("unexpected voice ending: %+v", end)
+	}
 	if !all[len(all)-1].Stopped || texts(t, h, id) != "three*" || h.StopOneTurn(id, turn, SeatLead) {
 		t.Fatal("the last Stop must end the turn and hold the queue")
 	}

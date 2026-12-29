@@ -193,6 +193,35 @@ const (
 	OnlySecond = pair.OnlySecond
 )
 
+// What the two models say to each other.
+type (
+	Exchange       = pair.Exchange
+	ExchangeKind   = pair.ExchangeKind
+	ExchangeResult = pair.ExchangeResult
+)
+
+// The kinds of an Exchange, and how it ended.
+const (
+	ExchangeGuidance   = pair.ExchangeGuidance
+	ExchangeToAdviser  = pair.ExchangeToAdviser
+	ExchangeAnswer     = pair.ExchangeAnswer
+	ExchangeLook       = pair.ExchangeLook
+	ExchangeRepair     = pair.ExchangeRepair
+	ExchangeSecondLook = pair.ExchangeSecondLook
+	ExchangeDirect     = pair.ExchangeDirect
+
+	ResultGiven        = pair.ResultGiven
+	ResultNothingToAdd = pair.ResultNothingToAdd
+	ResultAnswered     = pair.ResultAnswered
+	ResultAgreed       = pair.ResultAgreed
+	ResultObjected     = pair.ResultObjected
+	ResultNoVerdict    = pair.ResultNoVerdict
+	ResultNotReached   = pair.ResultNotReached
+	ResultStopped      = pair.ResultStopped
+	ResultAsked        = pair.ResultAsked
+	ResultWentOn       = pair.ResultWentOn
+)
+
 // ModeMoved is one move of an engine to another permission mode between replies.
 type ModeMoved struct {
 	Conversation string
@@ -255,6 +284,8 @@ type Queued struct {
 	Held  bool   // it goes only after GoOn or SendNow
 	About string // the AboutName of the Message; empty when that is not kept
 	Who   Who    // as in Message
+	// Discuss is that of the Message.
+	Discuss bool
 }
 
 // Message is what the user says to the Marshal.
@@ -273,6 +304,9 @@ type Message struct {
 	// are always those of the lead. Nil: only one model is chosen.
 	Second *Voice
 	Who    Who // to which of the two it goes; empty without Second
+	// Discuss asks the two to discuss this message before the lead changes anything. It
+	// is set only with Who Both, and never by GetReady.
+	Discuss bool
 }
 
 // File is one file attached to a message.
@@ -324,6 +358,13 @@ const (
 	// CommandQuiet says that a running command has printed nothing for a while: Quiet.
 	// It stands with that command until something new comes of it.
 	CommandQuiet EventKind = "quiet"
+	// WrittenAnew says that the engine has given up the end of its reply so far and writes it
+	// anew: Text, which is taken away, also behind a thought.
+	WrittenAnew EventKind = "anew"
+	// Exchanged tells that an Exchange between the two models begins and, once more with the
+	// same Number, how it ended: Exchange. What the model says in it comes between the two.
+	// Both replies end only when the whole discussion is over.
+	Exchanged EventKind = "exchange"
 )
 
 // Event is one event of a reply.
@@ -347,10 +388,13 @@ type Event struct {
 	// Limited comes with Failed and FailedWithButton: a usage limit was the reason, so
 	// there is no fault to report.
 	Limited bool
-	Added   *AddedWords
-	Turn    string // the ID that the reply is kept under, as in Turn.ID; may be empty
-	Steps   []Step
-	Quiet   Quiet
+	// Held comes with the same: Marshal itself kept the message back. No engine was asked, so
+	// none fell silent and nothing is broken.
+	Held  bool
+	Added *AddedWords
+	Turn  string // the ID that the reply is kept under, as in Turn.ID; may be empty
+	Steps []Step
+	Quiet Quiet
 	// SignIn comes with Failed and FailedWithButton when a sign-in helps.
 	SignIn *SignIn
 	// Missing comes with Failed and FailedWithButton: the engine's program is not on this
@@ -361,6 +405,8 @@ type Event struct {
 	// channel is closed after the last end. The second asks the user nothing: its
 	// questions are not shown.
 	Second bool
+	// Exchange comes with Exchanged, in the reply of the model that speaks.
+	Exchange Exchange
 }
 
 // SignIn says where a sign-in helps. One press starts it when Needs.SignIn of the
@@ -457,11 +503,15 @@ type Choice struct {
 
 // Facts is the line under a reply. A zero is a figure the engine did not tell.
 type Facts struct {
-	Engine      string
-	Model       string
-	TokensIn    int
-	TokensOut   int
-	Duration    time.Duration
+	Engine    string
+	Model     string
+	TokensIn  int
+	TokensOut int
+	Duration  time.Duration
+	// Worked is how long this model itself was at work in a discussion, without the time in
+	// which it waited for the other one or for the user. Zero: not known, and outside of a
+	// discussion it is the Duration.
+	Worked      time.Duration
 	Sent        time.Time // when the user's message was sent
 	ContextUsed int       // tokens the conversation takes now
 	ContextSize int       // tokens it can take at most; 0 when that is unknown
@@ -513,6 +563,7 @@ type Turn struct {
 	SignIn  *SignIn // as in Event
 	Missing bool    // as in Event
 	Limited bool    // as in Event
+	Held    bool    // as in Event
 	Steps   []Step  // as they were told last
 	Facts   Facts
 	// Withheld: engines are no longer told this turn, because the user forgot something after
@@ -526,7 +577,7 @@ type Turn struct {
 	// also when only the second answered.
 	Who Who
 	// Second is the reply of the second model, with its Engine, Model, Effort, Reply,
-	// State, Failure, Button, SignIn, Missing, Limited, Steps, Facts, EndedByMarshal and CutOff; the
+	// State, Failure, Button, SignIn, Missing, Limited, Held, Steps, Facts, EndedByMarshal and CutOff; the
 	// rest counts for nothing. With only its CutOff the lead was done: SendAgain and Leave
 	// then decide about the second alone. Nil: it was not asked. While it runs, Engine and Model are known already.
 	Second *Turn
@@ -540,6 +591,9 @@ type Part struct {
 	Note     string // a sentence of Marshal about the reply
 	Thought  string // what the engine told of its thoughts
 	Added    *AddedWords
+	// Exchange stands before the words that belong to it, in the reply of the model that
+	// speaks, with its Result.
+	Exchange *Exchange
 }
 
 // Engine is one engine in the model window. The page draws "claude", "codex",

@@ -174,7 +174,7 @@ func TestOwnChangesAreCommittedOnThePage(t *testing.T) {
 	if runs, _ := w.r.work.Runs(); runs[0].State != work.RunAccepted {
 		t.Errorf("not accepted: %+v", runs[0])
 	}
-	if a, b := w.noted("was merged into main"), w.noted("are in a commit on your branch"); a != 1 || b != 1 {
+	if a, b := w.noted("was accepted into main"), w.noted("are in a commit on your branch"); a != 1 || b != 1 {
 		t.Errorf("noted %d merges and %d commits", a, b)
 	}
 }
@@ -270,7 +270,7 @@ func TestOwnChangesArePutAside(t *testing.T) {
 			if list := w.p.get("/api/places/work?what=branches"); !strings.Contains(list, "put-aside-") {
 				t.Errorf("not among the branches: %s", list)
 			}
-			if n := w.noted("was merged into main"); n != 1 {
+			if n := w.noted("was accepted into main"); n != 1 {
 				t.Errorf("noted %d merges", n)
 			}
 		})

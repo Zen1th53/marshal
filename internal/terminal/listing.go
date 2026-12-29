@@ -25,6 +25,10 @@ func (w *window) askEngines(list int, p *page, pause time.Duration) {
 			}
 		}
 		engines, choice, err := w.needs.Engines(w.ctx)
+		var second Choice
+		if err == nil && w.asksNext() {
+			second = w.needs.Two.Next(w.ctx)
+		}
 		coming := err == nil && slices.ContainsFunc(engines, func(e Engine) bool { return e.Coming })
 		return func() {
 			if coming && (list == w.lists || w.listing == 1) { // the last one that still asks goes on
@@ -53,13 +57,51 @@ func (w *window) askEngines(list int, p *page, pause time.Duration) {
 				} else {
 					w.complete = true
 				}
-				if list == w.freshList && choice.EngineID != "" && !w.unsent && w.main.conversation == "" && w.main.turn == nil {
-					w.picks = 0
+				// Also a later list brings it, when that one is faster or the first one failed.
+				if list >= w.freshList && w.untouched() {
+					if choice.EngineID != "" && !w.unsent {
+						w.picks = 0
+					}
+					if w.asksNext() {
+						w.takeNext(second)
+					}
 				}
 				w.takeEngines(engines, choice)
 			}
 		}
 	})
+}
+
+// asksNext reports whether another window can choose the second model for this one. Without
+// Choose it could be neither changed nor taken away here.
+func (w *window) asksNext() bool { return w.needs.Two.Next != nil && w.needs.Two.Choose != nil }
+
+// untouched reports whether the conversation on the screen is a new one of which nothing
+// has been sent, and nothing was chosen here for it since it began. A lead that was chosen
+// before that, and has got no message yet, came along; see stillFresh.
+func (w *window) untouched() bool {
+	k := w.main
+	return w.pairs == w.freshPairs && k.conversation == "" && k.turn == nil &&
+		k.last.Text == "" && len(k.last.Files) == 0
+}
+
+// stillFresh reports whether nothing at all in a new conversation was chosen here.
+func (w *window) stillFresh() bool { return w.untouched() && !w.unsent && !w.allowed.unsent }
+
+// takeNext takes the second model that was chosen for the next new conversation, and lets
+// go what was said about the two when there is none any more. A model that leads here by a
+// choice of this window does not advise itself.
+func (w *window) takeNext(second Choice) {
+	if lead := w.present(); w.picks > 0 && second.EngineID == lead.EngineID && w.whole(second).ModelID == lead.ModelID {
+		second = Choice{}
+	}
+	if second == w.second {
+		return
+	}
+	if w.second = second; !w.paired() {
+		w.who, w.discuss, w.choosing = Both, false, false
+	}
+	w.moved = w.now() // a click must not press what has just come there
 }
 
 // withoutMore is what stays of a list when nothing more comes: an engine that has not told all
@@ -88,9 +130,6 @@ func (w *window) takeEngines(engines []Engine, choice Choice) {
 	if w.page != nil && w.page.ofEngines() {
 		settle = w.page.hold(w)
 	}
-	if w.page != nil && changed {
-		w.moved = w.now() // a click must not press what has just come there
-	}
 	w.engines = engines
 	if w.picks == 0 && w.main.conversation == "" { // else what is on the screen stays
 		w.choice = choice
@@ -98,6 +137,11 @@ func (w *window) takeEngines(engines []Engine, choice Choice) {
 	w.rename()
 	w.beginsIn()
 	settle()
+	// A click must not press what has just come there. A page that says the same as before
+	// takes no click away.
+	if p := w.page; changed && p != nil && (p.ofEngines() || !reflect.DeepEqual(p.shown, p.preview(w, w.possible()).Rows)) {
+		w.moved = w.now()
+	}
 	if changed && w.listing == 0 && w.page != nil && w.page.kind == enginesPage {
 		w.askStates() // by its models an engine tells whether somebody is signed in
 	}

@@ -241,7 +241,7 @@ func (w *window) goOnIn(folder string) {
 		return
 	}
 	// What is under way belongs to the folder it was begun in.
-	if w.tree != nil && (w.tree.busy || w.tree.joiningNow > 0) || w.main.turn != nil || slices.ContainsFunc(w.jobs, func(k *talk) bool { return k.turn != nil }) {
+	if w.tree != nil && (w.tree.busy || w.tree.joiningNow > 0) || w.main.turn != nil || len(w.early) > 0 || slices.ContainsFunc(w.jobs, func(k *talk) bool { return k.turn != nil }) {
 		w.notice = "Something is still at work here. Change the folder when it has ended."
 		return
 	}
@@ -257,7 +257,7 @@ func (w *window) goOnIn(folder string) {
 			w.askCuts()
 			w.askResults()
 			w.refresh()
-			w.loadEngines()
+			w.beginNew()
 			w.askLimits()
 			w.askFirstUse()
 			w.askMemories()

@@ -15,7 +15,7 @@ import (
 var Unverified = errors.New("Git updated the destination but could not verify it. Check the branch before trying again.")
 
 // SourceChanged requires a new decision for the new commit.
-var SourceChanged = errors.New("The source branch has changed. Review the new changes before merging.")
+var SourceChanged = errors.New("The source branch has changed. Review the new changes before accepting.")
 
 // Checkout records the exact transition before Git updates an open checkout.
 type Checkout struct{ Folder, Base, Result string }
@@ -135,7 +135,7 @@ func (c Checkout) restore(ctx context.Context, git Git, branch, file string) boo
 // The merged commit is made beside every folder first. Only when it is whole
 // does the user's branch step forward to it, using the expected old tip.
 // The optional recorder persists the intended update before the first write.
-func Merge(ctx context.Context, git Git, top, branch, into, title, source string, checked func(base, result string) (string, error), recorders ...func(Checkout) error) (string, error) {
+func Merge(ctx context.Context, git Git, put Put, top, branch, into, title, source string, checked func(base, result string) (string, error), recorders ...func(Checkout) error) (string, error) {
 	record := func(c Checkout) error {
 		for _, save := range recorders {
 			if err := save(c); err != nil {
@@ -164,7 +164,7 @@ func Merge(ctx context.Context, git Git, top, branch, into, title, source string
 	} else if code != 1 {
 		return "", errors.New("Git could not check whether this work is already merged.")
 	}
-	made, err := Combine(ctx, git, top, into, branch, title, ours, theirs)
+	made, err := Combine(ctx, git, put, top, into, branch, title, ours, theirs)
 	if err != nil {
 		return "", err
 	}
@@ -231,18 +231,17 @@ func Merge(ctx context.Context, git Git, top, branch, into, title, source string
 }
 
 // Combine makes the proposed merge commit without moving either branch.
-func Combine(ctx context.Context, git Git, top, into, branch, title, ours, theirs string) (string, error) {
-	out, says, code := git(ctx, top, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
-	parts := strings.Split(strings.TrimRight(out, "\x00\n"), "\x00")
+func Combine(ctx context.Context, git Git, put Put, top, into, branch, title, ours, theirs string) (string, error) {
+	tree, conflict, says, code := together(ctx, git, put, top, ours, theirs)
 	switch {
 	case code == 1:
-		return "", &Conflict{Into: into, Files: parts[1:]}
+		return "", &Conflict{Into: into, Files: conflict}
 	case code == 129:
 		return "", errors.New("Nothing was merged, because the Git on this computer is too old; version 2.38 or newer is needed.")
 	case code != 0:
 		return "", refused(says)
 	}
-	made, says, code := git(ctx, top, "commit-tree", parts[0], "-p", ours, "-p", theirs, "-m", Title(branch, title))
+	made, says, code := git(ctx, top, "commit-tree", tree, "-p", ours, "-p", theirs, "-m", Title(branch, title))
 	if code != 0 {
 		return "", refused(says)
 	}

@@ -67,7 +67,7 @@ func (w *window) openGoal() {
 		}
 		if n.ReviewPlan != nil {
 			rows = append(append(rows, with.rows(w)...), push("Let fresh eyes look at the plan", func() {
-				w.startJob(job{what: "goal", title: "Review: the plan"}, "Review: the plan", nil, with.now(w),
+				w.startJob(job{what: "goal", title: "Review: the plan"}, "Review: the plan", nil, with,
 					func(ctx context.Context, c Choice) <-chan Event { return n.ReviewPlan(ctx, c) })
 			}))
 		}
@@ -166,7 +166,7 @@ func (w *window) openDesign(g Goal) {
 			w.notice = "Write first what is to be designed."
 			return
 		}
-		w.startJob(job{what: "design", title: "Design"}, order, nil, with.now(w),
+		w.startJob(job{what: "design", title: "Design"}, order, nil, with,
 			func(ctx context.Context, c Choice) <-chan Event { return n.Design(ctx, order, nil, c) })
 	}
 	w.openSheet(&sheet{title: "Design", wide: true, back: w.openGoal, field: text, label: "What is to be designed?", enter: start,

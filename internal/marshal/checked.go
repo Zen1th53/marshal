@@ -188,7 +188,9 @@ func (r *root) notOfWork(found architecture.TreeCheck, folder string) architectu
 	other := func(f architecture.TreeFinding) bool {
 		_, child, ok := strings.Cut(f.Text, " does not name its child ")
 		return strings.HasSuffix(f.Text, " has no card.") && has(path.Dir(f.File)) && !has(f.File) ||
-			firstCard && f.File == father && ok && child != path.Base(folder)+"."
+			firstCard && f.File == father && ok && child != path.Base(folder)+"." ||
+			// A branch was ordered in this one while the work gave it its first card.
+			ok && !has(f.File) && has(path.Join(path.Dir(f.File), strings.TrimSuffix(child, "."))) && path.Join(path.Dir(f.File), strings.TrimSuffix(child, ".")) != folder
 	}
 	var fresh, before []architecture.TreeFinding
 	for _, f := range found.Findings {

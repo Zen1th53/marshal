@@ -30,6 +30,11 @@ type Needs struct {
 	AcceptedBreaks func(context.Context, TreeChange, TreeFindings) error
 	// FollowTree refreshes the map after delivery, including merges ordered in chat.
 	FollowTree func(context.Context) error
+	// DropBranch takes the folder of a branch that was grown for work out of the project, and its name
+	// out of the card above it. It does so only while the folder holds nothing but what was made when it
+	// grew; else, and for a branch that was not grown so, all three are empty. The files are named from
+	// the project's folder, and Head commits them. Without it a declined branch leaves its folder there.
+	DropBranch func(context.Context, TreeHead) (gone, changed []string, err error)
 	Engine     Engine
 	Store      Store
 	// Folder is the absolute path of the project's folder.
@@ -140,7 +145,9 @@ type Happening struct {
 	Conversation string // conversation of the order or, for a merge, the tool call
 	What         string // "plan", "build", "review", "design", "check", "join", "merge" or "decline"
 	Title        string // the name of the task; empty when there is none
-	// Text is how it is: "started", "finished", "stopped", "failed: " and a sentence, or
+	// Text is how it is: "started", "finished", "stopped", "failed: " and a sentence,
+	// "has to wait: " and a sentence for a merge that needs another choice of the user first
+	// or whose connection is made again, or
 	// "ended before it was done, because Marshal was closed." A worker that the user is
 	// asked about first begins with "waits for Start or Not now.", and then "started" or
 	// "was not started, because you chose Not now." follows.
@@ -600,6 +607,7 @@ type Run struct {
 	Dropped []Dropped
 	Reopens bool   // its own session can be opened again; see ReworkOrder.Same
 	Follow  string // one sentence about what was to follow by itself: a review or a merge
+	Folder  string // after a decline: one sentence about what became of the folder of a new branch, or empty; Why has it too
 	Brought bool   // no worker made it: the user brought in the branch
 
 	Reviewing bool   // a review of it runs now
@@ -611,6 +619,7 @@ type Run struct {
 	Asks     bool      // the user has not said Yes to its start, so nothing is being built; Question asks it
 	Question *Question // what the worker asks the user; the first one when there are several
 	Silent   bool      // longer without a sign of life than Rules.Silent
+	Still    time.Time // since when nothing at all came from the worker and no step of it is under way; zero while it works or waits. Then offer Head.SendAgain, and do not say that it writes
 	Talk     bool      // it waits for the user's words after each answer; see Head.Talk
 	Paused   bool      // the user has paused it; Waits says so too. See Head.Pause
 }

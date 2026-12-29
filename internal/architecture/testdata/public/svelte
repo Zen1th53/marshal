@@ -1,0 +1,64 @@
+packages/svelte/src/internal/client/index.js
+1 ../../attachments/index.js
+2 ../../constants.js
+3 context.js
+4 dev/assign.js
+5 dev/css.js
+6 dev/elements.js
+7 dev/hmr.js
+8 dev/ownership.js
+9 dev/legacy.js
+10 dev/tracing.js
+11 dev/inspect.js
+12 dom/blocks/async.js
+13 dev/validation.js
+14 dom/blocks/await.js
+15 dom/blocks/if.js
+16 dom/blocks/key.js
+17 dom/blocks/css-props.js
+18 dom/blocks/each.js
+19 dom/blocks/html.js
+20 dom/blocks/slot.js
+21 dom/blocks/snippet.js
+27 dom/blocks/svelte-component.js
+28 dom/blocks/svelte-element.js
+29 dom/blocks/svelte-head.js
+30 dom/css.js
+31 dom/elements/actions.js
+32 dom/elements/attachments.js
+33 dom/elements/attributes.js
+47 dom/elements/class.js
+48 dom/elements/events.js
+49 dom/elements/misc.js
+50 dom/elements/customizable-select.js
+51 dom/elements/style.js
+52 dom/elements/transitions.js
+53 dom/elements/bindings/document.js
+58 dom/elements/bindings/input.js
+59 dom/elements/bindings/media.js
+72 dom/elements/bindings/navigator.js
+73 dom/elements/bindings/props.js
+74 dom/elements/bindings/select.js
+81 dom/elements/bindings/shared.js
+packages/svelte/tests/runtime-xhtml/samples/select-multiple-spread/main.svelte
+2 select.svelte
+packages/svelte/tests/hydration/samples/rich-select/main.svelte
+6 Option.svelte
+packages/svelte/src/internal/client/dom/blocks/each.js
+64 def index
+75 def pause_effects
+150 def selected_effects
+166 def destroy_effects
+196 def is_outroing
+219 def get_offscreen_anchor
+245 def each
+296 def commit
+344 def discard
+358 def destroy_unselected
+561 def skip_to_branch
+578 def reconcile
+823 def create_item
+860 def move
+888 def link
+907 def validate_each_keys
+797 call pause_effects

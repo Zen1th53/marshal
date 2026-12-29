@@ -81,6 +81,125 @@ func TestWorkerIsToldWhy(t *testing.T) {
 	}
 }
 
+// A worker hears a no before the window knows that it was heard, above all when words go with
+// it. The step that it leaves out because of that is declined and has not failed.
+func TestAWorkersStepAfterANoIsDeclined(t *testing.T) {
+	for name, words := range map[string]string{"a plain no": "", "a no with words": "It rains."} {
+		t.Run(name, func(t *testing.T) {
+			_, needs := joined()
+			stream, heard, receipt := make(chan Event), make(chan bool, 1), make(chan bool, 1)
+			wait := func() { heard <- true; <-receipt }
+			needs.Work = Work{
+				Functions: func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} },
+				Build:     func(context.Context, Task, Choice) <-chan Event { return stream },
+				AnswerJob: func(string, string, string) error {
+					if words == "" {
+						wait()
+					}
+					return nil
+				},
+				Tell: func(context.Context, string, string) error { wait(); return nil },
+			}
+			s := sit(t, needs)
+			s.menu("Functions")
+			s.tap("  Build")
+			s.press("water")
+			s.tap("[ Give it to a worker ]")
+			step := func(id string, state ActivityState) {
+				stream <- Event{Kind: Activity, Job: "r1", StepID: id, Title: "Change " + id + ".txt", State: state}
+			}
+			step("one", ActivityStarted)
+			stream <- Event{Kind: Question, Job: "r1", QuestionID: "q", Text: "Change one.txt?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}
+			if words == "" {
+				s.tap("[ No ]")
+			} else {
+				s.tap("[ No, and say why ]")
+				s.press(words)
+				s.sees(words)
+				s.tap("[ Say no ]")
+			}
+			<-heard
+			step("one", ActivityFailed)
+			step("two", ActivityStarted)
+			step("two", ActivityFailed) // begun after the no, so this is a failure of its own
+			s.sees("✗ Change two.txt")
+			receipt <- true
+			s.sees("→ No")
+			s.sees("– Change one.txt  declined")
+			s.sees("✗ Change two.txt")
+			step("three", ActivityFailed) // it had gone on before the receipt, so this is no part of the no
+			s.sees("✗ Change three.txt")
+			close(stream)
+		})
+	}
+}
+
+// A step that is told only when it was left out, before the no is known to be heard, is declined.
+func TestAStepToldOnlyAsLeftOut(t *testing.T) {
+	_, needs := joined()
+	stream, heard, receipt := make(chan Event), make(chan bool, 1), make(chan bool, 1)
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} },
+		Build:     func(context.Context, Task, Choice) <-chan Event { return stream },
+		AnswerJob: func(string, string, string) error { heard <- true; <-receipt; return nil },
+	}
+	s := sit(t, needs)
+	s.menu("Functions")
+	s.tap("  Build")
+	s.press("water")
+	s.tap("[ Give it to a worker ]")
+	stream <- Event{Kind: Question, Job: "r1", QuestionID: "q", Text: "Change one.txt?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}
+	s.tap("[ No ]")
+	<-heard
+	stream <- Event{Kind: Activity, Job: "r1", StepID: "one", Title: "Change one.txt", State: ActivityFailed}
+	s.sees("✗ Change one.txt")
+	receipt <- true
+	s.sees("– Change one.txt  declined")
+	close(stream)
+}
+
+// The words with a first no can take longer than a second no to the same worker. The late
+// receipt takes nothing from the second one.
+func TestTwoNosToAWorker(t *testing.T) {
+	_, needs := joined()
+	did := make(chan string, 2)
+	stream, receipt := make(chan Event), make(chan bool, 1)
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} },
+		Build:     func(context.Context, Task, Choice) <-chan Event { return stream },
+		AnswerJob: func(string, string, string) error { return nil },
+		Tell:      func(context.Context, string, string) error { did <- "told"; <-receipt; return nil },
+	}
+	s := sit(t, needs)
+	s.menu("Functions")
+	s.tap("  Build")
+	s.press("water")
+	s.tap("[ Give it to a worker ]")
+	step := func(id string, state ActivityState) {
+		stream <- Event{Kind: Activity, Job: "r1", StepID: id, Title: "Change " + id + ".txt", State: state}
+	}
+	ask := func(id string) {
+		stream <- Event{Kind: Question, Job: "r1", QuestionID: id, Text: "Change " + id + ".txt?", Choices: []QuestionChoice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}
+	}
+	step("one", ActivityStarted)
+	ask("one")
+	s.tap("[ No, and say why ]")
+	s.press("It rains.")
+	s.sees("It rains.")
+	s.tap("[ Say no ]")
+	s.did(did, "told")
+	step("one", ActivityFailed)
+	step("two", ActivityStarted)
+	ask("two")
+	s.tap("[ No ]")
+	s.sees("→ No")
+	receipt <- true
+	s.sees("– Change one.txt  declined")
+	step("two", ActivityFailed)
+	s.sees("– Change two.txt  declined")
+	close(stream)
+}
+
 // A question of a worker that is being stopped here was not answered.
 func TestStoppedWorkerWasNotAnswered(t *testing.T) {
 	_, needs := joined()

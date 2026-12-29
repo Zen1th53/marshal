@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/work/git"
 	"github.com/Zen1th53/marshal/internal/work/rework"
 )
 
@@ -55,6 +54,9 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 		return nil, err
 	}
 	if o.decision != "" {
+		if k.FoundWith != "" && len(k.Breaks) > 0 && k.Joined == "" {
+			o.Solve = true // the worker cannot put right what it does not see
+		}
 		if k.decision() != o.decision || len(k.Breaks) == 0 || k.State == RunAccepted || k.State == RunDeclined || k.PendingSource != "" {
 			return nil, staleDecision
 		}
@@ -111,7 +113,7 @@ func (h *Head) retry(ctx context.Context, o ReworkOrder, chat bool, seen map[str
 			return nil, errors.New("Neither a review nor the tests have found anything wrong with this work.")
 		}
 	}
-	if marked, check := rework.Marked(ctx, git.Run, k.Top, "refs/heads/"+k.Branch, k.Solve); check != nil && !merged {
+	if marked, check := rework.Marked(ctx, rework.Git(h.workers.Git), k.Top, "refs/heads/"+k.Branch, k.Solve); check != nil && !merged {
 		return nil, check
 	} else if len(marked) > 0 && !merged {
 		told.Findings = append(told.Findings, marksLeft(marked))

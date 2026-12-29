@@ -308,6 +308,8 @@ export function mountConsoleView(slot, board) {
       const running = job.state === "running", q = job.question, acts = [];
       if (offline && running) return {mark: "none", name: job.title || kinds[job.kind], result: "Status unknown"};
       for (const c of q?.choices || []) acts.push({text: c.label, run: b => send(b, "answer", {id: job.id, question: q.id, choice: c.id})});
+      const still = running && !q && Date.parse(job.still);
+      if (still && can("sendagain")) acts.push({text: "Stop and send again", first: true, run: b => send(b, "sendagain", {id: job.run})});
       if (running && job.tell && can("tell")) acts.push({text: "Tell it something", quiet: true, run: () => write({id: job.id, action: "tell", hint: "The worker reads it while it works", go: "Send"})});
       const run = (state.runs || []).find(r => r.id === job.run);
       if (running && job.kind === "build" && run && can("talk")) acts.push({text: run.talk ? "Let it end by itself" : "Let it wait for my words", quiet: true, run: b => send(b, "talk", {id: run.id, on: !run.talk})});
@@ -327,11 +329,12 @@ export function mountConsoleView(slot, board) {
       const steps = job.steps || [], doing = steps.filter(s => s.state === "started").at(-1), todo = job.todo || [], done = todo.filter(s => s.state === "done").length;
       const quiet = running && !q && job.heard ? (at - Math.max(Date.parse(job.started), Date.parse(job.heard))) / 1000 : 0, sign = {waits: "○ ", started: "● ", done: "✓ ", failed: "▲ ", declined: "– "};
       const activity = job.progress || words(todo.length && done + " of " + todo.length, job.thinking ? "Thinking" : todo.find(s => s.state === "started")?.title || (doing ? consoleAsk.title(doing.title) : job.writing ? "Writing" : "Working"));
-      const mark = q ? "you" : waits ? "wait" : running ? job.kind === "review" ? "look" : "run" : ends[job.state]?.[1] || "none";
+      const mark = q ? "you" : waits || still ? "wait" : running ? job.kind === "review" ? "look" : "run" : ends[job.state]?.[1] || "none";
       return {mark, name: job.title || kinds[job.kind], result: paused ? "Paused" : waits ? q ? "Not started" : "Waits" : running ? now[job.kind] || "Working" : words(kinds[job.kind], ends[job.state]?.[0].toLowerCase()),
-        asked: q && consoleAsk.read(q.text, q.plan), reason: q?.reason, why: words(job.fixing, q ? consoleAsk.read(q.text, q.plan).lead : waits || job.failure || job.why || (quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : "")), acts, link: web,
+        asked: q && consoleAsk.read(q.text, q.plan), reason: q?.reason, why: words(job.fixing, q ? consoleAsk.read(q.text, q.plan).lead : waits || job.failure || job.why || (still ? "Nothing comes from the worker." + (can("sendagain") ? " “Stop and send again” ends this answer, and it goes on with what it knows." : "") : quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : "")), acts, link: web,
         live: running && q ? ["Waits for your answer", span((at - Date.parse(q.since || job.started)) / 1000)]
           : waits && !paused ? ["Waiting", span((at - Date.parse(run?.queued || job.started)) / 1000)]
+          : still ? ["Stands still", span((at - still) / 1000)]
           : running && !waits && [activity, span((at - Date.parse(job.started)) / 1000)],
         engine: job.engine, who: words(engineName(job.engine), modelName(job.model), levelName(job.effort), job.mode, job.kind === "build" && !waits && waited(run)),
         more: [job.order && job.order !== job.title && part("What was asked", make("p", "", job.order)), todo.length && part("What it wants to do", list("ct-steps", todo.map(s => (sign[s.state] || "") + s.title))), job.helpers?.length && part("Its helpers", list("ct-steps", job.helpers.map(s => (sign[s.state] || "") + consoleAsk.title(s.title)))), steps.length && part("Steps", stepList(steps, sign)), job.design && part("The design", reading(job.design)), job.run && triesOf(job.run), ...wrote(job)].filter(Boolean)};
@@ -389,12 +392,13 @@ export function mountConsoleView(slot, board) {
       const next = run.next && (state.runs || []).find(r => r.id === run.next);
       // Said before the press on Accept, and after a start: what is there now would refuse it.
       const blocked = run.myFiles?.length > 0 && !past && can("accept") && ["finished", "stopped", "failed"].includes(run.state) && "It cannot be taken in as it is: you have changes of your own in " + run.myFiles.join(", ") + " that are in no commit. " + (can("settle") ? "Choose what becomes of them, then it is accepted." : "Commit them or put them aside, then accept this work.");
+      // It stands before what the worker asks for when it says what is wrong with the work.
       const why = run.joining ? "Connecting the branch…" : run.tree?.Refused ? words(unbuilt, run.state === "accepted" && "Accepted tree break", run.breaks?.join("\n"), run.state === "finished" && whyOf(run), blocked, run.refused) : past ? words(next ? "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”." : "A worker goes on with it.", whyOf(run)) : run.refused ? words(unbuilt, blocked, "It could not be taken in: " + run.refused + (repairs || unbuilt || run.refused.includes("No worker") ? "" : " No worker can settle this. Settle it, then accept the work again.")) : words(unbuilt, blocked, clash && "It could not be taken in: there are other changes at the same places in " + run.conflict.join(", ") + ".", whyOf(run) || run.waits, mixed && "It was brought together with other changes at the same places in " + mixed.conflict.join(", ") + ". Read its changes before you accept it.", next && "A worker " + (next.state === "running" ? "goes" : "went") + " on with it in “" + next.title + "”" + ({stopped: ", but that was stopped. This one counts again.", failed: ", but that failed. This one counts again.", declined: ", but that was declined. This one counts again."}[next.state] || "."), run.follow, run.reviewWhy && "The review did not come to its end: " + run.reviewWhy);
       const web = run.button?.title && /^https?:\/\//.test(run.button.address || "") && run.button;
       const duration = (Date.parse(run.ended) - Date.parse(run.started)) / 1000;
       const wait = waited(run);
       const took = duration > 0 && Date.parse(run.started) > 0 ? wait ? words(wait, "Worked " + span(duration)) : span(duration) : "";
-      return {mark: run.waits ? "wait" : mark, name: run.title || "Work", result: run.waits ? "Waits" : broken ? "Ready for you" : run.empty && run.state === "finished" && !past ? "Nothing was changed" : result, why: words(run.sentBack?.length > 500 ? run.sentBack.slice(0, 500).trimEnd() + "…" : run.sentBack, connection && run.join, run.tree?.Unclear && !run.tree.Refused && ["Not checked", run.tree.First, ...(run.tree.Findings || []).filter(f => !f.Existing && f.Text !== run.tree.First).map(f => f.Text), ...(run.tree.Limits || [])].filter(Boolean).join("\n"), why), acts, link: web, engine: run.engine,
+      return {mark: run.waits ? "wait" : mark, name: run.title || "Work", result: run.waits ? "Waits" : broken ? "Ready for you" : run.empty && run.state === "finished" && !past ? "Nothing was changed" : result, why: (run.asksFirst ? run.asksFirst + "\n" : "") + words(run.whyFirst && why, run.sentBack?.length > 500 ? run.sentBack.slice(0, 500).trimEnd() + "…" : run.sentBack, connection && run.join, run.tree?.Unclear && !run.tree.Refused && ["Not checked", run.tree.First, ...(run.tree.Findings || []).filter(f => !f.Existing && f.Text !== run.tree.First).map(f => f.Text), ...(run.tree.Limits || [])].filter(Boolean).join("\n"), !run.whyFirst && why), acts, link: web, engine: run.engine,
         who: words(run.brought ? "A branch that you took in" : engineName(run.engine), modelName(run.model), levelName(run.effort), run.mode, run.tokensIn + run.tokensOut > 0 && tokens(run.tokensIn + run.tokensOut) + " tokens", run.files && plural(run.files, "file"), run.added + run.removed > 0 && "+" + run.added + " −" + run.removed, ago(run.ended || run.started, at), took, run.reviewed ? run.findings ? plural(run.findings, "finding") : "Reviewed, nothing found" : "", tests[run.check], triesBefore(run.id).length > 0 && plural(triesBefore(run.id).length, "earlier try", "earlier tries"), run.dropped && "takes out or rewrites lines of yours in " + plural(run.dropped, "file")),
         run: run.id, said: !past && run.yours && run.connected, sayer: connector(run.unconnected)};
     }
@@ -724,7 +728,7 @@ export function mountConsoleView(slot, board) {
   function deliver(b, action, run, more) {
     return send(b, action, {id: run.id, decision: run.decision, ...more}).then(d => {
       if (!d) return;
-      told = action !== "decline" ? "“" + run.title + "” is in " + (d.delivery?.into || run.into || "your branch") + " now." + (d.text ? " " + d.text : "") : "“" + run.title + "” was declined." + " Your own files stay as they were." + (d.delivery?.branch ? " What the worker made is kept: open it under “Built before”." : "");
+      told = action !== "decline" ? "“" + run.title + "” is in " + (d.delivery?.into || run.into || "your branch") + " now." + (d.text ? " " + d.text : "") : "“" + run.title + "” was declined. " + (d.delivery?.note || "Your own files stay as they were.") + (d.delivery?.branch ? " What the worker made is kept: open it under “Built before”." : "");
       paint();
     });
   }

@@ -266,7 +266,8 @@ func TestOnlyTheLaterVersionCanBeAccepted(t *testing.T) {
 	w := keptAsTree(t)
 	w.basket()
 	w.broken()
-	w.playing(leavesIt, strings.Replace(repairsIt, "4500ms", "20s", 1))
+	// The next worker gets the order of the branch again. It must not end before Stop is pressed.
+	w.playing("when: basket\n", "when: basket\n  wait: 10m\n")
 	first := w.broken()
 	w.p.showsEnded(first.ID)
 	if why := w.decides(first, "fixtree", nil); why != "" {
@@ -283,16 +284,20 @@ func TestOnlyTheLaterVersionCanBeAccepted(t *testing.T) {
 		}
 		_ = json.Unmarshal([]byte(f.raw), &d)
 		for _, j := range d.Places.Work.Jobs {
-			if j.Run != "" && j.Run != first.ID && w.r.savedRun(j.Run).From == first.ID {
+			if j.State == "running" && j.Run != "" && j.Run != first.ID && w.r.savedRun(j.Run).From == first.ID {
 				job = j.ID
 			}
 		}
 		return job != ""
 	})
+	soonTrue(t, "the order of the next worker", func() bool { return w.heard.message("What was found wrong with the work.") != "" })
 	if got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "stop", "id": job}); got["status"] != "done" {
 		t.Fatalf("%v", got)
 	}
 	second := w.sentBackFrom(first)
+	if second.State != web.RunStopped {
+		t.Fatalf("not stopped: %+v", second)
+	}
 	if second.Tree == nil || !second.Tree.Refused || second.Next != "" || w.onGlass(second).GoneOn {
 		t.Fatalf("the later one does not ask: %+v", second)
 	}

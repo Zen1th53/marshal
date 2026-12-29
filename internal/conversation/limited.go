@@ -20,7 +20,11 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 	var arrived []reply.Part
 	in, out := 0, 0
 	for round := 1; ; round++ {
+		began := time.Now()
 		result := h.reply(stop, live, m, isNew, turn)
+		if live.both {
+			turn.Facts.Worked += time.Since(began)
+		}
 		turn.Notes = append(turn.Notes, result.Notes...)
 		if result.Mode != "" {
 			m.PermissionMode, turn.PermissionMode = result.Mode, result.Mode
@@ -31,7 +35,7 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 		in, out = in+result.Facts.TokensIn, out+result.Facts.TokensOut
 		result.Facts.TokensIn, result.Facts.TokensOut = in, out
 		unavailable := result.Missing || result.AccountGone
-		if result.Limit == nil && !unavailable || live.both { // the other one goes on, and nobody has to wait
+		if result.Limit == nil && !unavailable {
 			return result
 		}
 		others, until := h.takeOver(m), time.Time{}
@@ -91,7 +95,7 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 			if problem != nil {
 				return reply.Result{Failure: problem.Error()}
 			}
-			// No adviser runs during a takeover. Finish the checkpoint before dispatch.
+			// The adviser is silent during a takeover. Finish the checkpoint before dispatch.
 			live.saved.lead(*turn)
 			live.saved.saver.Wait()
 			if live.saved.err != nil {

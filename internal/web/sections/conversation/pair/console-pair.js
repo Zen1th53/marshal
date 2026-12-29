@@ -95,10 +95,12 @@ globalThis.consolePair = (() => {
     chip.append(off);
     const who = button("cp-who", "", () => act.openWho(who)), choices = {};
     who.setAttribute("aria-haspopup", "dialog");
-    for (const one of ["both", "lead", "second"]) {
+    for (const one of ["both", "discuss", "lead", "second"]) {
       choices[one] = button("cp-who-one", "", () => act.who(one));
     }
-    choices.both.textContent = "to both";
+    choices.both.textContent = "with the adviser";
+    choices.discuss.textContent = "discuss with the adviser";
+    choices.discuss.title = "For this message only: they discuss it before anything is changed";
 
     const heading = make("div", "cp-adviser");
     heading.append(button("cp-back", "← Back", () => act.seat(false)), make("strong", "", "Choose the model that advises"));

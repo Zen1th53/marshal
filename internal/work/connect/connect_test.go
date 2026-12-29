@@ -272,16 +272,23 @@ func TestScriptConnectionUsesAnImportedName(t *testing.T) {
 // A list in Go has nothing to call either.
 func TestGoDataIsConnectedWithoutACall(t *testing.T) {
 	for code, connected := range map[string]bool{
-		"var Goods = goods.List":               true,
-		"var Shop = shop{Goods: goods.List}":   true,
-		"var _ = goods.List":                   false,
-		"func f() { _ = goods.List }":          false,
-		"// goods.List":                        false,
-		"var Goods = other.List":               false,
-		"var Goods []goods.Good":               false,
-		"type shop struct{ all []goods.Good }": false,
-		"func f(all map[string]goods.Good) {}": false,
-		"var Best = goods.Good{Name: \"tea\"}": true,
+		"var Goods = goods.List":                        true,
+		"var Shop = shop{Goods: goods.List}":            true,
+		"var _ = goods.List":                            false,
+		"func f() { _ = goods.List }":                   false,
+		"// goods.List":                                 false,
+		"var Goods = other.List":                        false,
+		"var Goods []goods.Good":                        false,
+		"type shop struct{ all []goods.Good }":          false,
+		"func f(all map[string]goods.Good) {}":          false,
+		"var Best = goods.Good{Name: \"tea\"}":          true,
+		"var cart goods.Cart\nfunc f() { cart.Set(1) }": true,
+		"func f(cart *goods.Cart) { cart.Set(1) }":      true,
+		"type shop struct{ cart goods.Cart }\nfunc (s *shop) f() { s.cart.Set(1) }":                    true,
+		"func f(all map[string]*goods.Cart) { for _, c := range all { c.Set(1) } }":                    true,
+		"var cart goods.Cart\nfunc f() {}":                                                             false,
+		"var cart goods.Cart\nfunc f(cart other) { cart.Set(1) }":                                      false,
+		"type a struct{ cart goods.Cart }\ntype b struct{ cart other }\nfunc f(x b) { x.cart.Set(1) }": false,
 	} {
 		git := func(_ context.Context, _ string, args ...string) (string, string, int) {
 			switch {
@@ -322,5 +329,64 @@ func TestWordsOfARequestAreNotFunctions(t *testing.T) {
 		if inPlace("main.js", page, request) != there {
 			t.Error(!there, request)
 		}
+	}
+}
+
+// The usual ways in which a Python file takes a branch and uses it.
+func TestPythonImportsOfABranch(t *testing.T) {
+	const folder = "tools/stars"
+	for name, c := range map[string]struct {
+		file, text string
+		used       bool
+	}{
+		"from the package":          {"tools/report.py", "from tools import stars\nprint(stars.stars('a'))", true},
+		"beside another name":       {"tools/report.py", "from tools import names, stars\nprint(stars.stars('a'))", true},
+		"over several lines":        {"tools/report.py", "from tools import (\n    names,\n    stars,\n)\nprint(stars.stars('a'))", true},
+		"over a broken line":        {"tools/report.py", "from tools import names, \\\n    stars\nprint(stars.stars('a'))", true},
+		"under another name":        {"tools/report.py", "from tools import stars as s\nprint(s.stars('a'))", true},
+		"from the same folder":      {"tools/report.py", "from . import stars\nprint(stars.stars('a'))", true},
+		"a name of it":              {"tools/report.py", "from tools.stars import stars\nprint(stars('a'))", true},
+		"a name of it as another":   {"tools/report.py", "from tools.stars import stars as mark\nprint(mark('a'))", true},
+		"the whole module":          {"tools/report.py", "import tools.stars\nprint(tools.stars.stars('a'))", true},
+		"beside another module":     {"tools/report.py", "import os, tools.stars\nprint(tools.stars.stars('a'))", true},
+		"the module as another":     {"tools/report.py", "import os, tools.stars as s\nprint(s.stars('a'))", true},
+		"a file of it":              {"tools/report.py", "import tools.stars.rule\ntools.stars.rule.stars('a')", true},
+		"below a source folder":     {"tools/report.py", "from shop.tools import stars\nstars.stars('a')", true},
+		"in a formatted text":       {"tools/report.py", "from tools import stars\nprint(f'{stars.stars(\"a\")} costs {1:>3}')", true},
+		"handed on":                 {"tools/report.py", "from tools import stars\nHELPERS = [stars]", true},
+		"from another folder":       {"web/page.py", "from tools import stars\nstars.stars('a')", true},
+		"whole from another folder": {"web/page.py", "import tools.stars\ntools.stars.stars('a')", true},
+		"up and down":               {"web/page.py", "from ..tools import stars\nstars.stars('a')", true},
+
+		"only the import":           {"tools/report.py", "from tools import stars\nprint('a')", false},
+		"only the whole import":     {"tools/report.py", "import tools.stars\nprint('a')", false},
+		"only the other name":       {"tools/report.py", "from tools import names, stars\nprint(names.nice('a'))", false},
+		"only in a comment":         {"tools/report.py", "from tools import stars\n# stars.stars('a')", false},
+		"only in a text":            {"tools/report.py", "from tools import stars\n\"\"\"stars.stars('a')\"\"\"", false},
+		"words of a formatted text": {"tools/report.py", "from tools import stars\nprint(f'stars {1} {{stars}}')", false},
+		"another module of it":      {"tools/report.py", "import tools.stars, tools.names\ntools.names.nice('a')", false},
+		"a longer name":             {"tools/report.py", "import tools.stars\ntools.starship('a')", false},
+		"a name of another module":  {"tools/report.py", "from sky import stars\nstars.shine()", false},
+		"another branch's child":    {"tools/report.py", "from tools.names import stars\nstars('a')", false},
+		"its name from elsewhere":   {"web/page.py", "from . import stars\nstars.stars('a')", false},
+		"a package of others there": {"web/page.py", "import stars\nstars.shine()", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := useOf(c.file, c.text, folder, ""); got != c.used {
+				t.Errorf("used: %v", got)
+			}
+			if c.used && path.Dir(c.file) == "tools" && !addedCall(c.file, "print('a')", c.text, folder) {
+				t.Error("not seen as a new use")
+			}
+		})
+	}
+	// Another branch of the same parent stays in use when this one is added beside it.
+	card := []byte(`{"children":["names","stars"]}`)
+	const before = "from tools import names\nprint(names.nice('a'))"
+	if got := lost("tools/report.py", before, "from tools import names, stars\nprint(stars.stars(names.nice('a')))", folder, card, nil); got != "" {
+		t.Error("lost: ", got)
+	}
+	if got := lost("tools/report.py", before, "from tools import stars\nprint(stars.stars('a'))", folder, card, nil); got != "tools/names" {
+		t.Errorf("not seen that another use is gone: %q", got)
 	}
 }

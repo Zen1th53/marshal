@@ -196,7 +196,7 @@ func TestUserDecidesAboutBrokenWork(t *testing.T) {
 		}
 		accepted(t, w)
 		news := w.r.needsOfWeb().Conversation.News(t.Context())
-		for text := next(t, news); !strings.Contains(text, "The work of “basket” was merged into main."); text = next(t, news) { // no conversation ordered it
+		for text := next(t, news); !strings.Contains(text, "The work of “basket” was accepted into main."); text = next(t, news) { // no conversation ordered it
 		}
 	})
 	t.Run("fix again on the page", func(t *testing.T) {

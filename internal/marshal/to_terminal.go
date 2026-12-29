@@ -90,6 +90,10 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 				}
 				return r.stopReply(id, turn, conversation.SeatLead)
 			},
+			Next: func(context.Context) terminal.Choice {
+				m, _ := r.next.now(r.start())
+				return toTerminalSecond(m.Second)
+			},
 		},
 		SendAgain: func(_ context.Context, conversation, turn string) error {
 			return r.sendAgain(conversation, turn)
@@ -236,7 +240,7 @@ func fromTerminalMessage(m terminal.Message) conversation.Message {
 	return conversation.Message{
 		Conversation: m.Conversation, Text: m.Text, Second: &second, Who: fromTerminalWho[m.To],
 		Files:  convert(m.Files, func(f terminal.File) conversation.File { return conversation.File{Path: f.Path, Name: f.Name} }),
-		Engine: m.Engine, Model: m.Model, Effort: m.Effort, PermissionMode: m.Permission,
+		Engine: m.Engine, Model: m.Model, Effort: m.Effort, PermissionMode: m.Permission, Discuss: m.Discuss,
 	}
 }
 
@@ -330,6 +334,8 @@ var (
 		conversation.StepsTold:     terminal.ToDo,
 		conversation.TriesAgain:    terminal.Retry,
 		conversation.CommandQuiet:  terminal.Quiet,
+		conversation.WrittenAnew:   terminal.WrittenAnew,
+		conversation.Exchanged:     terminal.Exchanged,
 	}
 	toTerminalPlace = map[leads]terminal.SaidPage{toSettings: terminal.SaidSettings, toBranches: terminal.SaidBranch}
 	toTerminalNews  = map[conversation.NewsKind]terminal.NewsKind{
@@ -354,11 +360,15 @@ var (
 func toTerminalEvent(e conversation.Event) terminal.Event {
 	out := terminal.Event{Kind: toTerminalKind[e.Kind], Conversation: e.Conversation, Turn: e.Turn, Text: e.Text, On: e.On, Permission: e.PermissionMode,
 		Facts: toTerminalFacts(e.Facts), Stopped: e.Stopped, EndedByMarshal: e.EndedByMarshal, Used: e.Context.Used, Size: e.Context.Size, Button: toTerminalButton(e.Button),
-		SignIn: (*terminal.SignInPlace)(e.SignIn), Second: e.Voice == conversation.SeatSecond, Limited: e.Limited}
+		SignIn: (*terminal.SignInPlace)(e.SignIn), Second: e.Voice == conversation.SeatSecond, Limited: e.Limited, Held: e.Held}
 	switch e.Kind {
 	case conversation.ActivityStep:
 		out.StepID, out.Title, out.State, out.Output = e.Activity.ID, e.Activity.Title, toTerminalActivity(e.Activity), e.Activity.Output
 		out.Took, out.Change = e.Activity.Took, e.Activity.Change
+	case conversation.Exchanged:
+		if e.Exchange != nil {
+			out.Exchange = toTerminalExchange(*e.Exchange)
+		}
 	case conversation.StepsTold:
 		out.Steps = convert(e.Steps, toTerminalStep)
 	case conversation.CommandQuiet:
@@ -398,7 +408,7 @@ func toTerminalButton(b *conversation.Button) *terminal.Button {
 }
 
 func toTerminalFacts(f conversation.Facts) terminal.Facts {
-	return terminal.Facts{Engine: f.Engine, Model: f.Model, TokensIn: f.TokensIn, TokensOut: f.TokensOut, Took: f.Duration}
+	return terminal.Facts{Engine: f.Engine, Model: f.Model, TokensIn: f.TokensIn, TokensOut: f.TokensOut, Took: cmp.Or(f.Worked, f.Duration)}
 }
 
 // toTerminalPast makes an entry of the message of a turn and one of each reply to it.
@@ -412,7 +422,7 @@ func (r *root) toTerminalPast(t conversation.Turn) []terminal.Past {
 		return []terminal.Past{asked}
 	}
 	reply := terminal.Past{Turn: t.ID, CutOff: t.CutOff, At: t.Facts.Sent.Add(t.Facts.Duration), Failure: t.Failure, Button: toTerminalButton(t.Button), SignIn: (*terminal.SignInPlace)(t.SignIn),
-		Notes: t.Notes, Stopped: t.State == conversation.TurnStopped, EndedByMarshal: t.EndedByMarshal, Pieces: convert(t.Reply, toTerminalPiece), Steps: convert(t.Steps, toTerminalStep)}
+		Notes: t.Notes, Held: t.Held, Limited: t.Limited, Answered: t.Facts.Model, Stopped: t.State == conversation.TurnStopped, EndedByMarshal: t.EndedByMarshal, Pieces: convert(t.Reply, toTerminalPiece), Steps: convert(t.Steps, toTerminalStep)}
 	if t.State != conversation.TurnFailed {
 		reply.Facts = toTerminalFacts(t.Facts)
 	}
@@ -426,7 +436,7 @@ func (r *root) toTerminalPast(t conversation.Turn) []terminal.Past {
 	}
 	if s := t.SecondReply; s != nil {
 		second := terminal.Past{Turn: t.ID, By: toTerminalSecond(t.Second), BySecond: true, CutOff: s.CutOff, At: s.Facts.Sent.Add(s.Facts.Duration),
-			Failure: s.Failure, Button: toTerminalButton(s.Button), SignIn: (*terminal.SignInPlace)(s.SignIn), Notes: s.Notes, Stopped: s.State == conversation.TurnStopped,
+			Failure: s.Failure, Held: s.Held, Limited: s.Limited, Answered: s.Facts.Model, Button: toTerminalButton(s.Button), SignIn: (*terminal.SignInPlace)(s.SignIn), Notes: s.Notes, Stopped: s.State == conversation.TurnStopped,
 			EndedByMarshal: s.EndedByMarshal, Pieces: convert(s.Reply, toTerminalPiece), Steps: convert(s.Steps, toTerminalStep)}
 		if s.State != conversation.TurnFailed {
 			second.Facts = toTerminalFacts(s.Facts)
@@ -444,8 +454,17 @@ func toTerminalActivity(a conversation.Activity) terminal.ActivityState {
 	return toTerminalState[a.State]
 }
 
+func toTerminalExchange(x conversation.Exchange) terminal.Exchange {
+	return terminal.Exchange{Number: x.Number, Kind: terminal.ExchangeKind(x.Kind), Result: terminal.ExchangeResult(x.Result),
+		CutShort: x.CutShort, Why: x.Why, Refused: x.Refused}
+}
+
 func toTerminalPiece(p conversation.Part) terminal.PastPiece {
 	out := terminal.PastPiece{Text: p.Text, Thought: p.Thought}
+	if p.Exchange != nil {
+		x := toTerminalExchange(*p.Exchange)
+		out.Exchange = &x
+	}
 	if p.Activity != nil {
 		out.Activity = &terminal.PastActivity{Title: p.Activity.Title, State: toTerminalActivity(*p.Activity), Output: p.Activity.Output, Change: p.Activity.Change, Took: p.Activity.Took}
 	}

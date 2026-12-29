@@ -111,6 +111,7 @@ func (h *Head) SetVoices(conversation string, lead Voice, second *Voice) error {
 	if second != nil && !h.canTwo() {
 		return errNoTwo
 	}
+	h.firstSaved(conversation)
 	return h.choose(conversation, func(now Settings) (chosen, error) {
 		known := []Voice{now.voice()}
 		if now.Second != nil {
@@ -312,7 +313,8 @@ func (h *Head) seated(m Message, isNew bool) (Message, error) {
 }
 
 // StopOneTurn stops a model only in the displayed turn. It returns false if
-// the turn or the requested voice has ended. An empty seat stops the whole turn.
+// the turn or the requested voice has ended. An empty seat stops the whole turn, and so does
+// the lead: without it there is nothing to advise. Without its adviser the lead goes on.
 func (h *Head) StopOneTurn(conversation, turn string, who Seat) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -321,20 +323,20 @@ func (h *Head) StopOneTurn(conversation, turn string, who Seat) bool {
 		return false
 	}
 	live.mu.Lock()
-	stop, left := live.stops[who], len(live.stops)
-	if stop != nil && left > 1 {
+	stop := live.stops[who]
+	adviser := who == SeatSecond && len(live.stops) > 1
+	if stop != nil && adviser {
 		live.halted[who] = true
+		delete(live.stops, who) // its Stop counts once, also while it has nothing to say
 	}
 	live.mu.Unlock()
 	switch {
-	case who == "":
-		h.stopLocked(live)
-	case stop == nil:
+	case stop == nil && who != "":
 		return false
-	case left == 1:
-		h.stopLocked(live)
-	default:
+	case adviser:
 		stop()
+	default:
+		h.stopLocked(live)
 	}
 	return true
 }
@@ -383,11 +385,9 @@ func toldOnce(earlier []Turn, m Message) []Turn {
 		if t.SecondReply == nil {
 			continue
 		}
-		if holds(m.Text, t.SecondReply.Reply) {
-			r := *t.SecondReply
-			r.Reply = []Part{{Text: pair.InMessage}}
+		if holds(m.Text, t.SecondReply.toActOn()) {
 			earlier = slices.Clone(earlier)
-			earlier[n].SecondReply = &r
+			earlier[n].SecondReply = t.SecondReply.inMessage()
 		}
 		break
 	}
@@ -421,9 +421,9 @@ func (h *Head) missed(who Seat, earlier []Turn) string {
 			one.User = ""
 		}
 		if who == SeatSecond {
-			one.Reply, one.Other = spoken(t.Reply), pair.Model{Engine: t.Facts.Engine, Name: t.Facts.Model}
+			one.Reply, one.Other = spoken(unheard(t.Reply, SeatSecond)), pair.Model{Engine: t.Facts.Engine, Name: t.Facts.Model}
 		} else if t.SecondReply != nil {
-			one.Reply, one.Other = spoken(t.SecondReply.Reply), t.SecondReply.model()
+			one.Reply, one.Other = spoken(unheard(t.SecondReply.Reply, SeatLead)), t.SecondReply.model()
 			if one.User == "" && one.Reply == pair.InMessage {
 				continue
 			}
@@ -437,6 +437,12 @@ func (h *Head) missed(who Seat, earlier []Turn) string {
 
 // heardBy reports whether one of the two surely knows the message of a turn.
 func (t Turn) heardBy(who Seat) bool {
+	if t.discussed() {
+		if who == SeatSecond {
+			return t.SecondReply != nil && t.SecondReply.reached()
+		}
+		return heard(t.Reply) && t.State != TurnFailed
+	}
 	state := t.State
 	if who == SeatSecond {
 		if t.SecondReply == nil {
@@ -454,6 +460,8 @@ func (t Turn) unanswered() Seat {
 	switch {
 	case t.Who != "" || t.SecondReply == nil:
 		return t.Who
+	case t.discussed(): // it begins anew
+		return ""
 	case t.secondCutOff():
 		return SeatSecond
 	case !t.SecondReply.CutOff:

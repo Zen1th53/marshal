@@ -17,15 +17,18 @@ type pick struct {
 	open    bool   // the list of the engines
 	modes   bool   // the list of the permission modes
 	touched bool
-	from    Run // the run that the page is about, if any
+	asking  bool // Usual has not answered yet
+	from    Run  // the run that the page is about, if any
 }
 
 func (w *window) pickFor(what string) *pick {
 	p := &pick{choice: Choice{EngineID: w.present().EngineID, ModelID: w.choice.ModelID, Effort: w.choice.Effort}}
 	if w.needs.Work.Usual != nil {
+		p.asking = true
 		w.later(func() func() {
 			c := w.needs.Work.Usual(what)
 			return func() {
+				p.asking = false
 				if !p.touched && c.EngineID != "" {
 					p.choice = Choice{EngineID: c.EngineID, ModelID: c.ModelID, Effort: c.Effort}
 				}

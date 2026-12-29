@@ -255,8 +255,26 @@ func (w *window) newConversation() {
 			w.show("", nil)
 			w.askLast()
 			w.askCuts()
-			w.loadEngines() // what a new one begins with may have changed
-			w.freshList = w.lists
+			w.beginNew()
+		}, nil
+	})
+}
+
+// beginNew asks for what a new conversation begins with, which may have changed. What
+// another window has chosen for it comes with the answer. The second model is asked for by
+// itself as well, and nothing is sent before it is known: the list can take long.
+func (w *window) beginNew() {
+	w.loadEngines()
+	w.freshList, w.freshPairs = w.lists, w.pairs
+	if !w.asksNext() || len(w.engines) == 0 { // without a list it could not be named
+		return
+	}
+	w.change("", func() (func(), error) { // it cannot fail
+		second := w.needs.Two.Next(w.ctx)
+		return func() {
+			if w.untouched() {
+				w.takeNext(second)
+			}
 		}, nil
 	})
 }
@@ -312,7 +330,7 @@ func (w *window) show(conversation string, past []Past) {
 	w.lend(past)
 	w.allowed = allowed{}
 	w.permissionFrom(past)
-	w.second, w.who, w.modes, w.heard = w.secondOf(past), Both, nil, nil
+	w.second, w.who, w.discuss, w.modes, w.heard = w.secondOf(past), Both, false, nil, nil
 	w.untold = false
 	w.put(conversation, past)
 	w.look(w.main)
@@ -357,7 +375,8 @@ func (w *window) put(conversation string, past []Past) {
 		later := slices.ContainsFunc(past[i+1:], func(p Past) bool { return p.FromUser })
 		named := m.By.EngineID != "" || m.BySecond
 		if named {
-			t.by = w.headOf(m.By, m.BySecond)
+			h := w.answeredBy(*w.headOf(m.By, m.BySecond), cmp.Or(m.Answered, m.Facts.Model))
+			t.by = &h
 			w.addHead(k, *t.by, at)
 			if m.Failure == "" && !m.CutOff && !m.EndedByMarshal {
 				m.Facts = t.by.facts(m.Facts)
@@ -366,6 +385,10 @@ func (w *window) put(conversation string, past []Past) {
 		first := len(k.entries)
 		for _, p := range m.Pieces {
 			switch {
+			case p.Exchange != nil:
+				w.exchange(k, t, *p.Exchange)
+			case p.Note != "":
+				w.add(k, screen.Entry{Kind: screen.Facts, Text: p.Note})
 			case p.Activity != nil:
 				w.step(k, t, "", *p.Activity)
 			case p.Question != nil:
@@ -380,6 +403,7 @@ func (w *window) put(conversation string, past []Past) {
 				w.add(k, screen.Entry{Kind: screen.Reply, Text: p.Text})
 			}
 		}
+		w.closeExchange(k, t)
 		t.todo = m.Steps
 		w.keepToDo(k, t)
 		m.Stopped = m.Stopped && !m.CutOff && !m.EndedByMarshal
@@ -397,6 +421,7 @@ func (w *window) put(conversation string, past []Past) {
 				at = nil
 			}
 			w.fail(k, m.Failure, m.Button, at)
+			t.held, t.excused = m.Held, m.Limited || m.SignIn != nil
 			if !later {
 				w.fellSilent(k, t, w.silenceBefore(t, past))
 				if silent++; silent == 2 {
@@ -582,7 +607,7 @@ func (w *window) actOn(id string) {
 		w.choosePermission(i)
 	case whoAnswers:
 		if i < len(answers.All) && w.paired() {
-			w.who, w.choosing = answers.All[i], false
+			w.who, w.discuss, w.choosing = answers.All[i].Who, answers.All[i].Discuss, false
 		}
 	case stopOne:
 		w.stopOne(i == 1)

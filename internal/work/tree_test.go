@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -255,7 +256,14 @@ func connectionGit(t *testing.T, files ...string) func(context.Context, string, 
 			if args[1] == "applied" && args[3] == "combined" {
 				return "joined", "", 0
 			}
+		case "show": // no card is in it
+			if args[1] == "applied:src/node.json" {
+				return "", "", 128
+			}
 		case "diff-tree":
+			if slices.Contains(args, "--diff-filter=A") {
+				return "", "", 0 // no first card
+			}
 			if args[len(args)-2] == "combined" && args[len(args)-1] == "joined" {
 				var out string
 				for _, file := range files {
@@ -301,7 +309,7 @@ func TestCombinedTreeBeforeDelivery(t *testing.T) {
 			return "", "", 1
 		}
 	}
-	_, err := deliver.Merge(t.Context(), git, n.Folder, "work", "main", "Join", "worker", func(base, result string) (string, error) { return h.checkedTree(t.Context(), &k, base, result, true) })
+	_, err := deliver.Merge(t.Context(), git, nil, n.Folder, "work", "main", "Join", "worker", func(base, result string) (string, error) { return h.checkedTree(t.Context(), &k, base, result, true) })
 	if !errors.Is(err, outside) || len(k.Join) != 2 || k.Join[0] != "card" || k.Join[1] != "entry" {
 		t.Fatal(err)
 	}
@@ -734,6 +742,9 @@ export const label = off(3);`
 			}
 			return content, "", 0
 		case "diff-tree":
+			if slices.Contains(args, "--diff-filter=A") {
+				return "", "", 0 // it has no branch to name beside this one
+			}
 			changes := status + "\x00" + file + "\x00"
 			if path == "site/node.json" {
 				changes += "M\x00site/main.js\x00"

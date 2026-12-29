@@ -61,14 +61,14 @@ Finished work waits on a card in the Web conversation, with **Accept into \<bran
 - **Run the tests:** runs your project's test command (detected automatically, or configured in **Settings → Test command of this project**).
 - **Send it back:** tell a new worker what to change; it continues from the files the previous worker produced.
 - **Say something to this worker** lets you continue in the worker’s own session when it can be reopened.
-- **Decline:** puts the result aside. Your branch is not touched, and the worker's branch is kept.
+- **Decline:** puts the result aside. Your own files stay as they are, and the worker's branch is kept. In a tree, the folder of a branch that was new for this work goes too when nothing else was put into it, and the card says so.
 - **Accept into \<branch\>:** merges the worker's branch, with a merge commit, into the branch that was open when the worker started. The button names that branch. The worker's folder is removed; its branch is kept. The conversation that ordered the work gets a line about the merge. When no conversation ordered the work, such as from **Tasks** or **Functions**, both windows show the line; **Activity** lists it always.
 
 If you have uncommitted changes in files that the worker changed too, Marshal says so and merges nothing. You then choose **Commit my changes, then accept**, or **Put my changes aside, then accept**, which moves your changes to a branch of their own.
 
 In a project that is [built as a tree](tree.md#work-in-a-tree), a result that breaks the tree is sent back once to be fixed. If it still breaks a rule, you see where, and choose **Accept**, **Fix again** or **Decline**.
 
-In the terminal the same work is under **Actions → Functions**, with some other names: **Send it back with a word**, **Go on in its own session**, **Let fresh eyes look at it** (the review), **Merge it into \<branch\>** and **Put it aside**.
+In the terminal the same work is under **Actions → Functions**, with some other names: **Send it back with a word**, **Go on in its own session**, **Let fresh eyes look at it** (the review). **Accept into \<branch\>** and **Decline** are named alike.
 
 There is no Undo button after you accept a merge; use Git if you want to revert a merged commit.
 
