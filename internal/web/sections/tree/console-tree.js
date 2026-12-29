@@ -90,7 +90,7 @@ export function mountTree(slot, map, send, open, focus) {
       action(buttons, offer.Study, "study", {}, true);
       action(buttons, offer.Later, "later");
     }
-    if (!map && !state.Running && !offer.Show && (state.Progress || state.Failure) && (offer.Study || study)) {
+    if (!state.Running && !offer.Show && (state.Progress || state.Failure) && (map ? offer.Study && !study : offer.Study || study)) {
       action(row(), "Study again", "study");
     }
     let restore;

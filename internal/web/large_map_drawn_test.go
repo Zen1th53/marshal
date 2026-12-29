@@ -70,7 +70,7 @@ func TestLargeMapDrawn(t *testing.T) {
 			"area":   pressArea,
 			"part":   `press(named(".ca-node", "Settings and languages")[0]);`,
 			"files":  `press(named(".ca-node", "Settings and languages")[0]); await wait(400); const beside = document.querySelector("aside"); beside.scrollTop = 99999;`,
-			"help":   `press(named("button", "How to use the map")[0]);`,
+			"help":   `press(named("button", "How to use the map")[0]); await wait(300); document.querySelector(".ca-pop").scrollTop = 99999;`,
 			"line":   `press(named(".ca-edge", "Site builder")[0]);`,
 			"off":    `press(named(".ca-layer", "Show all connections")[0]);`,
 			"inside": `press(named(".ca-node", "Site builder")[0]);`,

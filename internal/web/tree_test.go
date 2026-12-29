@@ -83,6 +83,15 @@ func TestTreeCards(t *testing.T) {
 	b.run(`press(arch, "How to use the map")`)
 	click("arch", offer.Study, "study")
 	b.run(`press(arch, "How to use the map")`)
+	// A study that did not come to its end can be begun again on the page of the map.
+	for _, ended := range []web.TreeState{{Progress: "Stopped.", Offer: offer}, {Failure: "The engine did not answer.", Offer: offer}} {
+		version++
+		ended.Version = version
+		updates <- ended
+		p.shows("places.tree.Version", version)
+		feed()
+		click("arch", "Study again", "study")
+	}
 	b.run(`document.querySelector('[data-section="chat"]').click()`)
 	feed()
 	show(web.TreeState{Running: true, Progress: "Reading the project's files.", Question: &web.TreeQuestion{ID: "secret", Text: "Read this?", Choices: []web.TreeChoice{{ID: "yes", Label: "Yes"}}}}, "Read this?")
