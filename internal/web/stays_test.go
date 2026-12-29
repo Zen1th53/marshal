@@ -66,8 +66,11 @@ func TestLateAnswerToAForgetQuestion(t *testing.T) {
 // The list of what was forgotten does not say that the words are nowhere.
 func TestForgottenListSaysWhereWordsCanBe(t *testing.T) {
 	b := askedToForget(t)
-	b.run(`answers = {"/api/places/memory?what=gone": {status: "done", gone: [{title: "Old", kind: "fact", kept: true, at: "2026-01-01T09:00:00Z"}]}}; press(slot, "What was forgotten")`)
-	b.says(`slot.textContent`, "Only the names are listed here.", "Saved copies that Marshal has not cleaned can still hold their words. So can the files that the engines keep on this computer, which are not Marshal's to clean.")
+	b.run(`answers = {"/api/places/memory?what=gone": {status: "done", gone: [{title: "", kind: "decision", by: "agent", kept: true, why: "It moved.", at: "2026-01-01T09:00:00Z"},
+	  {title: "", kind: "fact", by: "user", kept: false, at: "2026-01-01T08:00:00Z"}, {title: "Use tabs", kind: "preference", by: "agent", kept: false, at: "2026-01-01T07:00:00Z"}]}}; press(slot, "What was forgotten")`)
+	list := `[...slot.querySelectorAll(".pl-drawer li")].map(l => [...l.querySelectorAll("div > *")].map(n => n.textContent).join(" / ")).join("\n")`
+	b.says(list, "A decision was forgotten / ", "“It moved.”", "A fact was forgotten / Was only proposed · ", "Use tabs / Was only proposed, dropped · ")
+	b.says(`slot.textContent`, "Forgotten memories are listed without their names, only with their kind, the time and your reason.", "A proposal that you dropped keeps its name.", "Saved copies that Marshal has not cleaned can still hold their words. So can the files that the engines keep on this computer, which are not Marshal's to clean.")
 	if b.run(`slot.textContent.includes("themselves are gone")`).ToBoolean() {
 		t.Error("the page says that the words are gone")
 	}

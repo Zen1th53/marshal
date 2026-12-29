@@ -13,7 +13,7 @@ func TestForgetSaysWhatIsNeverCleaned(t *testing.T) {
 	b := askedToForget(t)
 	b.run(`press(slot, "Forget it")`)
 	b.says(staysWhy, "out of any saved copies of this project", "can still hold these words, and are not Marshal's to clean.")
-	b.run(`answers = {"/api/places/memory?what=gone": {status: "done", gone: [{title: "Old", kind: "fact", kept: true, at: "2026-01-01T09:00:00Z"}]}}; press(slot, "What was forgotten")`)
+	b.run(`answers = {"/api/places/memory?what=gone": {status: "done", gone: [{title: "", kind: "fact", kept: true, at: "2026-01-01T09:00:00Z"}]}}; press(slot, "What was forgotten")`)
 	b.says(`slot.textContent`, "Saved copies that Marshal has not cleaned can still hold their words.", "the files that the engines keep on this computer, which are not Marshal's to clean.")
 	b.calm()
 }

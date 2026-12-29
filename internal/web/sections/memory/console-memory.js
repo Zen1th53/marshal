@@ -209,9 +209,9 @@ export function mountConsoleView(slot, board) {
   function showGone(b) {
     return tell("gone").then(d => {
       if (!d || gone) return;
-      const host = page(b, "gone", "What was forgotten", d.gone.length ? "Only the names are listed here. " + leftOfThem : d.trouble ? "" : "Nothing was forgotten yet."), list = make("ol", "me-way");
+      const host = page(b, "gone", "What was forgotten", d.gone.length ? "Forgotten memories are listed without their names, only with their kind, the time and your reason. " + leftOfThem + " A proposal that you dropped keeps its name." : d.trouble ? "" : "Nothing was forgotten yet."), list = make("ol", "me-way");
       if (d.trouble) host.append(make("p", "me-lost", d.trouble));
-      for (const g of d.gone) list.append(stepRow(g.title || "A memory", [g.kept ? kinds[kindOf(g)][1] : "Was only proposed", moment(g.at), g.why && "“" + g.why + "”"].filter(Boolean).join(" · ")));
+      for (const g of d.gone) list.append(stepRow(g.title || "A " + (kinds[g.kind]?.[1].toLowerCase() || "memory") + " was forgotten", [g.title ? "Was only proposed, dropped" : !g.kept && "Was only proposed", moment(g.at), g.why && "“" + g.why + "”"].filter(Boolean).join(" · ")));
       host.append(list);
     });
   }
@@ -313,7 +313,11 @@ export function mountConsoleView(slot, board) {
       const forget = press("Yes, forget it", async b => {
         const done = await send(b, "delete", {id: e.id, why: why.value.trim(), seen: e.changed});
         if (!done || gone) return;
+        // Its name goes now, even if the list cannot be read again.
+        sectionDraft(folder, "memory", "edit", e.id).keep(null);
+        entries = entries.filter(x => x.id !== e.id);
         side.close(false);
+        side.inside.replaceChildren();
         load(true);
         const line = make("p", "", "Forgotten. Earlier messages in this project will no longer go to engines.");
         notice.replaceChildren(line);
