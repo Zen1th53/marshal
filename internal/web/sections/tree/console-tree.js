@@ -3,11 +3,12 @@
 import {sectionDraft, make, press} from "./console-places.js";
 
 export function mountTree(slot, map, send, open, focus) {
-  let key, grow, progress, changing, folded = false, shown = false;
+  let version, key, grow, progress, changing, folded = false, shown = false;
   const hint = make("p", "tree-note", "Your next message below changes the plan.", {role: "status"});
   // page tells whether a conversation stands over the card, and whether a question that is
   // answered first does.
   function update(state, folder, message, page) {
+    version = state?.Version;
     const asks = state && (state.Question || state.Plan || state.Suggestion || state.Offer.Show || state.Failure || state.Running || state.Progress || message);
     const folds = !!page?.talking && (page.under || !asks);
     const next = JSON.stringify([folder, folds, message, state?.Running ? {...state, Version: undefined, Progress: undefined} : state?.Version]);
@@ -83,11 +84,11 @@ export function mountTree(slot, map, send, open, focus) {
       const answers = row();
       for (const c of q.Choices || []) action(answers, c.Label, "answer", {question: q.ID, choice: c.ID});
     }
-    if (!state.Running && (offer.Show || map && offer.Study && !study)) {
+    if (!state.Running && offer.Show) {
       line(offer.Text);
       const buttons = row();
       action(buttons, offer.Study, "study", {}, true);
-      if (offer.Show) action(buttons, offer.Later, "later");
+      action(buttons, offer.Later, "later");
     }
     if (!map && !state.Running && !offer.Show && (state.Progress || state.Failure) && (offer.Study || study)) {
       action(row(), "Study again", "study");
@@ -166,6 +167,8 @@ export function mountTree(slot, map, send, open, focus) {
     }
     if (state.Failure && !card.querySelector("button")) row().append(press("Ask Marshal", focus, "quiet"));
     if (!card.children.length) return;
+    // Nothing but the offer: a map that has the whole window is not covered by it.
+    if (offer.Show && !study && !plan && !q && !branch && !state.Progress && !state.Running && !state.Failure) card.classList.add("tree-offer");
     card.append(error);
     if (folds) {
       const what = asks ? "Show the question about the tree" : "Show the project tree";
@@ -189,5 +192,5 @@ export function mountTree(slot, map, send, open, focus) {
       hint.scrollIntoView?.({block: "nearest"});
     }
   }
-  return {update, grow: (...args) => grow?.(...args)};
+  return {update, grow: (...args) => grow?.(...args), study: button => send(button, "study", {version})};
 }

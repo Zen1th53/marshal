@@ -75,7 +75,14 @@ func TestTreeCards(t *testing.T) {
 	p.says(p.json("POST", "/api/do", fields{"section": "tree", "action": "study", "version": version - 1}), "refused")
 	b.run(`document.querySelector('[data-section="architecture"]').click()`)
 	feed()
+	// Put off, it leaves the page of the map too, and waits in the menu of the map.
+	b.run(`globalThis.card = arch.querySelector(".tree-card")`)
+	if b.run(`card !== null`).ToBoolean() {
+		t.Fatal("the deferred offer stands over the map")
+	}
+	b.run(`press(arch, "How to use the map")`)
 	click("arch", offer.Study, "study")
+	b.run(`press(arch, "How to use the map")`)
 	b.run(`document.querySelector('[data-section="chat"]').click()`)
 	feed()
 	show(web.TreeState{Running: true, Progress: "Reading the project's files.", Question: &web.TreeQuestion{ID: "secret", Text: "Read this?", Choices: []web.TreeChoice{{ID: "yes", Label: "Yes"}}}}, "Read this?")
