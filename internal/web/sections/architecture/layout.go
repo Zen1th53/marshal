@@ -19,6 +19,11 @@ type (
 		Points  [][2]float64 `json:"points"`
 		LabelAt [2]float64   `json:"label_at"`
 		Caption string       `json:"caption"`
+		// Of a line that stands for several connections: their ids, the two parts, and whether
+		// they lead both ways.
+		Holds []string `json:"holds,omitempty"`
+		Ends  []string `json:"ends,omitempty"`
+		Both  bool     `json:"both,omitempty"`
 	}
 	plan struct {
 		Version string  `json:"version"`
@@ -79,6 +84,42 @@ type layoutChain struct {
 }
 
 type layoutConn struct{ id, source, target, caption string }
+
+// joinedView draws the first level, with one line between two parts however many connections
+// join them. A line that holds just one connection is that one, under its own id.
+func joinedView(ids []string, conns []layoutConn, names map[string]string) plan {
+	var joined []layoutConn
+	held, both, at := [][]layoutConn{}, []bool{}, map[[2]string]int{}
+	for _, c := range conns {
+		i, there := at[[2]string{c.source, c.target}]
+		if back, known := at[[2]string{c.target, c.source}]; known && !there {
+			i, there, both[back] = back, true, true
+		}
+		if !there {
+			i = len(joined)
+			at[[2]string{c.source, c.target}] = i
+			joined, held, both = append(joined, c), append(held, nil), append(both, false)
+		}
+		held[i] = append(held[i], c)
+	}
+	for i, all := range held {
+		if len(all) > 1 {
+			joined[i].id, joined[i].caption = "between:"+all[0].source+":"+all[0].target, ""
+		}
+	}
+	view := layeredView(ids, joined, names)
+	for i, all := range held {
+		if len(all) < 2 {
+			continue
+		}
+		e := &view.Edges[i]
+		e.Ends, e.Both = []string{all[0].source, all[0].target}, both[i]
+		for _, c := range all {
+			e.Holds = append(e.Holds, c.id)
+		}
+	}
+	return view
+}
 
 // layeredView draws one level: ids in declaration order and the connections
 // between them.

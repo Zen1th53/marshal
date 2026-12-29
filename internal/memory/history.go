@@ -1,6 +1,11 @@
 package memory
 
-import "time"
+import (
+	"errors"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/memory/remember"
+)
 
 // What says what happened to a memory: "proposed", "kept", "changed" by the user,
 // "replaced" by a proposal that the user kept, "brought back" to an earlier text,
@@ -48,7 +53,7 @@ func (h *Head) BringBack(id string, at time.Time) error {
 
 // Gone is what stays of a memory that the user dropped or forgot. Its text is gone.
 type Gone struct {
-	Title     string
+	Title     string // empty when it was forgotten: no word of it stays
 	Kind      Kind
 	By        Proposer
 	Kept      bool   // whether the note was kept before removal
@@ -66,7 +71,36 @@ func (h *Head) Gone() ([]Gone, error) {
 	found, err := h.book.Gone()
 	var gone []Gone
 	for _, g := range found {
+		if g.Forgotten && g.Title != "" {
+			g.Title = ""
+			if err == nil {
+				err = errTitlesLeft
+			}
+		}
 		gone = append(gone, Gone{g.Title, Kind(g.Kind), Proposer(g.By), g.Kept, g.Forgotten, g.Why, g.At})
 	}
 	return gone, err
 }
+
+var errTitlesLeft = errors.New("the names of some forgotten memories are still in Marshal's files, because the list could not be saved; the next start of Marshal tries again")
+
+// dropEarlierTitles takes the titles out that earlier versions kept of forgotten memories.
+// When it cannot, Gone says so and the next Connect tries again. The lock is taken only
+// when there is something to do.
+func (h *Head) dropEarlierTitles() {
+	if !h.book.Titled() {
+		return
+	}
+	release, err := h.beginChange()
+	if err != nil {
+		return
+	}
+	defer release()
+	_ = h.book.DropTitles()
+}
+
+// TellsForgottenTitle reports whether the bytes of a record of the kind "memory-gone" still
+// have the title of a forgotten memory, as versions up to 1.1.2 wrote it. It is for the saved
+// copies, which keep such records. It is false for a dropped memory, whose title stays, and
+// for what cannot be read.
+func TellsForgottenTitle(record []byte) bool { return remember.TellsTitle(record) }

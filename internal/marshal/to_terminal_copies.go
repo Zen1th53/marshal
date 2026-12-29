@@ -27,6 +27,9 @@ func (r *root) copiesOfTerminal() terminal.Copies {
 		Open:    r.openCopy,
 		Take: func(from io.Reader) error {
 			_, err := r.opened.TakeCopy(from)
+			if err == nil {
+				r.cleanCopies(false) // it can be from before a Forget
+			}
 			return err
 		},
 	}

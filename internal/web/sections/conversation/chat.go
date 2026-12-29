@@ -172,6 +172,7 @@ type turn struct {
 	thinking bool   // the engine thinks now
 	heard    bool   // something of the engine's own has come
 	real     string // the model behind the engine's entry for its default
+	idle     bool   // discussed, and nothing was changed: an order can still be open
 	withheld bool   // engines are no longer told it
 	marked   bool   // that was heard only after the turn had been read
 	forgot   bool   // something was forgotten while its reply ran
@@ -992,6 +993,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			state = "interrupted"
 		}
 		c.finish(t, r, state)
+		r.idle = event.Unchanged
 		if event.Stopped && event.EndedByMarshal {
 			r.cut, r.untimed = endedByMarshal, true
 		}
@@ -1475,7 +1477,7 @@ func (r *turn) refuse() bool {
 }
 
 func (c *Chat) keptTurn(k Turn) *turn {
-	r := &turn{after: slices.Clone(k.After), withheld: k.Withheld, id: c.number("turn"), kept: k.ID, old: k.ID == "", prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
+	r := &turn{after: slices.Clone(k.After), withheld: k.Withheld, idle: k.Unchanged, id: c.number("turn"), kept: k.ID, old: k.ID == "", prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
 		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, limited: k.Limited, held: k.Held, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
 		r.finished, r.untimed = k.Facts.Sent.Add(k.Facts.Duration), k.Facts.Duration <= 0

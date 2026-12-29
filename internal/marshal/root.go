@@ -28,12 +28,14 @@ type root struct {
 	talks      talks             // the engine sessions of the conversations
 	next       nextNew           // what was chosen for the next new conversation
 	firsts     atomic.Int32      // how many replies to a first message run
+	taking     sync.Mutex        // held while a first message takes the engine that waits, and while one is opened that no reply asked for
 	heard      turnNews          // what the conversations tell without a window
 	quiet      time.Duration     // an engine that says nothing for so long is told of
 	computer   computer          // the last reading of this computer
 	here       *project.Presence // holds the project, so that no other Marshal opens it
 	life       context.Context   // ends when the root closes
 	end        context.CancelFunc
+	cleaning   cleaning       // of the saved copies
 	beside     sync.WaitGroup // what is done beside the turns, and ends with life
 	joining    sync.Map       // the runs that a click connects now
 	marks      sync.Mutex     // one look at the user's folder at a time
@@ -109,6 +111,7 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 		r.close()
 		return nil, err
 	}
+	r.cleanCopies(false)                           // what the last end cut off, or could not be done then
 	r.beside.Go(func() { r.work.ResumeReviews() }) // those that the last end of Marshal cut off
 	return r, nil
 }
@@ -160,9 +163,13 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 	r.makes(m.About)
 	if m.Conversation == "" { // it takes the engine that waits
 		r.next.forget()
+		r.taking.Lock()
 		r.firsts.Add(1)
 	}
 	in, out := r.conversation.Take(ctx, m), make(chan conversation.Event)
+	if m.Conversation == "" {
+		r.taking.Unlock()
+	}
 	go func() {
 		defer close(out)
 		defer r.gate.leave()

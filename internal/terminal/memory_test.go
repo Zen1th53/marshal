@@ -109,7 +109,7 @@ func TestMemoryAsSeen(t *testing.T) {
 		},
 		BringBack: func(id string, at time.Time) error { did <- "back " + id + at.Format("15:04"); return nil },
 		Gone: func() ([]MemoryGone, error) {
-			return []MemoryGone{{Title: "Old hose", Kind: "fact", Kept: true, Why: "It leaked", At: seen}}, nil
+			return []MemoryGone{{Kind: "fact", Kept: true, Why: "It leaked", At: seen}, {Kind: "warning", At: seen}, {Title: "Old rake", Kind: "fact", At: seen}}, nil
 		},
 		WriteFile: func() (string, []byte, error) { return "memories.json", []byte("all of it"), nil },
 		LookInFile: func(content []byte) ([]MemoryInFile, error) {
@@ -147,6 +147,7 @@ func TestMemoryAsSeen(t *testing.T) {
 	s.tap("[ Remember it ]")
 	s.did(did, "m1Water at dusk|Never at noon.!09:00")
 	s.tap("  Water at dusk", "[ Forget it ]")
+	s.sees("Marshal takes this memory out")
 	s.sees("can still hold these words")
 	s.tap("[ Keep it ]")
 	stays <- "2 saved copies of this project still have it."
@@ -158,7 +159,16 @@ func TestMemoryAsSeen(t *testing.T) {
 	s.did(did, "m1Too wet09:00")
 
 	s.tap("[ Forgotten ones, files and engines ]", "  What was forgotten")
+	s.sees("A fact was forgotten")
 	s.sees("“It leaked”")
+	s.sees("A warning was forgotten")
+	s.sees("was only proposed · ")
+	s.sees("Old rake")
+	s.sees("was only proposed, dropped")
+	s.sees("keeps its name.")
+	s.show("FORGOTTEN")
+	s.sees("Saved copies that Marshal has not cleaned")
+	s.loses("themselves are gone")
 	s.tap("[ Back ]", "  Save all memories in a file")
 	s.tap("[ Save the memories in this folder ]")
 	s.sees("It is saved in")

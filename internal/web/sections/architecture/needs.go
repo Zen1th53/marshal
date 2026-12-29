@@ -60,6 +60,9 @@ type Needs struct {
 	// is drawn. Inside says when that was done last; false when it never was.
 	ReadPartWith func(ctx context.Context, part string, who Builder) <-chan Event
 	Inside       func(part string) (PartRead, bool, error)
+	// Files names the files of a part, by its ID, on the newest map: with those of the
+	// parts in it, or its own alone.
+	Files func(part string, own bool) ([]string, error)
 	// LastReport is the last answer of Conform, also after a restart; false when
 	// there is none. It is asked whenever the map is read.
 	LastReport func(ctx context.Context) (Report, bool, error)

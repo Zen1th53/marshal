@@ -1033,6 +1033,7 @@
         press: (button, action, fields) => architectureOffline ? Promise.resolve(null) : pressPlace(button, "map", action, fields),
         feedback: feedback,
         grow: (...args) => mapTree?.grow(...args),
+        study: button => mapTree?.study(button),
         chat: draft => {
           goSection("chat");
           if (draft) $("console-composer").dispatchEvent(new CustomEvent("marshal-draft", {detail: {text: draft}}));
@@ -1365,6 +1366,11 @@
     if (asks) return asks === 1 ? "One question waits in another place." : asks + " questions wait in other places.";
     var proposed = Math.max(elsewhere.filter(w => w.place === "memory").length, (f.places?.memory?.waiting || []).length);
     if (proposed && proposed >= more) return (proposed === 1 ? "One memory waits" : proposed + " memories wait") + " for your word.";
+    // What the two discussed can have been an order that both left undone. Such a reply has
+    // one line of its own below it. A second one was saved later, such as at an Accept, and
+    // then the folder may have changed since.
+    var last = (f.thread?.turns || []).at(-1);
+    if (!more && last?.unchanged && !(last.after?.length > 1)) return "Nothing was changed in the folder.";
     return !more ? "Nothing waits on you." : more === 1 ? "One thing waits for your word." : more + " things wait for your word.";
   }
 

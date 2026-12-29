@@ -14,6 +14,7 @@ type Needs struct {
 	BranchProtocol func(folder, card string, orderedFiles []string) string
 	// Resolve finds one pre-created head, preserving any pinned reference.
 	// Return ErrBranchDeferred only for an explicit choice to postpone growth.
+	// When the user has to be asked, AsksPlace of this ctx does so in the work itself.
 	Resolve func(context.Context, Task) (TreeHead, error)
 	// OpenWorker rechecks the reference in the actual copy, binds lookup to it
 	// and gives the worker the permissions selected for its isolated copy.

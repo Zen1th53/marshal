@@ -72,6 +72,12 @@ func (w *window) openMemories() {
 	}})
 	w.askMemories()
 	search("")
+	p.sheet.forgot = func(id string) {
+		// It goes now, even if the list cannot be read again.
+		all = slices.DeleteFunc(slices.Clone(all), func(m Remembered) bool { return m.ID == id })
+		w.moved = w.now()
+		search(p.find.String())
+	}
 	p.sheet.again = func() func() (func(), error) {
 		text := strings.TrimSpace(p.find.String())
 		return func() (func(), error) {
@@ -105,9 +111,23 @@ func (w *window) withheldMemory(p *page, m Remembered, width int) []row {
 	}))
 }
 
+// leaveForgotten is for a page about one memory: when that is forgotten, the list comes in
+// the place of the page.
+func (w *window) leaveForgotten(shown string) func(string) {
+	return func(id string) {
+		if id == shown {
+			w.openMemories()
+		}
+	}
+}
+
 // openCandidate shows one that waits, with its choices.
 func (w *window) openCandidate(c Candidate) {
-	w.openSheet(&sheet{title: "Remember this?", wide: true, back: w.openMemories, rows: func(width int) []row {
+	replaced := ""
+	if c.Replaces != nil {
+		replaced = c.Replaces.ID
+	}
+	w.openSheet(&sheet{title: "Remember this?", wide: true, back: w.openMemories, forgot: w.leaveForgotten(replaced), rows: func(width int) []row {
 		rows := append(words(c.Title, screen.Normal, 0, width), words(kindName(c.Kind), screen.Quiet, 0, width)...)
 		rows = append(append(rows, gap()), words(c.Body, screen.Normal, 0, width)...)
 		if old := c.replaces(); old != "" {
@@ -126,7 +146,7 @@ func (w *window) openMemory(m Remembered) {
 	n := w.needs.Memory
 	sure := false
 	why := &editor.Text{} // for Forget
-	const inFiles = "Saved copies of this project and the files that the engines keep on this computer can still hold these words."
+	const inFiles = "Marshal takes this memory out of the saved copies of this project too, and tells you which it cannot clean. The files that the engines keep on this computer can still hold these words."
 	stays, asked := inFiles, 0 // only the answer to the newest asking counts
 	var p *page
 	forget := func() {
@@ -143,13 +163,14 @@ func (w *window) openMemory(m Remembered) {
 				w.behind, w.stale = true, true
 				w.catchUp()
 				w.notice = "Forgotten. Earlier messages in this project will no longer go to engines."
-				if w.page == p {
-					w.openMemories()
+				w.askMemories() // one that waits can name it too
+				if at := w.page; at != nil && at.sheet != nil && at.sheet.forgot != nil {
+					at.sheet.forgot(m.ID) // the user may have gone to another page
 				}
 			}, err
 		})
 	}
-	p = w.openSheet(&sheet{title: "Memory", wide: true, back: w.openMemories, rows: func(width int) []row {
+	p = w.openSheet(&sheet{title: "Memory", wide: true, back: w.openMemories, forgot: w.leaveForgotten(m.ID), rows: func(width int) []row {
 		facts := []string{kindName(m.Kind)}
 		if m.By != "" {
 			facts = append(facts, "from "+m.By)
@@ -245,11 +266,11 @@ func (w *window) writeMemory(m *Remembered, back func()) {
 			}, err
 		})
 	}
-	name := "Write one down"
+	name, changed := "Write one down", ""
 	if m != nil {
-		name = "Change it"
+		name, changed = "Change it", m.ID
 	}
-	p = w.openSheet(&sheet{title: name, wide: true, back: back, field: text, label: "The first line is its name, the rest says it",
+	p = w.openSheet(&sheet{title: name, wide: true, back: back, forgot: w.leaveForgotten(changed), field: text, label: "The first line is its name, the rest says it",
 		enter: func() { text.Insert("\n") }, // a longer text; a click saves
 		rows: func(int) []row {
 			var rows []row

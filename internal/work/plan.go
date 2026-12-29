@@ -97,7 +97,10 @@ func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*jo
 				if deferred[task.Head] {
 					continue
 				}
-				scope, err := h.resolve(ctx, task)
+				scope, err := h.resolve(h.asksPlace(ctx, j), task)
+				if ctx.Err() != nil {
+					return Event{Kind: Finished, Stopped: true, Facts: last.Facts}
+				}
 				if errors.Is(err, ErrBranchDeferred) {
 					deferred[task.Head] = true
 					continue

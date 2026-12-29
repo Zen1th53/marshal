@@ -237,10 +237,15 @@ func read(path string) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
+	return parse(filepath.Base(filepath.Dir(path)), filepath.Base(path), data)
+}
+
+// parse reads what a file of a record has in it. Its folder and its own name have to fit.
+func parse(dir, base string, data []byte) (Record, error) {
 	first, rest, whole := bytes.Cut(data, []byte("\n"))
 	var h header
 	if !whole || json.Unmarshal(first, &h) != nil || h.Kind == "" || h.Key == "" || h.Time.IsZero() ||
-		filepath.Base(path) != name(h.Key)+suffix || filepath.Base(filepath.Dir(path)) != name(h.Kind) ||
+		base != name(h.Key)+suffix || dir != name(h.Kind) ||
 		h.Hash != "" && h.Hash != digest(rest) {
 		return Record{}, unreadable
 	}

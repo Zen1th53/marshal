@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -15,9 +16,9 @@ import (
 // goneKind is the kind of record that stays of a memory that went.
 const goneKind = "memory-gone"
 
-// Delete removes a candidate or a kept memory with every text it ever had. Its
-// title stays in Gone, with the reason when there is one. One that is gone is no
-// error. seen is as in Keep.
+// Delete removes a candidate or a kept memory with every text it ever had, its title too.
+// Gone still says that there was one, with the reason when there is one. One that is gone
+// is no error. seen is as in Keep.
 func (b *Book) Delete(id, why string, seen time.Time) error {
 	why = strings.Join(strings.Fields(visible(why)), " ")
 	if utf8.RuneCountInString(why) > longestWhy {
@@ -64,15 +65,9 @@ func (b *Book) removeWithTrace(m Memory, why string, forget bool) error {
 			m.Earlier[key] = true
 		}
 		g.Excluded = m.Earlier
+		g.Title = ""
 	}
-	data, err := json.Marshal(g)
-	if err == nil {
-		data, err = json.Marshal(savedGone{g, digest(string(data))})
-	}
-	if err == nil {
-		err = b.Store.Put(Record{Kind: goneKind, Key: m.ID, Bytes: data, Time: g.At})
-	}
-	if err != nil {
+	if err := b.saveGone(g); err != nil {
 		return errors.New("the memory could not be removed")
 	}
 	if err := b.remove(m.ID); err != nil {
@@ -89,6 +84,17 @@ func (b *Book) removeWithTrace(m Memory, why string, forget bool) error {
 		}
 	}
 	return nil
+}
+
+func (b *Book) saveGone(g past.Gone) error {
+	data, err := json.Marshal(g)
+	if err == nil {
+		data, err = json.Marshal(savedGone{g, digest(string(data))})
+	}
+	if err != nil {
+		return err
+	}
+	return b.Store.Put(Record{Kind: goneKind, Key: g.ID, Bytes: data, Time: g.At})
 }
 
 // Gone returns what stays of the memories that went, the last one first. Those
@@ -138,9 +144,44 @@ func readGone(r Record) (past.Gone, bool) {
 			return past.Gone{}, false
 		}
 	}
-	// Earlier records distinguished dropped proposals by Kept alone.
-	g.Forgotten = g.Forgotten || g.Kept || g.Why != ""
-	return *g, validTitle(g.Title) && slices.Contains(kinds, g.Kind) && visible(g.Why) == g.Why
+	g.Forgotten = wasForget(*g)
+	return *g, (g.Forgotten && g.Title == "" || validTitle(g.Title)) && slices.Contains(kinds, g.Kind) && visible(g.Why) == g.Why
+}
+
+// Earlier records distinguished dropped proposals by Kept alone.
+func wasForget(g past.Gone) bool { return g.Forgotten || g.Kept || g.Why != "" }
+
+// TellsTitle reports whether a record of goneKind still has the title of a forgotten memory.
+// A wrong checksum does not take the title away, so it is not looked at.
+func TellsTitle(record []byte) bool {
+	var g past.Gone
+	return json.Unmarshal(record, &g) == nil && g.Title != "" && wasForget(g)
+}
+
+// Titled reports whether a forgotten memory still has its title in the list, as versions
+// up to 1.1.2 wrote it.
+func (b *Book) Titled() bool {
+	all, _ := b.traces()
+	return slices.ContainsFunc(all, titled)
+}
+
+func titled(g past.Gone) bool { return g.Forgotten && g.Title != "" }
+
+// DropTitles takes those titles out. Their fingerprints stay, so that nothing is told again.
+// Each record is replaced in one step, so this can end anywhere and be done again.
+func (b *Book) DropTitles() error {
+	all, err := b.traces()
+	for _, g := range all {
+		if !titled(g) {
+			continue
+		}
+		e := Exclusions{}
+		maps.Copy(e, g.Excluded)
+		e.add(g.Title, "")
+		g.Excluded, g.Title = e, ""
+		err = errors.Join(err, b.saveGone(g))
+	}
+	return err
 }
 
 func (b *Book) traces() ([]past.Gone, error) {

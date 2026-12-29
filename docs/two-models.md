@@ -39,10 +39,12 @@ Marshal carries the words of one model to the other, one after the other inside 
 
 1. **Guidance.** The adviser reads your message and the project, and tells the lead what matters. The lead waits for it. When it has nothing to add, it says so.
 2. **The lead goes on.** It does what you asked, with the guidance in hand. If it thinks the guidance is wrong, or needs an answer first, it can write to the adviser instead. With **discuss with the adviser** it is told to do that every time and to change nothing yet. The adviser answers, and the lead begins.
-3. **You decide, when they do not come together.** If they still do not agree before the work, it waits for one click: **Go the lead's way** or **Go the adviser's way**. Both are told what you chose.
+3. **You decide, when they do not come together.** If they still do not agree before the work, it waits for one click: **Go the lead's way** or **Go the adviser's way**. Both are told what you chose. When the models have written down their ways, the question names both.
 4. **A look at the result.** When the lead has changed a file or given orders to workers, the adviser looks at that. If it objects, the lead repairs it or says why not, and the adviser looks once more. If it agrees and names one small thing that is still missing, the lead does that too.
 
-Your order stands above the advice, and both are told so. If the adviser says that something you ordered should not be done, or that it was left out on purpose, you are asked: **Do what I ordered**, or **Go the adviser's way** before the work and **Leave it as it is** after it. You are also asked when the lead holds back by itself and nothing is done in the end.
+Your order stands above the advice, and both are told so. If the adviser says that something you ordered should not be done, or that it was left out on purpose, you are asked: **Do what I ordered**, or **Go the adviser's way** before the work and **Leave it as it is** after it. When the adviser says that something was not done, the question quotes it. You are also asked when the lead holds back by itself and nothing is done in the end.
+
+When the two discussed your message and Marshal sees no change in the folder, the line **Marshal sees no change in the folder.** stands under the reply. That is as it should be for a question. If it was an order, it can still be open: send it again, or write what you want done.
 
 The lead stands on the left and the adviser on the right. In a narrow window they stand one below the other, the lead first. A small line with a number stands over each part, such as **1 · Guidance for the lead** or **5 · Look at the result**, so you see in which order they spoke. Another one below tells how it ended, such as **The adviser objects.** or, when it only repeats what you have already decided about, **The adviser holds to what it said before you decided.** All of it stays when you open the conversation again later.
 

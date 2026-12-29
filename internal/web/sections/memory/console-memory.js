@@ -6,8 +6,9 @@ import {sectionDraft, make, press, drawing, plural, ago, moment, heading, choice
 
 const kinds = {decision: ["Decisions", "Decision"], preference: ["Preferences", "Preference"], fact: ["Facts", "Fact"], warning: ["Warnings", "Warning"]};
 const kindOf = e => kinds[e.kind] ? e.kind : "fact";
-// True of every Forget: it deletes neither of these.
-const inFiles = "Saved copies of this project and the files that the engines keep on this computer can still hold these words.";
+// True of every Forget, until the answer for this one comes; and of all that was forgotten.
+const inFiles = "Marshal takes this memory out of any saved copies of this project too, and tells you which it cannot clean. The files that the engines keep on this computer can still hold these words, and are not Marshal's to clean.";
+const leftOfThem = "Saved copies that Marshal has not cleaned can still hold their words. So can the files that the engines keep on this computer, which are not Marshal's to clean.";
 
 const art = () => drawing("0 0 460 190", [
   "M60 58c0-10 24-18 54-18s54 8 54 18-24 18-54 18-54-8-54-18z", "M60 58v40c0 10 24 18 54 18s54-8 54-18V58", "M60 98v40c0 10 24 18 54 18s54-8 54-18V98",
@@ -208,9 +209,9 @@ export function mountConsoleView(slot, board) {
   function showGone(b) {
     return tell("gone").then(d => {
       if (!d || gone) return;
-      const host = page(b, "gone", "What was forgotten", d.gone.length ? "Only the names are listed here. " + inFiles : "Nothing was forgotten yet."), list = make("ol", "me-way");
+      const host = page(b, "gone", "What was forgotten", d.gone.length ? "Forgotten memories are listed without their names, only with their kind, the time and your reason. " + leftOfThem + " A proposal that you dropped keeps its name." : d.trouble ? "" : "Nothing was forgotten yet."), list = make("ol", "me-way");
       if (d.trouble) host.append(make("p", "me-lost", d.trouble));
-      for (const g of d.gone) list.append(stepRow(g.title || "A memory", [g.kept ? kinds[kindOf(g)][1] : "Was only proposed", moment(g.at), g.why && "“" + g.why + "”"].filter(Boolean).join(" · ")));
+      for (const g of d.gone) list.append(stepRow(g.title || "A " + (kinds[g.kind]?.[1].toLowerCase() || "memory") + " was forgotten", [g.title ? "Was only proposed, dropped" : !g.kept && "Was only proposed", moment(g.at), g.why && "“" + g.why + "”"].filter(Boolean).join(" · ")));
       host.append(list);
     });
   }
@@ -312,7 +313,11 @@ export function mountConsoleView(slot, board) {
       const forget = press("Yes, forget it", async b => {
         const done = await send(b, "delete", {id: e.id, why: why.value.trim(), seen: e.changed});
         if (!done || gone) return;
+        // Its name goes now, even if the list cannot be read again.
+        sectionDraft(folder, "memory", "edit", e.id).keep(null);
+        entries = entries.filter(x => x.id !== e.id);
         side.close(false);
+        side.inside.replaceChildren();
         load(true);
         const line = make("p", "", "Forgotten. Earlier messages in this project will no longer go to engines.");
         notice.replaceChildren(line);

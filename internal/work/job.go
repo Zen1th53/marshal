@@ -47,6 +47,7 @@ type job struct {
 	asked    []Question         // what the engine waits for
 	agreed   bool               // the user has said Yes to its start
 	left     *unanswered        // a question that the engine did not wait for, asked again here
+	place    *unanswered        // the question where in the tree it belongs
 	allowed  []string           // files that the user let the engine change when it asked
 	start    chan<- startAnswer // takes the answer whether it may start; nil when nobody is asked that
 	heard    time.Time          // the last sign of life
@@ -77,6 +78,12 @@ type about struct {
 	stays   bool   // it waits for words from its start
 	account string // see Opening.Account
 	terms   Terms
+
+	// A build that has no place in the tree yet, so there is no run of it: what it is to do, and
+	// when the words of that were written. unborn is guarded by the lock of the job.
+	unborn bool
+	task   Task
+	said   time.Time
 }
 
 func newID() string {
@@ -133,15 +140,20 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 		case last.Stopped:
 			how = "stopped"
 		}
-		h.note(j.id, j.about, how) // before it counts as ended, so that its receipt is never without its end
+		born := !j.isUnborn()
+		if born { // else it is only an order that did not begin
+			h.note(j.id, j.about, how) // before it counts as ended, so that its receipt is never without its end
+		}
 		j.end(last)
-		if !a.keep {
+		if !a.keep || !born {
 			h.mu.Lock()
 			delete(h.jobs, j.id)
 			h.mu.Unlock()
 		}
 		h.wake()
-		h.tell(j.about, how)
+		if born {
+			h.tell(j.about, how)
+		}
 		if j.then != nil {
 			j.then()
 		}
@@ -340,7 +352,7 @@ func (h *Head) Answer(jobID, question, choice string) error {
 	if j == nil {
 		return errors.New("This question is not open any more.")
 	}
-	if j.clicked(question, startAnswer{choice: choice}) || j.answers(question, choice) {
+	if j.clicked(question, startAnswer{choice: choice}) || j.placed(question, choice) || j.answers(question, choice) {
 		return nil
 	}
 	j.mu.Lock()

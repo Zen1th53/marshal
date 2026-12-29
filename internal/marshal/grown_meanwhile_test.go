@@ -59,7 +59,7 @@ func TestTheFirstCardNamesWhatGrewMeanwhile(t *testing.T) {
 		"store/store.go": "package store\n\nimport \"example.invalid/shop/web\"\n\nvar Show = web.Show\n",
 	})
 	w.playing(`"files":["main.js"]`, `"files":["main.go","go.mod","store/"]`, `"files":["screens/"]`, `"files":["web/"]`, `"files":["lists/"]`, `"files":["price/"]`,
-		"when: customers\n", "when: percent\n"+writes("price/price.go", "package price\n\nfunc Total(cents, n int) int { return cents * n * 9 / 10 }")+
+		"when: customers\n", "when: percent\n"+writes("price/price.go", "package price\n\nfunc Total(cents, n int) int { return cents * n * 9 / 10 }")+"  wait: 200ms\n"+
 			writes("price/node.json", `{"address":"price","does":"Works out what a customer pays.","children":[]}`)+"  say: It costs less.\n\n"+
 			"when: member\n"+writes("price/member/member.go", "package member\n\nfunc Off(n int) int { return n / 20 }")+"  say: Members pay less.\n\n"+
 			"when: stamps\n"+writes("price/stamp/stamp.go", "package stamp\n\nfunc Count(cents int) int { return cents / 1000 }")+"  say: The stamps are there.\n\nwhen: customers\n")
@@ -132,7 +132,7 @@ func TestTheFirstCardOfAConnectionNamesWhatGrewMeanwhile(t *testing.T) {
 	})
 	w.playing(`"files":["main.js"]`, `"files":["main.go","go.mod","store/"]`, `"files":["screens/"]`, `"files":["web/"]`, `"files":["lists/"]`, `"files":["price/"]`,
 		"when it begins: Connect the branch at",
-		"when it begins: Connect the branch at price/member\n"+writes("price/price.go", begins+"import "+member+"\n\n"+total)+
+		"when it begins: Connect the branch at price/member\n"+writes("price/price.go", begins+"import "+member+"\n\n"+total)+"  wait: 200ms\n"+ // else the played engine can find the folder busy
 			writes("price/node.json", `{"address":"price","does":"Works out what a customer pays.","children":["member"]}`)+"  say: The price calls it.\n\n"+
 			"when it begins: Connect the branch at price/stamp\n"+writes("price/price.go", begins+"import (\n\t"+member+"\n\t"+stamp+"\n)\n\n"+total+"\nfunc Stamps(cents int) int { return stamp.Count(cents) }\n")+
 			"  say: The price calls it.\n\nwhen it begins: Connect the branch at",

@@ -1,9 +1,12 @@
 package architecture
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -84,6 +87,36 @@ func outward(r revisions.Revision) Map {
 		m.Areas = append(m.Areas, Area(x))
 	}
 	return m
+}
+
+// PartFiles names the files of a part of the newest map: with those of the parts in it, or its
+// own alone. "" stands for the whole map, as in Show. The list is never nil.
+func (p *Project) PartFiles(part string, own bool) ([]string, error) {
+	m, err := p.Map()
+	if err != nil {
+		return nil, err
+	}
+	// A part that is gone is said as Show says it.
+	if _, err := draw(m, Look{Inside: part}); err != nil {
+		return nil, err
+	}
+	names := []string{}
+	in := map[string]bool{part: true}
+	for grew := !own; grew; {
+		grew = false
+		for _, x := range m.Parts {
+			if in[x.Parent] && !in[x.ID] {
+				in[x.ID], grew = true, true
+			}
+		}
+	}
+	for _, x := range m.Parts {
+		if in[x.ID] {
+			names = append(names, x.Files...)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 // Show computes what a window draws: one level of the map.
@@ -401,27 +434,52 @@ func owners(parts []revisions.Part) map[string]string {
 	return out
 }
 
+// mapLimit says what the lines of a map do not show: files that were read but not to the end of
+// their imports are named, and code that is not read for imports is counted by its kind.
 func mapLimit(list []files.File, problems []links.Problem) string {
-	var missing []string
+	var unclear, said []string
 	for _, p := range problems {
-		missing = append(missing, p.File)
+		unclear = append(unclear, p.File)
 	}
+	if slices.Sort(unclear); len(unclear) > 0 {
+		unclear = slices.Compact(unclear)
+		more := ""
+		if len(unclear) > 5 {
+			more = fmt.Sprintf(" and %d more", len(unclear)-5)
+			unclear = unclear[:5]
+		}
+		said = append(said, "Some imports could not be followed in "+strings.Join(unclear, ", ")+more+".")
+	}
+	kinds, others, read := map[string]int{}, 0, false
 	for _, f := range list {
+		read = read || f.Source && links.Reads(f.Path)
 		if f.Source && !links.Reads(f.Path) && !links.UsesNothing(f.Path) {
-			missing = append(missing, f.Path)
+			kind := strings.ToLower(path.Ext(f.Path))
+			if strings.HasSuffix(f.Path, ".min.js") {
+				kind = ".min.js"
+			} else if links.Reads("x" + kind) {
+				kind = path.Ext(f.Path) // only the ending in capitals is not read
+			}
+			kinds[kind]++
+			others++
 		}
 	}
-	if len(missing) == 0 {
-		return ""
+	if others > 0 {
+		names := slices.SortedFunc(maps.Keys(kinds), func(a, b string) int { return cmp.Or(kinds[b]-kinds[a], strings.Compare(a, b)) })
+		if len(names) > 4 {
+			names = append(names[:4], "others")
+		}
+		files, their := "files are", "their"
+		if others == 1 {
+			files, their = "file is", "its"
+		}
+		more, too := "", ""
+		if read {
+			more, too = "more ", " too,"
+		}
+		said = append(said, fmt.Sprintf("Lines are read from Go, JavaScript, TypeScript, Python, Vue and Svelte; %d %scode %s on the map%s without lines of %s own (%s).", others, more, files, too, their, strings.Join(names, ", ")))
 	}
-	slices.Sort(missing)
-	missing = slices.Compact(missing)
-	more := ""
-	if len(missing) > 5 {
-		more = fmt.Sprintf(" and %d more", len(missing)-5)
-		missing = missing[:5]
-	}
-	return "I could not check all imports in " + strings.Join(missing, ", ") + more + "."
+	return strings.Join(said, " ")
 }
 
 // same says that an engine drew the newest map once more, so that nothing new came.

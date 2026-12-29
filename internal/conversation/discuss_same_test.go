@@ -8,7 +8,8 @@ import (
 // What both are told in whole discussions, to the letter. It was written down before a message
 // could ask for a discussion, so that a message which does not ask for one is told the
 // same. Since then the looks after a click say what the user chose, and the lead is told of the
-// click also when it had ended with nothing done.
+// click also when it had ended with nothing done, and where they do not agree each is asked to
+// name its way in one line.
 func TestBothAreToldTheSameBytes(t *testing.T) {
 	d := newDuo()
 	done := Outcome{}
@@ -105,7 +106,7 @@ second b in plan: A (A1) has not begun yet and says to you:
 --- A (A1) ---
 Why cents?
 --- end ---
-Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again.
+Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again. Only with OBJECT, write above the verdict one line more that begins with "MY WAY:" and says in one short sentence what shall be done. The user reads it beside a button, so it has to be clear without the rest.
 Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: ANSWERED (it only asked something)
@@ -119,14 +120,14 @@ lead a in auto: Your adviser answers:
 Because of rounding.
 VERDICT: OBJECT
 --- end of the advice ---
-Now do what the user asked in their last message. Only if something important is still open, write "TO THE ADVISER:" once more as before and do not begin.
+Now do what the user asked in their last message. Only if something important is still open, write "TO THE ADVISER:" once more as before and do not begin. In that case: End your reply with one line that begins with "MY WAY:" and says in one short sentence what you will do if the user lets you go your own way. The user reads it beside a button, so name the one thing that you recommend: do not offer choices there and do not write that you ask the user.
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
 =====
 second b in plan: A (A1) has not begun yet and says to you:
 --- A (A1) ---
 Why cents?
 --- end ---
-Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again.
+Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again. Only with OBJECT, write above the verdict one line more that begins with "MY WAY:" and says in one short sentence what shall be done. The user reads it beside a button, so it has to be clear without the rest.
 Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: ANSWERED (it only asked something)
@@ -141,7 +142,7 @@ Because of rounding.
 VERDICT: OBJECT
 --- end of the advice ---
 The user has decided: go the adviser's way.
-The discussion before the work is over. Do now what the user asked in their last message. Do not write to the adviser any more.
+The discussion before the work is over. Do now what the user asked in their last message, and do it the adviser's way: as it said last. Do not go your own way. Do not write to the adviser any more.
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
 =====
 second b in plan: A (A1) has done its work on the user's message. Look at the result; do not trust the report alone, read the files.
@@ -233,7 +234,7 @@ second b in plan: A (A1) has not begun yet and says to you:
 --- A (A1) ---
 Why cents?
 --- end ---
-Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again.
+Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again. Only with OBJECT, write above the verdict one line more that begins with "MY WAY:" and says in one short sentence what shall be done. The user reads it beside a button, so it has to be clear without the rest.
 Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: ANSWERED (it only asked something)
@@ -247,7 +248,7 @@ lead a in auto: Your adviser answers:
 So.
 VERDICT: ANSWERED
 --- end of the advice ---
-Now do what the user asked in their last message. Only if something important is still open, write "TO THE ADVISER:" once more as before and do not begin.
+Now do what the user asked in their last message. Only if something important is still open, write "TO THE ADVISER:" once more as before and do not begin. In that case: End your reply with one line that begins with "MY WAY:" and says in one short sentence what you will do if the user lets you go your own way. The user reads it beside a button, so name the one thing that you recommend: do not offer choices there and do not write that you ask the user.
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
 =====
 lead a in auto: You have come to an end, and Marshal sees no change in the folder. So it asked the user.

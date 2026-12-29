@@ -146,7 +146,8 @@ func (p *Project) warn(text string) {
 // Stop startup on any error, including ErrOpenElsewhere. Call it once
 // for a Marshal with windows; a helper that only reads the project does not. When the
 // Marshal before was killed here, the journal says so from now on. What a killed one left
-// among the system's temporary files is removed, and the records it had not saved to the end.
+// among the system's temporary files is removed, and the records and copies it had not saved
+// to the end.
 func (p *Project) Enter() (*Presence, error) {
 	p.life.Lock()
 	defer p.life.Unlock()
@@ -186,6 +187,7 @@ func (p *Project) Enter() (*Presence, error) {
 	}
 	backup.ClearStages(p.home)
 	p.dropUnfinished()
+	p.dropUnfinishedCopies()
 	state.ClearEarlier()
 	e, err := running.Enter(p.running, running.Marshal{Project: p.ID, Folder: p.Folder, Started: time.Now().UTC()})
 	if err != nil {

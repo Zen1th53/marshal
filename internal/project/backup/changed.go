@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"slices"
@@ -11,9 +12,8 @@ import (
 )
 
 // Changed sends a signal each time when another copy is there than before, or one is
-// gone, whoever did it. What this Shelf does itself is told at once; for the rest it
-// looks that often. Signals that are not taken become one. It
-// is closed when ctx ends.
+// gone or was cleaned, whoever did it. What this Shelf does itself is told at once; for the
+// rest it looks that often. Signals that are not taken become one. It is closed when ctx ends.
 func (s *Shelf) Changed(ctx context.Context, every time.Duration) <-chan struct{} {
 	changed := make(chan struct{}, 1)
 	wake := make(chan struct{}, 1)
@@ -66,8 +66,8 @@ func (s *Shelf) wake() {
 	}
 }
 
-// names are the files of the copies. A copy never changes once it has its name, so
-// none has to be opened. It is false when the folder cannot be read.
+// names are the files of the copies with their sizes and times: one that was cleaned has
+// others. So none has to be opened. It is false when the folder cannot be read.
 func (s *Shelf) names() ([]string, bool) {
 	entries, err := os.ReadDir(s.Dir)
 	if err != nil {
@@ -76,7 +76,11 @@ func (s *Shelf) names() ([]string, bool) {
 	var all []string
 	for _, e := range entries {
 		if strings.HasSuffix(e.Name(), suffix) {
-			all = append(all, e.Name())
+			size, at := int64(-1), int64(0)
+			if info, err := e.Info(); err == nil {
+				size, at = info.Size(), info.ModTime().UnixNano()
+			}
+			all = append(all, fmt.Sprint(e.Name(), " ", size, " ", at))
 		}
 	}
 	return all, true

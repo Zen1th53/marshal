@@ -466,17 +466,23 @@ func (r *root) chooseMemoryBeside(id, choice string, seen time.Time, target stri
 }
 
 func (r *root) decideMemory(id, choice string, do func() error) error {
-	err := r.noteMemory(id, map[string]string{"keep": "kept", "drop": "dropped"}[choice], do)
+	err := r.noteMemory(id, map[string]string{"keep": "kept", "drop": dropped}[choice], do)
 	if err == nil { // the notice tells how many wait
 		r.before.say(notice{id: earlierMemories})
 	}
 	return r.thenWithheld(err)
 }
 
-// noteMemory does something with a memory. Its title is looked up before, because it can
-// be gone afterwards.
+const dropped = "dropped"
+
+// noteMemory does something with a memory. Only one that was dropped is named: the journal
+// only grows, and one that is kept can be forgotten later, its title too. The title is
+// looked up before, because it can be gone afterwards.
 func (r *root) noteMemory(id, how string, do func() error) error {
-	title := r.titleOfMemory(id)
+	title := ""
+	if how == dropped {
+		title = r.titleOfMemory(id)
+	}
 	err := do()
 	if err == nil {
 		here := ""
@@ -493,12 +499,6 @@ func (r *root) titleOfMemory(id string) string {
 	for _, c := range waiting {
 		if c.ID == id {
 			return c.Title
-		}
-	}
-	kept, _ := r.memory.Search("")
-	for _, m := range kept {
-		if m.ID == id {
-			return m.Title
 		}
 	}
 	return ""

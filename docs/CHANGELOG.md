@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.3
+
+A forgotten memory leaves the saved copies too, and the map of a large project can be read at first sight.
+
+Changed:
+
+- **Forget it** takes the memory out of the saved copies of this project too, and out of what an interrupted restore of an earlier version had left. All else in a copy stays, and it can still be brought back. It runs beside your work. The question before it says so. Afterwards a line says how many copies were cleaned and names each one that could not be, with the reason. What was cut off is done at the next start, memories that you forgot before this version are taken out then too, and a copy that you add from a file is cleaned as well. The files that the engines keep on this computer are not Marshal's and stay as they are.
+- The title of a forgotten memory goes too. **What was forgotten** still says that there was one, of which kind, when it was forgotten and the reason that you wrote. **Activity** no longer names a memory that is kept or forgotten. What earlier versions wrote there and in the list is taken out at the first start, or with your first Forget, here and in the saved copies. A proposal that you only dropped keeps its name.
+- The whole map of a large project opens at a size at which its names can be read, on a wide screen and on a phone. One line joins two parts and holds all their connections; press it to see each of them, both ways.
+- The details of a part on the map name its files.
+- The map says in plain words which code has no lines of its own because Marshal does not read its imports, counted by kind, and names only files whose imports could not all be followed. When a map is drawn again, this sentence can make one new revision even if nothing else changed.
+- **Compare with the code** is offered only on an accepted map. After **Not now** the offer to study the project leaves the map; it is found again in the **?** menu there.
+- When the lead and its adviser discussed a message and Marshal sees no change in the folder, a line under the reply says so in both windows, and the heading of the page says “Nothing was changed in the folder.” instead of “Nothing waits on you.”
+- **Whose way shall it be?** names the lead's way and the adviser's way in their own words when the models have written them down. After your click both are told these words.
+- When the adviser says that something you ordered was not done, the question quotes what it said.
+
+Fixed:
+
+- After **Go the lead's way** the lead is no longer told to do just what you asked when its own way was another one.
+- “Grow the branch …?”, and the question where an order belongs, stands in both windows, whichever of them the order came from, and can be answered in either. The order keeps one place in the list from its question to its end.
+- When the engine of the adviser takes back a question of its own just before Marshal says no to it, the adviser goes on and is no longer shown as failed.
+- In the terminal a click that comes right after the page moved by itself still does nothing, because it can have been meant for something else, but that is said now.
+- In the terminal a line of Marshal's that was saved just while its conversation was being opened is no longer missing there.
+- A press on the name of an area on the map chooses the area, also where lines cross it, and names on the map are no longer broken in the middle of a word.
+
 ## 1.1.2
 
 The second model of a conversation advises the first before the work and looks at the result after it. Repairs what the first days with 1.1.1 showed.

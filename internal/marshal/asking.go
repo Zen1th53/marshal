@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
 	"github.com/Zen1th53/marshal/internal/conversation"
@@ -19,8 +18,8 @@ import (
 
 // Where a piece of work belongs in the tree. When no branch fits, or the one that was named
 // is not there yet, the user is asked where the work was ordered: in the reply of the
-// conversation, or in the plan or the worker's own stream. Both windows show such a question
-// like one of an engine.
+// conversation, or in the plan or the worker's own stream, through the work branch. Both windows
+// show such a question like one of an engine.
 
 // asker puts a question and waits for the click. The answer is false when nobody will click
 // any more.
@@ -61,82 +60,23 @@ func (b *branches) answered(id, choice string) (is bool) {
 	return is
 }
 
-// asking gives the work that start begins a way to ask in its own stream. In a project that
-// is not kept as a tree nothing is asked, and nothing comes between.
+// asking begins work after what an earlier end left in the user's folder is committed.
 func (r *root) asking(ctx context.Context, start func(ctx context.Context) <-chan work.Event) <-chan work.Event {
 	if held, _, _ := r.treeOfWork(); !held {
 		return start(ctx)
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	asks, over, begun := make(chan work.Event), make(chan struct{}), make(chan (<-chan work.Event), 1)
-	own := treeAsks + rand.Text() // the name of the job until the work branch has one
-	r.branches.provisional(own, cancel)
-	var ask asker = func(ctx context.Context, text, why string, choices []work.Choice) (string, bool) {
-		id, answer := r.branches.put()
-		defer r.branches.away(id)
-		select {
-		case asks <- work.Event{Kind: work.Asked, Question: work.Question{ID: id, Text: text, Reason: why, Choices: choices, At: time.Now()}}:
-		case <-over:
-			return "", false
-		case <-ctx.Done():
-			return "", false
-		}
-		select {
-		case choice := <-answer:
-			return choice, true
-		case <-over:
-		case <-ctx.Done():
-		}
-		return "", false
-	}
-	go func() {
-		if err := r.commitLeft(ctx); err != nil {
-			failed := make(chan work.Event, 1)
-			failed <- work.Event{Kind: work.Failed, Text: err.Error()}
-			close(failed)
-			begun <- failed
-			return
-		}
-		begun <- start(context.WithValue(ctx, askerKey{}, ask))
-	}()
 	out := make(chan work.Event)
 	go func() {
 		defer close(out)
-		defer cancel()
-		defer r.branches.away(own)
-		defer close(over)
-		var in <-chan work.Event
-		job := own
-		for {
-			select {
-			case in = <-begun:
-				begun = nil
-			case e := <-asks:
-				e.Job = job
-				out <- e
-			case e, more := <-in:
-				if !more {
-					return
-				}
-				job = cmp.Or(e.Job, job)
-				out <- e
-			}
+		if err := r.commitLeft(ctx); err != nil {
+			out <- work.Event{Kind: work.Failed, Text: err.Error()}
+			return
+		}
+		for e := range start(ctx) {
+			out <- e
 		}
 	}()
 	return out
-}
-
-// provisional lets the job be stopped by its name before the work branch knows it.
-func (b *branches) provisional(id string, stop context.CancelFunc) {
-	answer := make(chan string, 1)
-	b.mu.Lock()
-	b.asks[id] = answer
-	b.mu.Unlock()
-	go func() {
-		if _, stopped := <-answer; stopped {
-			stop()
-		}
-	}()
 }
 
 func (r *root) answerJob(job, question, choice string) error {
@@ -152,12 +92,6 @@ func (r *root) answerJobWith(job, question, choice string, with work.EngineChoic
 		return nil
 	}
 	return r.work.AnswerWith(job, question, choice, with, mode)
-}
-
-func (r *root) stopJob(job string) {
-	if !r.branches.answered(job, "stop") {
-		r.work.Stop(job)
-	}
 }
 
 // askInChat is the asker of the conversation whose engine orders the work, or nil when it is
@@ -246,7 +180,11 @@ func (r *root) resolve(ctx context.Context, t work.Task) (work.TreeHead, error) 
 		}
 	}
 	ask, _ := ctx.Value(askerKey{}).(asker)
-	if ask == nil {
+	if in := work.AsksPlace(ctx); ask == nil && in != nil {
+		ask = func(ctx context.Context, text, why string, choices []work.Choice) (string, bool) {
+			return in(ctx, work.Question{Text: text, Reason: why, Choices: choices})
+		}
+	} else if ask == nil {
 		ask = r.askInChat()
 	}
 	words := cmp.Or(t.Title, work.TitleOf(t))

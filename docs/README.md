@@ -1,6 +1,6 @@
 # Marshal documentation
 
-This guide describes Marshal 1.1.2.
+This guide describes Marshal 1.1.3.
 
 Start Marshal in a project folder with `marshal`. Inside the windows, choose actions by clicking.
 
@@ -23,6 +23,7 @@ Start Marshal in a project folder with `marshal`. Inside the windows, choose act
 ## Help and history
 
 - [Troubleshooting](troubleshooting.md) — missing Node.js, engines without a sign-in, slow answers, usage limits, where state lives, and sending problem reports.
+- [Release notes of 1.1.3](releases/1.1.3.md) — what changed since 1.1.2.
 - [Release notes of 1.1.2](releases/1.1.2.md) — what changed since 1.1.1.
 - [Release notes of 1.1.1](releases/1.1.1.md) — what changed since 1.1.0.
 - [Release notes of 1.1.0](releases/1.1.0.md) — what the new Marshal is.

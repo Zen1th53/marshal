@@ -235,7 +235,7 @@ func (r *root) workOfTerminal() terminal.Work {
 			_, err := delivers(r, func() (work.Run, error) { return r.work.Bring(ctx, branch) })
 			return err
 		},
-		StopJob: r.stopJob,
+		StopJob: r.work.Stop,
 		AnswerJob: func(job, question, choice string) error {
 			return r.answeredIn(&r.inTerminal, job, question, choice, func() error { return r.answerJob(job, question, choice) })
 		},

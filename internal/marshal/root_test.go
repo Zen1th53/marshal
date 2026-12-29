@@ -376,7 +376,7 @@ func (p *page) act(f frame, button string, body map[string]any) {
 // do is one press in a section.
 func (p *page) do(section, action string, body map[string]any) {
 	p.t.Helper()
-	if run, is := body["id"].(string); is && section == "work" && slices.Contains([]string{"goon", "accept", "decline"}, action) {
+	if run, is := body["id"].(string); is && section == "work" && slices.Contains([]string{"goon", "accept", "decline", "reopen"}, action) {
 		p.buttonsOn(run)
 	}
 	body["section"], body["action"] = section, action

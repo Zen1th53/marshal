@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | 
 | Variable | Effect | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | Folder for the `marshal` binary | `~/.local/bin` |
-| `MARSHAL_VERSION` | Release tag to install (for example `v1.1.2`) | Latest release |
+| `MARSHAL_VERSION` | Release tag to install (for example `v1.1.3`) | Latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | Do not edit your shell startup file | Add to `PATH` |
 
 To download and check a release yourself, or to build Marshal from its source, see [Installing by hand](install.md).

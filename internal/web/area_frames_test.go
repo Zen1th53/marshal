@@ -49,7 +49,7 @@ func framesOn(t *testing.T, d web.Drawing, at map[string][4]float64) {
 			n["x"], n["y"], n["width"], n["height"] = r[0], r[1], r[2]-r[0], r[3]-r[1]
 		}
 	}
-	b := mountMap(t, m, board)
+	b := mountOn(t, m, board, 4000, 3000) // room enough for the layout as it is stored
 	if n := int(b.run(`slot.querySelectorAll(".ca-group").length`).ToInteger()); n < len(d.Areas) {
 		t.Errorf("%d frames for %d areas", n, len(d.Areas))
 	}

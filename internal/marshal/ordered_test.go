@@ -71,10 +71,11 @@ func (o *openings) workers(folder string) (all []engines.Order) {
 	return all
 }
 
-// card is the question of a job on the page.
+// card is the question of a job on the page that is still open. A question that the terminal has
+// answered stood on the page too, and can be in a frame that nobody has read yet.
 func (p *page) card() (job, question, text string) {
 	p.t.Helper()
-	p.until("the card", func(f frame) bool {
+	asked := func(raw string) (job, question, text string) {
 		var d struct {
 			Places struct {
 				Work struct {
@@ -85,13 +86,20 @@ func (p *page) card() (job, question, text string) {
 				}
 			}
 		}
-		_ = json.Unmarshal([]byte(f.raw), &d)
+		_ = json.Unmarshal([]byte(raw), &d)
 		for _, j := range d.Places.Work.Jobs {
 			if j.Question != nil {
 				job, question, text = j.ID, j.Question.ID, j.Question.Text
 			}
 		}
-		return job != ""
+		return job, question, text
+	}
+	p.until("the card", func(f frame) bool {
+		if job, question, text = asked(f.raw); job == "" {
+			return false
+		}
+		_, now, _ := asked(p.get("/api/board"))
+		return now == question
 	})
 	return job, question, text
 }

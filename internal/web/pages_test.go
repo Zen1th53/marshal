@@ -3,6 +3,7 @@ package web_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +147,7 @@ func TestMemoryPage(t *testing.T) {
 	b.run(`press(slot, "Save")`)
 	b.last(`"edit"`, `"id":"m1"`, `"body":"Use spaces."`, `"kind":"preference"`)
 	b.run(`answers = {"/api/places/memory?what=stays": {status: "refused", text: "This is not offered here."}, ...answers}; press(slot, "Forget it")`)
-	b.says(`slot.querySelector(".me-why").textContent`, "Saved copies of this project and the files that the engines keep on this computer can still hold these words.")
+	b.says(`slot.querySelector(".me-why").textContent`, "Marshal takes this memory out of any saved copies of this project too, and tells you which it cannot clean. The files that the engines keep on this computer can still hold these words, and are not Marshal's to clean.")
 	b.run(`press(slot, "Keep it"); answers["/api/places/memory?what=stays"] = {status: "done", stays: "2 saved copies of this project still have it.", trouble: ""}; press(slot, "Forget it")`)
 	b.says(`slot.querySelector(".me-why").textContent`, "2 saved copies of this project still have it.")
 	if got := b.says(`slot.querySelector(".me-why").textContent`); strings.Contains(got, "can still hold these words") {
@@ -267,7 +268,14 @@ func TestReportPage(t *testing.T) {
 // mountMap draws the map m as the frame board tells it.
 func mountMap(t *testing.T, m, board fields) *browser {
 	t.Helper()
+	return mountOn(t, m, board, 800, 400)
+}
+
+// mountOn is mountMap where the drawing has wide and high pixels.
+func mountOn(t *testing.T, m, board fields, wide, high int) *browser {
+	t.Helper()
 	b := newBrowser(t)
+	b.run(fmt.Sprintf(`Element.prototype.getBoundingClientRect = () => ({left: 0, top: 0, right: %[1]d, bottom: %[2]d, width: %[1]d, height: %[2]d, x: 0, y: 0})`, wide, high))
 	b.module("component", "console-architecture.js")
 	b.module("adapter", "console-architecture-adapter.js")
 	data, err := json.Marshal(m)
@@ -362,6 +370,10 @@ func pressMap(t *testing.T, m fields) {
 	b.says(`slot.textContent`, "The first map")
 	b.run(`press(slot, "Compare with the code")`)
 	b.last(`"conform"`)
+	// A draft is not compared: only an accepted map says how the code should be.
+	b.run(`snapshot = {...snapshot, proposal: {revision: 2}}; show(there)`)
+	b.says(`[...slot.querySelectorAll("button")].some(n => n.textContent === "Compare with the code") + ""`, "false")
+	b.run(`snapshot = {...snapshot, proposal: undefined}; show(there)`)
 
 	// A press on a map that has changed meanwhile says so and reads it again.
 	b.run(`press(slot, "All parts"); reply = {status: "refused", state: "changed", text: "The map has changed."}; press(slot, "Select Store"); press(slot, "Ask the Marshal about this: Store")`)
@@ -429,7 +441,8 @@ func TestWideMapOpensInFull(t *testing.T) {
 	m := fields{"layouts": fields{"architecture": layout}, "groups": fields{}, "connections": fields{}, "parts": parts, "revision": 1, "digest": "one"}
 	b := mountMap(t, m, fields{"places": fields{"map": fields{"ready": true, "state": "map"}}})
 	if !b.run(`const bounds = slot.querySelector(".ca-canvas").getAttribute("viewBox").split(" ").map(Number);
-		bounds[0] <= 0 && bounds[0] + bounds[2] >= 2400`).ToBoolean() {
+		const lefts = slot.querySelectorAll(".ca-node").map(n => Number(n.getAttribute("transform").match(/[\d.]+/)[0])), widths = slot.querySelectorAll(".ca-box").map(n => Number(n.getAttribute("width")));
+		lefts.length === 2 && lefts.every((x, i) => bounds[0] <= x && bounds[0] + bounds[2] >= x + widths[i])`).ToBoolean() {
 		t.Fatal("the opening view cuts off part of the map")
 	}
 	b.calm()

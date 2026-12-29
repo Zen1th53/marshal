@@ -6,6 +6,7 @@
 }
 .tree-slot { max-width:860px; margin:auto; }
 .tree-slot:has(.tree-card) { width:calc(100% - 64px); }
+#console-map:has(.ca-root[data-wide]) .tree-offer { display:none; }
 .tree-actions strong:empty { display:none; }
 .tree-card p { white-space:pre-wrap; margin:4px 0; }
 .tree-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:8px; }

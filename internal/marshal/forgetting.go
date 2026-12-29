@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,11 +40,30 @@ const (
 )
 
 // staysForgotten are the records that outlast a saved copy: what was forgotten since it was
-// made is not brought back by it.
-var staysForgotten = []project.Stay{
-	{Kind: "memory-gone", Removes: "memory"},
-	{Kind: "memory-excluded", Removes: "memory"},
-	{Kind: forgottenKind},
+// made is not brought back by it, and neither is its title.
+func (r *root) staysForgotten() []project.Stay {
+	gone := project.Stay{Kind: "memory-gone", Removes: "memory", Within: tookOver, Tells: memory.TellsForgottenTitle}
+	if r.everForgot() { // until then all of it is the user's, and there is nothing to tell
+		gone.Lines = namesMemory
+	}
+	return []project.Stay{
+		gone,
+		{Kind: "memory-excluded", Removes: "memory", Within: tookOver},
+		{Kind: forgottenKind},
+	}
+}
+
+// everForgot is also true when that cannot be read. Earlier versions did not all write down when
+// it was, but the list has no title of one that was forgotten.
+func (r *root) everForgot() bool {
+	all, err := r.memory.Gone()
+	return err != nil || !r.lastForgotten().IsZero() || slices.ContainsFunc(all, func(g memory.Gone) bool { return g.Title == "" })
+}
+
+// namesMemory finds the lines in which earlier versions named a memory that was kept or
+// forgotten. Which of them is forgotten by now the line does not tell. A dropped one keeps its name.
+func namesMemory(l project.Line) bool {
+	return l.Kind == "memory" && (strings.HasSuffix(l.Here, "” was kept.") || strings.HasSuffix(l.Here, "” was forgotten."))
 }
 
 // readForgetting finds out when the user forgot something last. When that cannot be read,
@@ -83,31 +103,25 @@ func (r *root) forgetMemory(id, why string, seen time.Time) error {
 			r.before.say(notice{id: withheldNotes})
 		}
 		r.tellWithheld()
+		r.cleanCopies(true)
 	}
 	return err
 }
 
-// staysAfterForget says where the words of a memory can still be after a Forget, which takes
-// them from neither place. A copy can be from before the memory, so nothing says that they are there.
+// staysAfterForget says what a Forget does with the saved copies, and where the words can still
+// be after it.
 func (r *root) staysAfterForget() string {
-	const engines = "The files that the engines keep on this computer can hold them too, and are not Marshal's to clean."
-	all, unreadable, err := r.opened.Copies()
-	of := 0
-	for _, c := range all {
-		if c.Same {
-			of++
-		}
-	}
-	copies := fmt.Sprintf("%d saved copies of this project, made before now, can still hold these words. ", of)
+	const engines = "The files that the engines keep on this computer can still hold these words, and are not Marshal's to clean."
+	of, unsure := r.ownCopies()
 	switch {
-	case err != nil || unreadable > 0:
-		copies = "Saved copies of this project, made before now, can still hold these words. "
-	case of == 0:
-		return "The files that the engines keep on this computer can still hold these words, and are not Marshal's to clean."
+	case unsure:
+		return "Marshal takes this memory out of the saved copies of this project too, and tells you which it cannot clean. " + engines
 	case of == 1:
-		copies = "1 saved copy of this project, made before now, can still hold these words. "
+		return "Marshal takes this memory out of the saved copy of this project too, and tells you if it cannot. " + engines
+	case of > 1:
+		return fmt.Sprintf("Marshal takes this memory out of the %d saved copies of this project too, and tells you which it cannot clean. ", of) + engines
 	}
-	return copies + engines
+	return engines
 }
 
 const withheldNotes = "withheld-memories"
