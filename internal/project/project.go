@@ -33,6 +33,8 @@ type Project struct {
 	running  string                 // where the running Marshals of this user are listed
 	self     atomic.Pointer[string] // this program's own entry there
 
+	cleaning sync.Mutex // one cleaning of the copies at a time
+
 	life    sync.RWMutex
 	owner   *Presence
 	closed  bool

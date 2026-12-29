@@ -13,6 +13,9 @@ import (
 // that was cut off left the folder.
 const unplanned = ".restore-"
 
+// aside begins the name of the folder with what such a restore had replaced.
+const aside = "aside-"
+
 var unclear = errors.New("An older restore was interrupted and needs recovery before this project can open.")
 
 // Unplanned reports whether such a folder is there.
@@ -53,7 +56,7 @@ func FinishUnplanned(home string, tell func()) error {
 			tell()
 		}
 		if former {
-			err = os.Rename(work, filepath.Join(home, "aside-"+strings.TrimPrefix(name, unplanned)))
+			err = os.Rename(work, filepath.Join(home, aside+strings.TrimPrefix(name, unplanned)))
 		} else {
 			err = os.RemoveAll(work)
 		}
