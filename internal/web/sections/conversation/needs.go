@@ -575,8 +575,9 @@ type Turn struct {
 	// EndedByMarshal says that Marshal ended before the reply did. Unlike CutOff it stays so
 	// after the user has decided. Without it such a turn reads as stopped by the user.
 	EndedByMarshal bool
-	// Unchanged says that the two models discussed the message and that nothing was changed or
-	// ordered. If it was an order, it can still be open.
+	// Unchanged says that the two models discussed the message and that no change and no ordered
+	// work was seen. If the message was an order, it can still be open. After then has one line
+	// that says so.
 	Unchanged bool
 	// Who is that of the Message. Engine, Model, Effort and Mode are those of the lead,
 	// also when only the second answered.

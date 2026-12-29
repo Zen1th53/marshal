@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -84,6 +85,36 @@ func TestTheHeadingInAWindowThatFollows(t *testing.T) {
 	b.says(consoleLead, nothingChanged)
 }
 
+// The reply has one line of its own that Marshal sees no change. What is saved below it
+// was done later, such as a press on Accept, so the heading no longer speaks of the folder.
+func TestTheHeadingAfterSomethingWasDoneLater(t *testing.T) {
+	t.Parallel()
+	turn := keptOf([]web.Event{words("I hold.", false)})
+	turn.Unchanged, turn.After = true, []string{"Marshal sees no change in the folder."}
+	var accepted atomic.Bool
+	updates := make(chan string, 1)
+	needs := (&pairs{lead: web.Voice{Engine: "claude", Model: "opus"}, known: true}).needs()
+	needs.Conversation.Remarked = func(context.Context) <-chan string { return updates }
+	needs.Conversation.Open = func(string) ([]web.Turn, error) {
+		now := turn
+		if accepted.Load() {
+			now.After = append(slices.Clone(turn.After), "The work was accepted into main.")
+		}
+		return []web.Turn{now}, nil
+	}
+	_, p := openWith(t, needs)
+	p.tell(fields{"action": "resume", "target": "kept-1"})
+	p.shows("thread.turns.0.unchanged", true)
+	b, draw := drawn(t, p)
+	b.says(consoleLead, nothingChanged)
+
+	accepted.Store(true)
+	updates <- "kept-1"
+	p.shows("thread.turns.0.after.1", "The work was accepted into main.")
+	draw()
+	b.says(consoleLead, nothingWaits)
+}
+
 // What really waits is said first.
 func TestTheHeadingSaysWhatWaitsBeforeWhatDidNotChange(t *testing.T) {
 	t.Parallel()
@@ -100,4 +131,25 @@ func TestTheHeadingSaysWhatWaitsBeforeWhatDidNotChange(t *testing.T) {
 	p.shows("thread.turns.0.unchanged", true)
 	b, _ := drawn(t, p)
 	b.says(consoleLead, "One memory waits for your word.")
+}
+
+// Also what waits without asking a question, such as finished work.
+func TestTheHeadingCountsFinishedWorkBeforeWhatDidNotChange(t *testing.T) {
+	t.Parallel()
+	turn := keptOf([]web.Event{words("I hold.", false)})
+	turn.Unchanged = true
+	needs := (&pairs{lead: web.Voice{Engine: "claude", Model: "opus"}, known: true}).needs()
+	needs.Conversation.Open = func(string) ([]web.Turn, error) { return []web.Turn{turn}, nil }
+	needs.Work = web.WorkNeeds{
+		Runs: func() ([]web.Run, error) {
+			return []web.Run{{ID: "r", Task: web.Task{Title: "Shop"}, State: web.RunFinished}}, nil
+		},
+		Accept: func(context.Context, string, string, string) (web.Delivery, error) { return web.Delivery{}, nil },
+	}
+	_, p := openWith(t, needs)
+	p.shows("waits.0.id", "r")
+	p.tell(fields{"action": "resume", "target": "kept-1"})
+	p.shows("thread.turns.0.unchanged", true)
+	b, _ := drawn(t, p)
+	b.says(consoleLead, "One thing waits for your word.")
 }
