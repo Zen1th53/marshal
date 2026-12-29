@@ -20,6 +20,7 @@ Fixed:
 
 - After **Go the lead's way** the lead is no longer told to do just what you asked when its own way was another one.
 - “Grow the branch …?”, and the question where an order belongs, stands in both windows, whichever of them the order came from, and can be answered in either. The order keeps one place in the list from its question to its end.
+- When the engine of the adviser takes back a question of its own just before Marshal says no to it, the adviser goes on and is no longer shown as failed.
 - In the terminal a click that comes right after the page moved by itself still does nothing, because it can have been meant for something else, but that is said now.
 - In the terminal a line of Marshal's that was saved just while its conversation was being opened is no longer missing there.
 - A press on the name of an area on the map chooses the area, also where lines cross it, and names on the map are no longer broken in the middle of a word.
