@@ -136,15 +136,18 @@ func TestTheCourseWhereNothingWasDone(t *testing.T) {
 		"undone once more":                                  {"guides asks agrees works0 works0 against works agrees", State{}, "guidance work answer work order last-word look repair second-look over"},
 		"undone once more, and rightly":                     {"guides asks agrees works0 works0 agrees", State{}, "guidance work answer work order last-word look over"},
 		"the user lets go of it":                            {"guides asks agrees works0 works0", State{Aside: true}, "guidance work answer work order last-word over"},
-		"in a discussion that was asked for":                {"guides asks agrees works0 works+ agrees", State{Discuss: true}, "guidance stand answer work order last-word look over"},
-		"a question that was to be discussed":               {"guides asks agrees works0", State{Discuss: true, Question: true}, "guidance stand answer work over"},
-		"the lead asks by itself, whatever it is":           {"guides asks agrees works0 works0 agrees", State{Question: true}, "guidance work answer work order last-word look over"},
+		"it held back only because it was told to":          {"guides asks agrees works0", State{Discuss: true}, "guidance stand answer work over"},
+		"so, and they agree only at last":                   {"guides asks objects asks agrees works0", State{Discuss: true}, "guidance stand answer stand answer last-word over"},
+		"told to, and an objection is only answered":        {"guides asks objects asks answers works0 works+ agrees", State{Discuss: true}, "guidance stand answer stand answer last-word order last-word look over"},
+		"told to, and an objection gets no verdict":         {"guides asks objects asks says works0 works+ agrees", State{Discuss: true}, "guidance stand answer stand answer last-word order last-word look over"},
+		"told to, and once more by itself":                  {"guides asks agrees asks agrees works0 works+ agrees", State{Discuss: true}, "guidance stand answer work answer last-word order last-word look over"},
+		"told to, and the advice was against the order":     {"against asks agrees works0 works+ agrees", State{Discuss: true}, "guidance stand answer work order last-word look over"},
 		"the user chose a way":                              {"guides asks objects asks objects works0", State{}, "guidance work answer work answer way last-word over"},
 		"the lead never held back":                          {"guides works0", State{}, "guidance work over"},
 		"the adviser was against it and agrees at the look": {"against works0 agrees works agrees", State{}, "guidance work look order repair second-look over"},
 		"the adviser falls out":                             {"guides asks gone works0", State{}, "guidance work answer last-word over"},
 	} {
-		got := play(c.written, func(_ int, s *State) { s.Discuss, s.Question, s.Aside = c.set.Discuss, c.set.Question, c.set.Aside })
+		got := play(c.written, func(_ int, s *State) { s.Discuss, s.Aside = c.set.Discuss, c.set.Aside })
 		if got != c.steps {
 			t.Errorf("%s:\n%s\nwant\n%s", name, got, c.steps)
 		}

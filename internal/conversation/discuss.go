@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/conversation/pair"
 	"github.com/Zen1th53/marshal/internal/conversation/reply"
@@ -75,7 +74,7 @@ func (h *Head) discuss(stop context.Context, live *running, m Message, isNew boo
 	live.both, live.seat, live.permits = true, SeatLead, map[string]string{}
 
 	t := &talk{h: h, live: live, m: m, isNew: isNew, turn: turn, a: h.newAdviser(live, m.Second), second: second}
-	t.state.Discuss, t.state.Question = m.Discuss, onlyAsks(m.Text)
+	t.state.Discuss = m.Discuss
 	live.tell(Event{Kind: VoiceStarted, Facts: turn.Facts})
 	t.a.tell(Event{Kind: VoiceStarted, Facts: t.a.facts})
 	if noMode != nil {
@@ -488,8 +487,10 @@ func (t *talk) asksUser(kind pair.Kind) {
 		}
 		if undone || t.state.Idle && !t.state.Refused() { // nobody said that something was not done, but Marshal sees it
 			said := ""
-			if gist := pair.Gist(cmp.Or(t.against, t.advised[0])); gist != "" {
+			if gist := pair.Gist(t.against); gist != "" { // only that surely says the same as the button
 				said = " " + adviser + " said before the work: “" + gist + "”"
+			} else if undone {
+				said = " Before the work it spoke with " + adviser + " about your order."
 			}
 			q.Text = lead + " has come to an end, and Marshal sees no change in the folder." + said + " What shall " + lead + " do?"
 		}
@@ -531,12 +532,6 @@ func (t *talk) asksUser(kind pair.Kind) {
 	if t.owed != nil { // nil when the lead has heard it all already
 		t.puts(t.owed)
 	}
-}
-
-// onlyAsks reports whether a message ends as a question.
-func onlyAsks(text string) bool {
-	end, _ := utf8.DecodeLastRuneInString(strings.TrimRight(text, " \t\r\n\"'”’»)*_"))
-	return strings.ContainsRune("?？؟", end)
 }
 
 // askLead gets one round of the lead.

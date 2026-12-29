@@ -183,6 +183,7 @@ func (w Words) lastWord() string {
 	} else if !w.Cannot {
 		said = "Your adviser answers:\n" + w.advice()
 	}
+	now := " Do now what the user asked in their last message."
 	switch w.Way {
 	case Leads:
 		said += "\nThe user has decided: go your own way."
@@ -191,10 +192,12 @@ func (w Words) lastWord() string {
 	case Ordered:
 		said += "\nThe user has decided: " + insists
 	case Aside:
-		said += "\nThe user has decided: leave aside what your adviser advises against, and do the rest."
+		// often that is all of the order, and who is told to do the rest makes one up
+		said += "\nThe user has decided: leave aside what your adviser advises against. If that is all that they order, nothing is to be done: change no file, order no work, and say so in one sentence. If they also order something else in plain words, do that and nothing more."
+		now = ""
 	}
 	return said + `
-` + w.wrote() + `The discussion before the work is over. Do now what the user asked in their last message. Do not write to the adviser any more.
+` + w.wrote() + `The discussion before the work is over.` + now + ` Do not write to the adviser any more.
 ` + language
 }
 
