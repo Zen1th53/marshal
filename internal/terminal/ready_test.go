@@ -99,11 +99,13 @@ func TestTheEngineIsOpenBeforeSend(t *testing.T) {
 		if all := p.tells(); len(all) != 1 || all[0].Conversation != "" || all[0].Lead.EngineID != "two" || all[0].Lead.ModelID != "swift" {
 			t.Errorf("told %+v", all)
 		}
-		s.menu("New conversation") // the next one begins with it too
-		s.until("get ready again", func() bool {
-			all := p.tells()
-			return len(all) == 2 && all[1].Conversation == "" && all[1].Lead.ModelID == "swift"
-		})
+		s.menu("New conversation") // the next one begins with it too, and nobody chose anything for it
+		s.sees("A new conversation")
+		s.lastHas("Swift")
+		time.Sleep(atOnce)
+		if all := p.tells(); len(all) != 1 {
+			t.Errorf("told %+v", all)
+		}
 	})
 	run("two seconds after the start", func(t *testing.T) {
 		_, needs := permitted()

@@ -261,10 +261,22 @@ func (w *window) newConversation() {
 }
 
 // beginNew asks for what a new conversation begins with, which may have changed. What
-// another window has chosen for it comes with the answer.
+// another window has chosen for it comes with the answer. The second model is asked for by
+// itself as well, and nothing is sent before it is known: the list can take long.
 func (w *window) beginNew() {
 	w.loadEngines()
 	w.freshList, w.freshPairs = w.lists, w.pairs
+	if !w.asksNext() || len(w.engines) == 0 { // without a list it could not be named
+		return
+	}
+	w.change("", func() (func(), error) { // it cannot fail
+		second := w.needs.Two.Next(w.ctx)
+		return func() {
+			if w.untouched() {
+				w.takeNext(second)
+			}
+		}, nil
+	})
 }
 
 // change runs something that decides where the next message goes; until it is
