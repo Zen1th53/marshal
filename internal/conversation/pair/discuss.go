@@ -76,6 +76,9 @@ const StandAgain Kind = "stand-again"
 // Gist is the beginning of what one of the two said, short enough for a question to the user.
 func Gist(text string) string { return told.Gist(text, told.Short) }
 
+// OwnWay is the way that one of the two named in what it said, or "".
+func OwnWay(text string) string { return told.OwnWay(text) }
+
 // LookGist is Gist of what the adviser said at a look.
 func LookGist(text string) string { return told.Gist(text, told.Long) }
 

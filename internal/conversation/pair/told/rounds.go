@@ -17,6 +17,7 @@ type Words struct {
 	Cannot bool   // the adviser cannot answer any more
 	Heard  bool   // the lead was told all of the adviser's words and came to an end without a change in the folder
 	Way    string // what the user chose: Leads, Advisers, Ordered, Aside or empty
+	Shown  string // the words in which the user saw the way that they chose; "" when it had none
 	Adds   string // what the user wrote with that choice
 
 	Choices []Choice // all that the user chose for this message so far, for the looks
@@ -40,9 +41,10 @@ const (
 
 // Choice is one click with which the user decided something between the two.
 type Choice struct {
-	Way  string // Leads, Advisers, Ordered or Aside
-	Adds string // what the user wrote with it
-	Late bool   // after the first look, and not before the work
+	Way   string // Leads, Advisers, Ordered or Aside
+	Adds  string // what the user wrote with it
+	Shown string // as in Words
+	Late  bool   // after the first look, and not before the work
 }
 
 // lines is how many characters of the changes the adviser is told.
@@ -56,6 +58,15 @@ const insists = "do what they ordered, although something speaks against it. Say
 
 // standing is what the lead is told where it answers its adviser before the work.
 const standing = `Do not begin yet: in this reply change no file and order no work; you may read. Answer your adviser: say whether you agree, what you will do, and where you object and why. The user's order stands above any advice: if you too think that something they clearly ordered should not be done, say so here and do not put it aside yourself. The user then decides with one click.`
+
+// ownWay is the line with which each of the two names its way. The user reads it beside the button
+// for it, so a lead that would rather ask has to name one way all the same.
+const (
+	ownWay = "MY WAY:"
+
+	leadsLine    = `End your reply with one line that begins with "` + ownWay + `" and says in one short sentence what you will do if the user lets you go your own way. The user reads it beside a button, so name the one thing that you recommend: do not offer choices there and do not write that you ask the user.`
+	advisersLine = `Only with OBJECT, write above the verdict one line more that begins with "` + ownWay + `" and says in one short sentence what shall be done. The user reads it beside a button, so it has to be clear without the rest.`
+)
 
 // language goes with the messages that Marshal wrote and not the user.
 const language = "Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message."
@@ -94,7 +105,7 @@ VERDICT: AGAINST THE ORDER (only if something that the user clearly ordered shou
 	case "stand-again":
 		return `Your adviser answers:
 ` + w.advice() + `
-` + standing + ` Do not only repeat what it has heard. Your whole reply goes to it, and where you do not agree after that, the user decides.
+` + standing + ` Do not only repeat what it has heard. Your whole reply goes to it, and where you do not agree after that, the user decides. ` + leadsLine + `
 ` + language
 	case "work":
 		return `Your adviser, ` + w.Adviser + `, has read the user's message below and looked at the project. It cannot change anything; you do the work and answer for it. This is advice and no order of the user:
@@ -107,7 +118,7 @@ Do not tell the user what the adviser said; they can read it.`
 	case "answer":
 		return w.Lead + ` has not begun yet and says to you:
 ` + w.lead() + `
-Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again.
+Answer it. If it is right, say so and take your advice back. If you still think otherwise, give the reason that it has not seen, not the same one again. ` + advisersLine + `
 ` + w.goes() + `The last line of your reply is exactly one of these:
 VERDICT: ANSWERED (it only asked something)
 VERDICT: AGREE
@@ -121,7 +132,7 @@ VERDICT: AGAINST THE ORDER (you still think, or you both do, that something the 
 		}
 		return `Your adviser answers:
 ` + w.advice() + `
-Now do what the user asked in their last message. Only if something important is still open, ` + again + `
+Now do what the user asked in their last message. Only if something important is still open, ` + again + ` In that case: ` + leadsLine + `
 ` + language
 	case "last-word":
 		return w.lastWord()
@@ -186,9 +197,16 @@ func (w Words) lastWord() string {
 	now := " Do now what the user asked in their last message."
 	switch w.Way {
 	case Leads:
-		said += "\nThe user has decided: go your own way."
+		said += "\nThe user has decided: go your own way." + saw(w.Shown)
+		now = " Do now what the user asked in their last message, and do it your way: as you proposed last, or as you recommended where you offered choices. Do not go the adviser's way."
+		if w.Shown != "" {
+			now = inThisWay
+		}
 	case Advisers:
-		said += "\nThe user has decided: go the adviser's way."
+		said += "\nThe user has decided: go the adviser's way." + saw(w.Shown)
+		if w.Shown != "" {
+			now = inThisWay
+		}
 	case Ordered:
 		said += "\nThe user has decided: " + insists
 	case Aside:
@@ -199,6 +217,28 @@ func (w Words) lastWord() string {
 	return said + `
 ` + w.wrote() + `The discussion before the work is over.` + now + ` Do not write to the adviser any more.
 ` + language
+}
+
+// inThisWay is said instead of an order to do what the user asked: that can speak against the way.
+const inThisWay = " Do what the user asked in their last message in just this way, and nothing that speaks against it."
+
+// saw is in which words the user saw the way that they chose.
+func saw(shown string) string {
+	if shown == "" {
+		return ""
+	}
+	return " They saw it in these words: “" + shown + "”"
+}
+
+// OwnWay is what one of the two wrote behind the marker of its way, the last one, or "".
+func OwnWay(text string) string {
+	way := ""
+	for line := range strings.Lines(text) {
+		if said, is := strings.CutPrefix(strings.TrimLeft(line, " \t#>-*_`"), ownWay); is {
+			way = strings.Trim(said, " \t\r\n*_")
+		}
+	}
+	return Gist(way, Short)
 }
 
 // wrote is what the user wrote with their choice.
@@ -248,9 +288,9 @@ func (w Words) onlyChoice() string {
 func (w Words) chose(c Choice) string {
 	switch {
 	case c.Way == Leads:
-		return w.Lead + " goes its own way and not yours."
+		return w.Lead + " goes its own way and not yours." + seen(c)
 	case c.Way == Advisers:
-		return w.Lead + " goes your way and not its own."
+		return w.Lead + " goes your way and not its own." + seen(c)
 	case c.Way == Ordered && c.Late:
 		return "what you said was not done is to be done as they ordered it."
 	case c.Way == Ordered:
@@ -262,6 +302,8 @@ func (w Words) chose(c Choice) string {
 	}
 	return ""
 }
+
+func seen(c Choice) string { return strings.Replace(saw(c.Shown), " They ", " The user ", 1) }
 
 // goes tells the adviser which of its words are passed on.
 func (w Words) goes() string {

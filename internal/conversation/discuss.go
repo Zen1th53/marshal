@@ -50,18 +50,19 @@ type talk struct {
 	state  pair.State
 	number int
 
-	open    *Exchange     // the round that is over and not told as such yet
-	said    string        // the words of the last round
-	words   pair.Words    // what the next round tells
-	order   string        // what the user decided about their order
-	chose   []pair.Choice // all that the user decided, for the adviser's looks
-	advised []string      // what the adviser said before the work
-	against string        // with which words it first spoke against the order, while it holds to that
-	unseen  bool          // the folder could not be compared then
-	looked  string        // what had changed in the folder at the first look
-	owed    *Exchange     // the round whose words go to the other one now, until they are sent
-	ended   reply.Result  // how the last round of the lead ended
-	in      int           // tokens of the lead in all rounds
+	open    *Exchange       // the round that is over and not told as such yet
+	said    string          // the words of the last round
+	words   pair.Words      // what the next round tells
+	order   string          // what the user decided about their order
+	chose   []pair.Choice   // all that the user decided, for the adviser's looks
+	ways    map[Seat]string // the way that each of the two named last, "" for none
+	advised []string        // what the adviser said before the work
+	against string          // with which words it first spoke against the order, while it holds to that
+	unseen  bool            // the folder could not be compared then
+	looked  string          // what had changed in the folder at the first look
+	owed    *Exchange       // the round whose words go to the other one now, until they are sent
+	ended   reply.Result    // how the last round of the lead ended
+	in      int             // tokens of the lead in all rounds
 	out     int
 	done    bool // the lead came to an end of its work
 	over    bool // it says no more
@@ -76,7 +77,7 @@ func (h *Head) discuss(stop context.Context, live *running, m Message, isNew boo
 	live.mu.Unlock()
 	live.both, live.seat, live.permits = true, SeatLead, map[string]string{}
 
-	t := &talk{h: h, live: live, m: m, isNew: isNew, turn: turn, a: h.newAdviser(live, m.Second), second: second}
+	t := &talk{h: h, live: live, m: m, isNew: isNew, turn: turn, a: h.newAdviser(live, m.Second), second: second, ways: map[Seat]string{}}
 	t.state.Discuss = m.Discuss
 	live.tell(Event{Kind: VoiceStarted, Facts: turn.Facts})
 	t.a.tell(Event{Kind: VoiceStarted, Facts: t.a.facts})
@@ -324,7 +325,7 @@ func (t *talk) mayHear(from Seat) bool {
 	told := append([]string{w.Text, w.Steps, w.Changes, w.Added}, w.Orders...)
 	if from == SeatLead { // with a look goes what the user wrote with a click
 		for _, c := range t.chose {
-			told = append(told, c.Adds)
+			told = append(told, c.Adds, c.Shown)
 		}
 	}
 	return t.h.replay(engine).Check(append([]string{t.turn.ID}, t.turn.sources()...), t.live.sent,
@@ -423,6 +424,7 @@ func (t *talk) askAdviser(kind pair.Kind) {
 		}
 	}
 	t.words = pair.Words{Text: said, CutShort: t.open.CutShort}
+	t.ways[SeatSecond] = pair.OwnWay(said)
 	if became == pair.Against {
 		t.words.Way = t.order // where it was decided before
 	}
@@ -474,9 +476,10 @@ func (t *talk) asksUser(kind pair.Kind) {
 	live, turn := t.live, t.turn
 	lead, adviser := t.leader().Whole(), t.adviser().Whole()
 	q := Question{ID: live.turn + ".way", At: time.Now(),
-		Text:    lead + " and " + adviser + " do not agree on how to do this. Whose way shall it be?",
+		Text:    lead + " and " + adviser + " do not agree on how to do this." + named(" The lead's way:", t.ways[SeatLead]) + named(" The adviser's way:", t.ways[SeatSecond]) + " Whose way shall it be?",
 		Choices: []Choice{{ID: pair.LeadsWay, Label: "Go the lead's way"}, {ID: pair.AdvisersWay, Label: "Go the adviser's way"}},
 	}
+	shown := map[string]string{pair.LeadsWay: t.ways[SeatLead], pair.AdvisersWay: t.ways[SeatSecond]}
 	if kind == pair.Order {
 		undone, about := t.state.Undone(), "."
 		if gist := pair.Gist(t.against); gist != "" {
@@ -520,9 +523,9 @@ func (t *talk) asksUser(kind pair.Kind) {
 	q.Answer, q.Words = live.given(q.ID)
 	turn.Reply[at] = Part{Question: &q}
 	live.saved.lead(*turn)
-	t.words.Way, t.words.Adds = q.Answer, q.Words
+	t.words.Way, t.words.Adds, t.words.Shown = q.Answer, q.Words, shown[q.Answer]
 	if q.Answer != "" {
-		t.chose = append(t.chose, pair.Choice{Way: q.Answer, Adds: q.Words, Late: t.state.Done})
+		t.chose = append(t.chose, pair.Choice{Way: q.Answer, Adds: q.Words, Shown: shown[q.Answer], Late: t.state.Done})
 	}
 	if kind == pair.Order {
 		if t.order = q.Answer; q.Answer != "" {
@@ -538,6 +541,14 @@ func (t *talk) asksUser(kind pair.Kind) {
 	if t.owed != nil { // nil when the lead has heard it all already
 		t.puts(t.owed)
 	}
+}
+
+// named is a way in a question to the user, or nothing when it has no words.
+func named(whose, way string) string {
+	if way == "" {
+		return ""
+	}
+	return whose + " “" + way + "”"
 }
 
 // askLead gets one round of the lead.
@@ -592,6 +603,9 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 			became, t.words = pair.Asked, pair.Words{Text: cmp.Or(words, textOf(parts))}
 		case kind == pair.Stand: // all of it is for the adviser
 			became, t.words = pair.Asked, pair.Words{Text: cmp.Or(words, lastWords(parts))}
+		}
+		if became == pair.Asked {
+			t.ways[SeatLead] = pair.OwnWay(t.words.Text)
 		}
 		switch kind {
 		case pair.Repair:
