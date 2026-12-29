@@ -2,9 +2,13 @@ package architecture
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/architecture/files"
+	"github.com/Zen1th53/marshal/internal/architecture/links"
 )
 
 func TestUnclaimedDocs(t *testing.T) {
@@ -225,4 +229,126 @@ func TestClearWinner(t *testing.T) {
 	if s := must(p.SuggestBranch(ctx, "run scheduled jobs", "")); s.Father != "A" {
 		t.Fatal(s)
 	}
+}
+
+// Code that is not read for imports is no failure: it is counted by its kind. Only a file whose
+// imports were looked for and not all found is named.
+func TestLimitInPlainWords(t *testing.T) {
+	list := []files.File{{Path: "main.go", Source: true}, {Path: "lib.min.js", Source: true}, {Path: "look.css", Source: true}, {Path: "page.vue", Source: true}, {Path: "notes.md"}}
+	for _, name := range []string{"check.sh", "build.sh", "a.html", "b.html", "c.html", "x.c", "y.rb"} {
+		list = append(list, files.File{Path: name, Source: true})
+	}
+	for want, got := range map[string]string{
+		"": mapLimit(list[:1], nil),
+		"Lines are read from Go, JavaScript, TypeScript, Python, Vue and Svelte; 1 more code file is on the map too, without lines of its own (.min.js).":                             mapLimit(list[:5], nil),
+		"Lines are read from Go, JavaScript, TypeScript, Python, Vue and Svelte; 8 more code files are on the map too, without lines of their own (.html, .sh, .c, .min.js, others).": mapLimit(list, nil),
+		"Some imports could not be followed in a.js, b.js, c.js, d.js, e.js and 1 more.":                                                                                              mapLimit(nil, []links.Problem{{File: "f.js"}, {File: "a.js"}, {File: "b.js"}, {File: "a.js"}, {File: "c.js"}, {File: "d.js"}, {File: "e.js"}}),
+	} {
+		if got != want {
+			t.Errorf("%q instead of %q", got, want)
+		}
+	}
+}
+
+func TestFilesOfAPart(t *testing.T) {
+	p := holding(t, map[string]string{"job.js": "", "run.js": "import './job'"})
+	if _, err := p.PartFiles("run", false); !errors.Is(err, ErrNoMap) {
+		t.Fatal(err)
+	}
+	p.converseWith = says(nestedMap)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	for own, want := range map[bool]string{false: "job.js run.js", true: "run.js"} {
+		if got := strings.Join(must(p.PartFiles("run", own)), " "); got != want {
+			t.Errorf("%s instead of %s", got, want)
+		}
+	}
+}
+
+// A box of an older drawing may name a part that is gone. That is said as Show says it, and an
+// empty list is never passed off as the part's files.
+func TestFilesOfAGonePart(t *testing.T) {
+	p := holding(t, map[string]string{"job.js": "", "run.js": ""})
+	p.converseWith = says(nestedMap)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	_, shown := p.Show(Look{Inside: "gone"})
+	for _, own := range []bool{false, true} {
+		if names, err := p.PartFiles("gone", own); err == nil || err.Error() != shown.Error() {
+			t.Error(own, names, err)
+		}
+	}
+}
+
+// Endings written in capitals are not read, so the sentence must not count such a file under a
+// kind that it names as read.
+func TestLimitCapitalEndings(t *testing.T) {
+	got := mapLimit([]files.File{{Path: "main.go", Source: true}, {Path: "App.JS", Source: true}, {Path: "Old.JAVA", Source: true}, {Path: "lib.MIN.js", Source: true}}, nil) // the last one is read
+	if want := "Lines are read from Go, JavaScript, TypeScript, Python, Vue and Svelte; 2 more code files are on the map too, without lines of their own (.JS, .java)."; got != want {
+		t.Errorf("%q instead of %q", got, want)
+	}
+}
+
+// Where no file has lines, the others are not "more" of them.
+func TestLimitNothingRead(t *testing.T) {
+	got := mapLimit([]files.File{{Path: "A.java", Source: true}, {Path: "B.java", Source: true}, {Path: "look.css", Source: true}}, nil)
+	if want := "Lines are read from Go, JavaScript, TypeScript, Python, Vue and Svelte; 2 code files are on the map without lines of their own (.java)."; got != want {
+		t.Errorf("%q instead of %q", got, want)
+	}
+}
+
+// A part with no files of its own answers with an empty list, not with none at all, which a page
+// would receive as null.
+func TestOwnFilesOfAnEmptyPart(t *testing.T) {
+	p := holding(t, map[string]string{"job.js": ""})
+	p.converseWith = says(`{"title":"Run","parts":[{"id":"run","name":"Run"},{"id":"job","name":"Job","parent":"run","files":["job.js"]}]}`)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	if names := must(p.PartFiles("run", true)); names == nil || len(names) != 0 {
+		t.Fatalf("%#v", names)
+	}
+}
+
+// The number on every box of every level is the number of names that are answered for it, also
+// when inner parts are listed before their fathers.
+func TestFilesAsCountedOnBoxes(t *testing.T) {
+	p := holding(t, map[string]string{"a.js": "", "b.js": "import './a'", "c.js": "import './b'", "d.js": ""})
+	p.converseWith = says(`{"title":"Deep","parts":[{"id":"low","name":"Low","parent":"mid","files":["a.js"]},{"id":"mid","name":"Mid","parent":"top","files":["b.js"]},{"id":"top","name":"Top","files":["c.js"]},{"id":"side","name":"Side","files":["d.js"]}]}`)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	itself := 0
+	for _, inside := range []string{"", "top", "mid", "low"} {
+		for _, box := range must(p.Show(Look{Inside: inside})).Parts {
+			own := box.ID == inside // the box of the part's own files
+			if own {
+				itself++
+			}
+			if names := must(p.PartFiles(box.ID, own)); len(names) != box.Files {
+				t.Error(inside, box.ID, box.Files, names)
+			}
+		}
+	}
+	if itself != 2 {
+		t.Error("boxes of own files:", itself)
+	}
+	if got := strings.Join(must(p.PartFiles("", false)), " "); got != "a.js b.js c.js d.js" {
+		t.Error(got)
+	}
+}
+
+// Both sentences at once, from a drawn map and from a followed tree. A settings file of a read
+// language that cannot be read is named as well.
+func TestBothLimits(t *testing.T) {
+	check := func(why string) {
+		t.Helper()
+		for _, want := range []string{"Some imports could not be followed in bad.go, go.mod. ", "1 more code file is on the map too, without lines of its own (.java)."} {
+			if !strings.Contains(why, want) {
+				t.Errorf("%q is missing from %q", want, why)
+			}
+		}
+	}
+	all := map[string]string{"bad.go": "package !", "old.java": "class Old {}", "go.mod": "module app\nreplace app/x\n"}
+	p := holding(t, all)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	check(must(p.History())[0].Why)
+	all["node.json"] = `{"address":"","does":"Runs.","children":[]}`
+	p = holding(t, all)
+	must(p.FollowTree(t.Context()))
+	check(must(p.History())[0].Why)
 }
