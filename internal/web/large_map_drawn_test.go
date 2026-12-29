@@ -69,6 +69,8 @@ func TestLargeMapDrawn(t *testing.T) {
 			"first":  "",
 			"area":   pressArea,
 			"part":   `press(named(".ca-node", "Settings and languages")[0]);`,
+			"files":  `press(named(".ca-node", "Settings and languages")[0]); await wait(400); const beside = document.querySelector("aside"); beside.scrollTop = 99999;`,
+			"help":   `press(named("button", "How to use the map")[0]);`,
 			"line":   `press(named(".ca-edge", "Site builder")[0]);`,
 			"off":    `press(named(".ca-layer", "Show all connections")[0]);`,
 			"inside": `press(named(".ca-node", "Site builder")[0]);`,
@@ -79,8 +81,8 @@ func TestLargeMapDrawn(t *testing.T) {
 				if size != "390" {
 					wideSize = wide
 				}
-				r := largeDrawn(t, name+"-"+size, do, name == "part", size == "390")
-				if name != "find" && len(r.Missed) > 0 { // the list lies over the map until it is closed
+				r := largeDrawn(t, name+"-"+size, do, name == "part" || name == "files", size == "390")
+				if name != "find" && name != "help" && len(r.Missed) > 0 { // the list lies over the map until it is closed
 					t.Errorf("a press on the names %q hits something else", r.Missed)
 				}
 				if name != "inside" && (r.Smallest < 11 || r.AreaName < 11) {
