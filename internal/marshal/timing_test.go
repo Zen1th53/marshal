@@ -36,13 +36,14 @@ type slowAgy struct {
 }
 
 type stage struct {
-	mu                        sync.Mutex
-	hello, list, news, option time.Duration
-	folder                    string
-	starts                    int // of the program, for whatever
-	sessions                  int // that were opened in the project
-	sent                      map[string]time.Time
-	prompts                   []arrival
+	mu                  sync.Mutex
+	hello, news, option time.Duration
+	list                chan struct{} // when it is there, the models are told only after it is closed
+	folder              string
+	starts              int // of the program, for whatever
+	sessions            int // that were opened in the project
+	sent                map[string]time.Time
+	prompts             []arrival
 }
 
 type arrival struct{ at, open time.Time } // when it came, and since when its session was open
@@ -108,8 +109,11 @@ func (p *slowAgy) serve() {
 				p.st.sessions++
 				p.st.mu.Unlock()
 				time.Sleep(p.st.news)
-			} else {
-				time.Sleep(p.st.list)
+			} else if p.st.list != nil {
+				select {
+				case <-p.st.list:
+				case <-time.After(patience):
+				}
 			}
 			p.open = time.Now()
 			reply(object{"sessionId": "s1", "configOptions": p.opts()})
@@ -334,11 +338,12 @@ func TestTrueWordsFromTheInstantOfSend(t *testing.T) {
 // A first message that leaves before the engine has told its models does not cost the second
 // one a new start of the engine.
 func TestSecondMessageNeedsNoNewStart(t *testing.T) {
-	st := &stage{list: 1500 * time.Millisecond, news: time.Second}
+	st := &stage{list: make(chan struct{}), news: time.Second}
 	r, p := timed(t, st)
 	defer r.close()
 	f := p.until("the engine", func(f frame) bool { return f.Marshal.Provider == "agy" && f.Conversation.Facts.Model.Current == "" })
 	p.say(f, "one")
+	close(st.list) // the page was seen without the models, however slow this computer is
 	if f = p.until("the first reply", ended(1)); !usesNeon(f) {
 		f = p.until("the models", usesNeon)
 	}

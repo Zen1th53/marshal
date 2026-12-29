@@ -16,6 +16,9 @@ Fixed:
 - When you answer a worker with **No** in the terminal, the step that it leaves out is shown as declined on the Web too, and no longer as failed.
 - Declined work no longer offers **Accept** in the terminal.
 - On a slow disk a message that is sent right after a click on a model no longer waits for the start of a second engine, and the click is not taken for the conversation after it.
+- In the terminal an order that you give while Marshal is still looking for the engines waits and begins as soon as one is there. Several orders all begin, in the order you gave them. Before, an order was refused in that moment and had to be clicked again.
+- **Quit** in the terminal counts a worker that has just begun once, and not twice.
+- On the Web the buttons of finished work are off until its worker has really ended. Before, a click in that moment was refused.
 - **Forget it** also takes the words that an edit had left on the disk when the computer or Marshal was cut off in the middle of saving. What is left of other cut-off saves goes at the next start.
 - Quotations of a forgotten memory and the earlier turns it came from are held back from the engines in more cases.
 

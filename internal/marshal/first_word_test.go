@@ -434,7 +434,7 @@ func TestFirstWordWhenTheTerminalNamesTheUsual(t *testing.T) {
 // A first message that leaves while the models are still read has the engine for itself: the
 // one for the next conversation starts only when the reply has ended.
 func TestNothingStartsBesideTheFirstReply(t *testing.T) {
-	st := &stage{list: time.Second}
+	st := &stage{list: make(chan struct{})}
 	r := timedRoot(t, st)
 	defer r.close()
 	r.beside.Go(r.openEarly) // as in root.show
@@ -444,14 +444,16 @@ func TestNothingStartsBesideTheFirstReply(t *testing.T) {
 		return slices.ContainsFunc(r.engines.Engines(), func(e engines.Engine) bool { return e.Name == "antigravity" && e.Models.Read })
 	}
 	if modelsRead() {
-		t.Fatal("the models were read too soon for this test")
+		t.Fatal("the models are read already, so this shows nothing")
 	}
 	read, pieces := false, 0
 	for e := range window.Send(t.Context(), terminal.Message{Text: "long"}) { // three seconds
 		if e.Kind != terminal.TextPiece {
 			continue
 		}
-		pieces++
+		if pieces++; pieces == 1 {
+			close(st.list) // from here on the models can be read
+		}
 		if read = modelsRead(); st.opened() != 1 {
 			t.Fatalf("%d sessions were opened during the reply", st.opened())
 		}
