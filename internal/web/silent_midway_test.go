@@ -105,11 +105,13 @@ func TestAReplyThatStandsStillIsNoticed(t *testing.T) {
 	p.shows("thread.turns.0.does", "Waiting for Codex to go on")
 	b := newBrowser(t)
 	b.run(`globalThis.ticks = []; setInterval = (fn, ms) => { if (ms === 1000) ticks.push(fn); return ticks.length; }`)
-	feed := b.whole(p)
-	for range 4 {
-		feed()
-		b.run(`timers()`)
-	}
+	b.atOnce(func() {
+		feed := b.whole(p)
+		for range 4 {
+			feed()
+			b.run(`timers()`)
+		}
+	})
 	const line = `document.querySelector(".ct-working .ct-sweep").textContent`
 	b.says(line, "Waiting for Codex to go on")
 	b.run(`const now = Date.now(); Date.now = () => now + 25000; ticks.forEach(fn => fn())`)

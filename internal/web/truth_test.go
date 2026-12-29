@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -12,16 +13,16 @@ import (
 // drawn starts the page on the window p; draw brings what is new to it.
 func drawn(t *testing.T, p *page) (b *browser, draw func()) {
 	b = newBrowser(t)
-	feed := b.whole(p)
-	draw = func() {
+	var feed func()
+	four := func() {
 		t.Helper()
 		for range 4 {
 			feed()
 			b.run(`timers()`)
 		}
 	}
-	draw()
-	return b, draw
+	b.atOnce(func() { feed = b.whole(p); four() })
+	return b, func() { t.Helper(); b.atOnce(four) }
 }
 
 const planCame = "Claude Code wants to use ExitPlanMode:\nplan: # Add a file ## Context You want one. ## Steps 1. Write it. 2. Test it.\nplanFilePath: /home/a/.claude/plans/a-b.md"
@@ -173,7 +174,9 @@ func TestThoughtsAreShown(t *testing.T) {
 	play <- web.Event{Kind: web.Thinking, On: true, Text: "count."}
 	p.shows(lastBlocks+".0.text", "First I count.")
 	draw()
-	b.says(theThread, "Thinking · First I count.", "Thinking 00:")
+	if got := b.says(theThread, "Thinking · First I count."); !regexp.MustCompile(`Thinking \d\d:\d\d`).MatchString(got) {
+		t.Errorf("it does not say for how long it thinks: %s", got)
+	}
 	play <- web.Event{Kind: web.TextPiece, Text: "Three."}
 	board := p.shows(lastBlocks+".1.text", "Three.")
 	if at(board, "thread.turns.0.thinking") != nil || at(board, lastBlocks+".0.state") != "complete" {

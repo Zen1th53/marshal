@@ -22,8 +22,9 @@ type browser struct {
 	t     *testing.T
 	files map[string]string
 	js    *goja.Runtime
-	late  string // scripts stand still until arrive lets one in: "newest" or "oldest" first
-	first string // runs in whole before the page itself does
+	late  string    // scripts stand still until arrive lets one in: "newest" or "oldest" first
+	first string    // runs in whole before the page itself does
+	held  time.Time // the time by the page's clock while it is drawn
 }
 
 func newBrowser(t *testing.T) *browser {
@@ -44,6 +45,12 @@ func newBrowser(t *testing.T) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
+	b.js.SetTimeSource(func() time.Time {
+		if b.held.IsZero() {
+			return time.Now()
+		}
+		return b.held
+	})
 	b.program(string(dom))
 	// What a script loads later on does not come here.
 	b.run("globalThis.bring = () => new Promise(() => {})")
@@ -99,6 +106,16 @@ func (b *browser) buildNow(text string, format api.Format, bundle bool) api.Buil
 			})
 		}}},
 	})
+}
+
+// atOnce holds the clock of the page while it is drawn. A browser does that in a moment. Here it
+// can take longer, under the race detector, than the silence after which the page says that an
+// engine is slow, and then a test would measure the computer.
+func (b *browser) atOnce(draw func()) {
+	b.t.Helper()
+	b.held = time.Now()
+	defer func() { b.held = time.Time{} }()
+	draw()
 }
 
 // program runs a script that other tests run as well.
