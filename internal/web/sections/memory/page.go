@@ -31,6 +31,9 @@ type Needs struct {
 	ChooseSeen func(id, choice string, seen time.Time, target string, targetSeen time.Time) error
 	EditSeen   func(id, title, body, kind string, seen time.Time) error
 	Forget     func(id, why string, seen time.Time) error
+	// Stays says in whole sentences where the words of a memory can still be after a Forget,
+	// such as in how many saved copies. It is asked when the user is asked whether to forget one.
+	Stays func() string
 
 	// History is what happened to a memory, the oldest first. BringBack gives it
 	// the text of the Before of the step with this At again.
@@ -285,6 +288,8 @@ func (p *Page) Read(ask func(string) string) any {
 		return out
 	}
 	switch what := ask("what"); {
+	case what == "stays" && n.Stays != nil:
+		return answer("stays", n.Stays(), nil)
 	case what == "history" && n.History != nil:
 		steps, err := n.History(ask("id"))
 		return answer("steps", append([]Step{}, steps...), err)
