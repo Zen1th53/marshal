@@ -58,7 +58,8 @@ func (w *window) hear(n News) {
 		return
 	}
 	if n.Kind == Remarked {
-		if n.Conversation == w.main.conversation {
+		// The one that is being opened may have been read before this was saved.
+		if n.Conversation == w.main.conversation || w.busy && n.Conversation == w.opening {
 			w.behind, w.stale = true, true
 			w.catchUp()
 		}

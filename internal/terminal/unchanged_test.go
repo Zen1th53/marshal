@@ -160,3 +160,83 @@ func TestMarshalsLineWhileAnOrderWaited(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+// Where Marshal keeps what waits and sends it itself, the line stands under its turn while the
+// reply to the next order is coming, whether it is told before this window's reply ends or after.
+func TestMarshalsLineWhileAnOrderKeptByMarshalRuns(t *testing.T) {
+	for name, toldFirst := range map[string]bool{"told before the end": true, "told after the end": false} {
+		t.Run(name, func(t *testing.T) {
+			b, w, s := together(t)
+			defer close(b.news)
+			kept := make(chan string, 1)
+			s.within(func(win *window) bool {
+				win.needs.Queue = connectedQueue()
+				win.needs.Queue.List = func(context.Context, string) ([]Queued, error) { return nil, nil }
+				win.needs.Queue.Add = func(_ context.Context, m Message) error { kept <- m.Text; return nil }
+				return true
+			})
+			s.open("Fix the date")
+			s.sees("First words.")
+			s.say(w, "Take the rule out")
+			w.stream <- Event{Kind: TextPiece, Conversation: "c2", Text: "I hold."}
+			s.sees("I hold.")
+			s.press("Then the gate\r")
+			if got := <-kept; got != "Then the gate" {
+				t.Fatalf("kept %q", got)
+			}
+			next := make(chan Event)
+			defer close(next)
+			b.set(next, append(b.past[:2:2], Past{FromUser: true, Text: "Take the rule out"},
+				Past{Pieces: inOne("I hold."), After: []string{unchanged}},
+				Past{FromUser: true, Text: "Then the gate", Running: true})...)
+			tell := func() {
+				b.news <- News{Kind: ReplyBegan, Conversation: "c2"}
+				b.news <- News{Kind: Remarked, Conversation: "c2"}
+			}
+			if toldFirst {
+				tell()
+			}
+			w.stream <- Event{Kind: Finished}
+			close(w.stream)
+			if !toldFirst {
+				tell()
+			}
+			next <- Event{Kind: TextPiece, Text: "The gate is shut."}
+			s.sees("The gate is shut.")
+			s.sees(unchanged)
+			s.once(unchanged, "I hold.")
+			if text := s.glass.text(); strings.Index(text, unchanged) > strings.Index(text, "▌ Then the gate") {
+				t.Fatal(text)
+			}
+		})
+	}
+}
+
+// The line is saved while its conversation is being opened: what was read may be older, so it
+// is read again.
+func TestMarshalsLineToldWhileItsConversationIsOpened(t *testing.T) {
+	b, _, s := together(t)
+	defer close(b.news)
+	reading, read := make(chan struct{}), make(chan struct{})
+	s.within(func(win *window) bool {
+		open, first := win.needs.OpenConversation, true
+		win.needs.OpenConversation = func(ctx context.Context, id string) ([]Past, error) {
+			past, err := open(ctx, id)
+			if first {
+				first = false
+				close(reading)
+				<-read
+			}
+			return past, err
+		}
+		return true
+	})
+	s.open("Fix the date")
+	<-reading
+	b.set(nil, Past{FromUser: true, Text: "Before"}, Past{Pieces: inOne("I hold."), After: []string{unchanged}})
+	b.news <- News{Kind: Remarked, Conversation: "c2"}
+	s.pass(time.Second)
+	close(read)
+	s.sees(unchanged)
+	s.once(unchanged, "I hold.")
+}
