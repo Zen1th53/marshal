@@ -1366,6 +1366,8 @@
     if (asks) return asks === 1 ? "One question waits in another place." : asks + " questions wait in other places.";
     var proposed = Math.max(elsewhere.filter(w => w.place === "memory").length, (f.places?.memory?.waiting || []).length);
     if (proposed && proposed >= more) return (proposed === 1 ? "One memory waits" : proposed + " memories wait") + " for your word.";
+    // What the two discussed can have been an order that both left undone.
+    if (!more && (f.thread?.turns || []).at(-1)?.unchanged) return "Nothing was changed in the folder.";
     return !more ? "Nothing waits on you." : more === 1 ? "One thing waits for your word." : more + " things wait for your word.";
   }
 
