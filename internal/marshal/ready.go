@@ -118,7 +118,11 @@ func (r *root) openEarly() {
 			if _, chosen := r.next.now(r.start()); !chosen && cmp.Or(r.lead().Engine, r.leading()) != opened {
 				r.conversation.Unprepare()
 			}
-			r.prepareNew()
+			r.taking.Lock()
+			if r.firsts.Load() == 0 { // else one took it since that look
+				r.prepareNew()
+			}
+			r.taking.Unlock()
 		case _, more := <-changes:
 			if !more {
 				return

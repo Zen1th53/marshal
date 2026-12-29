@@ -358,15 +358,8 @@ func TestTheWaitingEngineFollowsAChoiceInAnOlderConversation(t *testing.T) {
 	for ev := range needs.Send(t.Context(), terminal.Message{Text: "one", Engine: "played", Model: "large"}) {
 		older = cmp.Or(ev.Conversation, older)
 	}
-	// The one for the next new conversation can be opened while the message is still on its way.
-	var waits engines.Session
-	for range 2 {
-		if got := next(t, e.steps); got.action == "opened" && got.model == "large" {
-			waits = got.session
-		} else if got.action != "sent" || got.session != first {
-			t.Fatalf("not the message on %q, nor another engine: %+v", first, got)
-		}
-	}
+	e.expect(t, "sent", "large", first)
+	waits := e.expect(t, "opened", "large", "").session // for the next new conversation
 	needs.GetReady(t.Context(), terminal.Next{Conversation: older, Lead: terminal.Choice{EngineID: "played", ModelID: "small"}})
 	e.expect(t, "changed", "small", first)
 	for range needs.Send(t.Context(), terminal.Message{Text: "two", Conversation: older, Engine: "played", Model: "small"}) {

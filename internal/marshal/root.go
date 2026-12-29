@@ -28,6 +28,7 @@ type root struct {
 	talks      talks             // the engine sessions of the conversations
 	next       nextNew           // what was chosen for the next new conversation
 	firsts     atomic.Int32      // how many replies to a first message run
+	taking     sync.Mutex        // held while a first message takes the engine that waits, and while one is opened that no reply asked for
 	heard      turnNews          // what the conversations tell without a window
 	quiet      time.Duration     // an engine that says nothing for so long is told of
 	computer   computer          // the last reading of this computer
@@ -160,9 +161,13 @@ func (r *root) take(ctx context.Context, m conversation.Message) <-chan conversa
 	r.makes(m.About)
 	if m.Conversation == "" { // it takes the engine that waits
 		r.next.forget()
+		r.taking.Lock()
 		r.firsts.Add(1)
 	}
 	in, out := r.conversation.Take(ctx, m), make(chan conversation.Event)
+	if m.Conversation == "" {
+		r.taking.Unlock()
+	}
 	go func() {
 		defer close(out)
 		defer r.gate.leave()
