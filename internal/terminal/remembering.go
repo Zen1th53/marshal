@@ -128,7 +128,7 @@ func (w *window) openGone() {
 		if len(all) == 0 {
 			return words("Nothing was forgotten yet.", screen.Quiet, 0, width)
 		}
-		rows := words("Only the names stay. The words themselves are gone.", screen.Quiet, 0, width)
+		rows := words("Only the names are listed here. Saved copies that Marshal could not clean, and the files that the engines keep on this computer, can still hold their words.", screen.Quiet, 0, width)
 		for _, g := range all {
 			name := oneLine(g.Title)
 			if name == "" {

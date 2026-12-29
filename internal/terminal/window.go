@@ -161,6 +161,7 @@ type window struct {
 	ahead   bool              // GetReady is under way
 	freed   time.Time         // when Send last came back in the place of Stop
 	moved   time.Time         // when buttons last came to where others were
+	clicked time.Time         // the last click on something that counted
 	noticed time.Time         // the moved of the last painting
 	stood   screen.Frame      // what was there before they began to come
 	toggled time.Time         // when Actions was last pressed
@@ -506,7 +507,11 @@ func (w *window) click(id string, e device.Event) {
 	}
 	if w.now().Sub(last) < settles && id != actions.Quit && id != screen.Box && id != screen.Newest && id != screen.Field &&
 		!(opensList(id) && w.stood.At(e.X, e.Y) == id) {
+		w.missed(id, e)
 		return
+	}
+	if id != "" {
+		w.clicked = w.now()
 	}
 	if id != recipients {
 		w.choosing = false
@@ -556,6 +561,25 @@ func (w *window) click(id string, e device.Event) {
 	default:
 		w.act(id)
 	}
+}
+
+// missed says that a click came too soon to count. It says nothing to the second half of a
+// double click, to a click where nothing is or was, and over a line that may not be read yet.
+func (w *window) missed(id string, e device.Event) {
+	if w.notice != "" || w.now().Sub(w.clicked) < settles || id == "" && w.stood.At(e.X, e.Y) == "" {
+		return
+	}
+	line, short := "The page had just moved, so your click did nothing. Click again.", "Too soon. Click again."
+	switch id { // another click in the same place would stop what has begun, or send what is written
+	case actions.Stop:
+		line, short = "The reply had just begun, so your click did nothing.", "The reply had just begun."
+	case screen.Send:
+		line, short = "The reply had just ended, so your click did nothing.", "The reply had just ended."
+	}
+	if len(line) > w.cols-4 {
+		line = short
+	}
+	w.notice = line
 }
 
 // opensList reports whether a button always opens the same list. When it stood in its place
