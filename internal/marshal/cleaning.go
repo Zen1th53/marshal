@@ -52,7 +52,7 @@ func (r *root) cleanCopies(forgot bool) {
 	c.runs, c.since = true, time.Now()
 	r.beside.Go(func() {
 		for {
-			did, err := r.opened.CleanCopies(r.life, staysForgotten...)
+			did, err := r.opened.CleanCopies(r.life, r.staysForgotten()...)
 			if r.life.Err() != nil || !r.cleaned(did, err) {
 				return
 			}
@@ -72,7 +72,7 @@ func (r *root) cleaned(did project.Cleaned, err error) (again bool) {
 	all, _, _ := r.opened.Copies()
 	since := 0
 	for _, one := range all {
-		if one.Taken > 0 && !one.TakenAt.Before(c.since) {
+		if !one.TakenAt.Before(c.since) { // Taken is 0 when only names in its journal went
 			since++
 		}
 	}
@@ -113,6 +113,8 @@ func saidOfCleaning(did project.Cleaned, err error, forgot bool) (text string, l
 		name := "Files of an earlier restore or copy"
 		if l.ID != "" {
 			name = strings.TrimSpace("The copy " + l.Name)
+		} else if l.Name != "" {
+			name = "The journal of " + l.Name
 		}
 		if !l.Made.IsZero() {
 			name += " of " + l.Made.Local().Format("2 January 2006, 15:04")

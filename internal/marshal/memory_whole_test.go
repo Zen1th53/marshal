@@ -335,7 +335,7 @@ func TestAllOfTheMemoryInBothWindows(t *testing.T) {
 	gone := m.one("Port now")
 	m.press("delete", map[string]any{"id": gone.ID, "why": "It moved.", "seen": gone.Changed})
 	delete(m.kept, "Port now")
-	m.gone = slices.Insert(m.gone, 0, "Port now")
+	m.gone = slices.Insert(m.gone, 0, "") // that one was forgotten, without its name
 	if before := m.one("Deploy day"); before.Body != "On Mondays." {
 		t.Fatalf("%+v", before)
 	}
@@ -347,12 +347,13 @@ func TestAllOfTheMemoryInBothWindows(t *testing.T) {
 	}
 }
 
-// goneNow is the list of the terminal, after a look that it names each title once.
+// goneNow is the list of the terminal, after a look that it names what was dropped, and not
+// what was forgotten.
 func goneNow(m *remembering) []string {
 	m.Helper()
 	all, err := m.r.needsOfTerminal(nil).Memory.Gone()
 	names := convert(all, func(g terminal.MemoryGone) string { return g.Title })
-	if err != nil || names[0] != "Port now" || !slices.Contains(names, "Use tabs") {
+	if err != nil || names[0] != "" || slices.Contains(names, "Port now") || !slices.Contains(names, "Use tabs") {
 		m.Fatalf("%v %v", names, err)
 	}
 	return names

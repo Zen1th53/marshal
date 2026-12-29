@@ -148,10 +148,51 @@ func TestTitlesOfAnEarlierVersionGoToo(t *testing.T) {
 	if err != nil || len(all) != 1 {
 		t.Fatal(all, err)
 	}
-	if _, err := r.opened.RestoreCopy(all[0].ID, staysForgotten...); err != nil {
+	if _, err := r.opened.RestoreCopy(all[0].ID, r.staysForgotten()...); err != nil {
 		t.Fatal(err)
 	}
 	r.close()
 	r, _ = beginDuo(t, folder, state)
 	look("after a copy was brought back")
+}
+
+// Where nothing was ever forgotten the journal and the copies stay as they are, and nobody
+// reads of a memory that went. The first Forget takes the names out.
+func TestNothingIsCleanedBeforeTheFirstForget(t *testing.T) {
+	const word = "QARAQUM71"
+	state, folder := t.TempDir(), t.TempDir()
+	r, _ := beginDuo(t, folder, state)
+	defer func() { r.close() }()
+	r.noteHere("memory", "A memory was kept.", "The memory “"+word+"” was kept.")
+	glass := r.needsOfTerminal(nil).Memory
+	if err := glass.Add(word, "It is locked.", "fact"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.needsOfWeb().Copies.Save(); err != nil {
+		t.Fatal(err)
+	}
+	r.close()
+	r, _ = beginDuo(t, folder, state)
+	cleaningEnds(t, r)
+	if text := r.before.textOf(cleanedNotes); text != "" {
+		t.Errorf("nothing was forgotten, and it says %q", text)
+	}
+	if all := holdersOf(t, state, word); len(all) != 4 {
+		t.Errorf("not as it was: %q", all)
+	}
+	glass = r.needsOfTerminal(nil).Memory
+	one, err := r.memory.Search(word)
+	if err != nil || len(one) != 1 {
+		t.Fatal(one, err)
+	}
+	if err := glass.Forget(one[0].ID, "", one[0].Changed); err != nil {
+		t.Fatal(err)
+	}
+	cleaningEnds(t, r)
+	if all := holdersOf(t, state, word); len(all) > 0 {
+		t.Errorf("after the Forget it is still in %q", all)
+	}
+	if text := r.before.textOf(cleanedNotes); text != "Forgotten memories were taken out of 1 saved copy." {
+		t.Errorf("then it says %q", text)
+	}
 }
