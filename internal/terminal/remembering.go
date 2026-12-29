@@ -74,7 +74,7 @@ func (w *window) openHistory(m Remembered) {
 			})
 		}
 	}
-	p = w.openSheet(&sheet{title: "What happened to it", wide: true, back: func() { w.openMemory(m) }, rows: func(width int) []row {
+	p = w.openSheet(&sheet{title: "What happened to it", wide: true, back: func() { w.openMemory(m) }, forgot: w.leaveForgotten(m.ID), rows: func(width int) []row {
 		rows := words(m.Title, screen.Normal, 0, width)
 		if read && len(steps) == 0 {
 			return append(append(rows, gap()), words("Nothing is known of its past.", screen.Quiet, 0, width)...)
@@ -128,18 +128,20 @@ func (w *window) openGone() {
 		if len(all) == 0 {
 			return words("Nothing was forgotten yet.", screen.Quiet, 0, width)
 		}
-		rows := words("Only the names are listed here. Saved copies that Marshal could not clean, and the files that the engines keep on this computer, can still hold their words.", screen.Quiet, 0, width)
+		rows := words("Forgotten memories are listed without their names, only with their kind, the time and your reason. Saved copies that Marshal has not cleaned can still hold their words. So can the files that the engines keep on this computer, which are not Marshal's to clean. A proposal that you dropped keeps its name.", screen.Quiet, 0, width)
 		for _, g := range all {
-			name := oneLine(g.Title)
-			if name == "" {
-				name = "A memory"
+			name, facts := oneLine(g.Title), []string{kindName(g.Kind), strings.TrimSpace("was only proposed, dropped " + w.clock(g.At))}
+			// Earlier records can still have the name of a forgotten memory. Only a proposal
+			// is dropped, and without a reason.
+			if name == "" || g.Kept || g.Why != "" {
+				name, facts = "A "+forgottenKind(g.Kind)+" was forgotten", []string{"", w.clock(g.At)}
+				if !g.Kept {
+					facts[0] = "was only proposed"
+				}
 			}
-			facts := []string{kindName(g.Kind), "forgotten " + w.clock(g.At)}
-			if !g.Kept {
-				facts[1] = "was only proposed, dropped " + w.clock(g.At)
-			}
+			facts = slices.DeleteFunc(facts, func(s string) bool { return s == "" })
 			rows = append(append(rows, gap()), words(name, screen.Normal, 0, width)...)
-			rows = append(rows, words(strings.TrimPrefix(strings.Join(facts, between), between), screen.Quiet, 2, width)...)
+			rows = append(rows, words(strings.Join(facts, between), screen.Quiet, 2, width)...)
 			if g.Why != "" {
 				rows = append(rows, words("“"+g.Why+"”", screen.Normal, 2, width)...)
 			}
@@ -150,6 +152,16 @@ func (w *window) openGone() {
 		got, err := w.needs.Memory.Gone()
 		return func() { all, read = got, err == nil || len(got) > 0 }, err
 	})
+}
+
+// forgottenKind is a kind within a sentence; one that is not known is just a memory.
+func forgottenKind(id string) string {
+	for _, k := range memoryKinds {
+		if k.id == id {
+			return strings.ToLower(k.name)
+		}
+	}
+	return "memory"
 }
 
 // home is where the files of the user are looked for first.
