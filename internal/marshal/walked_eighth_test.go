@@ -266,6 +266,71 @@ func TestANoOnThePageIsNoFailureInTheTerminal(t *testing.T) {
 	}
 }
 
+// twice is a worker that asks for two steps at once. A step that gets its answer is left out.
+type twice struct {
+	*engines.Head
+	answers chan string
+	goOn    chan struct{}
+}
+
+func (e twice) Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event {
+	if !strings.HasPrefix(m.Text, "You do one task") {
+		return e.Head.Send(ctx, s, m)
+	}
+	out := make(chan engines.Event)
+	go func() {
+		defer close(out)
+		step := func(id string, state engines.State) {
+			out <- engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{ID: id, Title: "Change " + id + ".txt", State: state}}
+		}
+		for _, id := range []string{"one", "two"} {
+			step(id, engines.Started)
+			out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: id, Text: "Change " + id + ".txt?",
+				Choices: []engines.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
+		}
+		for range 2 {
+			step(<-e.answers, engines.Broken)
+		}
+		out <- engines.Event{Kind: engines.KindText, Text: "I left both."}
+		<-e.goOn
+		out <- engines.Event{Kind: engines.KindFinished, Finished: engines.Finished{Engine: "Played"}}
+	}()
+	return out
+}
+
+func (e twice) Answer(_ engines.Session, question, _ string) *engines.Failure {
+	e.answers <- question
+	return nil
+}
+
+// A worker can ask a second question while the first one waits. The page shows the newest, so that
+// one is answered first, and the terminal is told of both answers.
+func TestTwoNosOnThePageAreNoFailuresInTheTerminal(t *testing.T) {
+	e := twice{answers: make(chan string), goOn: make(chan struct{})}
+	defer close(e.goOn)
+	g, r, _ := inTerminalWith(t, t.TempDir(), t.TempDir(), func(h *engines.Head) engineBranch { e.Head = h; return e })
+	g.sees("Ready")
+	g.pressesTo("[ Actions ]", "  Functions")
+	g.pressesTo("  Functions", "  Build ")
+	g.pressesTo("  Build ", "What is to be built?")
+	g.writes("Paint the fence", "[ Give it to a worker ]")
+	g.sees("Change two.txt?")
+	p := visit(t, r)
+	for _, text := range []string{"Change two.txt?", "Change one.txt?"} {
+		job, question, asked := p.card()
+		if asked != text {
+			t.Fatalf("the page asks %q and not %q", asked, text)
+		}
+		p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": "n"})
+	}
+	g.sees("I left both.")
+	g.sees("– Change one.txt")
+	g.sees("– Change two.txt")
+	if all := g.shown(); strings.Contains(all, "✗") || strings.Count(all, "→ No") != 2 {
+		t.Errorf("the two answers do not stand there:\n%s", all)
+	}
+}
+
 // The window has the click before the worker hears it. If it only learned that the question is gone,
 // it would close the card without its answer.
 func TestTheTerminalHasAClickBeforeTheWorker(t *testing.T) {

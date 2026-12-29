@@ -31,6 +31,7 @@ type ear struct {
 	job   string
 	told  int             // how many clicks of the job it has
 	known map[string]bool // the questions that it has
+	taken map[string]bool // those of them that were taken back
 }
 
 // change does one under the lock and wakes who waits.
@@ -94,15 +95,45 @@ func (g *given) next(e *ear) (c click, is bool, wake <-chan struct{}) {
 	return click{}, false, g.wake()
 }
 
-// asks reports whether a question of a job is the one that waits for the user.
-func (r *root) asks(job, question string) bool {
-	return slices.ContainsFunc(r.work.Jobs(), func(j work.Job) bool { return j.ID == job && j.Question != nil && j.Question.ID == question })
+// shows reports whether the window has a question that was not taken back.
+func (g *given) shows(job, question string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for e := range g.ears {
+		if e.job == job && e.known[question] && !e.taken[question] {
+			return true
+		}
+	}
+	return false
+}
+
+// has reports whether a question was answered in this window, and the answer has arrived or is on
+// its way.
+func (g *given) has(job, question string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, c := range slices.Backward(g.all[job]) {
+		if c.question == question {
+			return c.choice != ""
+		}
+	}
+	return false
+}
+
+// asks reports whether a question of a job waits for the user. The work branch names only the first
+// one, and a worker can ask more at once: then it is one that the other window shows and that has no
+// answer from either of them.
+func (r *root) asks(in *given, job, question string) bool {
+	return slices.ContainsFunc(r.work.Jobs(), func(j work.Job) bool {
+		return j.ID == job && j.Question != nil && (j.Question.ID == question ||
+			in.shows(job, question) && !r.onPage.has(job, question) && !r.inTerminal.has(job, question))
+	})
 }
 
 // answeredIn carries out a click in one window. The other one has it before the worker, and so
 // before all that the worker does because of it, and before the question is gone.
 func (r *root) answeredIn(in *given, job, question, choice string, answer func() error) error {
-	if !r.asks(job, question) {
+	if !r.asks(in, job, question) {
 		return answer()
 	}
 	in.add(job, question, choice)
@@ -133,7 +164,7 @@ func (r *root) toWebWork(ctx context.Context, in <-chan work.Event) <-chan web.W
 // one on the questions that the window has.
 func withClicks[E any](ctx context.Context, clicks *given, in <-chan work.Event, event func(work.Event) E, answered func(job string, c click) E) <-chan E {
 	out := make(chan E)
-	e := &ear{known: map[string]bool{}}
+	e := &ear{known: map[string]bool{}, taken: map[string]bool{}}
 	clicks.change(func() {
 		if clicks.ears == nil {
 			clicks.ears = map[*ear]bool{}
@@ -162,11 +193,13 @@ func withClicks[E any](ctx context.Context, clicks *given, in <-chan work.Event,
 					return
 				}
 				give(event(one))
-				if one.Job != "" && e.job != one.Job || one.Kind == work.Asked {
+				if one.Job != "" && e.job != one.Job || one.Kind == work.Asked || one.Kind == work.Withdrawn {
 					clicks.change(func() {
 						e.job = cmp.Or(one.Job, e.job)
 						if one.Kind == work.Asked {
 							e.known[one.Question.ID] = true
+						} else if one.Kind == work.Withdrawn {
+							e.taken[one.Question.ID] = true
 						}
 					})
 				}
