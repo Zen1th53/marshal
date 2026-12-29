@@ -486,6 +486,9 @@ func (t *talk) asksUser(kind pair.Kind) {
 		q.Choices = []Choice{{ID: pair.AsOrdered, Label: "Do what I ordered"}, {ID: pair.LeftAside, Label: "Go the adviser's way"}}
 		if t.state.Done {
 			q.Text = "Something that you ordered was not done. What shall " + lead + " do?"
+			if gist := pair.LookGist(t.words.Text); gist != "" {
+				q.Text = adviser + " says that something you ordered was not done: “" + gist + "” What shall " + lead + " do?"
+			}
 			q.Choices[1].Label = "Leave it as it is"
 		}
 		if undone || t.state.Idle && !t.state.Refused() { // nobody said that something was not done, but Marshal sees it

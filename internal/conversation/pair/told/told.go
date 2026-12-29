@@ -115,12 +115,16 @@ func Shorten(text string) string {
 	return strings.TrimSpace(string(all[:keep])) + cut + strings.TrimSpace(string(all[len(all)-keep:]))
 }
 
-// gist is how many characters of the adviser's words stand in a question to the user.
-const gist = 200
+// How many characters of a model's words stand in a question to the user. An adviser that has
+// looked says first what it checked, and what is wrong comes behind that.
+const (
+	Short = 200
+	Long  = 500
+)
 
-// Gist is the beginning of a text on one line and without its Markdown signs: whole sentences, or
-// the first words when already the first sentence is too long.
-func Gist(text string) string {
+// Gist is the beginning of a text on one line and without its Markdown signs, of at most so many
+// characters: whole sentences, or the first words when already the first sentence is too long.
+func Gist(text string, gist int) string {
 	lines := strings.Split(strings.NewReplacer("`", "", "**", "").Replace(text), "\n")
 	for n, line := range lines {
 		lines[n] = strings.TrimLeft(line, " \t#>-*•")

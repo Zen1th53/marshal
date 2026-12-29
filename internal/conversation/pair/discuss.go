@@ -73,8 +73,11 @@ const WorkOn Kind = "work-on"
 // already.
 const StandAgain Kind = "stand-again"
 
-// Gist is the beginning of what the adviser said, short enough for a question to the user.
-func Gist(text string) string { return told.Gist(text) }
+// Gist is the beginning of what one of the two said, short enough for a question to the user.
+func Gist(text string) string { return told.Gist(text, told.Short) }
+
+// LookGist is Gist of what the adviser said at a look.
+func LookGist(text string) string { return told.Gist(text, told.Long) }
 
 // Tell is what one of the two is told in a round.
 func Tell(kind Kind, w Words) string { return told.Round(string(kind), w) }
