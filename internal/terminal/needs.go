@@ -1178,8 +1178,11 @@ type Memory struct {
 	Add func(title, body, kind string) error
 
 	// All that follows may be nil. why may be "".
-	EditSeen  func(id, title, body, kind string, seen time.Time) error
-	Forget    func(id, why string, seen time.Time) error
+	EditSeen func(id, title, body, kind string, seen time.Time) error
+	Forget   func(id, why string, seen time.Time) error
+	// Stays says in whole sentences where the words of a memory can still be after a Forget,
+	// such as in how many saved copies. It is asked when the user is asked whether to forget one.
+	Stays     func() string
 	TellAgain func(id string, seen time.Time) error
 	// History is what happened to a memory, the oldest first. BringBack gives it the
 	// Before of the step with this At again.
