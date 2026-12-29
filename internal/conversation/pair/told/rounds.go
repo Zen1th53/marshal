@@ -204,6 +204,7 @@ func (w Words) lastWord() string {
 		}
 	case Advisers:
 		said += "\nThe user has decided: go the adviser's way." + saw(w.Shown)
+		now = " Do now what the user asked in their last message, and do it the adviser's way: as it said last. Do not go your own way."
 		if w.Shown != "" {
 			now = inThisWay
 		}

@@ -81,7 +81,7 @@ func TestAWayThatNobodyNamed(t *testing.T) {
 		for who, part := range map[string]string{"nobody": "", "only the adviser": " The adviser's way: “" + vouchersToo + "”"} {
 			for choice, told := range map[string]string{
 				"lead":    "The user has decided: go your own way.\nThe discussion before the work is over. Do now what the user asked in their last message, and do it your way: as you proposed last, or as you recommended where you offered choices. Do not go the adviser's way.",
-				"adviser": "The user has decided: go the adviser's way.",
+				"adviser": "The user has decided: go the adviser's way.\nThe discussion before the work is over. Do now what the user asked in their last message, and do it the adviser's way: as it said last. Do not go your own way.",
 			} {
 				t.Run(name+", "+who+", "+choice, func(t *testing.T) {
 					d := unchanged()
@@ -96,6 +96,9 @@ func TestAWayThatNobodyNamed(t *testing.T) {
 					q := p.decides(choice)
 					if want := "A (A1) and B (B1) do not agree on how to do this." + part + " Whose way shall it be?"; q.Text != want {
 						t.Errorf("asked: %s", q.Text)
+					}
+					if choice == "adviser" && part != "" {
+						told = "They saw it in these words: “" + vouchersToo + "”"
 					}
 					contains(t, p.works("price/price.go", "Done."), told)
 					p.says(agrees)

@@ -142,7 +142,7 @@ Because of rounding.
 VERDICT: OBJECT
 --- end of the advice ---
 The user has decided: go the adviser's way.
-The discussion before the work is over. Do now what the user asked in their last message. Do not write to the adviser any more.
+The discussion before the work is over. Do now what the user asked in their last message, and do it the adviser's way: as it said last. Do not go your own way. Do not write to the adviser any more.
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
 =====
 second b in plan: A (A1) has done its work on the user's message. Look at the result; do not trust the report alone, read the files.
