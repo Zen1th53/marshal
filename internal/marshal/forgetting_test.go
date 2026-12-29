@@ -77,9 +77,10 @@ func TestForgottenReachesNoEngineByAnyWay(t *testing.T) {
 				return p.until("a new conversation", func(f frame) bool { return len(f.Thread.Turns) == 0 })
 			}
 			// It can be the one that is open already. A frame from before it was opened again looks the
-			// same then, but its buttons are spent. So this waits for the page that was opened now.
+			// same then, but its buttons are spent. So this waits for the page that is opened now;
+			// there is one only after the reply has really ended.
 			open := func(id string, turns int) frame {
-				before := p.last.Conversation.ID
+				before := p.shows("the end of the reply", rawHas(`"answering":false`)).Conversation.ID
 				p.conversation(p.last, "resume", id)
 				return p.until("the conversation", func(f frame) bool { return f.Conversation.ID != before && ended(turns)(f) })
 			}
