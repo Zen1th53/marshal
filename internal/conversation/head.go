@@ -45,6 +45,7 @@ type Head struct {
 	every    time.Duration  // how often a reply is saved while it comes
 	patience time.Duration  // how long an engine may take to accept an addition
 	within   within         // how long the adviser may take
+	grace    time.Duration  // how long Marshal waits to hear that a question that it could not refuse is gone
 	tidying  sync.WaitGroup // what still writes after a turn has ended
 }
 
