@@ -147,7 +147,7 @@ func TestMemoryPage(t *testing.T) {
 	b.run(`press(slot, "Save")`)
 	b.last(`"edit"`, `"id":"m1"`, `"body":"Use spaces."`, `"kind":"preference"`)
 	b.run(`answers = {"/api/places/memory?what=stays": {status: "refused", text: "This is not offered here."}, ...answers}; press(slot, "Forget it")`)
-	b.says(`slot.querySelector(".me-why").textContent`, "Saved copies of this project and the files that the engines keep on this computer can still hold these words.")
+	b.says(`slot.querySelector(".me-why").textContent`, "Marshal takes this memory out of any saved copies of this project too, and tells you which it cannot clean. The files that the engines keep on this computer can still hold these words, and are not Marshal's to clean.")
 	b.run(`press(slot, "Keep it"); answers["/api/places/memory?what=stays"] = {status: "done", stays: "2 saved copies of this project still have it.", trouble: ""}; press(slot, "Forget it")`)
 	b.says(`slot.querySelector(".me-why").textContent`, "2 saved copies of this project still have it.")
 	if got := b.says(`slot.querySelector(".me-why").textContent`); strings.Contains(got, "can still hold these words") {
