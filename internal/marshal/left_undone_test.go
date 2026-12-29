@@ -20,8 +20,9 @@ func TestThePageHearsThatNothingChanged(t *testing.T) {
 	told := func(f frame) bool {
 		return strings.Contains(f.raw, `"unchanged":true`) && strings.Contains(f.raw, "Marshal sees no change in the folder.")
 	}
-	p.both("the end", 1)
-	f = p.until("that nothing changed", told)
+	if f, _ = p.both("the end", 1); !told(f) { // else no other frame has to come
+		f = p.until("that nothing changed", told)
+	}
 	if f.Decision != nil {
 		t.Errorf("a question came: %+v", f.Decision)
 	}
