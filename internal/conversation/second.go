@@ -377,18 +377,27 @@ func leftIn(stop context.Context, result reply.Result) *leftRole {
 }
 
 // guarded lets the second model only advise. Whatever it asks is answered no without a
-// question to the user, and the reply goes on. When that is not possible, when it leaves
-// its mode, or when a step has changed a file without asking, the reply is ended. A no to a
-// plan can make the engine write the next plan, and so on without an end, so the first one is
-// its advice and at a second one the reply is over.
+// question to the user, and the reply goes on. When that is not possible while the question
+// is open, when it leaves its mode, or when a step has changed a file without asking, the
+// reply is ended. A no to a plan can make the engine write the next plan, and so on without
+// an end, so the first one is its advice and at a second one the reply is over.
 func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc, in <-chan Event, heard func(), r *asking) <-chan Event {
 	out := make(chan Event)
 	go func() {
 		defer close(out)
 		planned, enough := false, false
 		var steps pair.Steps
+		open := refusals{}
+		defer open.over(end)
 		for ev := range in {
 			heard()
+			switch ev.Kind {
+			case Withdrawn:
+				open.takenBack(ev.Question.ID)
+				continue // its questions never go to a window
+			case Finished, Failed:
+				open.over(end)
+			}
 			if ev.Kind == ActivityStep && ev.Activity.State == ActivityDone && ev.Activity.Change != "" {
 				out <- ev // the user sees what it did
 				end(&leftRole{sentence: pair.Wrote, sure: true})
@@ -412,8 +421,6 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 				ev.Activity.Declined = ev.Activity.State == ActivityFailed && (ev.Activity.Declined || declined)
 			case TextPiece:
 				steps.Said()
-			case Withdrawn:
-				continue // its questions never go to a window
 			case Asked:
 				if ev.Question.Plan != "" && planned {
 					enough = true
@@ -442,9 +449,14 @@ func (h *Head) guarded(mode string, handle Session, end context.CancelCauseFunc,
 					}
 					out <- Event{Kind: TextPiece, Text: "\n\n" + ev.Question.Plan + "\n\n"}
 				}
+				if no == "" || h.needs.Engine.Answer == nil {
+					end(notRefused())
+					continue
+				}
+				asked := open.add(ev.Question.ID)
 				go func() { // the engine may tell more before it takes the answer
-					if no == "" || h.needs.Engine.Answer == nil || h.needs.Engine.Answer(handle, ev.Question.ID, no) != nil {
-						end(&leftRole{sentence: "The second model asked for something that it may not do and could not be told no, so Marshal stopped its reply."})
+					if h.needs.Engine.Answer(handle, ev.Question.ID, no) != nil {
+						asked.wait(h.grace, end)
 					}
 				}()
 				continue
