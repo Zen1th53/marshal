@@ -50,7 +50,7 @@ Fixed:
 - An order that was already worked on before the project was kept as a tree can be given again: it is asked about like any new one and grows its branch. Before, the same order did nothing of that after a **Decline**.
 - A second model that you choose on the Web for a new conversation is also there when you begin one in the terminal.
 - Declined work no longer offers **Accept** in the terminal.
-- On a slow disk a message that is sent right after a click on a model no longer waits for the start of a second engine, and the click is not taken for the conversation after it.
+- On a slow disk a message that is sent right after a click on a model no longer waits for the start of a second engine, and the click is not taken for the conversation after it. The engine that waits for the next conversation follows a model that you chose in an earlier one.
 - In the terminal an order that you give while Marshal is still looking for the engines waits and begins as soon as one is there. Each of several orders begins once; their workers can start together. Before, an order was refused in that moment and had to be clicked again.
 - **Quit** in the terminal counts a worker that has just begun once, and not twice.
 - On the Web the buttons of finished work are off until its worker has really ended. Before, a click in that moment was refused.
@@ -59,7 +59,7 @@ Fixed:
 
 Known limits:
 
-- After **discuss with the adviser**, an order that both models quietly leave undone ends without a question. The lead says in its reply what it did not do, and the adviser's words stand beside it, but there is no button. Send the order again without the discussion.
+- After **discuss with the adviser**, an order that both models quietly leave undone can end without a question. The replies of both are on the screen, but there is no button. The same can happen without a discussion, when the lead leaves an order undone without turning to its adviser and the adviser did not speak against it. Give the order again.
 - A question can still come after a message that needed no change, when the lead asks its adviser something of its own accord.
 - The question “Grow the branch …?” of an order that you gave on the Web is shown there, and not in the terminal.
 - A Forget does not reach saved copies or the files that the engines keep. Remove a copy under **Settings → Saved copies** when it must not hold the words any more.
