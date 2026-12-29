@@ -1216,7 +1216,7 @@ type MemoryStep struct {
 
 // MemoryGone is what stays of a memory that was dropped or forgotten.
 type MemoryGone struct {
-	Title, Kind string
+	Title, Kind string // the title is empty when it was forgotten
 	Kept        bool   // false: it was only proposed
 	Why         string // the user's reason, or ""
 	At          time.Time

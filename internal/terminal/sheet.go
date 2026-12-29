@@ -29,6 +29,10 @@ type sheet struct {
 	// elsewhere; nil where that changes nothing. See readAgain.
 	again func() func() (func(), error)
 
+	// forgot takes the name of a memory off the page when that memory was forgotten; nil
+	// where none is named.
+	forgot func(id string)
+
 	// Refresh a held branch when it becomes available, even during a read.
 	branchReady   func()
 	branchPending bool
