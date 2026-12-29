@@ -685,6 +685,7 @@ func TestChosenPlaceChanged(t *testing.T) {
 	k = w.run("the work after a restart", "greeting", finished)
 	const changed = "This place changed. Choose it again."
 	// Going on with the work is refused too, and does not take the question away.
+	w.p.buttonsOn(k.ID)
 	if got := w.p.ask("/api/do", map[string]any{"section": "work", "action": "goon", "id": k.ID}); got["status"] != "done" {
 		t.Fatalf("%v", got)
 	}

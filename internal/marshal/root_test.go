@@ -376,8 +376,38 @@ func (p *page) act(f frame, button string, body map[string]any) {
 // do is one press in a section.
 func (p *page) do(section, action string, body map[string]any) {
 	p.t.Helper()
+	if run, is := body["id"].(string); is && section == "work" && slices.Contains([]string{"goon", "accept", "decline"}, action) {
+		p.buttonsOn(run)
+	}
 	body["section"], body["action"] = section, action
 	p.post("/api/do", body)
+}
+
+// buttonsOn waits until the page takes a click on work that is over. Its buttons are off while its
+// worker is still ending, and on a busy disk that can take a moment.
+func (p *page) buttonsOn(run string) {
+	p.t.Helper()
+	soonTrue(p.t, "the buttons of the work", func() bool {
+		var d struct {
+			Places struct {
+				Work struct {
+					Runs []struct {
+						ID   string
+						Busy bool
+					}
+				}
+			}
+		}
+		if err := json.Unmarshal([]byte(p.get("/api/board")), &d); err != nil {
+			p.t.Fatal(err)
+		}
+		for _, r := range d.Places.Work.Runs {
+			if r.ID == run {
+				return !r.Busy
+			}
+		}
+		return true // the page does not name it, and says so itself when it is pressed
+	})
 }
 
 // shows waits for what the page may show already in the last frame. It is for what comes
