@@ -115,12 +115,13 @@ type Needs struct {
 
 	// GetReady tells what the next message goes to, before it is written, so that the engine
 	// can be open for it: when a model, an effort, a permission mode or a second model is
-	// chosen, also by another window, and when a conversation is opened or a new one is
-	// begun. At the start it is not called: then it is what is usual, which nobody needs to
-	// tell. It returns without waiting for the engine. The calls come one after the other;
-	// the newest counts, and what was got ready before and not used can go. The same can be
-	// told again, and what is open for it already then stays. Send need not wait for it, and
-	// says everything itself. It may be nil.
+	// chosen, in an earlier conversation also by another window, and when one is opened. Of a
+	// new conversation only what the user has chosen in this window is told, not at the start
+	// and not when one is begun: the rest is what Engines and Two.Next say. It returns
+	// without waiting for the engine. The calls come one after the other; the newest counts,
+	// and what was got ready before and not used can go. The same can be told again, and what
+	// is open for it already then stays. Send need not wait for it, and says everything
+	// itself. It may be nil.
 	GetReady func(ctx context.Context, n Next)
 
 	// Project returns the project that is open.
@@ -197,7 +198,9 @@ type Two struct {
 	Stop func(ctx context.Context, conversation, turn string, second bool) error
 	// Next is the second model that was chosen in another window for the next new conversation,
 	// without an engine when there is none. It is asked together with Engines, whose choice is
-	// the lead beside it. It may be nil, and is not asked without Choose.
+	// the lead beside it, and by itself when a new conversation is begun: no message is sent
+	// before that answer, so it must not take long. It may be nil, and is not asked without
+	// Choose.
 	Next func(ctx context.Context) Choice
 }
 
