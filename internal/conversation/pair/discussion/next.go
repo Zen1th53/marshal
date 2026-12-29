@@ -159,6 +159,13 @@ func (s State) Undone() bool {
 	return spoke && (against || open)
 }
 
+// Unchanged reports whether the two spoke, and the turn is over with nothing done, without the user
+// having let go of what they ordered. It can be an order that both left undone or a message that
+// needed no change: nothing that the two said tells which, so it is for the user to see.
+func (s State) Unchanged() bool {
+	return s.Idle && !s.Aside && slices.ContainsFunc(s.Rounds, func(r Round) bool { return r.Result == Asked })
+}
+
 // Refused reports whether the adviser said last that something was not to be done or not done.
 func (s State) Refused() bool { return s.Rounds[len(s.Rounds)-1].Result == Against }
 

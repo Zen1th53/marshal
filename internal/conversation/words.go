@@ -189,6 +189,7 @@ type Event struct {
 	Context        Context
 	Stopped        bool
 	EndedByMarshal bool    // only with Stopped; as in Turn
+	Unchanged      bool    // only with Finished; as in Turn
 	Button         *Button // only with Failed; nil when no click helps
 	SignIn         *SignIn // only with Failed; nil when a sign-in is not what helps
 	Steps          []Step  // only with StepsTold
@@ -467,6 +468,11 @@ type Turn struct {
 	// the message was closed. Unlike CutOff it stays after Head.SendAgain and
 	// Head.Leave, and in a copy. Without a known end Facts.Duration is 0.
 	EndedByMarshal bool `json:"endedByMarshal,omitempty"`
+	// Unchanged says of a turn with TurnFinished that the lead and its adviser discussed it, and
+	// that Marshal sees no change in the folder and no work that was ordered. If the message was
+	// an order, it can still be open: Marshal does not know that, so a window should not say
+	// that nothing waits for the user. A line in After says the same.
+	Unchanged bool `json:"unchanged,omitempty"`
 	// ReplayRevision is the permission under which the session received its context.
 	ReplayRevision string `json:"replayRevision,omitempty"`
 	// EngineSession is the engine's own name of the session, see Engine.Key.

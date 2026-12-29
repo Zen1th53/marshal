@@ -371,6 +371,9 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		last.Kind = Failed
 		last.Text = strings.TrimSpace(last.Text + " " + unsavedSentence)
 	}
+	if saved && turn.Unchanged { // when it cannot be saved, both windows still have the mark at the turn
+		_ = h.Remark(m.Conversation, unchangedLine)
+	}
 	moved(turn)
 	return last
 }

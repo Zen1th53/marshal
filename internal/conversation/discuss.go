@@ -19,6 +19,8 @@ const (
 	adviserLine = "Waiting for the adviser…"
 	lookLine    = "The adviser looks at the result…"
 
+	unchangedLine = "Marshal sees no change in the folder."
+
 	forgotMeanwhile = "A memory was forgotten meanwhile, so the result was not shown to the adviser."
 )
 
@@ -48,17 +50,19 @@ type talk struct {
 	state  pair.State
 	number int
 
-	open    *Exchange     // the round that is over and not told as such yet
-	said    string        // the words of the last round
-	words   pair.Words    // what the next round tells
-	order   string        // what the user decided about their order
-	chose   []pair.Choice // all that the user decided, for the adviser's looks
-	advised []string      // what the adviser said before the work
-	against string        // with which words it first spoke against the order, while it holds to that
-	looked  string        // what had changed in the folder at the first look
-	owed    *Exchange     // the round whose words go to the other one now, until they are sent
-	ended   reply.Result  // how the last round of the lead ended
-	in      int           // tokens of the lead in all rounds
+	open    *Exchange       // the round that is over and not told as such yet
+	said    string          // the words of the last round
+	words   pair.Words      // what the next round tells
+	order   string          // what the user decided about their order
+	chose   []pair.Choice   // all that the user decided, for the adviser's looks
+	ways    map[Seat]string // the way that each of the two named last, "" for none
+	advised []string        // what the adviser said before the work
+	against string          // with which words it first spoke against the order, while it holds to that
+	unseen  bool            // the folder could not be compared then
+	looked  string          // what had changed in the folder at the first look
+	owed    *Exchange       // the round whose words go to the other one now, until they are sent
+	ended   reply.Result    // how the last round of the lead ended
+	in      int             // tokens of the lead in all rounds
 	out     int
 	done    bool // the lead came to an end of its work
 	over    bool // it says no more
@@ -73,7 +77,7 @@ func (h *Head) discuss(stop context.Context, live *running, m Message, isNew boo
 	live.mu.Unlock()
 	live.both, live.seat, live.permits = true, SeatLead, map[string]string{}
 
-	t := &talk{h: h, live: live, m: m, isNew: isNew, turn: turn, a: h.newAdviser(live, m.Second), second: second}
+	t := &talk{h: h, live: live, m: m, isNew: isNew, turn: turn, a: h.newAdviser(live, m.Second), second: second, ways: map[Seat]string{}}
 	t.state.Discuss = m.Discuss
 	live.tell(Event{Kind: VoiceStarted, Facts: turn.Facts})
 	t.a.tell(Event{Kind: VoiceStarted, Facts: t.a.facts})
@@ -321,7 +325,7 @@ func (t *talk) mayHear(from Seat) bool {
 	told := append([]string{w.Text, w.Steps, w.Changes, w.Added}, w.Orders...)
 	if from == SeatLead { // with a look goes what the user wrote with a click
 		for _, c := range t.chose {
-			told = append(told, c.Adds)
+			told = append(told, c.Adds, c.Shown)
 		}
 	}
 	return t.h.replay(engine).Check(append([]string{t.turn.ID}, t.turn.sources()...), t.live.sent,
@@ -420,6 +424,7 @@ func (t *talk) askAdviser(kind pair.Kind) {
 		}
 	}
 	t.words = pair.Words{Text: said, CutShort: t.open.CutShort}
+	t.ways[SeatSecond] = pair.OwnWay(said)
 	if became == pair.Against {
 		t.words.Way = t.order // where it was decided before
 	}
@@ -471,9 +476,10 @@ func (t *talk) asksUser(kind pair.Kind) {
 	live, turn := t.live, t.turn
 	lead, adviser := t.leader().Whole(), t.adviser().Whole()
 	q := Question{ID: live.turn + ".way", At: time.Now(),
-		Text:    lead + " and " + adviser + " do not agree on how to do this. Whose way shall it be?",
+		Text:    lead + " and " + adviser + " do not agree on how to do this." + named(" The lead's way:", t.ways[SeatLead]) + named(" The adviser's way:", t.ways[SeatSecond]) + " Whose way shall it be?",
 		Choices: []Choice{{ID: pair.LeadsWay, Label: "Go the lead's way"}, {ID: pair.AdvisersWay, Label: "Go the adviser's way"}},
 	}
+	shown := map[string]string{pair.LeadsWay: t.ways[SeatLead], pair.AdvisersWay: t.ways[SeatSecond]}
 	if kind == pair.Order {
 		undone, about := t.state.Undone(), "."
 		if gist := pair.Gist(t.against); gist != "" {
@@ -483,6 +489,9 @@ func (t *talk) asksUser(kind pair.Kind) {
 		q.Choices = []Choice{{ID: pair.AsOrdered, Label: "Do what I ordered"}, {ID: pair.LeftAside, Label: "Go the adviser's way"}}
 		if t.state.Done {
 			q.Text = "Something that you ordered was not done. What shall " + lead + " do?"
+			if gist := pair.LookGist(t.words.Text); gist != "" {
+				q.Text = adviser + " says that something you ordered was not done: “" + gist + "” What shall " + lead + " do?"
+			}
 			q.Choices[1].Label = "Leave it as it is"
 		}
 		if undone || t.state.Idle && !t.state.Refused() { // nobody said that something was not done, but Marshal sees it
@@ -514,9 +523,9 @@ func (t *talk) asksUser(kind pair.Kind) {
 	q.Answer, q.Words = live.given(q.ID)
 	turn.Reply[at] = Part{Question: &q}
 	live.saved.lead(*turn)
-	t.words.Way, t.words.Adds = q.Answer, q.Words
+	t.words.Way, t.words.Adds, t.words.Shown = q.Answer, q.Words, shown[q.Answer]
 	if q.Answer != "" {
-		t.chose = append(t.chose, pair.Choice{Way: q.Answer, Adds: q.Words, Late: t.state.Done})
+		t.chose = append(t.chose, pair.Choice{Way: q.Answer, Adds: q.Words, Shown: shown[q.Answer], Late: t.state.Done})
 	}
 	if kind == pair.Order {
 		if t.order = q.Answer; q.Answer != "" {
@@ -532,6 +541,14 @@ func (t *talk) asksUser(kind pair.Kind) {
 	if t.owed != nil { // nil when the lead has heard it all already
 		t.puts(t.owed)
 	}
+}
+
+// named is a way in a question to the user, or nothing when it has no words.
+func named(whose, way string) string {
+	if way == "" {
+		return ""
+	}
+	return whose + " “" + way + "”"
 }
 
 // askLead gets one round of the lead.
@@ -558,6 +575,7 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 		live.round.advice = pair.Tell(kind, w)
 	}
 	live.continuing, live.arrived, live.from = false, "", left{}
+	t.state.Idle = false // until it has come to an end again
 	t.begins(kind, SeatLead)
 	live.tell(Event{Kind: Progress, Text: sendingLine})
 	result := t.h.replies(stop, live, t.m, t.isNew, turn)
@@ -586,11 +604,16 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 		case kind == pair.Stand: // all of it is for the adviser
 			became, t.words = pair.Asked, pair.Words{Text: cmp.Or(words, lastWords(parts))}
 		}
+		if became == pair.Asked {
+			t.ways[SeatLead] = pair.OwnWay(t.words.Text)
+		}
 		switch kind {
 		case pair.Repair:
 			t.words = pair.Words{Text: textOf(parts), Changes: changes(parts)}
 			if t.turn.Second != nil && t.second.Err() == nil {
-				switch out := t.outcome(); { // a command changes files too, and no step tells it
+				out := t.outcome()
+				t.idles(out, stepsOf(parts) != "")
+				switch { // a command changes files too, and no step tells it
 				case out.Unseen:
 					t.words.Unseen = true
 				case out.Changes != t.looked:
@@ -598,6 +621,9 @@ func (t *talk) askLead(stop context.Context, kind pair.Kind) {
 				}
 			}
 		case pair.Addition:
+			if t.turn.Second != nil && t.second.Err() == nil {
+				t.idles(t.outcome(), stepsOf(parts) != "")
+			}
 		default:
 			t.looksAt(became == pair.Asked, stepsOf(parts) != "")
 		}
@@ -616,7 +642,9 @@ func (t *talk) looksAt(asks, stepped bool) {
 	}
 	out := t.outcome()
 	own := changes(t.turn.Reply)
-	t.state.Idle = t.h.needs.Outcome != nil && !asks && own == "" && len(out.Orders) == 0 && !out.Look && !(out.Unseen && stepped)
+	if !asks {
+		t.idles(out, stepped)
+	}
 	if t.state.Undone() { // the user is asked at once
 		return
 	}
@@ -628,6 +656,12 @@ func (t *talk) looksAt(asks, stepped bool) {
 		Message: toSaid(Turn{Text: t.turn.Text, Files: t.turn.Files, About: t.turn.About}).User, Text: lastWords(t.turn.Reply),
 		Steps: stepsOf(t.turn.Reply), Changes: cmp.Or(out.Changes, own), Added: addedIn(t.turn.Reply), Orders: out.Orders,
 	}
+}
+
+// idles notes whether the lead has come to an end with nothing done.
+func (t *talk) idles(out Outcome, stepped bool) {
+	t.unseen = out.Unseen
+	t.state.Idle = t.h.needs.Outcome != nil && changes(t.turn.Reply) == "" && len(out.Orders) == 0 && !out.Look && !(out.Unseen && stepped)
 }
 
 // outcome is what was done in this turn, as far as it is known outside.
@@ -644,6 +678,8 @@ func (t *talk) ends(stop context.Context) Event {
 	t.closes(pair.Over)
 	live.desk.Close()
 	last := turn.ends(live, t.ended)
+	turn.Unchanged = turn.State == TurnFinished && t.state.Unchanged() && !t.unseen
+	last.Unchanged = turn.Unchanged
 	if stop.Err() != nil { // also when only a look was ended by it
 		t.h.holdWaiting(live)
 	}
