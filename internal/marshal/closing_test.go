@@ -227,6 +227,12 @@ func inTerminal(t *testing.T, folder, state string) (g *glass, r *root, over <-c
 // inTerminalWith does so with what is made of the engines.
 func inTerminalWith(t *testing.T, folder, state string, made func(*engines.Head) engineBranch) (g *glass, r *root, over <-chan error) {
 	t.Helper()
+	return inTerminalShown(t, folder, state, made, func(ctx context.Context, r *root, again bool) error { return r.show(ctx, again, io.Discard) })
+}
+
+// inTerminalShown is the same with a way of its own to show the window.
+func inTerminalShown(t *testing.T, folder, state string, made func(*engines.Head) engineBranch, show func(ctx context.Context, r *root, again bool) error) (g *glass, r *root, over <-chan error) {
+	t.Helper()
 	git := gitHere(t)
 	alone(t)
 	t.Setenv("MARSHAL_WEB_OPEN", "0")
@@ -247,7 +253,7 @@ func inTerminalWith(t *testing.T, folder, state string, made func(*engines.Head)
 			return h
 		}, show: func(ctx context.Context, r *root, again bool) error {
 			opened <- r
-			return r.show(ctx, again, io.Discard)
+			return show(ctx, r, again)
 		}}.run(ctx)
 	}()
 	t.Cleanup(func() {

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,7 +53,28 @@ otherwise
 // the steps of the engine written down.
 func watched(t *testing.T, folder, state string) (*root, *modelWatch) {
 	t.Helper()
-	e := &modelWatch{t, slowEngine(t), make(chan modelStep, 16)}
+	return watchedWith(t, slowEngine(t), folder, state)
+}
+
+// watchedLong does so with an engine that has many more models. They are read for a quarter of a
+// minute, so that a message is sent meanwhile also where the disk is busy and each click is slow.
+func watchedLong(t *testing.T) (*root, *modelWatch) {
+	t.Helper()
+	e := slowEngine(t)
+	const last = "model: eighth | Played Eighth | One more\n"
+	more := last
+	for n := range 16 {
+		more += fmt.Sprintf("model: more%d | Played More %d | One more\n", n, n)
+	}
+	if err := os.WriteFile(os.Getenv("MARSHAL_PLAYED_ENGINE"), []byte(strings.Replace(slowPlay, last, more, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return watchedWith(t, e, t.TempDir(), t.TempDir())
+}
+
+func watchedWith(t *testing.T, slow *openings, folder, state string) (*root, *modelWatch) {
+	t.Helper()
+	e := &modelWatch{t, slow, make(chan modelStep, 16)}
 	r := beginWith(t, e, folder, state)
 	r.beside.Go(r.openEarly)
 	return r, e
@@ -225,7 +247,7 @@ func TestFirstWordOfAnotherModel(t *testing.T) {
 // A message soon after Marshal started finds the engine open, though the models are still being
 // read, which takes several seconds.
 func TestFirstWordTwoSecondsAfterTheStart(t *testing.T) {
-	r, e := watched(t, t.TempDir(), t.TempDir())
+	r, e := watchedLong(t)
 	defer r.close()
 	p := visit(t, r)
 	f := p.until("the usual model", usesModel("large"))
@@ -243,7 +265,7 @@ func TestFirstWordTwoSecondsAfterTheStart(t *testing.T) {
 // Another model can be chosen by its name while the levels of the models are being read, and
 // its engine waits for the message too.
 func TestAnotherModelWhileTheModelsAreRead(t *testing.T) {
-	r, e := watched(t, t.TempDir(), t.TempDir())
+	r, e := watchedLong(t)
 	defer r.close()
 	p := visit(t, r)
 	f := p.pickModel(p.until("the names of the models", rawHas("Played Eighth")), "small")

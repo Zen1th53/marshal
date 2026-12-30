@@ -571,7 +571,7 @@
         $("console-map").querySelector(".ca-root")?.scrollIntoView?.({block: "start"});
       }, () => goSection("chat"));
     }
-    mapTree?.update(architectureOpen && state, f?.folder);
+    mapTree?.update(architectureOpen && state, f?.folder, null, {unmapped: f?.places?.map?.state === "none"});
   }
   // Beside a conversation one thing at a time stands open, and the others are a line each:
   // first the card of a question, then the question of a worker, then what the tree asks.

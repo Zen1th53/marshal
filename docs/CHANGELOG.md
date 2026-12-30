@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.4
+
+Repairs of 1.1.3, for which no programs were published. All of 1.1.3 below is in 1.1.4.
+
+Fixed:
+
+- Your answer to a question of a worker stands in both windows as you gave it. Before, a **No** on the page could stand in the terminal as “Answered”, and the step that the worker then left out as failed instead of declined. The worker itself had always heard the right answer. This also holds when a worker has more than one question open, and when two different answers are clicked in the two windows at the same moment: the one that the worker heard stands in both.
+- When work is stopped while its question is still open, a click on the question in that moment no longer leaves “Answered” there, though nobody answered.
+- The terminal tells after every **Forget it** what became of the saved copies, also when you have put the line of an earlier one away. It comes right after the card that promises it.
+- After **Not now**, the page **Architecture** still offers to study the project with one button as long as there is no map. With a map the offer is in its **?** menu.
+
 ## 1.1.3
 
 A forgotten memory leaves the saved copies too, and the map of a large project can be read at first sight.

@@ -500,7 +500,7 @@ func (e *earlier) add(n notice) {
 }
 
 // told gives a window the notices that are there and then each new one, until ctx ends. One
-// that another has taken the place of already is left out.
+// that another has taken the place of already is left out, but not that it was taken back.
 func (r *root) told(ctx context.Context) <-chan notice {
 	out := make(chan notice)
 	go func() {
@@ -515,7 +515,10 @@ func (r *root) told(ctx context.Context) <-chan notice {
 			r.before.mu.Unlock()
 			given += len(left)
 			for i, n := range left {
-				if n.id != "" && slices.ContainsFunc(left[i+1:], func(later notice) bool { return later.id == n.id }) {
+				taken := n.text == "" && !n.away // a window that has put it away shows no other one before it hears this
+				if n.id != "" && slices.ContainsFunc(left[i+1:], func(later notice) bool {
+					return later.id == n.id && (!taken || later.text == "" && !later.away)
+				}) {
 					continue
 				}
 				select {

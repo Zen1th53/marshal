@@ -88,6 +88,7 @@ type window struct {
 	notices []Said          // what Marshal has said and the user has not put away
 	merged  map[string]bool // the branches whose work the user has accepted
 	putAway map[string]bool // the IDs of those that the user has
+	vacated takenBack       // the one that was taken back just before
 	crash   *CrashQuestion
 	crashes int     // how often it was asked for or answered
 	looking bool    // it is being asked for

@@ -424,6 +424,8 @@ func TestAskedConnectionStaysOnTheMap(t *testing.T) {
 			}
 			return true
 		})
+		// The page takes no other wish before the engine has ended, which is a moment after the map is there.
+		soonTrue(t, "the end of the drawing", func() bool { return !strings.Contains(w.p.get("/api/board"), `"state":"running"`) })
 		return stated
 	}
 	if got := draw("Show that the lists are printed by the screens", "Screens", `,"links":[{"from":"lists","to":"screens","label":"are printed by"}]`); len(got) != 1 {

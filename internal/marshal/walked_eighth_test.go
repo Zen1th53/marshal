@@ -266,6 +266,112 @@ func TestANoOnThePageIsNoFailureInTheTerminal(t *testing.T) {
 	}
 }
 
+// The same, while the window has taken the click and not yet put it on its screen when it asks what
+// still waits. It learns there that the question is closed, and only then what was clicked.
+func TestANoOnThePageThatComesAfterTheAsking(t *testing.T) {
+	e := refusing{answers: make(chan string), goOn: make(chan struct{})}
+	defer close(e.goOn)
+	begun, asked := make(chan struct{}), make(chan struct{})
+	g, r, _ := inTerminalShown(t, t.TempDir(), t.TempDir(), func(h *engines.Head) engineBranch { e.Head = h; return e }, func(ctx context.Context, r *root, _ bool) error {
+		needs := r.needsOfTerminal(nil)
+		build := needs.Work.Build
+		needs.Work.Build = func(ctx context.Context, task terminal.Task, with terminal.Choice) <-chan terminal.Event {
+			return relay(build(ctx, task, with), func(e terminal.Event) terminal.Event {
+				if e.Kind == terminal.Answered {
+					close(begun)
+					<-asked
+				}
+				return e
+			})
+		}
+		r.terminal.Connect(needs)
+		return r.terminal.Run(ctx)
+	})
+	g.sees("Ready")
+	g.pressesTo("[ Actions ]", "  Functions")
+	g.pressesTo("  Functions", "  Build ")
+	g.pressesTo("  Build ", "What is to be built?")
+	g.writes("Paint the fence", "[ Give it to a worker ]")
+	g.sees("Change fence.txt?")
+	p := visit(t, r)
+	job, question, _ := p.card()
+	p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": "n"})
+	next(t, begun)
+	g.waits("the end of the question", func() bool { _, _, is := g.find("✓ Answered"); return is })
+	close(asked)
+	g.sees("I left the fence.")
+	g.sees("→ No")
+	g.sees("– Change fence.txt")
+	if all := g.shown(); strings.Contains(all, "✗") {
+		t.Errorf("a no stands there as a failure:\n%s", all)
+	}
+}
+
+// twice is a worker that asks for two steps at once. A step that gets its answer is left out.
+type twice struct {
+	*engines.Head
+	answers chan string
+	goOn    chan struct{}
+}
+
+func (e twice) Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event {
+	if !strings.HasPrefix(m.Text, "You do one task") {
+		return e.Head.Send(ctx, s, m)
+	}
+	out := make(chan engines.Event)
+	go func() {
+		defer close(out)
+		step := func(id string, state engines.State) {
+			out <- engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{ID: id, Title: "Change " + id + ".txt", State: state}}
+		}
+		for _, id := range []string{"one", "two"} {
+			step(id, engines.Started)
+			out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: id, Text: "Change " + id + ".txt?",
+				Choices: []engines.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}}
+		}
+		for range 2 {
+			step(<-e.answers, engines.Broken)
+		}
+		out <- engines.Event{Kind: engines.KindText, Text: "I left both."}
+		<-e.goOn
+		out <- engines.Event{Kind: engines.KindFinished, Finished: engines.Finished{Engine: "Played"}}
+	}()
+	return out
+}
+
+func (e twice) Answer(_ engines.Session, question, _ string) *engines.Failure {
+	e.answers <- question
+	return nil
+}
+
+// A worker can ask a second question while the first one waits. The page shows the newest, so that
+// one is answered first, and the terminal is told of both answers.
+func TestTwoNosOnThePageAreNoFailuresInTheTerminal(t *testing.T) {
+	e := twice{answers: make(chan string), goOn: make(chan struct{})}
+	defer close(e.goOn)
+	g, r, _ := inTerminalWith(t, t.TempDir(), t.TempDir(), func(h *engines.Head) engineBranch { e.Head = h; return e })
+	g.sees("Ready")
+	g.pressesTo("[ Actions ]", "  Functions")
+	g.pressesTo("  Functions", "  Build ")
+	g.pressesTo("  Build ", "What is to be built?")
+	g.writes("Paint the fence", "[ Give it to a worker ]")
+	g.sees("Change two.txt?")
+	p := visit(t, r)
+	for _, text := range []string{"Change two.txt?", "Change one.txt?"} {
+		job, question, asked := p.card()
+		if asked != text {
+			t.Fatalf("the page asks %q and not %q", asked, text)
+		}
+		p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": "n"})
+	}
+	g.sees("I left both.")
+	g.sees("– Change one.txt")
+	g.sees("– Change two.txt")
+	if all := g.shown(); strings.Contains(all, "✗") || strings.Count(all, "→ No") != 2 {
+		t.Errorf("the two answers do not stand there:\n%s", all)
+	}
+}
+
 // The window has the click before the worker hears it. If it only learned that the question is gone,
 // it would close the card without its answer.
 func TestTheTerminalHasAClickBeforeTheWorker(t *testing.T) {

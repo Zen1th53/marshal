@@ -6,12 +6,12 @@ export function mountTree(slot, map, send, open, focus) {
   let version, key, grow, progress, changing, folded = false, shown = false;
   const hint = make("p", "tree-note", "Your next message below changes the plan.", {role: "status"});
   // page tells whether a conversation stands over the card, and whether a question that is
-  // answered first does.
+  // answered first does. On the page of the map it tells whether the project has none yet.
   function update(state, folder, message, page) {
     version = state?.Version;
     const asks = state && (state.Question || state.Plan || state.Suggestion || state.Offer.Show || state.Failure || state.Running || state.Progress || message);
     const folds = !!page?.talking && (page.under || !asks);
-    const next = JSON.stringify([folder, folds, message, state?.Running ? {...state, Version: undefined, Progress: undefined} : state?.Version]);
+    const next = JSON.stringify([folder, folds, !!page?.unmapped, message, state?.Running ? {...state, Version: undefined, Progress: undefined} : state?.Version]);
     if (next === key) {
       if (progress && progress.textContent !== state.Progress) progress.textContent = state.Progress;
       return;
@@ -89,6 +89,11 @@ export function mountTree(slot, map, send, open, focus) {
       const buttons = row();
       action(buttons, offer.Study, "study", {}, true);
       action(buttons, offer.Later, "later");
+    }
+    // Put off, it waits in the menu of the map. Without a map there is no menu, so it waits here.
+    if (map && page?.unmapped && offer.Study && !offer.Show && !study && !state.Running && !state.Progress && !state.Failure) {
+      line(offer.Text);
+      action(row(), offer.Study, "study");
     }
     if (!state.Running && !offer.Show && (state.Progress || state.Failure) && (map ? offer.Study && !study : offer.Study || study)) {
       action(row(), "Study again", "study");

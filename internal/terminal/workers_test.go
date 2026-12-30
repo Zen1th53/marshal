@@ -200,6 +200,201 @@ func TestTwoNosToAWorker(t *testing.T) {
 	close(stream)
 }
 
+// slowJobs lets the window ask what is at work as slowly as a test wants. hold returns when an
+// asking has begun that ends only after let, and let when the window has taken what it brought.
+func slowJobs(s func() *seat, work *Work) (hold, let func()) {
+	var gate sync.Mutex
+	begun, jobs := make(chan bool, 1), work.Jobs
+	work.Jobs = func() []WorkJob {
+		if !gate.TryLock() {
+			begun <- true
+			gate.Lock()
+		}
+		defer gate.Unlock()
+		return jobs()
+	}
+	return func() { gate.Lock(); <-begun }, func() {
+		gate.Unlock()
+		s().until("take what is at work", func() bool { return s().within(func(w *window) bool { return !w.asking }) })
+	}
+}
+
+// change is a step of the worker that was ordered in the chat.
+func (o *ordered) change(id string, state ActivityState) {
+	o.stream <- Event{Kind: Activity, Job: "r7", StepID: id, Title: "Change " + id + ".txt", State: state}
+}
+
+// The window asks every two seconds what still waits, and can learn there that a question is
+// closed before the event comes that says what was clicked on the page. The click still counts:
+// the card shows it, and the step that the worker leaves out is declined, also when that is told
+// first. After a yes a step that fails has failed. What is told after the first click changes nothing.
+func TestAClickOnThePageAfterTheQuestionIsGone(t *testing.T) {
+	for _, c := range []struct{ name, choice, other, card, step string }{
+		{"no", "n", "y", "→ No", "– Change one.txt  declined"},
+		{"yes", "y", "n", "✓ Yes", "✗ Change one.txt"},
+	} {
+		for _, late := range []bool{false, true} {
+			t.Run(c.name+map[bool]string{true: " after the step"}[late], func(t *testing.T) {
+				_, needs := joined()
+				o := &ordered{asks: "q", stream: make(chan Event), did: make(chan string, 1)}
+				needs.Work = o.work()
+				s := sit(t, needs)
+				s.sees("[ 1 at work ]")
+				o.change("one", ActivityStarted)
+				o.stream <- o.question("q", "Change one.txt?")
+				s.tap("[ A worker asks ]")
+				s.sees("[ No ]")
+				o.set("") // answered on the page
+				s.sees("✓ Answered")
+				if late {
+					o.change("one", ActivityFailed)
+					o.change("two", ActivityStarted)
+					s.sees("✗ Change one.txt")
+				}
+				o.stream <- Event{Kind: Answered, Job: "r7", QuestionID: "q", Answer: c.choice}
+				s.sees(c.card)
+				if !late {
+					o.change("one", ActivityFailed)
+				}
+				s.sees(c.step)
+				o.stream <- Event{Kind: Answered, Job: "r7", QuestionID: "q", Answer: c.other}
+				if !late {
+					o.change("two", ActivityStarted)
+				}
+				o.change("two", ActivityFailed) // begun after the answer, so this is a failure of its own
+				s.sees("✗ Change two.txt")
+				s.sees(c.card)
+				s.sees(c.step)
+				close(o.stream)
+			})
+		}
+	}
+}
+
+// The window has just asked what still waits when the user clicks here. That the question is
+// closed then is because of this click, whose receipt is still to come.
+func TestAClickHereWhileTheWindowAsks(t *testing.T) {
+	for _, c := range []struct{ button, did, card, step string }{
+		{"[ No ]", "n", "→ No", "– Change one.txt  declined"},
+		{"[ Yes ]", "y", "✓ Yes", "✗ Change one.txt"},
+	} {
+		t.Run(c.button, func(t *testing.T) {
+			_, needs := joined()
+			o := &ordered{asks: "q", stream: make(chan Event), did: make(chan string, 1)}
+			needs.Work = o.work()
+			var s *seat
+			hold, let := slowJobs(func() *seat { return s }, &needs.Work)
+			receipt := make(chan bool)
+			needs.Work.AnswerJob = func(_, _, choice string) error { o.set(""); o.did <- choice; <-receipt; return nil }
+			s = sit(t, needs)
+			s.sees("[ 1 at work ]")
+			o.change("one", ActivityStarted)
+			o.stream <- o.question("q", "Change one.txt?")
+			s.tap("[ A worker asks ]")
+			s.sees(c.button)
+			hold()
+			s.tap(c.button)
+			s.did(o.did, c.did)
+			let()
+			receipt <- true
+			s.sees(c.card)
+			o.change("one", ActivityFailed)
+			s.sees(c.step)
+			close(o.stream)
+		})
+	}
+}
+
+// The page was first, and the click that is given here too is refused. The card does not open again
+// and does not go: it waits for what was clicked on the page, and that is what it shows.
+func TestAClickHereAfterThatOnThePage(t *testing.T) {
+	const engine, worker, other = noQuestion, "This question is not open any more.", "The engine did not take this."
+	for _, c := range []struct {
+		name, refusal string
+		asking        bool
+	}{
+		{"the engine refuses", engine, false},
+		{"the worker refuses", worker, false},
+		{"the engine refuses while the window asks", engine, true},
+		{"the worker refuses while the window asks", worker, true},
+		{"another refusal while the window asks", other, true},
+	} {
+		for _, page := range []struct{ here, choice, card, step string }{
+			{"[ Yes ]", "n", "→ No", "– Change one.txt  declined"},
+			{"[ No ]", "y", "✓ Yes", "✗ Change one.txt"},
+		} {
+			t.Run(c.name+" "+page.here, func(t *testing.T) {
+				_, needs := joined()
+				o := &ordered{asks: "q", stream: make(chan Event), did: make(chan string, 1)}
+				needs.Work = o.work()
+				var s *seat
+				hold, let := slowJobs(func() *seat { return s }, &needs.Work)
+				receipt := make(chan bool)
+				needs.Work.AnswerJob = func(string, string, string) error {
+					o.set("")
+					o.did <- "refused"
+					<-receipt
+					return errors.New(c.refusal)
+				}
+				s = sit(t, needs)
+				s.sees("[ 1 at work ]")
+				o.change("one", ActivityStarted)
+				o.stream <- o.question("q", "Change one.txt?")
+				s.tap("[ A worker asks ]")
+				s.sees(page.here)
+				if c.asking {
+					hold()
+				}
+				s.tap(page.here)
+				s.did(o.did, "refused")
+				if c.asking {
+					let()
+				}
+				receipt <- true
+				s.sees("✓ Answered")
+				s.sees(noQuestion)
+				o.change("one", ActivityFailed)
+				o.change("two", ActivityStarted)
+				o.stream <- Event{Kind: Answered, Job: "r7", QuestionID: "q", Answer: page.choice}
+				s.sees(page.card)
+				s.sees(page.step)
+				o.change("two", ActivityFailed) // begun after the answer, so this is a failure of its own
+				s.sees("✗ Change two.txt")
+				close(o.stream)
+			})
+		}
+	}
+}
+
+// A click that does not arrive while its question still waits leaves the card open, also when the
+// window asks meanwhile.
+func TestAClickThatDoesNotArriveWhileTheWindowAsks(t *testing.T) {
+	_, needs := joined()
+	o := &ordered{asks: "q", stream: make(chan Event), did: make(chan string, 1)}
+	needs.Work = o.work()
+	var s *seat
+	hold, let := slowJobs(func() *seat { return s }, &needs.Work)
+	receipt := make(chan bool)
+	needs.Work.AnswerJob = func(string, string, string) error {
+		o.did <- "failed"
+		<-receipt
+		return errors.New("The engine did not take this.")
+	}
+	s = sit(t, needs)
+	s.sees("[ 1 at work ]")
+	o.stream <- o.question("q", "Change one.txt?")
+	s.tap("[ A worker asks ]")
+	s.sees("[ No ]")
+	hold()
+	s.tap("[ No ]")
+	s.did(o.did, "failed")
+	let()
+	receipt <- true
+	s.sees("The question is open again.")
+	s.sees("[ No ]")
+	close(o.stream)
+}
+
 // A question of a worker that is being stopped here was not answered.
 func TestStoppedWorkerWasNotAnswered(t *testing.T) {
 	_, needs := joined()

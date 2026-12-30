@@ -85,7 +85,7 @@ type turn struct {
 	pending   map[int]*string // local answers awaiting a result or a stream event, by card
 	no        bool            // the user said no, and nothing new has come since
 	refused   map[int]bool    // steps that were under way at a no, by key
-	clicked   map[int]*click  // the answers given here that are not known to have arrived, by card
+	clicked   map[int]*click  // by card: the answers given here that are not known to have arrived, and those given elsewhere that are not told yet
 	steps     map[string]int  // the keys of the steps, by the ID that the engine gave them
 	you       int             // the key of the message it answers
 	todo      []ToDoStep      // the engine's own list
@@ -99,11 +99,13 @@ type turn struct {
 	itself  bool  // it had ended before anybody stopped it
 }
 
-// click is how a reply stood when a question was answered here. The one who asked can have
-// heard it, and gone on, long before the window knows that the answer has arrived.
+// click is how a reply stood when a question was answered here, or was found to be answered
+// elsewhere. The one who asked can have heard it, and gone on, long before the window knows
+// that the answer has arrived, or what it was.
 type click struct {
 	steps map[int]bool // what was under way, or was only told as left out since, by key
 	quiet bool         // nothing new has come since
+	gone  bool         // the question was seen closed before the receipt of the click here
 }
 
 type questionOnCard struct {
@@ -610,6 +612,12 @@ func (w *window) step(k *talk, t *turn, id string, a PastActivity) {
 
 const noQuestion = "This question is no longer open."
 
+// notOpen reports whether an answer was refused because its question is closed already.
+func notOpen(err error) bool {
+	said := sentence(err)
+	return strings.HasSuffix(said, "question is no longer open.") || strings.HasSuffix(said, "question is not open any more.")
+}
+
 type startSettings struct {
 	choice int
 	with   pick
@@ -717,13 +725,17 @@ func (w *window) reopen(k *talk, t *turn, key int) {
 	delete(t.clicked, key) // what is under way at the next answer counts
 }
 
-// answered closes a card with the choice of that ID and what the user wrote with it.
+// answered closes a card with the choice of that ID and what the user wrote with it. A card that
+// was closed without a choice still takes the one that is told later.
 func (w *window) answered(k *talk, t *turn, q questionOnCard, given, words string) {
 	card := k.entry(q.entry)
-	if card == nil || card.Answer != "" && t.pending[q.entry] == nil {
+	c := t.clicked[q.entry]
+	if card == nil || card.Answer != "" && t.pending[q.entry] == nil && (c == nil || given == "") {
 		return
 	}
-	c := t.clicked[q.entry]
+	if c == nil { // it was answered somewhere else
+		c = &click{steps: k.underWay(), quiet: true}
+	}
 	delete(t.pending, q.entry)
 	delete(t.clicked, q.entry)
 	card.Answer = "Answered"
@@ -738,6 +750,10 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, given, words strin
 	w.updateWorkClock(k)
 	choice := slices.IndexFunc(q.choices, func(c QuestionChoice) bool { return c.ID == given })
 	if choice < 0 {
+		if t.clicked == nil {
+			t.clicked = map[int]*click{}
+		}
+		t.clicked[q.entry] = c
 		return
 	}
 	card.Answer = withTheWords(cmp.Or(strings.TrimSpace(q.choices[choice].Label), card.Answer), words)
@@ -745,9 +761,6 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, given, words strin
 		return
 	}
 	card.No = true
-	if c == nil { // it was answered somewhere else
-		c = &click{k.underWay(), true}
-	}
 	t.no = t.no || c.quiet // the receipt of an earlier no can come after that of a later one
 	if t.refused == nil {
 		t.refused = map[int]bool{}
@@ -1024,9 +1037,13 @@ func (w *window) answerQuestion(key, choice int, with string) {
 	// Close the buttons while the request is in flight. Only a confirmed
 	// refusal should affect the state of running tools.
 	if t.pending == nil {
-		t.pending, t.clicked = make(map[int]*string), make(map[int]*click)
+		t.pending = map[int]*string{}
 	}
-	t.pending[key], t.clicked[key] = &id, &click{k.underWay(), true}
+	if t.clicked == nil {
+		t.clicked = map[int]*click{}
+	}
+	c := &click{steps: k.underWay(), quiet: true}
+	t.pending[key], t.clicked[key] = &id, c
 	card.Answer = "Sending…"
 	w.updateWorkClock(k)
 	card.Rev++
@@ -1051,6 +1068,13 @@ func (w *window) answerQuestion(key, choice int, with string) {
 			if t.pending[key] == &id {
 				if err == nil {
 					w.answered(k, t, q, id, onCard)
+				} else if k.turn == t && k.job != nil && (c.gone || notOpen(err)) {
+					w.answered(k, t, q, "", "") // elsewhere, and its stream tells with what
+					if with != "" {
+						w.again(with)
+					}
+					w.notice = noQuestion
+					return
 				} else {
 					delete(t.pending, key)
 					if k.turn == t {
