@@ -9,7 +9,7 @@ set -eu
 
 cd "$(dirname "$0")"
 out="${1:-bin}"
-version="1.1.3-tree"
+version="1.1.4-tree"
 setup="github.com/Zen1th53/marshal/internal/install/setup"
 flags="-X $setup.version=$version -X $setup.commit=$(git rev-parse HEAD) -X $setup.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
