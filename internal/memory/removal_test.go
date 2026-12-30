@@ -51,9 +51,9 @@ func TestRemovedNotesStayOutOfEngineViews(t *testing.T) {
 	source := "build"
 	h.Connect(Needs{Store: inMemory(), SourceTurns: func(string) ([]string, time.Time) { return []string{source}, time.Time{} }})
 	kept(t, h, "Build", "Use the stable release.")
-	p := must[Memory](t)(h.Propose(Text{"Warehouse TOSH-7781", "West district", Fact}, Agent, "source"))
+	p := must[Memory](t)(h.Propose(Text{"Warehouse TOSH-77K1", "West district", Fact}, Agent, "source"))
 	source = "guard"
-	m := kept(t, h, "Guard 4417", "North gate")
+	m := kept(t, h, "Guard 44K7", "North gate")
 	_, cursor, err := h.Since(Told{}, "source", 6000)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,8 @@ func TestRemovedNotesStayOutOfEngineViews(t *testing.T) {
 		if text == "" || path != "updates" && !strings.Contains(text, "stable release") {
 			t.Errorf("%s missing result: %s", path, text)
 		}
-		for _, word := range []string{"Warehouse", "7781", "West district", "Guard", "4417", "North gate"} {
+		// No number alone: the sum and the times in the file can hold any digits.
+		for _, word := range []string{"Warehouse", "77K1", "West district", "Guard", "44K7", "North gate"} {
 			if strings.Contains(text, word) {
 				t.Errorf("%s repeated %q", path, word)
 			}
