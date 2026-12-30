@@ -51,8 +51,9 @@ type root struct {
 	forgot     forgetting
 	asked      asking // the question to all engines that is under way
 	begun      begunInTerminal
-	onPage     given // the clicks there, for the terminal
-	inTerminal given // and the other way round
+	onPage     given    // the clicks there, for the terminal
+	inTerminal given    // and the other way round
+	clicking   sync.Map // a lock for each question that was clicked
 	held       heldUp
 	moved      moved // the terminal changed how an engine stands or what a limit has left
 	branches   branches

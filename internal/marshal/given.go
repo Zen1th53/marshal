@@ -20,6 +20,7 @@ import (
 type given struct {
 	mu    sync.Mutex
 	all   map[string][]click // by job, in their order
+	late  map[click]bool     // the clicks that were refused, with the job in the place of the choice
 	ears  map[*ear]bool
 	grown chan struct{} // closed when anything here changes
 }
@@ -120,27 +121,56 @@ func (g *given) has(job, question string) bool {
 	return false
 }
 
+// refused notes that a click in this window did not count.
+func (g *given) refused(job, question string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.late == nil {
+		g.late = map[click]bool{}
+	}
+	g.late[click{question, job}] = true
+}
+
+func (g *given) wasRefused(job, question string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.late[click{question, job}]
+}
+
+// answered reports whether a question has its answer, from either window.
+func (r *root) answered(job, question string) bool {
+	return r.onPage.has(job, question) || r.inTerminal.has(job, question)
+}
+
 // asks reports whether a question of a job waits for the user. The work branch names only the first
 // one, and a worker can ask more at once: then it is one that the other window shows and that has no
 // answer from either of them.
 func (r *root) asks(in *given, job, question string) bool {
 	return slices.ContainsFunc(r.work.Jobs(), func(j work.Job) bool {
 		return j.ID == job && j.Question != nil && (j.Question.ID == question ||
-			in.shows(job, question) && !r.onPage.has(job, question) && !r.inTerminal.has(job, question))
+			in.shows(job, question) && !r.answered(job, question))
 	})
 }
 
 // answeredIn carries out a click in one window. The other one has it before the worker, and so
-// before all that the worker does because of it, and before the question is gone.
+// before all that the worker does because of it, and before the question is gone. Of two clicks on
+// one question at the same moment the second waits until the first has counted or not. So no window
+// is told of a click that does not count because of the other one.
 func (r *root) answeredIn(in *given, job, question, choice string, answer func() error) error {
-	if !r.asks(in, job, question) {
-		return answer()
+	one, _ := r.clicking.LoadOrStore(click{question, job}, new(sync.Mutex))
+	one.(*sync.Mutex).Lock()
+	defer one.(*sync.Mutex).Unlock()
+	asks := r.asks(in, job, question)
+	if asks {
+		in.add(job, question, choice)
+		in.heard(job, question)
 	}
-	in.add(job, question, choice)
-	in.heard(job, question)
 	err := answer()
 	if err != nil {
-		in.add(job, question, "")
+		in.refused(job, question)
+		if asks {
+			in.add(job, question, "")
+		}
 	}
 	return err
 }
@@ -148,21 +178,28 @@ func (r *root) answeredIn(in *given, job, question, choice string, answer func()
 // toTerminalWork gives the terminal window the events of a job, and between them what is clicked
 // on the page.
 func (r *root) toTerminalWork(ctx context.Context, in <-chan work.Event) <-chan terminal.Event {
-	return withClicks(ctx, &r.onPage, in, r.toTerminalWorkEvent, func(job string, c click) terminal.Event {
+	return withClicks(ctx, &r.onPage, r.leftOpen(&r.inTerminal), in, r.toTerminalWorkEvent, func(job string, c click) terminal.Event {
 		return terminal.Event{Kind: terminal.Answered, Job: job, QuestionID: c.question, Answer: c.choice}
 	})
 }
 
 // toWebWork gives the page the events of a job, and between them what is clicked in the terminal.
 func (r *root) toWebWork(ctx context.Context, in <-chan work.Event) <-chan web.WorkEvent {
-	return withClicks(ctx, &r.inTerminal, in, toWebWorkEvent, func(job string, c click) web.WorkEvent {
+	return withClicks(ctx, &r.inTerminal, r.leftOpen(&r.onPage), in, toWebWorkEvent, func(job string, c click) web.WorkEvent {
 		return web.WorkEvent{Kind: web.WorkAnswered, Job: job, Question: web.WorkQuestion{ID: c.question}, Answer: c.choice}
 	})
 }
 
+// leftOpen reports whether a question of work that has ended was clicked in a window, and has no
+// answer all the same: the work was stopped just before. The window can have taken the refusal for
+// an answer from elsewhere.
+func (r *root) leftOpen(in *given) func(job, question string) bool {
+	return func(job, question string) bool { return in.wasRefused(job, question) && !r.answered(job, question) }
+}
+
 // withClicks gives a window the events of a job, and between them what is clicked in the other
-// one on the questions that the window has.
-func withClicks[E any](ctx context.Context, clicks *given, in <-chan work.Event, event func(work.Event) E, answered func(job string, c click) E) <-chan E {
+// one on the questions that the window has. A question that is left open is taken back before the end.
+func withClicks[E any](ctx context.Context, clicks *given, open func(job, question string) bool, in <-chan work.Event, event func(work.Event) E, answered func(job string, c click) E) <-chan E {
 	out := make(chan E)
 	e := &ear{known: map[string]bool{}, taken: map[string]bool{}}
 	clicks.change(func() {
@@ -191,6 +228,13 @@ func withClicks[E any](ctx context.Context, clicks *given, in <-chan work.Event,
 			case one, more := <-in:
 				if !more {
 					return
+				}
+				if one.Kind == work.Finished || one.Kind == work.Failed {
+					for q := range e.known { // only written below
+						if !e.taken[q] && open(e.job, q) {
+							give(event(work.Event{Kind: work.Withdrawn, Job: one.Job, Question: work.Question{ID: q}}))
+						}
+					}
 				}
 				give(event(one))
 				if one.Job != "" && e.job != one.Job || one.Kind == work.Asked || one.Kind == work.Withdrawn {
