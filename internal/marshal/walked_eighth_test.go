@@ -266,6 +266,47 @@ func TestANoOnThePageIsNoFailureInTheTerminal(t *testing.T) {
 	}
 }
 
+// The same, while the window has taken the click and not yet put it on its screen when it asks what
+// still waits. It learns there that the question is closed, and only then what was clicked.
+func TestANoOnThePageThatComesAfterTheAsking(t *testing.T) {
+	e := refusing{answers: make(chan string), goOn: make(chan struct{})}
+	defer close(e.goOn)
+	begun, asked := make(chan struct{}), make(chan struct{})
+	g, r, _ := inTerminalShown(t, t.TempDir(), t.TempDir(), func(h *engines.Head) engineBranch { e.Head = h; return e }, func(ctx context.Context, r *root, _ bool) error {
+		needs := r.needsOfTerminal(nil)
+		build := needs.Work.Build
+		needs.Work.Build = func(ctx context.Context, task terminal.Task, with terminal.Choice) <-chan terminal.Event {
+			return relay(build(ctx, task, with), func(e terminal.Event) terminal.Event {
+				if e.Kind == terminal.Answered {
+					close(begun)
+					<-asked
+				}
+				return e
+			})
+		}
+		r.terminal.Connect(needs)
+		return r.terminal.Run(ctx)
+	})
+	g.sees("Ready")
+	g.pressesTo("[ Actions ]", "  Functions")
+	g.pressesTo("  Functions", "  Build ")
+	g.pressesTo("  Build ", "What is to be built?")
+	g.writes("Paint the fence", "[ Give it to a worker ]")
+	g.sees("Change fence.txt?")
+	p := visit(t, r)
+	job, question, _ := p.card()
+	p.do("work", "answer", map[string]any{"id": job, "question": question, "choice": "n"})
+	next(t, begun)
+	g.waits("the end of the question", func() bool { _, _, is := g.find("✓ Answered"); return is })
+	close(asked)
+	g.sees("I left the fence.")
+	g.sees("→ No")
+	g.sees("– Change fence.txt")
+	if all := g.shown(); strings.Contains(all, "✗") {
+		t.Errorf("a no stands there as a failure:\n%s", all)
+	}
+}
+
 // twice is a worker that asks for two steps at once. A step that gets its answer is left out.
 type twice struct {
 	*engines.Head
