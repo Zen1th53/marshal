@@ -34,8 +34,8 @@ func (w *window) followJobs() {
 }
 
 // askJobs asks what is at work. Watch tells every question of a job again, also those
-// that have their answer, and nobody tells the answers. So a card that was open before
-// the asking, and does not wait any more after it, has been answered elsewhere.
+// that have their answer. So a card that was open before the asking, and does not wait any
+// more after it, has been answered elsewhere. With what, its stream can still tell.
 func (w *window) askJobs() {
 	if w.asking {
 		return
@@ -96,11 +96,15 @@ func (k *talk) openCards() []questionOnCard {
 }
 
 // answeredElsewhere closes those of the cards that come before the first question that
-// still waits.
+// still waits. One that was clicked here meanwhile waits for the receipt of that click.
 func (w *window) answeredElsewhere(k *talk, cards []questionOnCard, first string) {
 	for _, q := range cards {
 		if q.id == first {
 			return
+		}
+		if k.turn.pending[q.entry] != nil {
+			k.turn.clicked[q.entry].gone = true
+			continue
 		}
 		w.answered(k, k.turn, q, "", "")
 	}
