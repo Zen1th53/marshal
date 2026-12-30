@@ -169,3 +169,46 @@ func TestPutAwayIsTold(t *testing.T) {
 	s.did(away, "held")
 	s.loses("Good to know")
 }
+
+// What comes of a Forget stands right behind the card that promises it, before all that was
+// said earlier. Said again with the same words after it was put away, it is there again.
+func TestResultOfForgetComesNext(t *testing.T) {
+	s, told := says(t, nil)
+	for _, branch := range []string{"Catalog", "Shop", "Basket"} {
+		told <- Said{ID: branch, Text: branch + " is connected."}
+	}
+	const id, result = "copies", "One saved copy could not be cleaned."
+	told <- Said{ID: id, Text: "The start has cleaned one."}
+	for range 2 {
+		told <- Said{Forgotten: true, Text: "Marshal names the copies that it cannot clean."}
+		told <- Said{ID: id, Gone: true}
+		told <- Said{ID: id, Text: "Marshal is taking it out of the copies."}
+		told <- Said{ID: id, Gone: true}
+		told <- Said{ID: id, Text: result, More: "The copy of Monday"}
+		s.sees("1 of 5")
+		s.sees("Marshal names the copies")
+		s.tap("[ All right ]")
+		s.sees("1 of 4")
+		s.sees(result)
+		s.sees("The copy of Monday")
+		s.tap("[ All right ]")
+		s.sees("Catalog is connected.")
+		s.loses(result)
+	}
+}
+
+// One that is taken back only to be said anew keeps its place, also when the card before it was
+// put away meanwhile.
+func TestSaidAnewKeepsItsPlace(t *testing.T) {
+	s, told := says(t, nil)
+	told <- Said{ID: "Catalog", Text: "Catalog is connected."}
+	told <- Said{Forgotten: true, Text: "Marshal names the copies that it cannot clean."}
+	told <- Said{ID: "copies", Text: "Marshal is taking it out of the copies."}
+	s.sees("1 of 3")
+	s.tap("[ All right ]")
+	s.sees("Marshal is taking it out")
+	told <- Said{ID: "copies", Gone: true}
+	told <- Said{ID: "copies", Text: "One saved copy could not be cleaned."}
+	s.sees("One saved copy could not be cleaned.")
+	s.sees("1 of 2")
+}
