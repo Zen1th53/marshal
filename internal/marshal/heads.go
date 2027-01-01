@@ -38,6 +38,7 @@ type engineBranch interface {
 	SignIn(ctx context.Context, engine, account string) (engines.Account, *engines.Failure)
 	OpenTelling(ctx context.Context, o engines.Order, say func(line string)) (engines.Session, *engines.Failure)
 	Alive(s engines.Session) bool
+	ActiveHelpers() int
 	Notes(s engines.Session) []string
 	Chosen(s engines.Session) (model, effort string)
 	Modes(s engines.Session) engines.Modes

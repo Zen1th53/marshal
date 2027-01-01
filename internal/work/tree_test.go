@@ -189,7 +189,7 @@ func TestShopPlanAndChat(t *testing.T) {
 	if err != nil || len(tasks) != 2 || tasks[0].Head != "accounts" || tasks[1].Head != "orders" || tasks[1].Reference != "selection" || strings.Contains(text, "selection") {
 		t.Fatal(tasks, err)
 	}
-	if strings.Contains(guide, "Send every change") || strings.Contains(guide, "read-only yourself") || !strings.Contains(guide, "edit files and run commands yourself") {
+	if !strings.Contains(guide, "no default limit") || strings.Contains(guide, "Send every change") || strings.Contains(guide, "read-only yourself") || !strings.Contains(guide, "edit files and run commands yourself") {
 		t.Fatal(guide)
 	}
 	_, err = h.toolBuild(t.Context(), tools.Call{"engine": []byte(`"test"`), "head": []byte(`"orders"`), "reference": []byte(`"stale"`), "order": []byte(`"Pay"`)})

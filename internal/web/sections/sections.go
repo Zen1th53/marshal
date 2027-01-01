@@ -413,9 +413,11 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) map[str
 		console["status"].(fields)["limits"] = p.limits.Line(leads, now)
 		console["status"].(fields)["resets"] = p.limits.Resets(leads, now)
 	}
-	if jobs := p.work.Working(); jobs > 0 {
+	jobs := p.work.Working()
+	if jobs > 0 {
 		console["status"].(fields)["workers"] = jobs
 	}
+	console["status"].(fields)["load"] = p.computer.Summary(jobs)
 	steps, asks := p.chat.Record()
 	rest := fields{
 		"canClose": p.quit != nil, "v": 1, "now": now.UTC().Format(time.RFC3339Nano),

@@ -35,7 +35,7 @@ func (r *root) needsOfWeb() web.Needs {
 				return r.toWebAccount(a, r.modelNow(a.Engine))
 			}), nil
 		}},
-		Computer: web.ComputerNeeds{Read: func(ctx context.Context) (web.Reading, error) {
+		Computer: web.ComputerNeeds{Helpers: r.engines.ActiveHelpers, Read: func(ctx context.Context) (web.Reading, error) {
 			now, err := r.computer.now(ctx)
 			return toWebReading(now), err
 		}, Running: func() ([]web.ComputerRunning, error) {

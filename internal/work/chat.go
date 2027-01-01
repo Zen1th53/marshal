@@ -113,7 +113,8 @@ func (h *Head) ToolTitle(tool string) string {
 const guideStart = "With these tools you order work in this project for the user: other engines plan, build, review and test it, each beside the user's folder on a branch of its own. "
 const guide = guideStart +
 	"You can edit files and run commands yourself within your permission mode. Hire workers for large or parallel tasks or when the user asks. Find the place with tree_find before changing code. For workers give work_build one head per task and the lookup reference. " + guideEnd
-const guideEnd = "Before a worker starts, the user may be asked with a card; then nothing runs until the user chooses Start. When you have started something, name the engine, the model and the permission mode that the answer tells you. " +
+const guideEnd = "Order as many independent workers as the work needs. Marshal has no default limit on how many run at once and respects any limits the user sets. " +
+	"Before a worker starts, the user may be asked with a card; then nothing runs until the user chooses Start. When you have started something, name the engine, the model and the permission mode that the answer tells you. " +
 	"Do exactly what the user ordered and nothing beyond it: never merge, put aside, stop or drop anything that the user did not ask for. " +
 	"Only the user can merge work by clicking Accept in Tasks. Work takes minutes or hours. Starting it returns at once; the user sees it in Marshal's own window. When the user orders several steps, such as build, review and then merge, give them all with the start by its arguments, and do not wait. " +
 	"Work that is to begin after another piece is merged gets that piece's id as after_run and can be ordered at once: for “review it, merge it, then build the next” call work_review with then_merge, and work_build with after_run. " +

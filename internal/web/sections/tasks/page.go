@@ -350,12 +350,12 @@ func (p *Page) waits(j *job) string {
 	return p.runs[at].Waits
 }
 
-// Working is how many jobs have begun and are on their way.
+// Working is how many workers are active, excluding test commands.
 func (p *Page) Working() (jobs int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, j := range p.jobs {
-		if j.state == "running" && p.waits(j) == "" {
+		if j.kind != "check" && j.state == "running" && p.waits(j) == "" {
 			jobs++
 		}
 	}

@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -16,11 +14,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/work/steps"
 )
 
-// UsualRules are the rules that count when Needs.Rules is nil: as many workers at
-// once as the computer carries, an hour for each, and a word after 15 minutes of
-// silence. A 0 in Rules means no limit; it never means "the usual one".
+// UsualRules are the rules that count when Needs.Rules is nil: no worker count limit,
+// an hour for each worker, and a word after 15 minutes of silence.
+// A 0 in Rules means no limit; it never means "the usual one".
 func UsualRules() Rules {
-	return Rules{AtOnce: pace.Usual(runtime.NumCPU()), Minutes: 60, Silent: 15}
+	return Rules{Minutes: 60, Silent: 15}
 }
 
 func (h *Head) rules() Rules {
@@ -108,7 +106,7 @@ func (h *Head) reserve(k *kept, engine string, rules Rules) (string, error) {
 		}
 	}
 	h.mu.Lock()
-	why := pace.Full(slices.Collect(maps.Values(h.taken)), engine, rules.AtOnce, rules.PerEngine)
+	why := pace.Full(h.taken, engine, rules.AtOnce, rules.PerEngine)
 	if why == "" {
 		h.taken[k.ID] = engine
 	}

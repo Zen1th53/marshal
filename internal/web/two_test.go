@@ -633,7 +633,7 @@ func TestMessageBoxFilesAndLimits(t *testing.T) {
 	  const voice = provider => ({provider, model: {current: "test"}, level: {}, can: {find: true}});
 	  const lead = voice("codex");
 	  lead.second = voice("claude");
-	  provider.update({act: {}, conversation: {id: "chat", facts: lead}, console: {status: {contextPct: 4}}, limits: [
+	  provider.update({act: {}, conversation: {id: "chat", facts: lead}, console: {status: {contextPct: 4, load: "9 workers · 3 active helpers reported"}}, limits: [
 	    {provider: "codex", rows: [{label: "5h", percentLeft: 12}]},
 	    {provider: "codex", dispatch: true, rows: [{label: "5h", percentLeft: 92}]},
 	    {provider: "claude", rows: [{label: "weekly", percentLeft: 28, resetsAt: "2099-01-01T00:00:00Z"}]}
@@ -654,6 +654,8 @@ func TestMessageBoxFilesAndLimits(t *testing.T) {
 	b.run(`arrow.click()`)
 	b.says(`sent.find(body => body.action === "send").files.join()`, "attached")
 	b.says(`String(arrow.disabled)`, "true")
+	b.run(`line.click()`)
+	b.says(`document.body.textContent`, "9 workers · 3 active helpers reported")
 	b.calm()
 }
 

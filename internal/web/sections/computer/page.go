@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -20,6 +21,7 @@ const (
 // Needs is what the page of this computer needs from outside. It may be nil: then
 // the page says that it has no reading.
 type Needs struct {
+	Helpers func() int // active helpers reported by the engines now
 	// Read measures this computer now. It is asked every five seconds while the
 	// page is open, and every thirty seconds otherwise.
 	Read func(ctx context.Context) (Reading, error)
@@ -59,6 +61,8 @@ type Figure struct {
 // Reading is one measurement. A nil figure is one that the computer does not tell.
 type Reading struct {
 	At          time.Time // zero is now
+	Load        *float64  // one minute
+	Threads     int       // logical cores
 	Processor   *float64  // percent in use
 	Temperature *float64  // °C
 	Memory      *Space
@@ -300,4 +304,48 @@ func (p *Page) Read(func(string) string) any {
 // Do has nothing to press.
 func (p *Page) Do(string, json.RawMessage) any {
 	return fields{"status": "refused", "text": "This is not offered here."}
+}
+
+// Summary is the same live reading for Team and the conversation footer.
+func (p *Page) Summary(workers int) string {
+	count := func(n int, name string) string {
+		if n != 1 {
+			name += "s"
+		}
+		return fmt.Sprintf("%d %s", n, name)
+	}
+	parts := []string{count(workers, "worker")}
+	if p.needs.Helpers != nil {
+		parts = append(parts, count(p.needs.Helpers(), "active helper")+" reported")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.readings) != 0 {
+		r := p.readings[len(p.readings)-1]
+		if r.Threads > 0 {
+			cores := count(r.Threads, "logical core")
+			if r.Load != nil {
+				parts = append(parts, fmt.Sprintf("1-minute load %.2f on %s", *r.Load, cores))
+			} else if r.Processor != nil {
+				parts = append(parts, fmt.Sprintf("Processor %.0f%% busy on %s", *r.Processor, cores))
+			}
+		}
+		free := func(s *Space, label string) {
+			if s == nil || s.Total <= 0 || s.Used < 0 || s.Used > s.Total {
+				return
+			}
+			n := s.Total - s.Used
+			size := strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e9), ".0") + " GB"
+			if n < 1e9 {
+				size = fmt.Sprintf("%d MB", n/1e6)
+			}
+			if n > 0 && n < 1e6 {
+				size = "under 1 MB"
+			}
+			parts = append(parts, size+" "+label)
+		}
+		free(r.Memory, "memory free")
+		free(r.Disk, "free on the project drive")
+	}
+	return strings.Join(parts, " · ")
 }

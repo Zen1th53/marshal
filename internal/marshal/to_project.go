@@ -67,8 +67,11 @@ func (r *root) heatGuard() project.HeatGuard {
 const measured = "this computer's system"
 
 func toWebReading(c project.Computer) web.Reading {
-	out := web.Reading{At: c.Time, Source: measured, Heat: c.Heat,
+	out := web.Reading{Threads: c.Threads, At: c.Time, Source: measured, Heat: c.Heat,
 		Warnings: convert(c.Warnings, func(w project.ComputerWarning) web.ComputerWarning { return web.ComputerWarning(w) })}
+	if c.LoadKnown {
+		out.Load = &c.Load[0]
+	}
 	if c.BusyKnown {
 		out.Processor = &c.Busy
 	}

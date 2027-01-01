@@ -113,7 +113,7 @@ function createConsoleProvider(composer, board, sent) {
   row.after(line, said, dialog);
 
   let store;
-  let conversation = "", facts = null, quotas = [], engines = {}, workers = [], team = {}, dirty = 0, owner = false, online = false, disposed = false;
+  let load, conversation = "", facts = null, quotas = [], engines = {}, workers = [], team = {}, dirty = 0, owner = false, online = false, disposed = false;
   let busy = false;            // a message would wait now
   let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "";
   let setting = null;          // the pick that waits for the provider
@@ -500,7 +500,7 @@ function createConsoleProvider(composer, board, sent) {
       return;
     }
     const combined = shown === "model" || shown === "level";
-    const key = JSON.stringify([shown, seat, twoSaid, setting?.seat, facts, place, positions, maker, engines, workers, team, modelFilter.value, owner, online, setting?.kind, setting?.option, waiting?.option.id, said.textContent, quotas, shown === "about" && limits()]);
+    const key = JSON.stringify([shown, seat, twoSaid, setting?.seat, facts, place, positions, maker, engines, workers, team, modelFilter.value, owner, online, setting?.kind, setting?.option, waiting?.option.id, said.textContent, quotas, shown === "about" && [limits(), load]]);
     if (key === about) return;
     about = key;
     const activeElement = dialog.contains(document.activeElement) && document.activeElement;
@@ -759,6 +759,7 @@ function createConsoleProvider(composer, board, sent) {
     const pickable = kind => chosen(kind) && chosen(kind) + (f[kind].chosenBy === "owner" ? " (chosen by you)" : "") || why(kind) || "Not known yet.";
     row("Provider", (provider ? who() : "Not known yet."));
     for (const q of limits()) row(f.second ? q.name + " limits" : "Account limits", known(q.detail));
+    row("This computer", load);
     row("Folder", known(place?.folder));
     row("Branch", known(place?.branch));
     for (const kind of Object.keys(kinds)) row(kinds[kind], pickable(kind));
@@ -932,6 +933,7 @@ function createConsoleProvider(composer, board, sent) {
     workers = frame.workers || [];
     team = frame.places?.team?.can || {};
     if (seat === "add" && facts?.second || seat === "second" && !facts?.second) sit("");
+    load = frame.console?.status?.load;
     repository = frame.console?.status?.repository || {};
     dirty = repository.dirty || 0;
     tokens = frame.console?.status?.tokens || 0;
