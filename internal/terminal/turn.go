@@ -482,6 +482,9 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			w.say(k, screen.Entry{Kind: screen.Facts, Text: e.Text})
 		}
 	case Finished:
+		if k.job != nil && k.job.what == "build" && e.Stopped && strings.HasSuffix(e.Text, "nothing was started.") {
+			k.job.unstarted = e.Text
+		}
 		w.keepToDo(k, t)
 		w.closeExchange(k, t)
 		t.ended, t.halted, t.itself = true, e.Stopped, !t.stopped && !e.Stopped
@@ -494,7 +497,11 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			w.tokens = e.Facts
 		}
 		e.Facts.Model, t.cut = w.stoodFor(e.Facts), e.EndedByMarshal
-		w.sayFacts(k, e.Facts, t.stopped || t.halted && !e.EndedByMarshal)
+		stopped := t.stopped || t.halted && !e.EndedByMarshal
+		if k.job != nil && k.job.unstarted != "" {
+			stopped = false // The explanation follows instead of a generic stop.
+		}
+		w.sayFacts(k, e.Facts, stopped)
 		if t.itself && !e.EndedByMarshal && !(k.job != nil && k.job.what == "check") {
 			w.works(w.engineOf(k, t))
 		}
@@ -953,7 +960,9 @@ func (w *window) endOf(k *talk, t *turn) bool {
 	w.keepToDo(k, t)
 	w.closeExchange(k, t)
 	lost := t.followed && !t.ended && !t.stopped
-	if t.stopped && (t.by == nil || !t.itself) || t.halted {
+	if k.job != nil && k.job.unstarted != "" {
+		w.say(k, screen.Entry{Kind: screen.Facts, Text: k.job.unstarted})
+	} else if t.stopped && (t.by == nil || !t.itself) || t.halted {
 		if last := len(k.entries) - 1; last < 0 || !stoppedFacts(k.entries[last]) && !(k.entries[last].Kind == screen.Trouble && k.entries[last].Text == endedByMarshal) {
 			w.say(k, screen.Entry{Kind: screen.Facts, Text: stoppedWord})
 		}
