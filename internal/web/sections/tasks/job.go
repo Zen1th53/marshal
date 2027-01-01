@@ -20,6 +20,7 @@ const (
 
 // job is a plan, a build or a review while it runs, and its end.
 type job struct {
+	unstarted bool // ended at the question about its place
 	answering bool // an answer is on its way from either view
 
 	id       string
@@ -61,6 +62,10 @@ type job struct {
 	gone    map[string]Question // questions that the look saw closed before their answer was told
 	review  *Review             // what it found, when that was told
 	why     string              // why it was stopped, when the user did not do it
+}
+
+func (j *job) savedOrder() bool {
+	return j.unstarted && j.retry == "build" && j.task == "" && j.real != ""
 }
 
 // take adds one event. The page's mu is held.
@@ -136,6 +141,11 @@ func (j *job) take(e Event, card string) {
 		}
 	case Failed:
 		j.failure = e.Text
+		j.unstarted = e.Left || e.Stopped
+		if e.Stopped {
+			j.end("stopped")
+			return
+		}
 		if at, err := url.Parse(e.Button.Address); err == nil && (at.Scheme == "https" || at.Scheme == "http") && at.Host != "" {
 			j.button = e.Button
 		}

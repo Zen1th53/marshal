@@ -35,6 +35,7 @@ type Page struct {
 	jobs           []*job // the newest first
 	functions      []Function
 	tasks          []Task
+	taken          map[string]bool // restored orders retried or removed while a reading may still list them
 	runs           []Run
 	queued         map[string]time.Time // original request times of runs seen waiting
 	trouble        string
@@ -275,7 +276,7 @@ func (p *Page) start(j *job, open func(context.Context) <-chan Event) {
 	}
 	p.jobs = append([]*job{j}, p.jobs...)
 	for i := len(p.jobs) - 1; i >= 0 && len(p.jobs) > jobsKept; i-- {
-		if p.jobs[i].state != "running" {
+		if p.jobs[i].state != "running" && !p.jobs[i].savedOrder() {
 			p.jobs = slices.Delete(p.jobs, i, i+1)
 		}
 	}
@@ -393,6 +394,7 @@ func (p *Page) Frame() any {
 	leads, modes := p.leads(), p.modes()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	tasks := slices.DeleteFunc(append([]Task{}, p.tasks...), func(t Task) bool { return p.taken[t.ID] })
 	jobs, runs := []any{}, []any{}
 	for _, j := range p.jobs {
 		row := j.draw(p.started(j))
@@ -485,7 +487,7 @@ func (p *Page) Frame() any {
 		"goal":       p.goal, "check": p.check, "command": p.command, "advice": p.advice,
 		"own": append([]OwnChanges{}, p.own...), "usual": usual, "modes": modes,
 		"ready": p.ready(), "loaded": p.loaded, "trouble": p.trouble, "version": p.version,
-		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
+		"functions": append([]Function{}, p.functions...), "tasks": tasks, "runs": runs, "jobs": jobs,
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
 			"accept": n.Accept != nil, "decline": n.Decline != nil, "settle": n.Settle != nil && n.Accept != nil, "prepare": n.Prepare != nil, "prepareAs": n.PrepareAs != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
 			"fixtree": n.FixTree != nil, "goon": n.GoOn != nil, "goonafter": n.GoOnAfter != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
@@ -572,6 +574,7 @@ func (p *Page) Read(ask func(string) string) any {
 }
 
 type request struct {
+	Previous     string `json:"previous"` // the job whose retry was pressed
 	Decision     string `json:"decision"`
 	Name         string `json:"name"`
 	Email        string `json:"email"`
@@ -670,6 +673,20 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	case action == "tell" && n.TellJob != nil:
 		return p.tell(q.ID, q.Text)
 	case action == "remove" && n.RemoveTask != nil:
+		if strings.HasPrefix(q.ID, "place:") {
+			p.buildStart.Lock()
+			defer p.buildStart.Unlock()
+			_, ok := p.task(q.ID)
+			if !ok {
+				return refused(errors.New("This order is no longer waiting. Look at Tasks again."))
+			}
+			err := n.RemoveTask(q.ID)
+			if err == nil {
+				p.takeOrder(q.ID)
+			}
+			p.Again()
+			return outcome(err)
+		}
 		if p.underway("build", q.ID) {
 			return refused(errors.New("A worker is building this task. Stop it first."))
 		}
@@ -719,19 +736,40 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 			if p.underway("build", q.ID) {
 				return refused(errors.New("A worker is building this task already."))
 			}
-			p.mu.Lock()
-			at := slices.IndexFunc(p.tasks, func(t Task) bool { return t.ID == q.ID })
-			if at >= 0 {
-				task = p.tasks[at]
-			}
-			p.mu.Unlock()
-			if at < 0 {
+			var ok bool
+			task, ok = p.task(q.ID)
+			if !ok {
+				if strings.HasPrefix(q.ID, "place:") {
+					return refused(errors.New("This order is no longer waiting. Look at Tasks again."))
+				}
 				return refused(errors.New("This task is not in the plan any more."))
 			}
 		} else if text == "" {
 			return refused(errors.New("Write first what is to be built."))
 		}
-		p.start(&job{kind: "build", retry: action, order: task.Do, title: name(task), task: q.ID, with: with},
+		// Retire only the row whose button was pressed. Two identical orders
+		// can have different answers. buildStart serializes competing clicks.
+		if q.Previous != "" {
+			p.mu.Lock()
+			at := slices.IndexFunc(p.jobs, func(j *job) bool {
+				return j.id == q.Previous && j.retry == "build" && j.state != "running" && j.state != "done" && j.task == q.ID && j.order == task.Do
+			})
+			if at < 0 {
+				p.mu.Unlock()
+				return refused(errors.New("This order has changed. Look at Tasks again."))
+			}
+			if j := p.jobs[at]; j.savedOrder() {
+				task.ID = "place:" + j.real
+			}
+			p.jobs = slices.Delete(p.jobs, at, at+1)
+			p.mu.Unlock()
+		}
+		planned := q.ID
+		if strings.HasPrefix(planned, "place:") {
+			p.takeOrder(planned)
+			planned, task.Title = "", "" // its explanation is not the title of the new job
+		}
+		p.start(&job{kind: "build", retry: action, order: task.Do, title: name(task), task: planned, with: with},
 			func(ctx context.Context) <-chan Event { return n.Build(ctx, task, with) })
 	case action == "design" && n.Design != nil:
 		if text == "" {
@@ -811,6 +849,29 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		return refused(errors.New("This is not offered here."))
 	}
 	return done()
+}
+
+// task finds a row still offered by the page.
+func (p *Page) task(id string) (Task, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, t := range p.tasks {
+		if t.ID == id && !p.taken[id] {
+			return t, true
+		}
+	}
+	return Task{}, false
+}
+
+// A restored order belongs to an earlier start. Its key cannot be reused.
+// Hide it even if a reading begun before the press arrives afterwards.
+func (p *Page) takeOrder(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.taken == nil {
+		p.taken = make(map[string]bool)
+	}
+	p.taken[id] = true
 }
 
 // underway reports whether a job of the kind is on its way, for one run or task or for any.
