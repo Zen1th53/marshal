@@ -67,7 +67,7 @@ func TestTheyDiscussBeforeTheWork(t *testing.T) {
 			[]string{"Your adviser answers:\n--- advice ---\nBecause of rounding.\nVERDICT: ANSWERED\n--- end of the advice ---", "Now do what the user asked", "Marshal wrote this message"}, "Add a price",
 			"2 to-adviser asked to=second, 4 to-adviser went-on to=", "1 guidance guidance-given to=lead, 3 answer answered to=lead"},
 		{"the adviser takes it back at last", []string{doubts, objects, doubts, "b: You are right.\nVERDICT: AGREE"},
-			[]string{"You are right.\nVERDICT: AGREE", "The discussion before the work is over."}, "The user has decided",
+			[]string{"You are right.\nVERDICT: AGREE", "The discussion before the work is over."}, "The user chose",
 			"2 to-adviser asked to=second, 4 to-adviser asked to=second, 6 to-adviser went-on to=", "1 guidance guidance-given to=lead, 3 answer objected to=lead, 5 answer answered to=lead"},
 		{"without a verdict", []string{doubts, "b: Hm."}, []string{"--- advice ---\nHm.\n--- end"}, "VERDICT",
 			"2 to-adviser asked to=second, 4 to-adviser went-on to=", "1 guidance guidance-given to=lead, 3 answer no-verdict to=lead"},
@@ -114,7 +114,7 @@ func TestTheyDiscussBeforeTheWork(t *testing.T) {
 
 // When they do not agree the user decides with one click, and the lead does the work then.
 func TestTheUserDecidesWhoseWay(t *testing.T) {
-	for choice, told := range map[string]string{"lead": "The user has decided: go your own way.", "adviser": "The user has decided: go the adviser's way."} {
+	for choice, told := range map[string]string{"lead": "The user chose your plan. Follow your own last recommendation. Do not follow the adviser's alternative.", "adviser": "The user chose the adviser's plan. Follow the adviser's last recommendation. Do not follow your own alternative."} {
 		d := newDuo()
 		h := quick(d.Needs)
 		p := d.plays(t, h, "Add a price")

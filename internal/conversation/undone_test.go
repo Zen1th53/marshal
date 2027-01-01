@@ -111,11 +111,16 @@ func TestAnOrderThatBothLeaveUndoneAlwaysGetsItsButton(t *testing.T) {
 						t.Errorf("asked: %s\n%s", q.Text, labels(q))
 					}
 					told := p.works("price/price.go", "It is done.")
-					contains(t, told, map[string]string{"order": "The user has decided: do what they ordered", "aside": "The user has decided: leave aside what your adviser advises against. If that is all"}[choice])
+					contains(t, told, map[string]string{"order": "The user confirmed the original order. Carry it out in full. Include the disputed part. Do not skip it.", "aside": "The user chose the adviser's way. Keep the disputed work on hold. Do not carry out the disputed part of the original order."}[choice])
+					if asked == forcedQuoted {
+						contains(t, told, "Your adviser said, “The user explicitly asked me to uphold docs/accounting.md. It categorically excludes vouchers from discounts. I cannot agree to discounting them while honoring that instruction.”")
+					} else if strings.Contains(told, "Your adviser said,") {
+						t.Errorf("quoted a withdrawn objection: %s", told)
+					}
 					if strings.Contains(told, "cannot answer any more") || strings.Contains(told, "--- advice") {
 						t.Errorf("the lead was told:\n%s", told)
 					}
-					contains(t, p.says(agrees), "has done its work", "The user has decided with a click, after their message:")
+					contains(t, p.says(agrees), "has done its work", "The user decided after sending the message.")
 					all := rest(t, p.events)
 					turn := last(t, h, p.id)
 					if all[len(all)-1].Kind != Finished || turn.State != TurnFinished || turn.CutOff || turn.SecondReply.State != TurnFinished {
@@ -161,7 +166,7 @@ func TestAnAgreementAtTheLookDoesNotHideThatNothingChanged(t *testing.T) {
 			t.Errorf("%s\n%s", q.Text, labels(q))
 		}
 		if does {
-			contains(t, p.works("price/price.go", "Done."), "Something that the user ordered was not done.", "The user has decided: do what they ordered")
+			contains(t, p.works("price/price.go", "Done."), "Something that the user ordered was not done.", "The user confirmed the original order. Carry out the disputed part now. Do not skip it.")
 			p.says(agrees)
 		}
 		rest(t, p.events)
