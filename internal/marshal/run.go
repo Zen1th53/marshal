@@ -134,7 +134,7 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 func (r *root) lifeOfWindow(ctx context.Context) (context.Context, context.CancelFunc) {
 	window, leave := context.WithCancel(context.WithoutCancel(ctx))
 	stop := context.AfterFunc(ctx, func() {
-		r.work.Closing()
+		r.closingWork()
 		leave()
 	})
 	return window, func() { stop(); leave() }

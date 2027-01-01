@@ -40,7 +40,7 @@ func (r *root) workOfTerminal() terminal.Work {
 				Files: convert(files, func(f terminal.File) work.File { return work.File{Path: f.Path, Name: f.Name} })}))
 		},
 		Tasks: func() ([]terminal.Task, error) {
-			all, err := r.work.TaskList()
+			all, err := r.tasksWithOrders()
 			// This window offers Build at everything it lists, so what is merged stays out.
 			all = slices.DeleteFunc(all, func(p work.Planned) bool { return p.State == work.TaskDone })
 			return convert(all, func(p work.Planned) terminal.Task { return toTerminalTask(p.Task) }), err
@@ -144,7 +144,7 @@ func (r *root) workOfTerminal() terminal.Work {
 		Replan: func(ctx context.Context, words string, c terminal.Choice) <-chan terminal.Event {
 			return r.ofTerminal(r.replan(r.untilClosed(ctx), work.PlanOrder{Text: words, Engine: fromTerminalChoice(c), Mode: r.modeOfOrder(c.EngineID, c.Permission)}))
 		},
-		RemoveTask: r.work.DropTask,
+		RemoveTask: r.dropOrder,
 		Arranged: func() ([]terminal.Arrangement, error) {
 			all, err := r.work.TaskList()
 			return convert(all, func(p work.Planned) terminal.Arrangement {
@@ -278,7 +278,7 @@ func (r *root) untilClosed(ctx context.Context) context.Context {
 	job, end := context.WithCancel(context.WithoutCancel(ctx))
 	context.AfterFunc(ctx, func() {
 		if window := r.begun.window.Load(); window != nil && (*window).Err() != nil {
-			r.work.Closing()
+			r.closingWork()
 		}
 		end()
 	})
@@ -365,6 +365,9 @@ func toTerminalWorkButton(b *work.Button) *terminal.Button {
 }
 
 func (r *root) toTerminalWorkEvent(e work.Event) terminal.Event {
+	if placeEnded(e) {
+		return terminal.Event{Kind: terminal.Finished, Job: e.Job, Text: e.Text, Stopped: true, EndedByMarshal: e.Text == closedPlace}
+	}
 	out := terminal.Event{Kind: toTerminalWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, AccountGone: e.AccountGone, Button: toTerminalWorkButton(e.Button), Limit: toTerminalLimit(e.Limit),
 		Facts: terminal.Facts{Engine: e.Facts.Engine, Model: e.Facts.Model, TokensIn: int(e.Facts.TokensIn), TokensOut: int(e.Facts.TokensOut), Took: e.Facts.Duration}}
 	switch e.Kind {

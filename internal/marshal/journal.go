@@ -64,6 +64,8 @@ func endOfWork(e work.Event) string {
 	switch {
 	case isLeft(e):
 		return "was left for later."
+	case placeEnded(e):
+		return "did not begin. " + e.Text
 	case e.Kind == work.Failed:
 		return "failed: " + e.Text
 	case e.Kind == work.Finished && e.Closed:
@@ -86,7 +88,19 @@ func (r *root) plan(ctx context.Context, o work.PlanOrder) <-chan work.Event {
 func (r *root) build(ctx context.Context, o work.BuildOrder) <-chan work.Event {
 	ctx = context.WithValue(ctx, newOrderKey{}, true)
 	return r.job("build", "Build", "Build"+named(work.TitleOf(o.Task)), func() <-chan work.Event {
-		return r.asking(ctx, func(ctx context.Context) <-chan work.Event { return r.work.Build(ctx, o) })
+		return r.asking(ctx, func(ctx context.Context) <-chan work.Event {
+			if strings.HasPrefix(o.Task.ID, placePrefix) {
+				task, err := r.takeOrder(o.Task.ID)
+				if err != nil {
+					out := make(chan work.Event, 1)
+					out <- work.Event{Kind: work.Failed, Text: err.Error()}
+					close(out)
+					return out
+				}
+				o.Task = task
+			}
+			return relay(r.work.Build(ctx, o), func(e work.Event) work.Event { return r.keepOrder(o.Task, e) })
+		})
 	})
 }
 

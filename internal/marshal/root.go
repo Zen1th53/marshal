@@ -57,6 +57,8 @@ type root struct {
 	held       heldUp
 	moved      moved // the terminal changed how an engine stands or what a limit has left
 	branches   branches
+	orders     placeOrders
+	closing    atomic.Bool
 	previous   string // names the page session of the start before this one, or empty; see again.go
 }
 
@@ -83,6 +85,7 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 		}
 	}
 	r.before.records = r.opened
+	r.readPlaceOrders()
 	r.readForgetting()
 	r.remove = h.install.Uninstall
 	h.engines.Connect(engines.Needs{
@@ -123,10 +126,16 @@ func (r *root) close() {
 	r.here.Leave()
 }
 
+// closingWork includes orders which have no run to mark as cut off yet.
+func (r *root) closingWork() {
+	r.closing.Store(true)
+	r.work.Closing()
+}
+
 // endAll stops the windows first, then the workers and the turns, then the engines. The
 // project is still held afterwards.
 func (r *root) endAll() {
-	r.work.Closing() // what the windows had started is not stopped by the user
+	r.closingWork() // what the windows had started is not stopped by the user
 	r.end()
 	r.merges.close() // a merge that began comes to its end, and says where the user's changes are
 	if r.window != nil {

@@ -148,6 +148,10 @@ func (r *root) placed(t work.Task) work.Task {
 	if t.ID == "" {
 		return t
 	}
+	if strings.HasPrefix(t.ID, placePrefix) {
+		t.Title = "" // the explanation in Tasks is not part of the order
+		return t
+	}
 	all, _ := r.work.Tasks()
 	runs, _ := r.work.SavedRuns()
 	for _, k := range runs { // a task that is done anew after it left the list
