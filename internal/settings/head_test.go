@@ -95,7 +95,7 @@ func TestSettings(t *testing.T) {
 	must(err)
 	checkControls(groups)
 	first := values()
-	if want := (Values{Appearance: "system", Navigation: "menu", CrashReports: "ask",
+	if want := (Values{Appearance: "system", Navigation: "icons", CrashReports: "ask",
 		Memory: true, Movement: true, Notices: true, Updates: true,
 		StatusLine: []string{"project", "engine", "turn", "context", "limits"}}); !reflect.DeepEqual(first, want) {
 		t.Fatalf("defaults %+v", first)
@@ -111,9 +111,9 @@ func TestSettings(t *testing.T) {
 		}
 		return c.Now
 	}
-	click("navigation", "", "Icon rail")
-	if told("navigation").Navigation != "icons" || values().Navigation != "icons" || find("navigation").From != FromUser {
-		t.Fatal("the click on the icon rail does not count")
+	click("navigation", "", "Menu from the M")
+	if told("navigation").Navigation != "menu" || values().Navigation != "menu" || find("navigation").From != FromUser {
+		t.Fatal("the click on the menu does not count")
 	}
 	if h.Set(ctx, "navigation", "nowhere") == nil || h.As("").OnlyHere("navigation", true) == nil {
 		t.Fatal("an unknown option or a project's own navigation was taken")
@@ -228,7 +228,7 @@ func TestSettings(t *testing.T) {
 
 	// One setting back, then all of them, also the project's.
 	must(h.As("").Reset("navigation"))
-	if values().Navigation != "menu" || find("navigation").From != FromDefault {
+	if values().Navigation != "icons" || find("navigation").From != FromDefault {
 		t.Fatal("navigation is not back to its default")
 	}
 	must(h.As("").OnlyHere("status-line", true))
