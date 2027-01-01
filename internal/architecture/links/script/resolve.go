@@ -1,6 +1,7 @@
 package script
 
 import (
+	"io/fs"
 	"path"
 	"strings"
 )
@@ -17,8 +18,8 @@ var usual = []struct {
 }{{"@/", []string{"src", "", "app"}}, {"~/", []string{"src", "", "app"}}, {"$lib/", []string{"src/lib"}}}
 
 type conditions struct {
-	kind                        string
-	strict, incomplete, bundler bool
+	kind                                 string
+	strict, incomplete, bundler, sources bool
 }
 
 // resolve finds the code file that a name stands for. "" is something else than the
@@ -178,33 +179,88 @@ func (r *resolver) byConfig(c *config, spec string) (to string, matched bool) {
 	return "", best != "" && best != "*"
 }
 
-// Respect explicit subpaths and modern exports. For legacy entry points
-// keep the source and package fallbacks when build output is absent.
+// Follow matching exports in declaration order, then root entry fields.
+// Infer a source only after checking all the declared destinations.
 func (r *resolver) inPackage(dir, inner string, mode conditions) string {
-	m, key := r.packages[dir], "."
+	m := r.packages[dir]
+	key := "."
 	if inner != "" {
+		if len(m.Exports) == 0 {
+			to, _ := r.must(inner, path.Join(dir, inner), path.Join(dir, "src", inner))
+			return to
+		}
 		key = "./" + inner
 	}
+	mode.sources = !r.folders[path.Join(dir, "dist")]
 	at, _ := places(m.Exports, key, mode)
-	if (mode.strict || inner != "") && len(m.Exports) > 0 {
-		for _, entry := range at {
-			if to := r.file(path.Join(dir, entry)); to != "" {
-				return code(to)
-			}
-		}
-		return ""
+	if len(m.Exports) > 0 && len(at) == 0 {
+		return "" // the package does not expose this name
 	}
-	if inner == "" {
-		at = append(append(at, m.entries()...), "src/index", "index", "src/main")
-	} else {
-		at = append(at, inner, "src/"+inner)
+	strict := len(m.Exports) > 0 && (mode.strict || inner != "")
+	probe := r.probe
+	if strict {
+		probe = r.file
 	}
-	for _, p := range at {
-		if to := r.probe(path.Join(dir, p)); to != "" {
+	for _, entry := range at {
+		if to := probe(path.Join(dir, entry)); to != "" {
 			return code(to)
 		}
 	}
-	return path.Join(dir, "package.json")
+	if strict && !mode.sources {
+		return ""
+	}
+	if inner == "" {
+		entries := m.entries()
+		if len(at) == 0 && len(entries) == 0 {
+			entries = []string{"src/index", "index", "src/main"}
+		}
+		for _, entry := range entries {
+			if to := r.probe(path.Join(dir, entry)); to != "" {
+				return code(to)
+			}
+		}
+		at = append(at, entries...)
+	}
+	if !mode.sources {
+		return ""
+	}
+	return r.unbuilt(dir, at)
+}
+
+// unbuilt follows a missing dist tree only when all matching outputs
+// point to one source file. Several conditions can name the same file.
+func (r *resolver) unbuilt(dir string, entries []string) string {
+	roots := []string{"src"}
+	if r.packages[dir].Svelte != "" {
+		roots = append(roots, "src/lib") // default input of svelte-package
+	}
+	var match string
+	for _, entry := range entries {
+		rel, ok := strings.CutPrefix(strings.TrimPrefix(entry, "./"), "dist/")
+		if !ok || !fs.ValidPath(rel) {
+			continue
+		}
+		names := []string{rel}
+		for _, suffix := range []string{".js", ".d.ts"} {
+			if stem, ok := strings.CutSuffix(rel, suffix); ok {
+				names = []string{stem + ".ts", stem + ".tsx", stem + ".svelte", stem + ".js"}
+				break
+			}
+		}
+		for _, root := range roots {
+			for _, name := range names {
+				p := path.Join(dir, root, name)
+				if !r.files[p] || !Reads(p) {
+					continue
+				}
+				if match != "" && match != p {
+					return ""
+				}
+				match = p
+			}
+		}
+	}
+	return match
 }
 
 // scope is the folder of the nearest package.json, or the project's own folder.

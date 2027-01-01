@@ -233,7 +233,7 @@ func places(table json.RawMessage, key string, mode conditions) (out []string, f
 				best = "" // conditions, not names
 				break
 			}
-			if s, ok := fits(k, key); ok && (k == key || best != key && len(k) > len(best)) {
+			if s, ok := fits(k, key); ok && (k == key || best != key && moreSpecific(k, best)) {
 				best, star = k, s
 			}
 		}
@@ -247,6 +247,20 @@ func places(table json.RawMessage, key string, mode conditions) (out []string, f
 	}
 	collect(table, mode, func(p string) { out = append(out, strings.ReplaceAll(p, "*", star)) })
 	return out, true
+}
+
+// Export patterns prefer the longest prefix before the star, then
+// the longest suffix. Exact keys are handled before comparing patterns.
+func moreSpecific(pattern, best string) bool {
+	a, b := strings.IndexByte(pattern, '*'), strings.IndexByte(best, '*')
+	return a > b || a == b && len(pattern) > len(best)
+}
+
+func (mode conditions) accepts(key string) bool {
+	if mode.kind == "" || key == mode.kind || key == "default" || key == "types" {
+		return true
+	}
+	return key == "node" && !mode.bundler || mode.sources && (key == "source" || key == "development" || key == "svelte")
 }
 
 // collect visits the texts of a table that are no keys.
@@ -268,7 +282,7 @@ func collect(table json.RawMessage, mode conditions, visit func(string)) {
 					if err != nil {
 						return false
 					}
-					if mode.kind != "" && key != mode.kind && key != "default" && key != "types" && !(key == "node" && !mode.bundler) {
+					if !mode.accepts(key.(string)) {
 						var skip json.RawMessage
 						if in.Decode(&skip) != nil {
 							return false

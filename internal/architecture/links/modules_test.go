@@ -109,3 +109,80 @@ func TestModuleLocalConstant(t *testing.T) {
 		"_output/client/Component.svelte.js": "",
 	}, []string{"hmr.js:2 Component.svelte.js > _output/client/Component.svelte.js", "hmr.js:4 Child.svelte.js > _output/client/Child.svelte.js"}, nil)
 }
+
+func TestPackageOutputs(t *testing.T) {
+	check(t, map[string]string{
+		"package.json":                 `{"workspaces":{"packages":["packages/*"]}}`,
+		"site.ts":                      "import 'kit'\nimport 'kit/card'\nimport 'kit/widget'\nimport 'kit/absent'",
+		"packages/kit/package.json":    `{"name":"kit","exports":{".":"./dist/start.js","./*":"./dist/*.js"}}`,
+		"packages/kit/src/start.js":    "",
+		"packages/kit/src/index.ts":    "",
+		"packages/kit/src/card.svelte": "",
+		"packages/kit/src/widget.js":   "",
+		"packages/kit/src/widget.ts":   "",
+	}, []string{"site.ts:1 kit > packages/kit/src/start.js", "site.ts:2 card > packages/kit/src/card.svelte"}, []string{"site.ts:3"})
+	check(t, map[string]string{
+		"package.json":  `{"name":"kit","exports":{".":"./dist/start.js","./*":"./dist/*.js"}}`,
+		"test.ts":       "import 'kit'\nimport 'kit/card'",
+		"dist/start.js": "", "src/start.ts": "", "src/card.ts": "",
+	}, []string{"test.ts:1 kit > dist/start.js"}, []string{"test.ts:2"})
+	check(t, map[string]string{
+		"package.json": `{"name":"kit","main":"dist/main.js"}`,
+		"test.ts":      "import 'kit'",
+		"src/main.ts":  "", "src/main.js": "",
+	}, nil, []string{"test.ts:1"})
+}
+
+func TestPackageSourceEntries(t *testing.T) {
+	for _, field := range []string{"source", "svelte", "types", "module", "main", "typings"} {
+		t.Run("field/"+field, func(t *testing.T) {
+			check(t, map[string]string{
+				"package.json":  `{"name":"kit","exports":{".":{"default":"./dist/index.js"}},"` + field + `":"./src/public.ts"}`,
+				"tsconfig.json": `{"compilerOptions":{"moduleResolution":"bundler"}}`,
+				"site.ts":       "import 'kit'",
+				"src/public.ts": "", "src/index.ts": "",
+			}, []string{"site.ts:1 kit > src/public.ts"}, nil)
+		})
+	}
+	for _, condition := range []string{"source", "svelte", "development", "types"} {
+		t.Run("condition/"+condition, func(t *testing.T) {
+			check(t, map[string]string{
+				"package.json":  `{"name":"kit","exports":{"./*":{"import":{"` + condition + `":"./src/public.ts","default":"./dist/*.js"}}}}`,
+				"site.ts":       "import 'kit/card'",
+				"src/public.ts": "", "src/card.ts": "",
+			}, []string{"site.ts:1 card > src/public.ts"}, nil)
+		})
+	}
+}
+
+func TestPackageExportPatterns(t *testing.T) {
+	check(t, map[string]string{
+		"package.json":           `{"name":"kit","exports":{"./*":"./dist/*.js","./*.svelte":"./dist/general/*.js","./ui/*":"./dist/special/*","./ui/private.svelte":null}}`,
+		"test.ts":                "import 'kit/ui/card.svelte'\nimport 'kit/ui/private.svelte'",
+		"src/general/ui/card.js": "", "src/special/card.svelte": "", "src/special/private.svelte": "",
+	}, []string{"test.ts:1 card.svelte > src/special/card.svelte"}, []string{"test.ts:2"})
+}
+
+func TestPackageSvelteLibrary(t *testing.T) {
+	check(t, map[string]string{
+		"package.json":     `{"name":"kit","svelte":"./dist/index.js","exports":{".":{"svelte":"./dist/index.js"},"./*":"./dist/*.js"}}`,
+		"test.ts":          "import 'kit'\nimport 'kit/card'",
+		"src/lib/index.ts": "", "src/lib/card.ts": "", "src/card.ts": "",
+	}, []string{"test.ts:1 kit > src/lib/index.ts"}, []string{"test.ts:2"})
+}
+
+func TestPackageBuiltExports(t *testing.T) {
+	check(t, map[string]string{
+		"package.json":  `{"name":"kit","exports":{".":{"svelte":"./src/start.svelte","default":"./dist/start.js"},"./card":{"source":"./src/card.ts","default":"./dist/card.js"}}}`,
+		"test.ts":       "import 'kit'\nimport 'kit/card'",
+		"dist/start.js": "", "src/start.svelte": "", "src/card.ts": "",
+	}, []string{"test.ts:1 kit > dist/start.js"}, []string{"test.ts:2"})
+}
+
+func TestPackageConditionOrder(t *testing.T) {
+	check(t, map[string]string{
+		"package.json":     `{"name":"kit","exports":{".":{"source":"./src/index.ts","types":"./types/index.d.ts","default":"./dist/index.js"}}}`,
+		"test.ts":          "import 'kit'",
+		"types/index.d.ts": "", "src/index.ts": "",
+	}, []string{"test.ts:1 kit > src/index.ts"}, nil)
+}
