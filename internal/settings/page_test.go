@@ -77,6 +77,40 @@ func (p *page) values() Values {
 	return v
 }
 
+func TestNavigation(t *testing.T) {
+	for _, tc := range []struct {
+		name, saved, want, words string
+		from                     From
+	}{
+		{"never chosen", "", "icons", "Icon rail", FromDefault},
+		{"saved menu", `"menu"`, "menu", "Menu from the M", FromUser},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPage(t)
+			if tc.saved != "" {
+				p.user["navigation"] = []byte(tc.saved)
+				p.restart()
+			}
+			if got := p.values().Navigation; got != tc.want {
+				t.Errorf("navigation = %q, want %q", got, tc.want)
+			}
+			s, ok := p.find("navigation")
+			if !ok || s.From != tc.from || s.Words != tc.words || len(s.Parts) != 1 {
+				t.Fatalf("navigation on Settings: %+v", s)
+			}
+			var chosen []string
+			for _, o := range s.Parts[0].Options {
+				if o.Chosen {
+					chosen = append(chosen, o.Name)
+				}
+			}
+			if !slices.Equal(chosen, []string{tc.words}) {
+				t.Errorf("selected %v, want %q", chosen, tc.words)
+			}
+		})
+	}
+}
+
 func TestSettingsOptions(t *testing.T) {
 	p := newPage(t)
 	groups, err := p.h.List(t.Context())

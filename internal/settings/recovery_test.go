@@ -179,7 +179,7 @@ func TestWriteFailures(t *testing.T) {
 		t.Fatal("failed save counted")
 	}
 	p.user["navigation-history"] = []byte(`{"version":42}`)
-	p.must(p.h.Set(t.Context(), "navigation", "icons"))
+	p.must(p.h.Set(t.Context(), "navigation", "menu"))
 	if !bytes.Equal(p.user["navigation-history"], []byte(`{"version":42}`)) {
 		t.Fatal("history overwritten")
 	}
@@ -258,7 +258,7 @@ func TestRestartAtEveryWrite(t *testing.T) {
 		"permissions": "permissions/claude/ask", "memory": "off", "claude-services": "on",
 		"workers-at-once": "3", "workers-of-engine": "workers-of-engine/claude/4",
 		"worker-minutes": "30", "worker-silence": "0", "test-command": "test-command/make%20test",
-		"appearance": "dark", "navigation": "icons", "status-arrangement": "repository",
+		"appearance": "dark", "navigation": "menu", "status-arrangement": "repository",
 		"movement": "off", "engines": "engines/codex/off", "accounts": "accounts/codex/two",
 		"open-web": "on", "notices": "off", "updates": "off", "crash-reports": "never", "heat": "heat/from/80",
 	}
