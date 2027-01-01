@@ -158,6 +158,10 @@ func TestSignInButtons(t *testing.T) {
 func TestInstallPress(t *testing.T) {
 	needs := newOutside().needs()
 	var count atomic.Int32
+	var installed atomic.Bool
+	needs.Install.FirstUse = func(context.Context) []web.Check {
+		return []web.Check{{Name: "Codex", Ready: installed.Load()}}
+	}
 	resume := make(chan struct{})
 	needs.Team = web.TeamNeeds{
 		Engines: func(context.Context) ([]web.TeamEngine, error) {
@@ -168,6 +172,7 @@ func TestInstallPress(t *testing.T) {
 				say("Installing Codex…")
 				select {
 				case <-resume:
+					installed.Store(true)
 					return nil
 				case <-ctx.Done():
 					return ctx.Err()
@@ -179,6 +184,7 @@ func TestInstallPress(t *testing.T) {
 		},
 	}
 	_, p := openWith(t, needs)
+	p.shows("places.install.checks.0.ready", false)
 	p.shows("workers.0.canInstall", true)
 	if count.Load() != 0 {
 		t.Fatal("installed before click")
@@ -192,5 +198,6 @@ func TestInstallPress(t *testing.T) {
 	close(resume)
 	p.shows("workers.0.installed", true)
 	p.shows("workers.0.ways.0.name", "Sign in")
+	p.shows("places.install.checks.0.ready", true)
 	p.says(press(), "refused")
 }

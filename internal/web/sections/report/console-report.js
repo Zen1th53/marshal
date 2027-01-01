@@ -2,6 +2,7 @@
 // one, what is missing on the computer, and a report of a problem. Nothing is
 // sent before the button that says so is pressed.
 import {sectionDraft, make, press, heading, moment} from "./console-places.js";
+import {installation} from "./console-engines.js";
 
 const web = address => /^https?:\/\//.test(address || "");
 
@@ -103,13 +104,19 @@ function identity(act) {
 }
 
 // Each thing that is missing, with the one press that helps.
-function missing(checks, can, act, folder, who) {
+function missing(checks, can, board, folder, who, workers) {
   return checks.filter(c => !c.ready).map(c => {
     const row = make("div", "rp-check"), words = make("div");
-    words.append(make("b", "", c.name), make("p", "", c.sentence));
+    const install = installation(workers, c.name);
+    const line = install && !c.sentence.startsWith(install.line) ? install.line : c.sentence;
+    words.append(make("b", "", c.name), make("p", "", line, {role: "status"}));
     row.append(words);
     const b = c.button || {};
-    if (b.label && web(b.web)) row.append(outside(b.label, b.web, "cv-act first"));
+    if (install) {
+      const button = press(install.name, x => board.press(x, "team", "install", {engine: install.engine}), "cv-act first");
+      button.disabled = install.off;
+      row.append(button);
+    } else if (b.label && web(b.web)) row.append(outside(b.label, b.web, "cv-act first"));
     else if (b.label && b.step === "choose-folder" && can.folder) row.append(...folder.parts(b.label, can, "cv-act first"));
     else if (b.label && b.step === "git-identity" && can.identity) row.append(...who.parts(b.label));
     return row;
@@ -144,15 +151,15 @@ export function mountFirst(host, board) {
   let drawn = "", hidden = "";
   const act = (b, action, more) => board.press(b, "install", action, more), folder = chooser(board, act), who = identity(act);
   return {
-    update(state, offline) {
-      const key = JSON.stringify([state?.checks, state?.checking, state?.question, state?.outcome, state?.then, state?.moved, offline, hidden]);
+    update(state, offline, workers = []) {
+      const key = JSON.stringify([state?.checks, state?.checking, state?.question, state?.outcome, state?.then, state?.moved, offline, hidden, workers]);
       if (key === drawn) return;
       drawn = key;
       root.replaceChildren();
       if (!state || offline) return;
       if (state.moved) root.append(moved(state.moved, act));
       // What can wait does not stand between the user and the first message.
-      const rows = missing(state.checks.filter(c => !c.canWait), state.can, act, folder, who);
+      const rows = missing(state.checks.filter(c => !c.canWait), state.can, board, folder, who, workers);
       if (rows.length) {
         root.append(make("h2", "", "Before the first message"), ...rows);
         const again = press(state.checking ? "Looking…" : "Look again", b => act(b, "check"), "cv-act quiet");
@@ -163,7 +170,7 @@ export function mountFirst(host, board) {
       if (state.question) root.append(crash(state, act));
       else if (state.outcome && hidden !== state.outcome.sentence) {
         const row = make("div", "rp-check");
-        row.append(told(state.outcome), press("Close", () => { hidden = state.outcome.sentence; drawn = ""; this.update(state, offline); }, "cv-act quiet"));
+        row.append(told(state.outcome), press("Close", () => { hidden = state.outcome.sentence; drawn = ""; this.update(state, offline, workers); }, "cv-act quiet"));
         root.append(row);
       }
     }
@@ -176,7 +183,7 @@ export function mountConsoleView(slot, board) {
   const head = heading(root, "Report a problem");
   const version = make("section", "rp-part"), computer = make("section", "rp-part"), report = make("section", "rp-part"), sent = make("section", "rp-part");
   root.append(version, computer, report, sent);
-  let state = null, offline = false, drawnTop = "", ready = null, outcome = null, project = "";
+  let workers = [], state = null, offline = false, drawnTop = "", ready = null, outcome = null, project = "";
   const act = (b, action, more) => board.press(b, "install", action, more), folder = chooser(board, act), who = identity(act);
 
   // What is typed stays while the rest of the page is drawn anew.
@@ -226,7 +233,7 @@ export function mountConsoleView(slot, board) {
 
   function paintTop() {
     const s = state || {}, can = s.can || {};
-    const key = JSON.stringify([s.version, s.update, s.looking, s.installing, s.line, s.checks, s.checking, can, offline, s.sent, s.sentTrouble, s.then, project]);
+    const key = JSON.stringify([s.version, s.update, s.looking, s.installing, s.line, s.checks, s.checking, can, offline, s.sent, s.sentTrouble, s.then, project, workers]);
     if (key === drawnTop) return;
     drawnTop = key;
     version.replaceChildren();
@@ -252,7 +259,7 @@ export function mountConsoleView(slot, board) {
     }
     if (s.checked) {
       computer.append(make("h2", "", "This computer"));
-      const bad = missing(s.checks, can, act, folder, who);
+      const bad = missing(s.checks, can, board, folder, who, workers);
       const b = press(s.checking ? "Looking…" : "Look again", x => act(x, "check"), "cv-act quiet");
       b.disabled = s.checking || offline;
       const line = make("div", "rp-check");
@@ -342,6 +349,7 @@ export function mountConsoleView(slot, board) {
     update(frame, view) {
       const opening = !state || offline;
       state = frame.places?.install;
+      workers = frame.workers || [];
       project = frame.folder || "";
       offline = !!view.offline;
       if (opening) refresh();

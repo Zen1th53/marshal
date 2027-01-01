@@ -205,3 +205,24 @@ func TestModeMovedBetweenReplies(t *testing.T) {
 	moves <- web.ModeMoved{Conversation: "kept-1", Turn: "turn-three", Mode: "ask"}
 	say("four", "plan")
 }
+
+func TestInstallAtFailedReply(t *testing.T) {
+	needs, play, _ := scripted()
+	needs.Team.Engines = func(context.Context) ([]web.TeamEngine, error) {
+		return []web.TeamEngine{{ID: "claude", Installed: web.No, Button: web.TeamButton{Title: "Install Claude Code"}, Install: func(context.Context, func(string)) error {
+			return errors.New("Could not install Claude Code. Try again.")
+		}}}, nil
+	}
+	_, p := openWith(t, needs)
+	p.shows("workers.0.canInstall", true)
+	p.tell(fields{"action": "send", "text": "Look"})
+	play <- web.Event{Kind: web.FailedWithButton, Missing: true, Text: "Claude Code is not installed.", Button: web.Button{Title: "Install Claude Code", Address: "https://example.org/claude"}}
+	p.shows("thread.turns.0.state", "failed")
+	b := newBrowser(t)
+	feed := b.whole(p)
+	feed()
+	b.run(`timers(); press(document.querySelector("#console-thread"), "Install Claude Code")`)
+	p.shows("workers.0.reason", "Could not install Claude Code. Try again.")
+	feed()
+	b.says(theThread, "Could not install Claude Code. Try again.")
+}

@@ -3,7 +3,7 @@
 // Everything a worker wrote is untrusted: textContent only.
 import "./console-ask.js";
 import {sectionDraft, make, press, repairNotes, reading, heading, choices, rows, scene, waiting, drawing, plural, ago, moment, span} from "./console-places.js";
-import {engineName, modelName, levelName, engineMark} from "./console-engines.js";
+import {engineName, modelName, levelName, engineMark, installation} from "./console-engines.js";
 
 const place = "work";
 // The designs whose end was shown, and those whose line was closed.
@@ -93,7 +93,7 @@ export function mountConsoleView(slot, board) {
   const bands = make("div"), ask = make("div", "ct-new"), body = make("div", "ct-lanes");
   root.append(bands, ask, body);
 
-  let state = null, engines = {}, lead = {}, offline = false, at = Date.now(), gone = false;
+  let state = null, engines = {}, team = [], lead = {}, offline = false, at = Date.now(), gone = false;
   let open = "", detail = null, detailOf = "", asked = 0, wish = "", told = "";
   let reached = {}, drawn = 0, looking = false, lookNext = 0; // where the open changes are read; when the user's own ones are looked for
   let mind = {engine: "", model: "", effort: "", mode: ""};
@@ -528,7 +528,8 @@ export function mountConsoleView(slot, board) {
     mark.className = "ct-mark ct-" + f.mark;
     text(name, f.name);
     text(result, f.result);
-    text(why, f.why);
+    const install = f.link && installation(team, "", f.link.address);
+    text(why, install ? words(f.why, install.line) : f.why);
     live.hidden = !f.live;
     if (f.live) {
       if (live.children.length !== 2) live.replaceChildren(make("span"), make("span", "ct-clock"));
@@ -544,6 +545,7 @@ export function mountConsoleView(slot, board) {
     }
     // The buttons are only made anew when they changed: one may be pressed now.
     const all = f.acts || [];
+    if (install) all.push({text: install.name, off: install.off || offline, run: b => board.press(b, "team", "install", {engine: install.engine})});
     const unfinished = item.job && item.job.state !== "done" || item.run && !older(item.run) && !["accepted", "declined"].includes(item.run.state);
     if (!offline && (unfinished || !folds || item.task) && !all.some(a => !a.off)) all.push(chat);
     const key = JSON.stringify([all.map(a => [a.text, a.off, a.first, a.quiet]), f.link, item.job?.question?.id, item.run?.myFiles, item.run?.decision, f.said, f.sayer]);
@@ -557,7 +559,7 @@ export function mountConsoleView(slot, board) {
         if (a.note) line.append(repairNote(item.run.id));
         line.append(b);
       });
-      if (f.link) line.append(make("a", "cv-act", f.link.title, {href: f.link.address, target: "_blank", rel: "noreferrer noopener"}));
+      if (f.link && !install) line.append(make("a", "cv-act", f.link.title, {href: f.link.address, target: "_blank", rel: "noreferrer noopener"}));
       acts.replaceChildren(...(f.asked ? consoleAsk.show(f.asked) : []), ...(f.reason ? [make("p", "ct-muted", "The engine says: " + f.reason)] : []), ...(f.said ? [part(f.sayer, reading(f.said))] : []), ...(line.children.length ? [line] : []));
     }
     paintNote(noteBox, item);
@@ -917,6 +919,7 @@ export function mountConsoleView(slot, board) {
       }
       state = frame.places?.work;
       engines = frame.settings?.engines || {};
+      team = frame.workers || [];
       const usual = state?.usual?.[reviews ? "review" : "build"];
       lead = usual?.engine ? {provider: usual.engine, model: usual.model, effort: usual.effort} : {provider: frame.marshal?.provider, model: frame.marshal?.model, effort: frame.marshal?.effort};
       offline = !!view.offline;
