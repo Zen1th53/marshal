@@ -28,7 +28,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch {
 	case len(args) == 0:
-		if err := start(stdout); err != nil {
+		// Keep SIGPIPE covered through shutdown and any final diagnostics.
+		ctx, release := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
+		defer release()
+		if err := start(ctx, stdout); err != nil {
 			fmt.Fprintln(stderr, "marshal:", err)
 			if there := (*openedElsewhere)(nil); errors.As(err, &there) && there.link != "" {
 				fmt.Fprintf(stdout, "Its page is at %s\nThis link opens one page, within five minutes.\n", there.link)
@@ -68,7 +71,7 @@ func version() string { return install.New().VersionLine() }
 
 // start opens the project in the current folder and shows its windows until the
 // user leaves or the program is told to stop.
-func start(stdout io.Writer) error {
+func start(parent context.Context, stdout io.Writer) error {
 	port, err := webPort(os.Getenv("MARSHAL_WEB_ADDR"))
 	if err != nil {
 		return err
@@ -79,7 +82,7 @@ func start(stdout io.Writer) error {
 			return err
 		}
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := context.WithCancel(parent)
 	defer stop()
 	if watchInput(os.Stdin) {
 		go readStop(os.Stdin, stop)
@@ -128,7 +131,11 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Marshal is open at %s\nThis link opens one page, within five minutes.\nClosing Marshal stops the work that is running.\n", link)
+	_, err = fmt.Fprintf(stdout, "Marshal is open at %s\nThis link opens one page, within five minutes.\nClosing Marshal stops the work that is running.\n", link)
+	// A writer can report a broken pipe even without delivering SIGPIPE.
+	if errors.Is(err, syscall.EPIPE) {
+		return nil
+	}
 	<-ctx.Done()
 	return nil
 }
@@ -171,7 +178,7 @@ func readStop(in *os.File, stop func()) {
 		}
 		continued = err == bufio.ErrBufferFull
 		if err != nil && !continued {
-			if stopOnEOF && err == io.EOF {
+			if err == io.EOF {
 				stop()
 			}
 			return
