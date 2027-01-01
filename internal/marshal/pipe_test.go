@@ -3,17 +3,13 @@ package marshal
 import (
 	"io"
 	"os"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestDesktopStop(t *testing.T) {
-	modes := []string{"stop\n", "ignored\r\nstop\r\n"}
-	if runtime.GOOS == "windows" {
-		modes = append(modes, "")
-	}
+	modes := []string{"stop\n", "ignored\r\nstop\r\n", ""}
 	for _, line := range modes {
 		t.Run(line, func(t *testing.T) {
 			t.Chdir(t.TempDir())
