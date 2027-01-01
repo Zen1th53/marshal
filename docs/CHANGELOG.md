@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.0.0
+
+Marshal is a desktop app for Linux, Windows and macOS. Linux is ready; Windows and macOS are a preview and not signed yet.
+
+Changed:
+
+- One app with Git, Node.js and npm inside. Claude Code, Codex and Antigravity are installed from Marshal's own page with **Install**.
+- Marshal asks **Do you trust this folder?** once before it opens a new folder, on its own page. Until you answer, no Git command, engine or study runs there. **Do not open** closes Marshal.
+- There is no limit on the number of workers any more. Marshal shows the load instead: workers, helpers, processor, memory and disk. A limit that you saved yourself is kept.
+- The **Icon rail** is the default navigation of the Web window.
+- Closing the window ends Marshal cleanly with the work saved, and so does losing the app or the terminal.
+- The terminal window is deprecated and will be removed.
+
+Security:
+
+- Marshal's own Git commands no longer run programs that a folder's Git settings name: file monitors, hooks, external diff and merge programs. Filters such as Git LFS and git-crypt run only after you trusted the folder; a filter whose program is missing is named.
+
+Known:
+
+- In the app, update by downloading the new release. The page's own update is for the terminal program; on macOS it can break the installed app.
+- The macOS and Windows arm64 apps were not yet opened on a real machine.
+
 ## 1.1.4
 
 Repairs of 1.1.3, for which no programs were published. All of 1.1.3 below is in 1.1.4.
