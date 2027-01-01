@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -109,7 +110,7 @@ func TestBuiltIn(t *testing.T) {
 		t.Fatal("prepared without agy")
 	} else {
 		var p *Problem
-		if !errors.As(err, &p) || p.Label != "Get Antigravity" || p.Page != "https://antigravity.google/download" {
+		if !errors.As(err, &p) || p.Label != "Install Antigravity" || p.Page != "https://antigravity.google/download" {
 			t.Errorf("got %+v", err)
 		}
 	}
@@ -225,5 +226,96 @@ func TestSharedInstall(t *testing.T) {
 	k.Folder = filepath.Join(programs, "node")
 	if _, err := k.Prepare(t.Context(), a.Engine, "", func(string) {}); err == nil || err.Error() != "Marshal cannot write to its folder for the adapters." {
 		t.Fatal(err)
+	}
+}
+
+func TestInstallProgram(t *testing.T) {
+	bin := t.TempDir()
+	put := func(path string) {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(filepath.Join(bin, "npm"))
+	put(filepath.Join(bin, "node"))
+	k := Keeper{Folder: t.TempDir(), Env: []string{"PATH=" + bin}}
+	attempts := 0
+	k.Run = func(_ context.Context, program string, args []string, folder string, _ []string, line func(string)) error {
+		if filepath.Base(program) == "node" {
+			line("node 22.1.0 " + program)
+			return nil
+		}
+		attempts++
+		if !slices.Contains(args, "--include=optional") || !slices.Contains(args, "--ignore-scripts") || !slices.Contains(args, "@anthropic-ai/claude-code@2.1.358") {
+			t.Fatal(args)
+		}
+		if attempts == 1 {
+			return errors.New("private failure")
+		}
+		put(filepath.Join(folder, "node_modules", "@anthropic-ai", "claude-code-"+platform(), "claude"))
+		pkg := filepath.Join(folder, "node_modules", "@anthropic-ai", "claude-code", "package.json")
+		put(pkg)
+		if err := os.WriteFile(pkg, []byte(`{"name":"@anthropic-ai/claude-code","version":"2.1.358"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	}
+	var progress []string
+	install := func() error {
+		return k.Install(t.Context(), "claude", func(s string) { progress = append(progress, s) })
+	}
+	if k.List()[0].Found || attempts != 0 {
+		t.Fatal("started before click")
+	}
+	if err := install(); err == nil || strings.Contains(err.Error(), "private") || k.List()[0].Found {
+		t.Fatal(err)
+	}
+	if err := install(); err != nil || !k.List()[0].Found || len(progress) == 0 {
+		t.Fatal(err, progress)
+	}
+	if got := k.List()[0].Program; got != "2.1.358" {
+		t.Fatalf("installed version %q", got)
+	}
+	a, _ := lookup("claude")
+	home := filepath.Join(k.home(a, a.Version), "node_modules", a.Package)
+	put(filepath.Join(home, "main.js"))
+	if err := os.WriteFile(filepath.Join(home, "package.json"), fmt.Appendf(nil, `{"name":%q,"version":%q,"bin":"main.js"}`, a.Package, a.Version), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(prefix string) {
+		l, err := k.Prepare(t.Context(), "claude", "", func(s string) { t.Log(s) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Release()
+		if !strings.HasPrefix(l.Env[0], "CLAUDE_CODE_EXECUTABLE="+prefix) {
+			t.Fatal(l.Env)
+		}
+	}
+	check(k.Folder)
+	put(filepath.Join(bin, "claude"))
+	if err := install(); err != nil || attempts != 2 {
+		t.Fatal(err, attempts)
+	}
+	check(bin)
+}
+
+func TestClaudeMusl(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	k := Keeper{Folder: t.TempDir()}
+	dir := filepath.Join(k.Folder, "claude", "program", "node_modules", "@anthropic-ai", "claude-code-"+platform()+"-musl")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "claude"), nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if !k.List()[0].Found {
+		t.Fatal("npm selected the musl binary but it was not found")
 	}
 }
