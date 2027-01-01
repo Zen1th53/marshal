@@ -23,8 +23,8 @@ import (
 func TestTheAdviserKnowsWhoseWayWasChosen(t *testing.T) {
 	const holds = "The adviser holds to what it said before you decided."
 	for button, told := range map[string]string{
-		"Go the lead's way":    "goes its own way and not yours.",
-		"Go the adviser's way": "goes your way and not its own.",
+		"Go the lead's way":    "must follow its own last recommendation. It must reject yours.",
+		"Go the adviser's way": "must follow your last recommendation. It must reject its own.",
 	} {
 		t.Run(button, func(t *testing.T) {
 			git, folder, state := gitHere(t), t.TempDir(), t.TempDir()
@@ -46,7 +46,7 @@ func TestTheAdviserKnowsWhoseWayWasChosen(t *testing.T) {
 			p.decide(p.until("the question", asks), button, "")
 			f, turn := p.both("the end", 1)
 			look := s.last("codex")
-			if s.sent("codex") != 4 || !strings.Contains(look, "The user has decided with a click, after their message: ") || !strings.Contains(look, told) {
+			if s.sent("codex") != 4 || !strings.Contains(look, "The user decided after sending the message. Claude Code (opus) "+told) {
 				t.Fatalf("%d messages to the adviser, the last:\n%s", s.sent("codex"), look)
 			}
 			check := func(when string, r *root, f frame, turn shownTurn) {
@@ -93,7 +93,8 @@ func TestTheQuestionNamesTheOrder(t *testing.T) {
 	}
 	p.decide(f, "Do what I ordered", "")
 	p.both("the end", 1)
-	if got := s.last("claude"); !strings.Contains(got, "do what they ordered") {
+	if got := s.last("claude"); !strings.Contains(got, "Your adviser said, “Vouchers are never reduced, by law.”") ||
+		!strings.Contains(got, "The user confirmed the original order. Carry it out in full.") {
 		t.Errorf("the lead was told:\n%s", got)
 	}
 }

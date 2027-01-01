@@ -1,10 +1,7 @@
 package project
 
 import (
-	"errors"
-	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,6 +16,7 @@ import (
 // Project is the handle of one opened folder. It may be used from several
 // goroutines. Only one Marshal may Enter a project at a time.
 type Project struct {
+	sign   string
 	ID     string // stays the same for this folder
 	Folder string // absolute, symbolic links resolved
 	Name   string // for a title: the folder's own name
@@ -92,7 +90,8 @@ func (h *Head) Open(folder string) (*Project, error) {
 	}
 	home := filepath.Join(dir, p.ID)
 	opened := &Project{
-		ID: p.ID, Folder: p.Folder, Name: filepath.Base(p.Folder),
+		sign: p.Sign,
+		ID:   p.ID, Folder: p.Folder, Name: filepath.Base(p.Folder),
 		records:  state.Store{Dir: filepath.Join(home, "records")},
 		sessions: state.Store{Dir: filepath.Join(home, "sessions")},
 		figures:  state.Store{Dir: filepath.Join(home, "figures")},
@@ -247,23 +246,4 @@ func (h *Head) kept() (string, error) {
 		return h.dir, nil
 	}
 	return stateDir()
-}
-
-// stateDir is a folder of its own beside what earlier versions keep for this
-// user, so that they do not meet:
-//
-//	macOS   ~/Library/Application Support/Marshal/tree
-//	others  $XDG_STATE_HOME/marshal/tree or ~/.local/state/marshal/tree
-func stateDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(home) {
-		return "", errors.New("this user has no home folder, so Marshal has no place to save")
-	}
-	if runtime.GOOS == "darwin" {
-		return filepath.Join(home, "Library", "Application Support", "Marshal", "tree"), nil
-	}
-	if dir := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(dir) {
-		return filepath.Join(dir, "marshal", "tree"), nil
-	}
-	return filepath.Join(home, ".local", "state", "marshal", "tree"), nil
 }

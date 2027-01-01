@@ -48,8 +48,17 @@ export function lacking(worker, can = {}) {
     why ? why[0].toUpperCase() + why.slice(1) + (/[.!?]$/.test(why) ? "" : ".") :
       absent ? name + " is not installed on this computer." : "You are not signed in to " + name + ".";
   const act = worker.signing ? {name: "Stop the sign-in", action: "stop"} :
+    absent && worker.canInstall ? {name: worker.checking ? "Installing…" : web?.title || "Install " + name, action: "install", off: !!worker.checking} :
     !absent && way && can.signin ? {name: way.name, action: "signin", fields: {way: way.id}} :
       web?.title && /^https?:\/\//.test(web.address || "") ? {name: web.title, address: web.address} :
         can.check ? {name: worker.checking ? "Looking…" : "Check it again", action: "check", off: !!worker.checking} : null;
   return {name, line, act, state: absent ? "not installed" : out ? "not signed in" : "cannot be used now"};
+}
+
+// Checks name the program, replies name its provider, and failed jobs
+// keep only the vendor link. Team decides whether an install is available.
+export function installation(workers, name, address) {
+  const worker = workers?.find(w => w.canInstall && (address ? w.button?.address === address : engineName(w.provider) === engineName(name)));
+  const lack = worker && lacking(worker);
+  if (lack?.act?.action === "install") return {engine: worker.provider, line: lack.line, ...lack.act};
 }

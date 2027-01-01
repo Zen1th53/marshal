@@ -1,4 +1,4 @@
-//go:build unix
+//go:build unix || windows
 
 package adapters
 
@@ -68,7 +68,12 @@ type Status struct {
 func (k *Keeper) List() (all []Status) {
 	for _, a := range Table {
 		s := Status{Engine: a.Engine, Title: a.Title, Page: a.Page}
-		if path := k.lookPath(a.Program); path != "" {
+		if path := k.program(a); path != "" {
+			// The executable belongs to the native dependency. Read the
+			// version from the vendor's top-level package.
+			if home := k.home(a, "program"); a.Own != "" && path == native(a, home) {
+				path = filepath.Join(home, "node_modules", a.Own, "package.json")
+			}
 			s.Found, s.Program = true, version.Installed(version.Program{Path: path, Package: a.Own, Folders: a.Folders})
 		}
 		switch {
@@ -141,9 +146,9 @@ func (k *Keeper) Prepare(ctx context.Context, engine, without string, say func(l
 	if !ok {
 		return nil, &Problem{Text: "Marshal does not know this engine."}
 	}
-	program := k.lookPath(a.Program)
+	program := k.program(a)
 	if program == "" {
-		return nil, &Problem{Text: a.Title + " is not installed on this computer.", Label: "Get " + a.Title, Page: a.Page, Missing: true}
+		return nil, &Problem{Text: a.Title + " is not installed on this computer.", Label: "Install " + a.Title, Page: a.Page, Missing: true}
 	}
 	if a.Package == "" {
 		if without == builtIn {
@@ -340,7 +345,7 @@ func entry(a Adapter, home, version string) (string, error) {
 // would mean a program from the project.
 func (k *Keeper) lookPath(name string) string {
 	for _, entry := range k.Env {
-		list, ok := strings.CutPrefix(entry, "PATH=")
+		list, ok := pathList(entry)
 		if !ok {
 			continue
 		}
@@ -412,7 +417,7 @@ func (k *Keeper) environment() (out []string) {
 	}
 	for _, entry := range k.Env {
 		name, _, _ := strings.Cut(entry, "=")
-		if slices.Contains(names, name) || strings.HasPrefix(name, "XDG_") {
+		if slices.Contains(names, variable(name)) || systemVariable(name) || strings.HasPrefix(name, "XDG_") {
 			out = append(out, entry)
 		}
 	}

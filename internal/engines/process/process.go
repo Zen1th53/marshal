@@ -3,8 +3,6 @@
 package process
 
 import (
-	"bufio"
-	"context"
 	"errors"
 	"io"
 	"os"
@@ -15,33 +13,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/engines/process/left"
 )
-
-const (
-	// patience is how long a program may take to end by itself after its input
-	// closed: it saves its state in that time.
-	patience = 3 * time.Second
-	// insist is how long it may take after it was asked with a signal.
-	insist = time.Second
-	// force bounds the wait for what was killed.
-	force = 2 * time.Second
-
-	pollEvery = 25 * time.Millisecond
-	lookEvery = time.Second
-)
-
-// Order says what to start.
-type Order struct {
-	Program string
-	Args    []string
-	Folder  string
-	Env     []string
-	// Errors adds what the program writes as errors to its output. Without it
-	// that is thrown away.
-	Errors bool
-	// Book is a folder in which is written what runs, for EndLeft after a crash. It can
-	// be empty.
-	Book string
-}
 
 // Process is a program in a terminal session of its own, together with
 // everything it started, also what left its group.
@@ -103,12 +74,6 @@ func Start(o Order) (*Process, error) {
 	}()
 	return p, nil
 }
-
-// Input is the program's standard input.
-func (p *Process) Input() io.WriteCloser { return p.input }
-
-// Output is the program's standard output. The reader closes it at its end.
-func (p *Process) Output() io.ReadCloser { return p.output }
 
 // watch remembers what runs below the program. A tool that left the group is
 // still found after its father has ended, because it was seen before.
@@ -175,14 +140,6 @@ func (p *Process) clear() error {
 	return errors.New("a program of the engine did not end")
 }
 
-// Stop closes the input, waits a moment for the program to end by itself, and
-// ends everything it started. It returns when nothing of it is left. Every call
-// waits for the same stop.
-func (p *Process) Stop() error { return p.finish(patience) }
-
-// StopNow signals the process family immediately and still waits for cleanup.
-func (p *Process) StopNow() error { return p.finish(0) }
-
 func (p *Process) finish(grace time.Duration) error {
 	p.stop.Do(func() {
 		_, _ = p.look()
@@ -196,29 +153,4 @@ func (p *Process) finish(grace time.Duration) error {
 		}
 	})
 	return p.stopErr
-}
-
-// Run starts a program without input, hands on what it prints line by line, and
-// returns when it has ended. The end of ctx stops it.
-func Run(ctx context.Context, o Order, line func(string)) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	p, err := Start(o)
-	if err != nil {
-		return err
-	}
-	_ = p.input.Close()
-	defer context.AfterFunc(ctx, func() { _ = p.clear() })()
-	lines := bufio.NewScanner(p.output)
-	lines.Buffer(make([]byte, 4<<10), 1<<20)
-	for lines.Scan() {
-		line(lines.Text())
-	}
-	_ = p.output.Close()
-	<-p.ended
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return p.exit
 }

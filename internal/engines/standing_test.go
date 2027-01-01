@@ -32,7 +32,7 @@ func TestEveryEngineIsListed(t *testing.T) {
 		}
 		return strings.Join(all, "\n")
 	}
-	const claude, none = "claude: Installed. Its first use shows whether it is signed in.\n", "\nantigravity: Not installed on this computer. [Get Antigravity]"
+	const claude, none = "claude: Installed. Its first use shows whether it is signed in.\n", "\nantigravity: Not installed on this computer. [Install Antigravity]"
 	if got := lines(); got != claude+"codex: Installed. Its first use shows whether it is signed in."+none {
 		t.Error(got)
 	}
@@ -104,6 +104,25 @@ func TestReason(t *testing.T) {
 				t.Errorf("%s: %+v", c.engine, e.Question)
 			}
 			h.Answer(s, e.Question.ID, e.Question.Choices[0].ID)
+		}
+	}
+}
+
+func TestMissingOffer(t *testing.T) {
+	h := New()
+	t.Setenv("PATH", t.TempDir())
+	h.Connect(Needs{AdapterFolder: t.TempDir()})
+	defer h.Stop()
+	for _, e := range h.Engines() {
+		if e.Install == nil || e.Button == nil || e.Button.Label != "Install "+e.Title {
+			t.Fatal(e.Name)
+		}
+		if e.Name == "codex" {
+			var line string
+			err := e.Install(t.Context(), func(s string) { line = s })
+			if err == nil || !strings.Contains(line, e.Title) || h.Engines()[1].Install == nil {
+				t.Fatal(line, err)
+			}
 		}
 	}
 }

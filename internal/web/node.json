@@ -4,9 +4,11 @@
   "children": [
     "shell",
     "sections",
-    "motion"
+    "motion",
+    "trust"
   ],
   "imports": [
+    "golang.org/x/sys",
     "github.com/evanw/esbuild",
     "github.com/dop251/goja"
   ]

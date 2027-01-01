@@ -17,7 +17,7 @@ type Words struct {
 	Cannot bool   // the adviser cannot answer any more
 	Heard  bool   // the lead was told all of the adviser's words and came to an end without a change in the folder
 	Way    string // what the user chose: Leads, Advisers, Ordered, Aside or empty
-	Shown  string // the words in which the user saw the way that they chose; "" when it had none
+	Shown  string // the chosen plan or the adviser's point quoted in the question, if any
 	Adds   string // what the user wrote with that choice
 
 	Choices []Choice // all that the user chose for this message so far, for the looks
@@ -52,9 +52,6 @@ const lines = 24_000
 
 // above goes with what the adviser is asked. The user decides about their order, and nobody else.
 const above = `The user's order stands above your advice and above the usual way of this project: where something speaks against it, say so, and advise how to do it as ordered.`
-
-// insists is what the user said who stands by an order.
-const insists = "do what they ordered, although something speaks against it. Say in your reply in a sentence what that is."
 
 // standing is what the lead is told where it answers its adviser before the work.
 const standing = `Do not begin yet: in this reply change no file and order no work; you may read. Answer your adviser: say whether you agree, what you will do, and where you object and why. The user's order stands above any advice: if you too think that something they clearly ordered should not be done, say so here and do not put it aside yourself. The user then decides with one click.`
@@ -137,6 +134,10 @@ Now do what the user asked in their last message. Only if something important is
 	case "last-word":
 		return w.lastWord()
 	case "look":
+		check := "The user's order stands above your advice. If something that the user clearly ordered was not done, never agree, also when you think that this was right: the user decides about it."
+		if len(w.Choices) > 0 {
+			check = "Report any work still missing from the user's latest order, even if you agree with the omission."
+		}
 		return w.Lead + ` has done its work on the user's message. Look at the result; do not trust the report alone, read the files.
 The user's message: ` + Shorten(w.Message) + `
 What ` + w.Lead + ` says: ` + or(Shorten(w.Text), "nothing") + `
@@ -145,7 +146,7 @@ What changed in the folder since the message (the user's own changes can be amon
 What the user added while it worked: ` + or(Shorten(w.Added), "nothing") + `
 Work it gave to workers: ` + w.orders() + `
 Is this what the user asked, is it right, and is something missing? Say in one or two sentences what you checked. If you object, name each fault with its file and what would repair it.
-The user's order stands above your advice. If something that the user clearly ordered was not done, never agree, also when you think that this was right: the user decides about it.
+` + check + `
 ` + w.decided() + w.goes() + `The last line of your reply is exactly one of these:
 VERDICT: AGREE
 VERDICT: AGREE AND ADD (it is right, and one small thing that you name shall still be done or said)
@@ -156,8 +157,8 @@ VERDICT: ORDER NOT DONE (something the user clearly ordered was left out on purp
 		if w.Way == Ordered {
 			return `Something that the user ordered was not done. Your adviser says about it:
 ` + w.advice() + `
-The user has decided: ` + insists + `
-Do it now and nothing beyond it. End with what you changed.
+` + w.point() + `The user confirmed the original order. Carry out the disputed part now. Do not skip it. Explain the concern in one sentence.
+Complete only the missing work. End with what you changed.
 ` + w.wrote() + language
 		}
 		return `Your adviser has looked at your work and objects:
@@ -194,41 +195,35 @@ func (w Words) lastWord() string {
 	} else if !w.Cannot {
 		said = "Your adviser answers:\n" + w.advice()
 	}
-	now := " Do now what the user asked in their last message."
+	now := ""
 	switch w.Way {
-	case Leads:
-		said += "\nThe user has decided: go your own way." + saw(w.Shown)
-		now = " Do now what the user asked in their last message, and do it your way: as you proposed last, or as you recommended where you offered choices. Do not go the adviser's way."
-		if w.Shown != "" {
-			now = inThisWay
+	case Leads, Advisers:
+		if w.Way == Leads {
+			said += "\nThe user chose your plan. Follow your own last recommendation. Do not follow the adviser's alternative."
+		} else {
+			said += "\nThe user chose the adviser's plan. Follow the adviser's last recommendation. Do not follow your own alternative."
 		}
-	case Advisers:
-		said += "\nThe user has decided: go the adviser's way." + saw(w.Shown)
-		now = " Do now what the user asked in their last message, and do it the adviser's way: as it said last. Do not go your own way."
 		if w.Shown != "" {
-			now = inThisWay
+			said += " Carry out this plan. “" + w.Shown + "”"
 		}
+		said += " This choice overrides any conflicting part of the original order."
 	case Ordered:
-		said += "\nThe user has decided: " + insists
+		said += "\n" + w.point() + "The user confirmed the original order. Carry it out in full. Include the disputed part. Do not skip it. Explain the concern in one sentence."
 	case Aside:
-		// often that is all of the order, and who is told to do the rest makes one up
-		said += "\nThe user has decided: leave aside what your adviser advises against. If that is all that they order, nothing is to be done: change no file, order no work, and say so in one sentence. If they also order something else in plain words, do that and nothing more."
-		now = ""
+		said += "\n" + w.point() + "The user chose the adviser's way. Keep the disputed work on hold. Do not carry out the disputed part of the original order. If that was the whole order, change no files and order no work. Say so in one sentence. Otherwise do only the other tasks the user explicitly requested."
+	default:
+		now = " Do now what the user asked in their last message."
 	}
 	return said + `
 ` + w.wrote() + `The discussion before the work is over.` + now + ` Do not write to the adviser any more.
 ` + language
 }
 
-// inThisWay is said instead of an order to do what the user asked: that can speak against the way.
-const inThisWay = " Do what the user asked in their last message in just this way, and nothing that speaks against it."
-
-// saw is in which words the user saw the way that they chose.
-func saw(shown string) string {
-	if shown == "" {
+func (w Words) point() string {
+	if w.Shown == "" {
 		return ""
 	}
-	return " They saw it in these words: “" + shown + "”"
+	return "Your adviser said, “" + w.Shown + "”\n"
 }
 
 // OwnWay is what one of the two wrote behind the marker of its way, the last one, or "".
@@ -267,7 +262,7 @@ func (w Words) since() string {
 func (w Words) decided() string {
 	said := ""
 	for _, c := range w.Choices {
-		said += "The user has decided with a click, after their message: " + w.chose(c) + "\n"
+		said += "The user decided after sending the message. " + w.chose(c) + "\n"
 		if c.Adds != "" {
 			said += "The user wrote with it: " + c.Adds + "\n"
 		}
@@ -275,7 +270,7 @@ func (w Words) decided() string {
 	if said == "" {
 		return ""
 	}
-	return said + "Marshal asked the user and told " + w.Lead + " so. This is the user's latest order: it ends your discussion and replaces what their message says about it. Following it is right, is no order left out, and needs no agreement between you two. Do not object to that again. If the work itself is wrong, or is not as they decided, object to that.\n"
+	return said + "These decisions override conflicting earlier instructions. Check the work against them. Do not object to the choice itself. Report mistakes and any work that still falls short of the user's decision.\n"
 }
 
 // onlyChoice is the verdict of an adviser that would still have decided otherwise.
@@ -287,24 +282,29 @@ func (w Words) onlyChoice() string {
 }
 
 func (w Words) chose(c Choice) string {
-	switch {
-	case c.Way == Leads:
-		return w.Lead + " goes its own way and not yours." + seen(c)
-	case c.Way == Advisers:
-		return w.Lead + " goes your way and not its own." + seen(c)
-	case c.Way == Ordered && c.Late:
-		return "what you said was not done is to be done as they ordered it."
-	case c.Way == Ordered:
-		return "what they ordered is done, although you advise against it."
-	case c.Way == Aside && c.Late:
-		return "what you said was not done stays as it is."
-	case c.Way == Aside:
-		return "what you advised against is left aside. That it was not done is right."
+	var decision string
+	switch c.Way {
+	case Leads:
+		decision = w.Lead + " must follow its own last recommendation. It must reject yours."
+	case Advisers:
+		decision = w.Lead + " must follow your last recommendation. It must reject its own."
+	case Ordered:
+		work := "carry out the disputed part"
+		if c.Late {
+			work = "complete the missing work"
+		}
+		decision = "The user confirmed the original order. " + w.Lead + " must " + work + " and must not skip it."
+	case Aside:
+		decision = "The user withdrew the disputed part of the order. " + w.Lead + " must skip it."
 	}
-	return ""
+	if c.Shown == "" {
+		return decision
+	}
+	if c.Way == Leads || c.Way == Advisers {
+		return decision + " The user chose this plan. “" + c.Shown + "”"
+	}
+	return decision + " You said, “" + c.Shown + "”"
 }
-
-func seen(c Choice) string { return strings.Replace(saw(c.Shown), " They ", " The user ", 1) }
 
 // goes tells the adviser which of its words are passed on.
 func (w Words) goes() string {

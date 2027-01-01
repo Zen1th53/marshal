@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -27,7 +28,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch {
 	case len(args) == 0:
-		if err := start(stdout); err != nil {
+		// Keep SIGPIPE covered through shutdown and any final diagnostics.
+		ctx, release := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
+		defer release()
+		if err := start(ctx, stdout); err != nil {
 			fmt.Fprintln(stderr, "marshal:", err)
 			if there := (*openedElsewhere)(nil); errors.As(err, &there) && there.link != "" {
 				fmt.Fprintf(stdout, "Its page is at %s\nThis link opens one page, within five minutes.\n", there.link)
@@ -67,7 +71,7 @@ func version() string { return install.New().VersionLine() }
 
 // start opens the project in the current folder and shows its windows until the
 // user leaves or the program is told to stop.
-func start(stdout io.Writer) error {
+func start(parent context.Context, stdout io.Writer) error {
 	port, err := webPort(os.Getenv("MARSHAL_WEB_ADDR"))
 	if err != nil {
 		return err
@@ -78,10 +82,15 @@ func start(stdout io.Writer) error {
 			return err
 		}
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := context.WithCancel(parent)
 	defer stop()
+	if watchInput(os.Stdin) {
+		go readStop(os.Stdin, stop)
+	}
 	show := func(ctx context.Context, r *root, again bool) error { return r.show(ctx, again, stdout) }
-	return program{state: state, port: port, heads: newHeads, show: show}.run(ctx)
+	confirmed := os.Getenv("MARSHAL_TRUSTED_FOLDER")
+	os.Unsetenv("MARSHAL_TRUSTED_FOLDER")
+	return program{ask: askTrust(port, stdout), confirmed: confirmed, state: state, port: port, heads: newHeads, show: show}.run(ctx)
 }
 
 // show shows the windows until ctx ends or the user leaves.
@@ -107,7 +116,7 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	var browse func(string) error
 	if os.Getenv("MARSHAL_WEB_OPEN") != "0" {
 		browse = openBrowser
-		if now, _ := r.settings.Values(); now.OpenWeb && !again { // the values are good also with an error; a page that is open opens again by itself
+		if now, _ := r.settings.Values(); now.OpenWeb && !again && !r.askedTrust { // the values are good also with an error; a page that is open opens again by itself
 			if link, err := r.window.Link(); err == nil {
 				_ = browse(link) // without a browser Marshal works all the same
 			}
@@ -119,12 +128,20 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	if r.terminal.Run(window) == nil {
 		return nil
 	}
+	// The question already gave this page a link.
+	if r.askedTrust {
+		<-ctx.Done()
+		return nil
+	}
 	// There is no terminal to show a window in: only the Web window is served.
 	link, err := r.window.Link()
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Marshal is open at %s\nThis link opens one page, within five minutes.\nClosing Marshal stops the work that is running.\n", link)
+	// A writer can report a broken pipe even without delivering SIGPIPE.
+	if errors.Is(tellLink(stdout, link), syscall.EPIPE) {
+		return nil
+	}
 	<-ctx.Done()
 	return nil
 }
@@ -134,7 +151,7 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 func (r *root) lifeOfWindow(ctx context.Context) (context.Context, context.CancelFunc) {
 	window, leave := context.WithCancel(context.WithoutCancel(ctx))
 	stop := context.AfterFunc(ctx, func() {
-		r.work.Closing()
+		r.closingWork()
 		leave()
 	})
 	return window, func() { stop(); leave() }
@@ -152,4 +169,25 @@ func webPort(address string) (int, error) {
 		return 0, errors.New("MARSHAL_WEB_ADDR has to be 127.0.0.1 and a port, such as 127.0.0.1:8080")
 	}
 	return int(port), nil
+}
+
+// readStop runs once for the whole launch, including changes of project.
+// Ignore unrelated lines without letting an oversized line disable shutdown.
+func readStop(in *os.File, stop func()) {
+	reader := bufio.NewReader(in)
+	continued := false
+	for {
+		line, err := reader.ReadSlice('\n')
+		if !continued && (string(line) == "stop\n" || string(line) == "stop\r\n") {
+			stop()
+			return
+		}
+		continued = err == bufio.ErrBufferFull
+		if err != nil && !continued {
+			if err == io.EOF {
+				stop()
+			}
+			return
+		}
+	}
 }

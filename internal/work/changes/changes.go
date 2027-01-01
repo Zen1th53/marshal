@@ -45,8 +45,14 @@ func Now(ctx context.Context, git Git, with func(index string) Git, temporary fu
 		}
 	}
 	own := with(index)
-	if _, _, code := own(ctx, top, "add", "--update", "--", ":/"); code != 0 {
-		return "", failed
+	stageError := func(says string) error {
+		if strings.HasPrefix(says, "Git could not find the filter program ") {
+			return errors.New(says)
+		}
+		return failed
+	}
+	if _, says, code := own(ctx, top, "add", "--update", "--", ":/"); code != 0 {
+		return "", stageError(says)
 	}
 	out, _, code := own(ctx, top, "ls-files", "--others", "--exclude-standard", "-z")
 	if code != 0 {
@@ -61,8 +67,8 @@ func Now(ctx context.Context, git Git, with func(index string) Git, temporary fu
 	for len(fresh) > 0 {
 		some := fresh[:min(len(fresh), 500)]
 		fresh = fresh[len(some):]
-		if _, _, code := own(ctx, top, append([]string{"update-index", "--add", "--"}, some...)...); code != 0 {
-			return "", failed
+		if _, says, code := own(ctx, top, append([]string{"update-index", "--add", "--"}, some...)...); code != 0 {
+			return "", stageError(says)
 		}
 	}
 	tree, _, code = own(ctx, top, "write-tree")

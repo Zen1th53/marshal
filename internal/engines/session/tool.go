@@ -580,3 +580,26 @@ func (c change) lines() string {
 	}
 	return strings.Join(out, "\n")
 }
+
+// ActiveHelpers counts distinct helpers with an open call in this reply.
+// A background launch can return before the helper's own calls arrive.
+func (s *Session) ActiveHelpers() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.turn == nil {
+		return 0
+	}
+	active := make(map[string]bool)
+	for _, call := range s.turn.tools {
+		if call.ended {
+			continue
+		}
+		if call.helper && call.id != "" {
+			active[call.id] = true
+		}
+		if call.of != "" {
+			active[call.of] = true
+		}
+	}
+	return len(active)
+}

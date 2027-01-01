@@ -279,7 +279,7 @@ func TestTheUserDecidesAboutAnOrderPutAside(t *testing.T) {
 	}
 	p.decide(f, "Do what I ordered", "")
 	_, turn := p.both("the end", 1)
-	if !strings.Contains(turn.text(), "Vouchers get 10 percent off now.") || !strings.Contains(s.last("claude"), "do what they ordered") {
+	if !strings.Contains(turn.text(), "Vouchers get 10 percent off now.") || !strings.Contains(s.last("claude"), "The user confirmed the original order. Carry out the disputed part now.") {
 		t.Errorf("%+v\nthe lead was told:\n%s", turn, s.last("claude"))
 	}
 }

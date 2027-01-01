@@ -502,3 +502,19 @@ func (h *Head) Stop() {
 	all.Wait()
 	h.opening.Wait()
 }
+
+// ActiveHelpers counts the helpers reporting activity in all open sessions.
+// Tool IDs are local to a reply. Release the head lock before asking each session.
+func (h *Head) ActiveHelpers() int {
+	h.mu.Lock()
+	var sessions []*session.Session
+	for _, one := range h.sessions {
+		sessions = append(sessions, one.talk)
+	}
+	h.mu.Unlock()
+	total := 0
+	for _, s := range sessions {
+		total += s.ActiveHelpers()
+	}
+	return total
+}

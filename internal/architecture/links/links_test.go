@@ -70,12 +70,11 @@ func TestScript(t *testing.T) {
 		"src/a.ts:9 c.vue > src/c.vue",
 		"src/b.ts:1 price > packages/price/src/index.ts",
 		"src/b.ts:2 tax > packages/price/src/tax.ts",
-		"src/b.ts:3 built > packages/built/package.json",
 		"src/b.ts:4 x > src/db.ts",
 		"src/c.vue:3 db > src/db.ts",
 		"src/c.vue:5 a.ts > src/a.ts",
 		"src/d.js:1 a > src/a.ts",
-	}, []string{"src/d.js:3", "src/e.ts:1"})
+	}, []string{"src/b.ts:3", "src/d.js:3", "src/e.ts:1"})
 }
 
 func TestPython(t *testing.T) {

@@ -59,15 +59,15 @@ func (w walked) chooses(t *testing.T, h *Head, d *duo, choice, adds string) (p *
 func TestTheLookSaysWhoseWayTheUserChose(t *testing.T) {
 	for name, w := range map[string]walked{"one pair": codexAdvised, "the other pair": claudeAdvised} {
 		for choice, says := range map[string]string{
-			"lead":    "The user has decided with a click, after their message: A (A1) goes its own way and not yours.",
-			"adviser": "The user has decided with a click, after their message: A (A1) goes your way and not its own.",
+			"lead":    "The user decided after sending the message. A (A1) must follow its own last recommendation. It must reject yours.",
+			"adviser": "The user decided after sending the message. A (A1) must follow your last recommendation. It must reject its own.",
 		} {
 			t.Run(name+", "+choice, func(t *testing.T) {
 				d := newDuo()
 				h := quick(d.Needs)
 				defer h.Close()
 				p, look, adviser := w.chooses(t, h, d, choice, "Mind the rounding.")
-				contains(t, look, "has done its work", says, "The user wrote with it: Mind the rounding.", "Do not object to that again.")
+				contains(t, look, "has done its work", says, "The user wrote with it: Mind the rounding.", "Do not object to the choice itself.")
 				adviser.reply("I read price/price.go.\nVERDICT: AGREE")
 				rest(t, p.events)
 			})
@@ -84,15 +84,15 @@ var questions = []struct {
 	means map[string]string
 }{
 	{"whose way", codexAdvised.says, "", map[string]string{
-		"Go the lead's way":    "A (A1) goes its own way and not yours.",
-		"Go the adviser's way": "A (A1) goes your way and not its own.",
+		"Go the lead's way":    "A (A1) must follow its own last recommendation. It must reject yours.",
+		"Go the adviser's way": "A (A1) must follow your last recommendation. It must reject its own.",
 	}},
 	{"the order, before the work", []string{"b: " + holdsTo + against, "a: I think too that it should not be done.", "b: I still oppose discounting vouchers." + against}, "", map[string]string{
-		"Do what I ordered":    "what they ordered is done, although you advise against it.",
-		"Go the adviser's way": "what you advised against is left aside. That it was not done is right.",
+		"Do what I ordered":    "The user confirmed the original order. A (A1) must carry out the disputed part and must not skip it.",
+		"Go the adviser's way": "The user withdrew the disputed part of the order. A (A1) must skip it.",
 	}},
 	{"the order, after the work", []string{"b: " + holdsTo + against, "a: I will leave it.", "b: So.\nVERDICT: ANSWERED"}, leftOut, map[string]string{
-		"Do what I ordered": "what you said was not done is to be done as they ordered it.",
+		"Do what I ordered": "The user confirmed the original order. A (A1) must complete the missing work and must not skip it.",
 		"Leave it as it is": "", // nobody looks after it
 	}},
 }
@@ -139,7 +139,7 @@ func TestAnAdviserThatKeepsToItsObjectionLeavesTheChoiceAlone(t *testing.T) {
 					}
 					if means != "" {
 						p.works("price/price.go", "It is done as you decided.")
-						contains(t, p.says("b: "+says.text), "The user has decided with a click, after their message: "+means, "VERDICT: ONLY THE CHOICE (your only objection is to what the user has decided)")
+						contains(t, p.says("b: "+says.text), "The user decided after sending the message. "+means, "VERDICT: ONLY THE CHOICE (your only objection is to what the user has decided)")
 					}
 					for _, ev := range rest(t, p.events) {
 						if ev.Kind == Asked {
@@ -172,7 +172,7 @@ func TestAFaultInTheWorkCountsAlsoAfterAChoice(t *testing.T) {
 	p, _, adviser := codexAdvised.chooses(t, h, d, "adviser", "")
 	adviser.reply("price/price.go rounds twice.\nVERDICT: OBJECT")
 	contains(t, p.works("price/price.go", "It rounds once now."), "price/price.go rounds twice.")
-	contains(t, p.says("b: "+codexAdvised.objected+onlyTheChoice), "answers your objection", "A (A1) goes your way and not its own.", "VERDICT: ONLY THE CHOICE")
+	contains(t, p.says("b: "+codexAdvised.objected+onlyTheChoice), "answers your objection", "A (A1) must follow your last recommendation. It must reject its own.", "VERDICT: ONLY THE CHOICE")
 	rest(t, p.events)
 	if got := exchanges(last(t, h, p.id).SecondReply.Reply); !strings.HasSuffix(got, "7 look objected to=lead, 9 second-look answered to=") {
 		t.Error(got)
@@ -187,7 +187,7 @@ func TestWithoutAChoiceThereIsNoneToObjectTo(t *testing.T) {
 	p := d.plays(t, h, "Add a price")
 	p.says("b: " + useCents)
 	p.works("price.go", "Done.")
-	if text := p.says("b: I would do it otherwise." + onlyTheChoice); strings.Contains(text, "ONLY THE CHOICE") || strings.Contains(text, "has decided") {
+	if text := p.says("b: I would do it otherwise." + onlyTheChoice); strings.Contains(text, "ONLY THE CHOICE") || strings.Contains(text, "The user decided") {
 		t.Errorf("told:\n%s", text)
 	}
 	rest(t, p.events)

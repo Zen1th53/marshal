@@ -21,6 +21,7 @@ type Order struct {
 	Version string
 	Folder  string // where it goes; npm is started there, never in a project
 	Env     []string
+	Program bool // install the vendor program including its native dependency
 }
 
 // Failure says why a download failed, as the end of a sentence.
@@ -30,15 +31,26 @@ func (f *Failure) Error() string { return f.Why }
 
 // Install downloads one version. The error is a *Failure or the end of ctx.
 func Install(ctx context.Context, run Run, o Order) error {
-	limited, cancel := context.WithTimeout(ctx, installLimit)
+	// Only the explicit engine install should bring in native programs.
+	// They can be hundreds of megabytes on a slow connection.
+	limit, optional := installLimit, "--omit=optional"
+	if o.Program {
+		limit, optional = time.Hour, "--include=optional"
+	}
+	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	// The user's own program does the work of the engine, so the second copy that
-	// the package offers as an option is left out.
 	args := []string{"install", "--prefix", o.Folder,
-		"--save-exact", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error",
+		"--save-exact", optional, "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error",
 		// Left alone, npm waits 70 seconds between its tries.
 		"--fetch-retries=2", "--fetch-retry-mintimeout=1000", "--fetch-retry-maxtimeout=2000",
 		o.Package + "@" + o.Version}
+	if o.Program {
+		// Ignore personal and global scope overrides. npm checks registry
+		// integrity for the package and its native dependency.
+		args = append(args, "--registry=https://registry.npmjs.org/",
+			"--userconfig="+o.Folder+"/user.npmrc", "--globalconfig="+o.Folder+"/global.npmrc",
+			"--prefer-offline", "--maxsockets=4")
+	}
 	var said output
 	err := run(limited, o.NPM, args, o.Folder, o.Env, said.add)
 	switch {

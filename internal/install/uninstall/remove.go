@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"syscall"
 )
 
 var (
@@ -78,7 +77,7 @@ func (in installation) remove(home, shell, folder string, program func(string) b
 		return changed
 	}
 	defer f.Close()
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil || !same(in.path, in.info) || !program(in.path) {
+	if lockExclusive(f) != nil || !same(in.path, in.info) || !program(in.path) {
 		return changed
 	}
 	bin := filepath.Dir(in.path)
@@ -138,7 +137,7 @@ func clean(folder string, owned func(string) bool, locked os.FileInfo, dry bool)
 		}
 		info, err := f.Stat()
 		if err == nil && (locked == nil || !os.SameFile(locked, info)) {
-			err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+			err = lockExclusive(f)
 		}
 		if err == nil && !same(path, info) {
 			err = os.ErrInvalid

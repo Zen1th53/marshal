@@ -465,3 +465,45 @@ func TestWhatAForgetLeavesIsRead(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+func TestFirstInstall(t *testing.T) {
+	b := newBrowser(t)
+	b.section("report", "console-report.js")
+	b.run(`globalThis.over = document.createElement("div");
+	  globalThis.first = made.mountFirst(over, board);
+	  globalThis.draw = (reason, checking) => {
+	    const checks = ["Claude Code", "Codex", "Antigravity"].map(name => ({name, sentence: "Not installed on this computer.", button: {label: "Get " + name, web: "https://example.org"}}));
+	    const workers = ["claude", "codex", "agy"].map((provider, i) => ({provider, installed: false, canInstall: true, button: {title: "Install " + checks[i].name}, reason: i === 1 ? reason : "", checking: i === 1 && checking}));
+	    const install = {checked: true, checks, can: {}};
+	    first.update(install, false, workers);
+	    page.update({places: {install}, workers}, view);
+	  }; draw("", false)`)
+	for _, host := range []string{"over", "slot"} {
+		b.says(host+".textContent", "Install Claude Code", "Install Codex", "Install Antigravity")
+		b.run(`press(` + host + `, "Install Antigravity")`)
+		b.last(`"team","install",{"engine":"agy"}`)
+	}
+	b.run(`draw("Installing Codex, 5 seconds so far.", true)`)
+	for _, host := range []string{"over", "slot"} {
+		b.says(host+".textContent", "Installing…", "Installing Codex, 5 seconds so far.")
+		b.says(host+`.querySelectorAll(".rp-check button")[1].disabled + ""`, "true")
+	}
+	b.run(`draw("Could not install Codex. Try again.", false)`)
+	for _, host := range []string{"over", "slot"} {
+		b.says(host+".textContent", "Could not install Codex. Try again.", "Install Codex")
+	}
+	b.calm()
+}
+
+func TestInstallAtFailedRun(t *testing.T) {
+	b := newBrowser(t)
+	b.section("tasks", "console-tasks.js")
+	b.run(`const button = {title: "Install Codex", address: "https://example.org/codex"};
+	  const work = {ready: true, loaded: true, functions: [], tasks: [], jobs: [], can: {},
+	    runs: [{id: "r1", title: "Build", engine: "codex", state: "failed", why: "Codex is missing.", button, started: "2026-01-01T09:00:00Z"}]};
+	  globalThis.draw = reason => page.update({places: {work}, workers: [{provider: "codex", installed: false, canInstall: true, reason, button}]}, view);
+	  draw(""); press(slot, "Install Codex")`)
+	b.last(`"team","install",{"engine":"codex"}`)
+	b.run(`draw("Could not install Codex. Try again.")`)
+	b.says("slot.textContent", "Could not install Codex. Try again.")
+}

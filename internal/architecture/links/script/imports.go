@@ -148,11 +148,7 @@ func (r *resolver) targets(file, spec string) ([]string, bool) {
 			entries = r.packages[d].entries()
 		}
 		if len(entries) == 0 {
-			to := r.inPackage(d, inner, conditions{})
-			if to == path.Join(d, "package.json") {
-				to = ""
-			}
-			targets = append(targets, to)
+			targets = append(targets, r.inPackage(d, inner, conditions{}))
 		}
 		for _, entry := range entries {
 			targets = append(targets, r.probe(path.Join(d, entry)))

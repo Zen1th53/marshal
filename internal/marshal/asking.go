@@ -152,10 +152,23 @@ var errNoPlace = errors.New("This work has no branch in the project's tree yet, 
 
 const notNow = "The branch was not grown, so nothing was started."
 
+const stoppedPlace = "You stopped this order, so nothing was started."
+const closedPlace = "Marshal was closed before you chose a place, so nothing was started."
+
+func (r *root) placeInterrupted(ctx context.Context) error {
+	if work.AsksPlace(ctx) == nil || ctx.Err() == nil {
+		return errors.New(notNow)
+	}
+	if r.closing.Load() {
+		return errors.New(closedPlace)
+	}
+	return errors.New(stoppedPlace)
+}
+
 // leftForLater is the user's own "Not now": a plan goes on without the tasks of this branch.
 type leftForLater struct{}
 
-func (leftForLater) Error() string { return "This was left for later, so nothing was started." }
+func (leftForLater) Error() string { return "You left this order for later, so nothing was started." }
 func (leftForLater) Unwrap() error { return work.ErrBranchDeferred }
 
 // resolve finds the one head for a task, and asks when there is none. The work branch keeps
@@ -204,7 +217,7 @@ func (r *root) resolve(ctx context.Context, t work.Task) (work.TreeHead, error) 
 	}
 	yes, ok := ask(ctx, "Grow the branch "+address+" for “"+words+"”?", "", []work.Choice{{ID: "grow", Label: "Grow this branch"}, {ID: "no", Label: "Not now", No: true}})
 	if !ok {
-		return work.TreeHead{}, errors.New(notNow)
+		return work.TreeHead{}, r.placeInterrupted(ctx)
 	}
 	if yes != "grow" {
 		return work.TreeHead{}, leftForLater{}
@@ -273,7 +286,7 @@ func (r *root) placeFor(ctx context.Context, title, do string, ask asker) (s arc
 		case ok:
 			return s, "", leftForLater{}
 		}
-		return s, "", errors.New(notNow)
+		return s, "", r.placeInterrupted(ctx)
 	}
 	switch {
 	case len(found.Choices) > 0:
@@ -282,7 +295,7 @@ func (r *root) placeFor(ctx context.Context, title, do string, ask asker) (s arc
 		}
 		choice, ok := ask(ctx, "Where does “"+title+"” belong?", "", orNotNow(convert(found.Choices, func(c architecture.Choice) work.Choice { return work.Choice{ID: c.ID, Label: c.Label} })))
 		if !ok {
-			return s, "", errors.New(notNow)
+			return s, "", r.placeInterrupted(ctx)
 		}
 		if at(choice) == "" {
 			return s, "", leftForLater{}

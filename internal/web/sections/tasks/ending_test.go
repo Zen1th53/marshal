@@ -107,3 +107,16 @@ func TestOtherWorkLeavesTheButtons(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkingCountsOnlyActiveWorkers(t *testing.T) {
+	p := New(Needs{}, func() With { return With{} })
+	p.jobs = []*job{
+		{kind: "check", state: "running"},
+		{kind: "review", state: "running"},
+		{kind: "build", state: "running", run: "later"},
+	}
+	p.runs = []Run{{ID: "later", Waits: "Waits for a place."}}
+	if got := p.Working(); got != 1 {
+		t.Errorf("counted %d workers for one review, a test command and a waiting build", got)
+	}
+}

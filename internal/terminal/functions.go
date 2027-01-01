@@ -14,13 +14,14 @@ import (
 // job is one use of a function. Its talk is shown in the place of the
 // conversation, and it goes on while something else is shown.
 type job struct {
-	id    string // from its events
-	what  string // "plan", "build", "review", "look", "design", "goal" or "check"; see jobResult
-	run   string // of a review and of the tests: the run it looks at
-	title string
-	task  string // of a build: the ID of the task, "" for another piece of work; "anew" of a plan that splits the tasks differently
-	draft string // what its order was in the message box, which it leaves with the beginning
-	aside bool   // it began beside an open page, which stays
+	id        string // from its events
+	what      string // "plan", "build", "review", "look", "design", "goal" or "check"; see jobResult
+	run       string // of a review and of the tests: the run it looks at
+	title     string
+	unstarted string // why this build ended before a worker began
+	task      string // of a build: the ID of the task, "" for another piece of work; "anew" of a plan that splits the tasks differently
+	draft     string // what its order was in the message box, which it leaves with the beginning
+	aside     bool   // it began beside an open page, which stays
 
 	with        Choice // what it was given to
 	ran         Run    // or the run that it follows, when that alone says what it was given to
@@ -199,6 +200,9 @@ func (w *window) openPlan() {
 }
 
 func (w *window) build(t Task, with *pick) {
+	if t.restored() {
+		t.Title = ""
+	}
 	name := t.Title
 	if name == "" {
 		name = t.Do
@@ -270,13 +274,14 @@ func (w *window) openBuild() {
 			} else if n.TasksText != nil && n.SaveTasks != nil {
 				rows = append(rows, push("Change the tasks", w.openTasks))
 			}
-			if len(a.tasks) > 0 && n.Replan != nil {
+			hasPlan := len(a.tasks) > 0
+			if hasPlan && n.Replan != nil {
 				rows = append(rows, push("Split it differently", w.openReplan))
 			}
-			if len(a.tasks) > 0 && n.Arrange != nil {
+			if hasPlan && n.Arrange != nil {
 				rows = append(rows, push("Arrange the tasks", w.openArrange))
 			}
-			if len(a.tasks) > 0 {
+			if hasPlan {
 				rows = append(rows, gap(), title("Or one of the tasks"))
 			}
 			for _, t := range a.tasks {
@@ -292,6 +297,22 @@ func (w *window) openBuild() {
 				}
 				rows = append(rows, r)
 				rows = append(rows, words(a.words(t.ID), screen.Quiet, 2, width)...)
+			}
+			if len(a.orders) > 0 {
+				rows = append(rows, gap(), title("Orders waiting for a place"))
+			}
+			for _, t := range a.orders {
+				rows = append(rows, words(t.Do, screen.Normal, 0, width)...)
+				rows = append(rows, words(t.Title, screen.Quiet, 0, width)...)
+				r := item("Try again", "", func() {
+					if !p.waiting {
+						w.build(t, with)
+					}
+				})
+				if r.side = remove(t); r.side != nil {
+					r.Side.Label = "Remove"
+				}
+				rows = append(rows, r)
 			}
 			return append(rows, w.adviceRows(hint, with, width)...) // it comes last, so that it moves no task
 		}})
@@ -382,6 +403,12 @@ func (w *window) follow(j job, order string, files []File, t *turn, stream func(
 		e.Files = append(e.Files, f.Name)
 	}
 	w.add(k, e)
+	// Retire just the selected attempt once the retry has an engine.
+	if j.what == "build" && j.task != "" {
+		w.jobs = slices.DeleteFunc(w.jobs, func(old *talk) bool {
+			return old.turn == nil && old.job.retryID() == j.task
+		})
+	}
 	w.jobs = append(w.jobs, k)
 	if !j.aside {
 		w.closePage()
@@ -400,6 +427,22 @@ func (w *window) jobEnded(k *talk, t *turn) {
 	}
 	if k.job.what == "design" && !k.trouble && !t.stopped && !t.halted {
 		w.showDesign(k.entries[0].Text) // the order
+	}
+	if k.job.unstarted != "" {
+		why := k.job.unstarted
+		if len(why) > w.cols-4 {
+			switch why {
+			case "You stopped this order, so nothing was started.":
+				why = "Stopped. Nothing started."
+			case "You left this order for later, so nothing was started.":
+				why = "Left for later. Nothing started."
+			}
+		}
+		w.notice = why
+		if len(why)+len(" · Build: ") < w.cols-4 {
+			w.notice += between + k.job.title
+		}
+		return
 	}
 	how := "has finished"
 	if k.job.what == "check" {
@@ -475,6 +518,7 @@ const (
 	reportJob
 	pauseJob
 	finishJob
+	retryJob
 )
 
 func (w *window) jobChips(k *talk) []screen.Button {
@@ -494,6 +538,14 @@ func (w *window) jobChips(k *talk) []screen.Button {
 				label = "Let it go on"
 			}
 			chips = append(chips, screen.Button{ID: numbered(pressJob, pauseJob), Label: label})
+		}
+	case k.turn == nil && k.job.unstarted != "":
+		if w.needs.Work.Build != nil {
+			if strings.HasPrefix(k.job.retryID(), placePrefix) {
+				chips = append(chips, screen.Button{ID: numbered(pressJob, retryJob), Label: "Try again"})
+			} else {
+				chips = append(chips, screen.Button{ID: numbered(pressJob, jobResult), Label: "Show the tasks"})
+			}
 		}
 	case k.turn == nil && k.trouble && k.job.what == "build" && w.needs.Work.Runs != nil &&
 		(k.job.accountGone || slices.ContainsFunc(w.results, func(r Run) bool { return r.ID == k.job.id && r.AccountGone })):
@@ -527,6 +579,21 @@ func (w *window) jobChips(k *talk) []screen.Button {
 	return chips
 }
 
+// A watched job tells only its title, not whether it came from a plan.
+func (j *job) retryID() string {
+	if j.unstarted == "" || j.found {
+		return ""
+	}
+	if j.task != "" && !strings.HasPrefix(j.task, placePrefix) {
+		return j.task
+	}
+	// A free order gets a new key each time it waits for a place.
+	if j.id != "" {
+		return placePrefix + j.id
+	}
+	return ""
+}
+
 func (w *window) pressOnJob(i int) {
 	k := w.at
 	switch {
@@ -534,6 +601,10 @@ func (w *window) pressOnJob(i int) {
 		w.closePage()
 		w.look(w.main)
 	case k.job == nil:
+	case i == retryJob:
+		if id := k.job.retryID(); k.turn == nil && strings.HasPrefix(id, placePrefix) {
+			w.build(Task{ID: id, Do: k.entries[0].Text}, &pick{choice: k.job.with})
+		}
 	case i == tellJob:
 		w.openTell(k.job.id, w.closePage)
 	case i == reportJob:
@@ -546,7 +617,7 @@ func (w *window) pressOnJob(i int) {
 		w.letFinish(k.job.id, func() {})
 	case k.job.what == "look":
 		w.showOwnReview(k.job.run)
-	case k.job.what == "plan":
+	case k.job.what == "plan" || k.job.unstarted != "":
 		w.openBuild()
 	case k.job.what == "design", k.job.what == "goal":
 		w.openGoal()

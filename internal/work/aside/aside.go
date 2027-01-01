@@ -63,40 +63,47 @@ func (f Files) Fit(ctx context.Context) bool {
 	return one == 0 && other == 0 && !slices.ContainsFunc(names(loose), func(name string) bool { return slices.Contains(names(staged), name) })
 }
 
+var cannotKeep = errors.New("Nothing was changed, because Git could not put your changes into a commit.")
+
 // Keep makes the commit. Nothing of the user is touched.
 func (f Files) Keep(ctx context.Context, title string) (Kept, error) {
-	failed := errors.New("Nothing was changed, because Git could not put your changes into a commit.")
-	tree, ok := f.tree(ctx)
-	if !ok {
-		return Kept{}, failed
+	tree, err := f.tree(ctx)
+	if err != nil {
+		return Kept{}, err
 	}
 	made, _, code := f.Git(ctx, f.Folder, "commit-tree", tree, "-p", f.Base, "-m", title)
 	if code != 0 {
-		return Kept{}, failed
+		return Kept{}, cannotKeep
 	}
 	index, _, code := f.Git(ctx, f.Folder, "write-tree")
 	if code != 0 {
-		return Kept{}, failed
+		return Kept{}, cannotKeep
 	}
 	return Kept{strings.TrimSpace(made), tree, strings.TrimSpace(index)}, nil
 }
 
 // tree is Base with these files as they are now.
-func (f Files) tree(ctx context.Context) (string, bool) {
+func (f Files) tree(ctx context.Context) (string, error) {
 	folder, remove, err := f.Temporary()
 	if err != nil {
-		return "", false
+		return "", cannotKeep
 	}
 	defer remove()
 	own := f.With(filepath.Join(folder, "index"))
 	if _, _, code := own(ctx, f.Folder, "read-tree", f.Base); code != 0 {
-		return "", false
+		return "", cannotKeep
 	}
-	if _, _, code := f.on(ctx, own, "add", "--all"); code != 0 {
-		return "", false
+	if _, says, code := f.on(ctx, own, "add", "--all"); code != 0 {
+		if strings.HasPrefix(says, "Git could not find the filter program ") {
+			return "", errors.New(says)
+		}
+		return "", cannotKeep
 	}
 	tree, _, code := own(ctx, f.Folder, "write-tree")
-	return strings.TrimSpace(tree), code == 0
+	if code != 0 {
+		return "", cannotKeep
+	}
+	return strings.TrimSpace(tree), nil
 }
 
 // Commit puts the commit on the user's branch. The files stay as they are, and so does
@@ -132,8 +139,11 @@ func (f Files) Aside(ctx context.Context, k Kept, branch string) error {
 	if _, _, code := f.Git(ctx, f.Folder, "update-ref", "-m", "put aside", "refs/heads/"+branch, k.Commit, ""); code != 0 {
 		return errors.New("Nothing was changed, because Git could not make a branch for your changes.")
 	}
-	if now, ok := f.tree(ctx); !ok || now != k.tree || !f.open(ctx) || !f.matches(ctx, k.index) {
+	if now, err := f.tree(ctx); err != nil || now != k.tree || !f.open(ctx) || !f.matches(ctx, k.index) {
 		f.drop(ctx, k, branch)
+		if err != nil {
+			return err
+		}
 		return errors.New("Nothing was changed, because your files were written just now. Try it again.")
 	}
 	// Stage only the saved contents so a two-tree checkout can protect

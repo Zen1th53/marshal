@@ -2,7 +2,7 @@
 // does now. An engine is looked at again, or signed in to, with one press.
 // Limits have their own view.
 import {make, press, drawing, capital, span, moment, mark, heading, rows, scene, waiting} from "./console-places.js";
-import {engineName, modelName, levelName} from "./console-engines.js";
+import {engineName, modelName, levelName, lacking} from "./console-engines.js";
 import {plain} from "./console-activity.js";
 
 const known = n => Number.isFinite(n) && n >= 0;
@@ -120,15 +120,17 @@ export function mountConsoleView(slot, board) {
       st.id === "signin" ? "It gets no task until you sign in to it once." : lanes.length || st.id === "out" ? "" : "Free for a task.");
     // Every way to sign in is a button of its own, in the words of the engine.
     const can = team().can || {}, ways = st.id === "signin" && can.signin && w.ways || [], web = /^https?:\/\//.test(w.button?.address || "") && w.button.title && !ways.length && w.button;
-    const list = [...(w.signing ? [{id: "stop", name: "Stop the sign-in"}] : ways.map((way, i) => ({id: "way " + way.id, way, name: way.name, cls: i ? "pl-edge" : "pl-main"}))),
+    const install = w.canInstall && lacking(w, can)?.act;
+    const list = install ? [{id: "install", name: install.name, cls: "pl-main"}] : [...(w.signing ? [{id: "stop", name: "Stop the sign-in"}] : ways.map((way, i) => ({id: "way " + way.id, way, name: way.name, cls: i ? "pl-edge" : "pl-main"}))),
       web && {id: "web " + web.address, web}, can.check && !w.signing && {id: "check", name: "Check it again"}, {id: "facts", name: "Details"}].filter(Boolean);
     rows(box.querySelector(".tv-acts"), list, d => d.id, d => d.web ? make("a", "pl-edge", d.web.title, {href: d.web.address, target: "_blank", rel: "noreferrer noopener"}) :
       d.id === "facts" ? press(d.name, () => {
         open[open.has(w.provider) ? "delete" : "add"](w.provider);
         paint();
-      }) : press(d.name, d.way ? does("signin", w, {way: d.way.id}) : does(d.id, w), d.cls, {"aria-label": d.name + ": " + engineName(w.provider), ...(d.way?.about ? {title: d.way.about} : {})}),
+      }) : press(d.name, d.way ? does("signin", w, {way: d.way.id}) : does(d.id, w), d.cls, {"aria-label": d.id === "install" ? d.name : d.name + ": " + engineName(w.provider), ...(d.way?.about ? {title: d.way.about} : {})}),
     (b, d) => {
       if (d.id === "facts") b.setAttribute("aria-expanded", String(open.has(w.provider)));
+      if (d.id === "install") { b.disabled = !!w.checking; say(b, d.name); }
       if (d.id === "check") {
         b.disabled = !!w.checking;
         say(b, w.checking ? "Looking…" : d.name);
@@ -167,18 +169,19 @@ export function mountConsoleView(slot, board) {
   function paint() {
     if (!frame) { body.replaceChildren(waiting("line", 4)); return; }
     const m = frame.marshal || {}, workers = frame.workers || [], lanes = frame.lanes?.items || [];
+    const load = frame.console?.status?.load;
     if (body.firstElementChild?.classList.contains("pl-waiting")) body.replaceChildren();
     if (!m.provider && !workers.length) {
-      head.say("");
+      head.say(load || "");
       rows(bands, [], x => x, () => null);
       if (!body.querySelector(".pl-scene")) body.replaceChildren(scene(art(), "No engine found yet", "Marshal works with Claude, Codex and Antigravity. As soon as it finds one of them on this computer, it stands here with what it can do."));
       return;
     }
     body.querySelector(".pl-scene")?.remove();
     const building = lanes.filter(l => !l.reviewing).length, reviewing = lanes.length - building;
-    const here = workers.filter(w => standing(frame, w.provider, now).id !== "absent"), absent = workers.filter(w => !here.includes(w));
+    const here = workers.filter(w => w.canInstall || standing(frame, w.provider, now).id !== "absent"), absent = workers.filter(w => !here.includes(w));
     const signin = here.filter(w => standing(frame, w.provider, now).id === "signin").map(w => engineName(w.provider));
-    head.say([frame.answering && "The Marshal is answering.", lanes.length ? [building && building + (building === 1 ? " builds" : " build"), reviewing && reviewing + (reviewing === 1 ? " reviews" : " review")].filter(Boolean).join(", ") + "." : frame.answering ? "" : "Nobody works right now.",
+    head.say([load, frame.answering && "The Marshal is answering.", lanes.length ? [building && building + (building === 1 ? " builds" : " build"), reviewing && reviewing + (reviewing === 1 ? " reviews" : " review")].filter(Boolean).join(", ") + "." : frame.answering || load ? "" : "Nobody works right now.",
       signin.length ? signin.join(" and ") + (signin.length > 1 ? " need" : " needs") + " you to sign in." : ""].filter(Boolean).join(" "));
 
     paintSkills();

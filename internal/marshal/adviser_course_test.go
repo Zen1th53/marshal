@@ -125,7 +125,7 @@ func TestAnOrderThatNobodyDidIsAskedAbout(t *testing.T) {
 	}
 	p.decide(f, "Do what I ordered", "")
 	p.both("the end", 1)
-	if got := s.last("claude"); !strings.Contains(got, "do what they ordered") {
+	if got := s.last("claude"); !strings.Contains(got, "The user confirmed the original order. Carry it out in full.") {
 		t.Errorf("the lead was told:\n%s", got)
 	}
 }

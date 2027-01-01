@@ -90,6 +90,19 @@ Each release is described in the [changelog](docs/CHANGELOG.md) and on the [rele
 
 ## Quick start
 
+**The desktop app** (2.0.0): take the file for your computer from the
+[releases](https://github.com/Zen1th53/marshal/releases/latest), open it and choose a folder.
+Git, Node.js and npm are inside, and the engines are installed from Marshal's own page with
+**Install**. Linux is ready; Windows and macOS are a preview and not signed yet.
+
+| Computer | File |
+|---|---|
+| Linux, x86_64 | `Marshal-2.0.0-x86_64.AppImage` |
+| Windows, x64 or arm64 | `Marshal-Setup-2.0.0-x64.exe`, `Marshal-Setup-2.0.0-arm64.exe` (or the `.zip` beside it) |
+| macOS, Apple silicon or Intel | `Marshal-2.0.0-mac-arm64.zip`, `Marshal-2.0.0-mac-x64.zip` |
+
+**The terminal program** is deprecated and will be removed; the line below still installs it.
+
 Start with a trusted project folder, Git, and at least one signed-in engine (Claude Code,
 Codex, or Antigravity). Claude Code and Codex also require Node.js 22 or newer with npm.
 [Requirements](#requirements) · [Supported engines](docs/engines.md)
@@ -188,7 +201,7 @@ one of them. When they do not agree, one click decides.
 [Two models](docs/two-models.md)
 
 Marshal's **Auto** workflow and **Security** section are locked (**Soon**) and not enabled in
-1.1.3. Engines can still offer their own permission modes, including Auto.
+2.0.0. Engines can still offer their own permission modes, including Auto.
 
 ## Features
 
@@ -211,7 +224,7 @@ Marshal's **Auto** workflow and **Security** section are locked (**Soon**) and n
 
 ## Scale and accuracy
 
-A wider multi-repository accuracy benchmark has not been run on Marshal 1.1.3 yet. The figures
+A wider multi-repository accuracy benchmark has not been run on Marshal 2.0.0 yet. The figures
 below come from real engines on Linux (`amd64`) on 27 December 2026, with pre-release builds of
 1.1.0. They show what happened in these runs, not a rate to expect. In those
 builds a sideways import was refused; since 1.1.1 it is sent back to be fixed.
@@ -296,12 +309,12 @@ Set these variables before `sh` to customise installation.
 | Variable | Effect | Default |
 | --- | --- | --- |
 | `MARSHAL_INSTALL_DIR` | Folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | Release tag to install, for example `v1.1.3` | Latest release |
+| `MARSHAL_VERSION` | Release tag to install, for example `v2.0.0` | Latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | Leave shell startup files alone and print the `PATH` line instead | Edit the file |
 
 ### Privacy and reports
 
-Marshal 1.1.3 sends **no usage telemetry**. Only optional **problem reports** and **crash
+Marshal 2.0.0 sends **no usage telemetry**. Only optional **problem reports** and **crash
 reports** can leave your computer, and only on release builds after you say yes (source and
 prerelease builds have no default report destination).
 
@@ -324,7 +337,7 @@ prerelease builds have no default report destination).
 - [Getting started](docs/getting-started.md) · [Installing by hand](docs/install.md) · [The two windows](docs/windows.md)
 - [Tree style](docs/tree.md) · [Project map](docs/map.md) · [Memory](docs/memory.md) · [Two models](docs/two-models.md)
 - [Engines and permissions](docs/engines.md) · [Workers](docs/workers.md) · [Settings](docs/settings.md) · [Troubleshooting](docs/troubleshooting.md)
-- [Changelog](docs/CHANGELOG.md) · [Release notes](docs/releases/1.1.2.md) · [Codebase tree rules](TREE.md)
+- [Changelog](docs/CHANGELOG.md) · [Release notes](docs/releases/2.0.0.md) · [Codebase tree rules](TREE.md)
 
 ## Contributing
 

@@ -32,7 +32,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 				Files: convert(files, fromWebWorkFile)}))
 		},
 		Tasks: func() ([]web.Task, error) {
-			all, err := r.work.TaskList()
+			all, err := r.tasksWithOrders()
 			return convert(all, toWebPlanned), err
 		},
 		TasksText: r.work.TasksText,
@@ -103,7 +103,7 @@ func (r *root) workOfWeb() web.WorkNeeds {
 		ChangePlan: func(ctx context.Context, comment string, with web.WorkWith) <-chan web.WorkEvent {
 			return r.toWebWork(context.Background(), r.replan(ctx, work.PlanOrder{Text: comment, Engine: fromWebWith(with), Mode: r.modeOfOrder(fromWebEngineID(with.Engine), with.Mode)}))
 		},
-		RemoveTask: r.work.DropTask,
+		RemoveTask: r.dropOrder,
 		Arrange:    r.work.Arrange,
 		OwnIn: func(ctx context.Context, conversation string) ([]web.OwnChanges, error) {
 			all, err := r.ownSources(ctx, conversation)
@@ -380,7 +380,7 @@ func toWebWorkEvent(e work.Event) web.WorkEvent {
 		}
 	}
 	return web.WorkEvent{
-		Kind: toWebWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped, EndedByMarshal: e.Closed, Left: isLeft(e), Review: toWebReview(e.Review), Button: toWebWorkButton(e.Button),
+		Kind: toWebWorkKind[e.Kind], Job: e.Job, Text: e.Text, On: e.On, Stopped: e.Stopped || placeEnded(e) && !isLeft(e), EndedByMarshal: e.Closed, Left: isLeft(e), Review: toWebReview(e.Review), Button: toWebWorkButton(e.Button),
 		Activity: web.WorkActivity{ID: e.Activity.ID, Title: e.Activity.Title, State: string(e.Activity.State), Output: outputWith(e.Activity.Output, e.Activity.Why),
 			Cut: e.Activity.Cut, Took: e.Activity.Took, Change: e.Activity.Change},
 		Steps:    convert(e.Steps, func(s work.Step) web.WorkStep { return web.WorkStep{Title: s.Title, State: string(s.State)} }),

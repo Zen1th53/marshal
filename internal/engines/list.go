@@ -28,6 +28,22 @@ func (h *Head) Engines() []Engine {
 			one.SignIn = f.signIn
 		}
 		one.stands(s.Page)
+		if !s.Found {
+			one.Install = func(ctx context.Context, say func(string)) error {
+				ctx, leave, ok := h.enter(ctx)
+				if !ok {
+					return context.Canceled
+				}
+				defer leave()
+				defer h.does(s.Engine)()
+				return h.keeper().Install(ctx, s.Engine, func(line string) {
+					h.says(s.Engine, line)
+					if say != nil {
+						say(line)
+					}
+				})
+			}
+		}
 		var told bool
 		if one.Modes, told = h.modes[usual]; !told {
 			one.Modes = modes(session.Documented(s.Engine), false)
@@ -55,7 +71,7 @@ func (e *Engine) stands(page string) {
 	who := key{engine: e.Name}
 	switch {
 	case !e.Found:
-		e.Line, e.Button = "Not installed on this computer.", button("Get "+e.Title, page, false, who)
+		e.Line, e.Button = "Not installed on this computer.", button("Install "+e.Title, page, false, who)
 	case e.SignIn == SignedOut:
 		label, page := session.SignInPage(e.Name)
 		e.Line, e.Button = "Installed, but not signed in.", button(label, page, true, who)

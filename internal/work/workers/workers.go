@@ -214,6 +214,8 @@ func reason(says string) string {
 		return "Git does not have permission."
 	case strings.Contains(says, "index.lock"):
 		return "the Git index is locked."
+	case strings.HasPrefix(says, "Git could not find the filter program "):
+		return says
 	case strings.HasPrefix(says, "the worker left its branch."):
 		return "the worker left its branch. Check the folder before continuing."
 	default:

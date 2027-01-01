@@ -20,6 +20,7 @@ import (
 // root is the running program: the heads, the open project and the Web window.
 type root struct {
 	*heads
+	askedTrust bool
 	place      string // where everything of this user is kept
 	opened     *project.Project
 	mapped     *architecture.Project // nil when this folder cannot have a map
@@ -57,15 +58,17 @@ type root struct {
 	held       heldUp
 	moved      moved // the terminal changed how an engine stands or what a limit has left
 	branches   branches
+	orders     placeOrders
+	closing    atomic.Bool
 	previous   string // names the page session of the start before this one, or empty; see again.go
 }
 
 // openAfter opens the project of o, connects the branches and serves the Web window. state is
 // where everything is kept, or empty for the project branch's own place. Nothing is
 // connected before the project is held by this Marshal alone.
-func openAfter(h *heads, o opening, state string, port int) (*root, error) {
+func (p program) openAfter(ctx context.Context, h *heads, o opening) (*root, error) {
+	state, port := p.state, p.port
 	r := &root{heads: h, previous: o.previous, talks: newTalks(), again: make(chan after, 1), quit: make(chan struct{}), computer: computer{there: make(chan struct{})}, quiet: 20 * time.Second}
-	r.life, r.end = context.WithCancel(context.Background())
 	if state != "" {
 		h.project.KeepIn(state)
 	}
@@ -73,6 +76,12 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 	if r.place, err = h.project.Place(); err != nil {
 		return nil, err
 	}
+	if !o.again {
+		if err := h.project.ImportTrust(); err != nil {
+			return nil, err
+		}
+	}
+	r.life, r.end = context.WithCancel(context.Background())
 	if r.opened, r.here = o.held.project, o.held.presence; r.here == nil {
 		if r.opened, err = h.project.Open(o.folder); err == nil {
 			r.here, err = r.opened.Enter()
@@ -82,7 +91,25 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 			return nil, r.whyNotOpened(err)
 		}
 	}
+	yes, err := h.project.Admit(r.opened, func() (bool, error) {
+		if !o.again && p.confirmed == r.opened.Folder {
+			return true, nil
+		}
+		return p.ask(ctx, r, o.again)
+	})
+	if err != nil || !yes || ctx.Err() != nil {
+		if err == nil {
+			err = errDeclined
+		}
+		if o.back != "" && ctx.Err() == nil {
+			r.keepBrowsers(o.back)
+		}
+		r.here.Leave()
+		r.end()
+		return r, err
+	}
 	r.before.records = r.opened
+	r.readPlaceOrders()
 	r.readForgetting()
 	r.remove = h.install.Uninstall
 	h.engines.Connect(engines.Needs{
@@ -123,10 +150,16 @@ func (r *root) close() {
 	r.here.Leave()
 }
 
+// closingWork includes orders which have no run to mark as cut off yet.
+func (r *root) closingWork() {
+	r.closing.Store(true)
+	r.work.Closing()
+}
+
 // endAll stops the windows first, then the workers and the turns, then the engines. The
 // project is still held afterwards.
 func (r *root) endAll() {
-	r.work.Closing() // what the windows had started is not stopped by the user
+	r.closingWork() // what the windows had started is not stopped by the user
 	r.end()
 	r.merges.close() // a merge that began comes to its end, and says where the user's changes are
 	if r.window != nil {

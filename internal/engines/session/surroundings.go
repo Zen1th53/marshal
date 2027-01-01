@@ -29,10 +29,11 @@ var (
 func surroundings(env []string) (out []string) {
 	for _, entry := range env {
 		name, _, ok := strings.Cut(entry, "=")
+		name = variable(name)
 		if !ok || slices.Contains(launching, name) {
 			continue
 		}
-		if slices.Contains(seen, name) || slices.ContainsFunc(seenPrefixes, func(p string) bool { return strings.HasPrefix(name, p) }) {
+		if slices.Contains(seen, name) || systemVariable(name) || slices.ContainsFunc(seenPrefixes, func(p string) bool { return strings.HasPrefix(name, p) }) {
 			out = append(out, entry)
 		}
 	}

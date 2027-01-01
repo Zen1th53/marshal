@@ -67,6 +67,7 @@ func (r *root) toWebTeamEngine(e engines.Engine) web.TeamEngine {
 	a := r.accountOf(e.Name)
 	out := web.TeamEngine{ID: toWebEngineID(e.Name), Installed: web.No, SignedIn: web.NotKnown,
 		Version: e.Version, Adapter: e.Adapter, Account: a.Email, Checked: a.Checked}
+	out.Install = e.Install
 	if e.Found {
 		out.Installed = web.Yes
 	}

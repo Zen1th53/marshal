@@ -50,8 +50,9 @@ func standing(asked *atomic.Int32, signed chan string) web.Needs {
 			}
 		},
 	}
+	needs.Computer.Helpers = func() int { return 3 }
 	needs.Computer.Read = func(context.Context) (web.Reading, error) {
-		return web.Reading{Processor: number(31), Temperature: number(97), Hot: true, Source: "the system",
+		return web.Reading{Load: number(4.25), Threads: 16, Processor: number(31), Temperature: number(97), Hot: true, Source: "the system",
 			Memory: &web.Space{Used: 32e9, Total: 64e9}, Disk: &web.Space{Used: 9e11, Total: 1e12}}, nil
 	}
 	return needs
@@ -125,7 +126,7 @@ func TestLimitsTeamAndComputer(t *testing.T) {
 	if asked.Load() != before+1 {
 		t.Error("the press on Refresh limits went nowhere")
 	}
-	open("team", "Codex does not start.", "At its limit")
+	open("team", "Codex does not start.", "At its limit", "0 workers", "3 active helpers reported", "1-minute load 4.25 on 16 logical cores", "32 GB memory free", "100 GB free on the project drive")
 	b.run(`press(document.querySelector("#console-section"), "Check it again: Claude")`)
 	b.calm()
 }
@@ -148,5 +149,56 @@ func TestSignInButtons(t *testing.T) {
 	b.last(`"team","stop"`)
 	b.run(`draw({facts: {signIn: "unknown"}, button: {title: "Get it", address: "https://example.org/get"}}, {})`)
 	b.says(`slot.textContent`, "Not checked yet", "Get it")
+	b.run(`draw({installed: false, canInstall: true, button: {title: "Install Antigravity", address: "https://antigravity.google/download"}}, {check: true}); press(slot, "Install Antigravity")`)
+	b.last(`"team","install"`, `"engine":"agy"`)
+	b.run(`draw({installed: false, canInstall: true, checking: true, reason: "Installing Antigravity, 5 seconds so far."}, {check: true})`)
+	b.says(`slot.textContent`, "Installing Antigravity, 5 seconds so far.")
 	b.calm()
+}
+
+func TestInstallPress(t *testing.T) {
+	needs := newOutside().needs()
+	var count atomic.Int32
+	var installed atomic.Bool
+	needs.Install.FirstUse = func(context.Context) []web.Check {
+		return []web.Check{{Name: "Codex", Ready: installed.Load()}}
+	}
+	resume := make(chan struct{})
+	needs.Team = web.TeamNeeds{
+		Engines: func(context.Context) ([]web.TeamEngine, error) {
+			return []web.TeamEngine{{ID: "codex", Installed: web.No, Install: func(ctx context.Context, say func(string)) error {
+				if count.Add(1) == 1 {
+					return errors.New("Could not install Codex. Try again.")
+				}
+				say("Installing Codex…")
+				select {
+				case <-resume:
+					installed.Store(true)
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}}}, nil
+		},
+		Check: func(context.Context, string) (web.TeamEngine, error) {
+			return web.TeamEngine{ID: "codex", Installed: web.Yes, SignedIn: web.No, Ways: []web.SignInWay{{ID: "usual", Name: "Sign in"}}}, nil
+		},
+	}
+	_, p := openWith(t, needs)
+	p.shows("places.install.checks.0.ready", false)
+	p.shows("workers.0.canInstall", true)
+	if count.Load() != 0 {
+		t.Fatal("installed before click")
+	}
+	press := func() fields { return p.do("team", "install", fields{"engine": "codex"}) }
+	p.says(press(), "done")
+	p.shows("workers.0.reason", "Could not install Codex. Try again.")
+	p.says(press(), "done")
+	p.shows("workers.0.reason", "Installing Codex…")
+	p.says(press(), "refused")
+	close(resume)
+	p.shows("workers.0.installed", true)
+	p.shows("workers.0.ways.0.name", "Sign in")
+	p.shows("places.install.checks.0.ready", true)
+	p.says(press(), "refused")
 }

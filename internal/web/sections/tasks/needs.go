@@ -27,7 +27,8 @@ type Needs struct {
 	// SaveTasks compares the revision under the same lock as the write.
 	SaveTasks func(text, revision string) ([]Task, error)
 
-	// Build gives a task to a new worker. A task that nobody planned has only a Do.
+	// Build gives a task to a new worker. A free order has its Do and, on retry,
+	// the saved order key ("place:" followed by the previous job ID).
 	Build  func(ctx context.Context, task Task, with With) <-chan Event
 	Review func(ctx context.Context, run string, with With) <-chan Event
 
@@ -62,7 +63,7 @@ type Needs struct {
 	TellJob func(job, text string) error
 	// ChangePlan makes the plan anew after the user's comment on it.
 	ChangePlan func(ctx context.Context, comment string, with With) <-chan Event
-	// RemoveTask takes one task out of the plan.
+	// RemoveTask takes one task out of the plan or removes a restored order.
 	RemoveTask func(task string) error
 	// Arrange says for which tasks one waits, by their IDs, and to which files it
 	// keeps. An empty list takes back what was said.
@@ -361,7 +362,8 @@ type Event struct {
 	Question Question
 	// Answer is with Answered: the ID of the choice. Empty: the answer before did not arrive, and
 	// the question is open again.
-	Answer  string
+	Answer string
+	// Stopped with Failed means the user stopped the order before work began.
 	Stopped bool
 	// EndedByMarshal is with Stopped: Marshal was closed, the user did not stop it. Text
 	// may say so in one sentence.

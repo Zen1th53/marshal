@@ -304,6 +304,7 @@ func (p *Pages) Begin(changed func()) {
 	// A reply or a job spends from the limits; a sign-in brings models and limits.
 	p.work.AfterJob(p.limits.Again)
 	p.team.AfterChange(func() {
+		p.install.Check()
 		p.chat.Again()
 		p.limits.Again()
 	})
@@ -313,7 +314,7 @@ func (p *Pages) Begin(changed func()) {
 		p.team.Again() // an engine can be switched on or off there
 	})
 	// What a reply calls has to be there before the first reply.
-	first := []string{"limits", "memory", "logs", "work"}
+	first := []string{"limits", "memory", "logs", "work", "install"}
 	for _, name := range first {
 		p.places[name].Begin(p.ctx, changed)
 	}
@@ -412,9 +413,11 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) map[str
 		console["status"].(fields)["limits"] = p.limits.Line(leads, now)
 		console["status"].(fields)["resets"] = p.limits.Resets(leads, now)
 	}
-	if jobs := p.work.Working(); jobs > 0 {
+	jobs := p.work.Working()
+	if jobs > 0 {
 		console["status"].(fields)["workers"] = jobs
 	}
+	console["status"].(fields)["load"] = p.computer.Summary(jobs)
 	steps, asks := p.chat.Record()
 	rest := fields{
 		"canClose": p.quit != nil, "v": 1, "now": now.UTC().Format(time.RFC3339Nano),

@@ -223,7 +223,10 @@ const CommitTitle = "Connect the branch"
 // same in another layout stays as it was, and so does what a tool left behind, which is named in left.
 func Save(ctx context.Context, git Git, path, sub, worker string, requests []string) (joined string, left []string, err error) {
 	failed := errors.New("Git could not save the connection. Try connecting the branch again.")
-	if _, _, code := git(ctx, path, "add", "--all"); code != 0 {
+	if _, says, code := git(ctx, path, "add", "--all"); code != 0 {
+		if strings.HasPrefix(says, "Git could not find the filter program ") {
+			return "", nil, errors.New(says)
+		}
 		return "", nil, failed
 	}
 	tree, _, code := git(ctx, path, "write-tree")

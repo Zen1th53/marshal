@@ -79,6 +79,14 @@ func (s *Server) serve(w http.ResponseWriter, q *http.Request) {
 		deny(w, http.StatusMisdirectedRequest, "Marshal answers only at 127.0.0.1:"+s.port+".")
 		return
 	}
+	if s.site.TrustOnly && strings.HasPrefix(q.URL.Path, "/api/") {
+		switch q.URL.Path {
+		case "/api/session", "/api/again", "/api/link", "/api/do", "/api/events", "/api/board":
+		default:
+			refuse(w, http.StatusForbidden, "Open the folder first.")
+			return
+		}
+	}
 	var post func(http.ResponseWriter, *http.Request)
 	switch q.URL.Path {
 	case "/api/session":

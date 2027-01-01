@@ -482,27 +482,31 @@ func (t *talk) asksUser(kind pair.Kind) {
 	shown := map[string]string{pair.LeadsWay: t.ways[SeatLead], pair.AdvisersWay: t.ways[SeatSecond]}
 	if kind == pair.Order {
 		undone, about := t.state.Undone(), "."
-		if gist := pair.Gist(t.against); gist != "" {
-			about = ": “" + gist + "”"
+		point := pair.Gist(t.against)
+		if point != "" {
+			about = ": “" + point + "”"
 		}
 		q.ID, q.Text = live.turn+".order", adviser+" advises against something that you ordered"+about+" What shall "+lead+" do?"
 		q.Choices = []Choice{{ID: pair.AsOrdered, Label: "Do what I ordered"}, {ID: pair.LeftAside, Label: "Go the adviser's way"}}
 		if t.state.Done {
 			q.Text = "Something that you ordered was not done. What shall " + lead + " do?"
-			if gist := pair.LookGist(t.words.Text); gist != "" {
-				q.Text = adviser + " says that something you ordered was not done: “" + gist + "” What shall " + lead + " do?"
+			point = pair.LookGist(t.words.Text)
+			if point != "" {
+				q.Text = adviser + " says that something you ordered was not done: “" + point + "” What shall " + lead + " do?"
 			}
 			q.Choices[1].Label = "Leave it as it is"
 		}
 		if undone || t.state.Idle && !t.state.Refused() { // nobody said that something was not done, but Marshal sees it
 			said := ""
-			if gist := pair.Gist(t.against); gist != "" { // only that surely says the same as the button
-				said = " " + adviser + " said before the work: “" + gist + "”"
+			point = pair.Gist(t.against)
+			if point != "" { // only that surely says the same as the button
+				said = " " + adviser + " said before the work: “" + point + "”"
 			} else if undone {
 				said = " Before the work it spoke with " + adviser + " about your order."
 			}
 			q.Text = lead + " has come to an end, and Marshal sees no change in the folder." + said + " What shall " + lead + " do?"
 		}
+		shown[pair.AsOrdered], shown[pair.LeftAside] = point, point
 	}
 	at := len(turn.Reply)
 	turn.Reply = append(turn.Reply, Part{Question: &Question{ID: q.ID, Text: q.Text, Choices: q.Choices}})

@@ -44,9 +44,7 @@ func (r *root) installOfWeb() web.InstallNeeds {
 				return web.SentReport{At: e.Time, About: e.About, State: e.Sentence, File: e.File, Sent: e.Sent}
 			}), nil
 		},
-		InstallUpdate: func(ctx context.Context, version string) <-chan web.UpdateLine {
-			return relay(r.update(ctx, version), func(p install.Progress) web.UpdateLine { return web.UpdateLine(p) })
-		},
+		InstallUpdate: r.webInstaller(),
 		PrepareReportWith: func(words, contact string) (web.Report, error) {
 			b, err := r.install.PrepareReportWithContact(words, contact)
 			return web.Report{ID: b.ID, Fields: convert(b.Fields, toWebField), Button: b.Button, Issue: b.Issue}, err

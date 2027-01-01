@@ -18,6 +18,7 @@ type Reader struct {
 
 	// anyone also reads what was said with an engine without an earlier Marshal.
 	anyone bool
+	exact  bool // For trust, a previous folder name cannot follow a link.
 }
 
 // Before is what there is.

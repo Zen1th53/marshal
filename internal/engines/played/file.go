@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 const (
@@ -65,12 +64,12 @@ func (t *turn) edit(path, before string, missing bool, body io.Reader) string {
 	if closeErr := f.Close(); err != nil || closeErr != nil {
 		return cannotWrite
 	}
-	lock, err := dir.Open(".")
+	lock, err := openLock(dir)
 	if err != nil {
 		return cannotWrite
 	}
 	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err = lockExclusive(lock); err != nil {
 		return "The folder is busy, so the file was not changed."
 	}
 	if t.ctx.Err() != nil {

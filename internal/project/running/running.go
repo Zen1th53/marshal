@@ -47,7 +47,7 @@ func enter(dir string, m Marshal) (*Entry, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.CreateTemp(dir, ".new-*") // mode 0600
+	f, err := temporaryFile(dir)
 	if err != nil {
 		return nil, err
 	}

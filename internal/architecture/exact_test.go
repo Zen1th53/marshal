@@ -479,3 +479,32 @@ export {}`},
 		t.Fatalf("removed links: %v", removed)
 	}
 }
+
+func TestWorkspaceMap(t *testing.T) {
+	p := holding(t, map[string]string{
+		"pnpm-workspace.yaml":         "packages:\n  - 'packages/*'\n  - 'site'\n",
+		"tsconfig.json":               `{"compilerOptions":{"moduleResolution":"bundler"}}`,
+		"packages/ui/package.json":    `{"name":"bits-ui","exports":{".":{"types":"./dist/index.d.ts","svelte":"./dist/index.js","default":"./dist/index.js"},"./*":"./dist/*.js"}}`,
+		"packages/ui/src/index.ts":    "export const Button = 1",
+		"packages/ui/src/menu.svelte": "<div>Menu</div>",
+		"site/package.json":           `{"dependencies":{"bits-ui":"workspace:*"}}`,
+		"site/page.svelte":            "<script>import { Button } from 'bits-ui'</script>",
+		"tests/menu.ts":               "import Menu from 'bits-ui/menu'",
+		"tests/missing.ts":            "import 'bits-ui/missing'",
+		"tests/other.java":            "class Other {}",
+	})
+	p.converseWith = says(`{"title":"Components","parts":[{"id":"ui","name":"Library","files":["packages/"]},{"id":"site","name":"Site","files":["site/"]},{"id":"tests","name":"Tests","files":["tests/"]},{"id":"settings","name":"Settings","files":["tsconfig.json","pnpm-workspace.yaml"]}]}`)
+	finished(t, p.CreateWith(t.Context(), "", Worker{}))
+	var lines []string
+	for _, line := range must(p.Map()).Lines {
+		lines = append(lines, line.ID)
+	}
+	slices.Sort(lines)
+	if !slices.Equal(lines, []string{"site>ui", "tests>ui"}) {
+		t.Errorf("lines %v", lines)
+	}
+	why := must(p.History())[0].Why
+	if !strings.Contains(why, "Some imports could not be followed in tests/missing.ts.") || !strings.Contains(why, "1 more code file is on the map too, without lines of its own (.java)") {
+		t.Errorf("map limits %q", why)
+	}
+}
