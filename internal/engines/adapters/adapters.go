@@ -1,4 +1,4 @@
-//go:build unix
+//go:build unix || windows
 
 package adapters
 
@@ -340,7 +340,7 @@ func entry(a Adapter, home, version string) (string, error) {
 // would mean a program from the project.
 func (k *Keeper) lookPath(name string) string {
 	for _, entry := range k.Env {
-		list, ok := strings.CutPrefix(entry, "PATH=")
+		list, ok := pathList(entry)
 		if !ok {
 			continue
 		}
@@ -412,7 +412,7 @@ func (k *Keeper) environment() (out []string) {
 	}
 	for _, entry := range k.Env {
 		name, _, _ := strings.Cut(entry, "=")
-		if slices.Contains(names, name) || strings.HasPrefix(name, "XDG_") {
+		if slices.Contains(names, variable(name)) || systemVariable(name) || strings.HasPrefix(name, "XDG_") {
 			out = append(out, entry)
 		}
 	}

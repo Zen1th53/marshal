@@ -4,7 +4,6 @@ import (
 	"context"
 	"debug/buildinfo"
 	"errors"
-	"fmt"
 	"os"
 	"runtime"
 	"strings"
@@ -98,7 +97,7 @@ func (u *Updater) compare(version, page string) Found {
 	switch {
 	case find.Newer(have, version):
 		found.Newer = true
-		found.Sentence = fmt.Sprintf("Marshal %s is there; you have %s.", version, have)
+		found.Sentence = offer(version, have)
 	case placed != "":
 		found.Sentence = restart(placed)
 	default:
@@ -129,6 +128,9 @@ func (u *Updater) Install(ctx context.Context, version string) <-chan Event {
 }
 
 func (u *Updater) install(ctx context.Context, version string, line func(string)) error {
+	if manual != "" {
+		return errors.New(manual)
+	}
 	if !u.busy.TryLock() {
 		return errors.New("An update is already running.")
 	}

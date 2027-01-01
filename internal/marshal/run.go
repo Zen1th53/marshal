@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -80,6 +81,9 @@ func start(stdout io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+	if watchInput(os.Stdin) {
+		go readStop(os.Stdin, stop)
+	}
 	show := func(ctx context.Context, r *root, again bool) error { return r.show(ctx, again, stdout) }
 	return program{state: state, port: port, heads: newHeads, show: show}.run(ctx)
 }
@@ -152,4 +156,25 @@ func webPort(address string) (int, error) {
 		return 0, errors.New("MARSHAL_WEB_ADDR has to be 127.0.0.1 and a port, such as 127.0.0.1:8080")
 	}
 	return int(port), nil
+}
+
+// readStop runs once for the whole launch, including changes of project.
+// Ignore unrelated lines without letting an oversized line disable shutdown.
+func readStop(in *os.File, stop func()) {
+	reader := bufio.NewReader(in)
+	continued := false
+	for {
+		line, err := reader.ReadSlice('\n')
+		if !continued && (string(line) == "stop\n" || string(line) == "stop\r\n") {
+			stop()
+			return
+		}
+		continued = err == bufio.ErrBufferFull
+		if err != nil && !continued {
+			if stopOnEOF && err == io.EOF {
+				stop()
+			}
+			return
+		}
+	}
 }

@@ -34,7 +34,7 @@ func Make(in string) (*Folder, error) {
 	}
 	out := &Folder{Path: path}
 	// Locked before it has its name, so that nobody sees it without its lock.
-	if f, err := os.OpenFile(filepath.Join(path, made), os.O_CREATE|os.O_RDWR, 0o600); err == nil {
+	if f, err := temporaryFile(path); err == nil {
 		if lock(f) == nil && os.Rename(f.Name(), filepath.Join(path, held)) == nil {
 			out.lock = f
 		} else {

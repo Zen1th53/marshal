@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -48,7 +47,7 @@ func Keep(folder string, build Build) (stop func(), err error) {
 	}
 	// The name gets its ending only when the file is locked, so that another
 	// Marshal never takes it for one that was left behind.
-	file, err := os.CreateTemp(folder, "crash-*.new")
+	file, err := temporaryFile(folder)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +191,7 @@ func (t Trace) Claim() (*os.File, error) {
 	if err := t.check(); err != nil {
 		return nil, err
 	}
-	f, err := os.Open(t.File)
+	f, err := openClaim(t.File)
 	if err != nil {
 		return nil, err
 	}
@@ -238,12 +237,6 @@ func (t Trace) Retire() error {
 		return err
 	}
 	return os.Remove(t.File)
-}
-
-// lock takes the file for this program, or fails when another one that is still
-// running has it. It ends with the program.
-func lock(file *os.File) error {
-	return syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 }
 
 func globSafe(folder string) string {
