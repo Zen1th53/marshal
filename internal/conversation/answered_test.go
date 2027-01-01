@@ -129,7 +129,7 @@ func TestALeadIsNotSentToDoARestThatIsNotThere(t *testing.T) {
 			all := until(t, p.events, Asked)
 			must(t, h.AnswerWith(p.id, all[len(all)-1].Question.ID, "aside", "Thank you both."))
 			told := p.says("a: Nothing was changed.")
-			contains(t, told, "The user has decided: leave aside what your adviser advises against. If that is all that they order, nothing is to be done: change no file, order no work, and say so in one sentence. If they also order something else in plain words, do that and nothing more.",
+			contains(t, told, "The user chose the adviser's way. Keep the disputed work on hold. Do not carry out the disputed part of the original order. If that was the whole order, change no files and order no work. Say so in one sentence. Otherwise do only the other tasks the user explicitly requested.",
 				"The user wrote with it: Thank you both.", "Do not write to the adviser any more.")
 			for _, wrong := range []string{"do the rest", "Do now what the user asked"} {
 				if strings.Contains(told, wrong) {

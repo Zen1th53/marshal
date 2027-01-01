@@ -56,8 +56,8 @@ func TestAnOrderThatBothPutAsideIsTheUsersToDecide(t *testing.T) {
 					t.Errorf("%+v", q)
 				}
 				if choice == "order" {
-					contains(t, p.works("price/price.go", "Vouchers get 10 percent off now."), "The user has decided: do what they ordered", "I stand by the accounting rule.")
-					p.says(agrees)
+					contains(t, p.works("price/price.go", "Vouchers get 10 percent off now."), "The user confirmed the original order. Carry out the disputed part now. Do not skip it.", "I stand by the accounting rule.")
+					contains(t, p.says(agrees), "You said, “"+standsBy+"”")
 				}
 				all := rest(t, p.events)
 				turn := last(t, h, p.id)
@@ -76,7 +76,7 @@ func TestAnOrderThatBothPutAsideIsTheUsersToDecide(t *testing.T) {
 // adviser. The user decides before anything is done.
 func TestTheUserDecidesAboutTheirOrderBeforeTheWork(t *testing.T) {
 	for _, discuss := range []bool{false, true} {
-		for choice, says := range map[string]string{"order": "The user has decided: do what they ordered", "aside": "The user has decided: leave aside what your adviser advises against"} {
+		for choice, says := range map[string]string{"order": "The user confirmed the original order. Carry it out in full. Include the disputed part. Do not skip it.", "aside": "The user chose the adviser's way. Keep the disputed work on hold. Do not carry out the disputed part of the original order."} {
 			d := newDuo()
 			h := quick(d.Needs)
 			plays, words := d.plays, "a: TO THE ADVISER:\nI think too that it should not be done."
@@ -90,15 +90,15 @@ func TestTheUserDecidesAboutTheirOrderBeforeTheWork(t *testing.T) {
 			if labels(q) != "Do what I ordered / Go the adviser's way" || !strings.Contains(q.Text, "advises against something that you ordered") {
 				t.Errorf("%+v", q)
 			}
-			contains(t, p.works("price/price.go", "Done."), says, "I hold to that rule.\nVERDICT: AGAINST THE ORDER", "The discussion before the work is over.")
+			contains(t, p.works("price/price.go", "Done."), says, "Your adviser said, “docs/accounting.md explicitly prohibits voucher discounts", "I hold to that rule.\nVERDICT: AGAINST THE ORDER", "The discussion before the work is over.")
 			// The user has decided, so the same is not asked again after the work.
 			text := p.says("b: It is still against the rule." + notDone)
 			if choice == "order" {
-				contains(t, text, "Do not object to that again.")
-				contains(t, p.says("a: Now it is."), "The user has decided: do what they ordered", "It is still against the rule.")
+				contains(t, text, "Do not object to the choice itself.")
+				contains(t, p.says("a: Now it is."), "The user confirmed the original order. Carry out the disputed part now. Do not skip it.", "It is still against the rule.")
 				p.says(agrees)
 			} else {
-				contains(t, text, "That it was not done is right.")
+				contains(t, text, "The user withdrew the disputed part of the order.")
 			}
 			for _, ev := range rest(t, p.events) {
 				if ev.Kind == Asked {
@@ -185,7 +185,38 @@ func TestTheUserIsAskedAboutTheirOrderAlsoAfterTheyChoseAWay(t *testing.T) {
 	if q := p.decides("order"); labels(q) != "Do what I ordered / Leave it as it is" {
 		t.Errorf("%+v", q)
 	}
-	contains(t, p.works("price/price.go", "Done."), "The user has decided: do what they ordered")
+	contains(t, p.works("price/price.go", "Done."), "The user confirmed the original order. Carry out the disputed part now. Do not skip it.")
 	p.says(agrees)
 	rest(t, p.events)
+}
+
+func TestTheOrderWithTheSeatsReversed(t *testing.T) {
+	const point = "Keep vouchers at full price."
+	for choice, want := range map[string]string{
+		"order": "Carry it out in full. Include the disputed part. Do not skip it.",
+		"aside": "Keep the disputed work on hold. Do not carry out the disputed part of the original order.",
+	} {
+		t.Run(choice, func(t *testing.T) {
+			d := unchanged()
+			h := quick(d.Needs)
+			defer h.Close()
+			events := h.Take(t.Context(), Message{Text: vouchers, Engine: "b", Model: "b1", Second: &Voice{Engine: "a", Model: "a1"}})
+			d.speaks(t, "second a", 1, point+against)
+			d.speaks(t, "lead b", 1, "TO THE ADVISER:\nThe user ordered a discount.")
+			d.speaks(t, "second a", 2, "I still object."+against)
+			all := until(t, events, Asked)
+			q := all[len(all)-1].Question
+			must(t, h.Answer(all[0].Conversation, q.ID, choice))
+			told, lead := d.got(t, "lead b", 2)
+			contains(t, told, "Your adviser said, “"+point+"”", want)
+			if choice == "order" {
+				lead.changes("price/price.go")
+				lead.reply("Applied the discount.")
+				contains(t, d.speaks(t, "second a", 3, "VERDICT: AGREE"), "B (B1) must carry out the disputed part", "You said, “"+point+"”")
+			} else {
+				lead.reply("No files changed.")
+			}
+			rest(t, events)
+		})
+	}
 }

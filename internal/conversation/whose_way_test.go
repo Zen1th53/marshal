@@ -45,8 +45,8 @@ func waysNamed(says []string) []string {
 func TestTheUserSeesWhatEachWayIs(t *testing.T) {
 	for name, says := range onlyAsks {
 		for choice, way := range map[string][2]string{
-			"lead":    {"The user has decided: go your own way. They saw it in these words: “" + goodsOnly + "”", "A (A1) goes its own way and not yours. The user saw it in these words: “" + goodsOnly + "”"},
-			"adviser": {"The user has decided: go the adviser's way. They saw it in these words: “" + vouchersToo + "”", "A (A1) goes your way and not its own. The user saw it in these words: “" + vouchersToo + "”"},
+			"lead":    {"The user chose your plan. Follow your own last recommendation. Do not follow the adviser's alternative. Carry out this plan. “" + goodsOnly + "”", "A (A1) must follow its own last recommendation. It must reject yours. The user chose this plan. “" + goodsOnly + "”"},
+			"adviser": {"The user chose the adviser's plan. Follow the adviser's last recommendation. Do not follow your own alternative. Carry out this plan. “" + vouchersToo + "”", "A (A1) must follow your last recommendation. It must reject its own. The user chose this plan. “" + vouchersToo + "”"},
 		} {
 			t.Run(name+", "+choice, func(t *testing.T) {
 				d := unchanged()
@@ -62,7 +62,7 @@ func TestTheUserSeesWhatEachWayIs(t *testing.T) {
 					t.Errorf("asked: %s\n%s", q.Text, labels(q))
 				}
 				told := p.works("price/price.go", "Done.")
-				contains(t, told, way[0], "Do what the user asked in their last message in just this way")
+				contains(t, told, way[0], "This choice overrides any conflicting part of the original order.")
 				if strings.Contains(told, "Do now what the user asked") {
 					t.Errorf("the lead is sent to do the order as well:\n%s", told)
 				}
@@ -80,8 +80,8 @@ func TestAWayThatNobodyNamed(t *testing.T) {
 	for name, says := range onlyAsks {
 		for who, part := range map[string]string{"nobody": "", "only the adviser": " The adviser's way: “" + vouchersToo + "”"} {
 			for choice, told := range map[string]string{
-				"lead":    "The user has decided: go your own way.\nThe discussion before the work is over. Do now what the user asked in their last message, and do it your way: as you proposed last, or as you recommended where you offered choices. Do not go the adviser's way.",
-				"adviser": "The user has decided: go the adviser's way.\nThe discussion before the work is over. Do now what the user asked in their last message, and do it the adviser's way: as it said last. Do not go your own way.",
+				"lead":    "The user chose your plan. Follow your own last recommendation. Do not follow the adviser's alternative. This choice overrides any conflicting part of the original order.\nThe discussion before the work is over.",
+				"adviser": "The user chose the adviser's plan. Follow the adviser's last recommendation. Do not follow your own alternative. This choice overrides any conflicting part of the original order.\nThe discussion before the work is over.",
 			} {
 				t.Run(name+", "+who+", "+choice, func(t *testing.T) {
 					d := unchanged()
@@ -98,7 +98,7 @@ func TestAWayThatNobodyNamed(t *testing.T) {
 						t.Errorf("asked: %s", q.Text)
 					}
 					if choice == "adviser" && part != "" {
-						told = "They saw it in these words: “" + vouchersToo + "”"
+						told = "Carry out this plan. “" + vouchersToo + "”"
 					}
 					contains(t, p.works("price/price.go", "Done."), told)
 					p.says(agrees)

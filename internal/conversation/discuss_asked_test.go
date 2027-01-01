@@ -65,7 +65,7 @@ func TestTheUserEndsADiscussionThatWasAskedFor(t *testing.T) {
 	contains(t, p.says(objects), "I still object, and I will use euros.")
 	all := until(t, p.events, Asked)
 	must(t, h.Answer(p.id, all[len(all)-1].Question.ID, "lead"))
-	contains(t, p.works("price.go", "Done."), "The user has decided: go your own way.", "The discussion before the work is over.")
+	contains(t, p.works("price.go", "Done."), "The user chose your plan. Follow your own last recommendation. Do not follow the adviser's alternative.", "The discussion before the work is over.")
 	p.says(agrees)
 	rest(t, p.events)
 	turn := last(t, h, p.id)

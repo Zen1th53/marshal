@@ -141,8 +141,8 @@ lead a in auto: Your adviser answers:
 Because of rounding.
 VERDICT: OBJECT
 --- end of the advice ---
-The user has decided: go the adviser's way.
-The discussion before the work is over. Do now what the user asked in their last message, and do it the adviser's way: as it said last. Do not go your own way. Do not write to the adviser any more.
+The user chose the adviser's plan. Follow the adviser's last recommendation. Do not follow your own alternative. This choice overrides any conflicting part of the original order.
+The discussion before the work is over. Do not write to the adviser any more.
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
 =====
 second b in plan: A (A1) has done its work on the user's message. Look at the result; do not trust the report alone, read the files.
@@ -158,9 +158,9 @@ Work it gave to workers:
 Test it: write a test
 That work goes on, its result is not there yet: judge only whether the orders are right.
 Is this what the user asked, is it right, and is something missing? Say in one or two sentences what you checked. If you object, name each fault with its file and what would repair it.
-The user's order stands above your advice. If something that the user clearly ordered was not done, never agree, also when you think that this was right: the user decides about it.
-The user has decided with a click, after their message: A (A1) goes your way and not its own.
-Marshal asked the user and told A (A1) so. This is the user's latest order: it ends your discussion and replaces what their message says about it. Following it is right, is no order left out, and needs no agreement between you two. Do not object to that again. If the work itself is wrong, or is not as they decided, object to that.
+Report any work still missing from the user's latest order, even if you agree with the omission.
+The user decided after sending the message. A (A1) must follow your last recommendation. It must reject its own.
+These decisions override conflicting earlier instructions. Check the work against them. Do not object to the choice itself. Report mistakes and any work that still falls short of the user's decision.
 Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: AGREE
@@ -185,8 +185,8 @@ What changed since your first look:
 Change round.go
 + in round.go
 Look once more, only at the points you raised. If one stays open, write it so that the user can decide: what is open, what follows from it, what you would do.
-The user has decided with a click, after their message: A (A1) goes your way and not its own.
-Marshal asked the user and told A (A1) so. This is the user's latest order: it ends your discussion and replaces what their message says about it. Following it is right, is no order left out, and needs no agreement between you two. Do not object to that again. If the work itself is wrong, or is not as they decided, object to that.
+The user decided after sending the message. A (A1) must follow your last recommendation. It must reject its own.
+These decisions override conflicting earlier instructions. Check the work against them. Do not object to the choice itself. Report mistakes and any work that still falls short of the user's decision.
 Only what you write after your last step goes to A (A1), so write there all that it has to know.
 The last line of your reply is exactly one of these:
 VERDICT: AGREE
@@ -252,7 +252,7 @@ Now do what the user asked in their last message. Only if something important is
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
 =====
 lead a in auto: You have come to an end, and Marshal sees no change in the folder. So it asked the user.
-The user has decided: leave aside what your adviser advises against. If that is all that they order, nothing is to be done: change no file, order no work, and say so in one sentence. If they also order something else in plain words, do that and nothing more.
+The user chose the adviser's way. Keep the disputed work on hold. Do not carry out the disputed part of the original order. If that was the whole order, change no files and order no work. Say so in one sentence. Otherwise do only the other tasks the user explicitly requested.
 The discussion before the work is over. Do not write to the adviser any more.
 Marshal wrote this message, not the user. Answer in the language you would use for the user's own last message.
 =====
