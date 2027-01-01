@@ -12,10 +12,15 @@ import (
 
 func (t Task) name() string { return Run{Task: t}.name() }
 
+const placePrefix = "place:"
+
+func (t Task) restored() bool { return strings.HasPrefix(t.ID, placePrefix) }
+
 // arrangements are the tasks with what is arranged for them, by their IDs.
 type arrangements struct {
-	tasks []Task
-	of    map[string]Arrangement
+	tasks  []Task
+	orders []Task // Free orders waiting for a place are outside the plan.
+	of     map[string]Arrangement
 }
 
 // readArranged is called away from the painting. The tasks count also when the rest
@@ -23,8 +28,15 @@ type arrangements struct {
 func (w *window) readArranged() (arrangements, error) {
 	n := w.needs.Work
 	a := arrangements{of: map[string]Arrangement{}}
-	var err error
-	if a.tasks, err = n.Tasks(); err != nil || n.Arranged == nil {
+	tasks, err := n.Tasks()
+	for _, t := range tasks {
+		if t.restored() {
+			a.orders = append(a.orders, t)
+		} else {
+			a.tasks = append(a.tasks, t)
+		}
+	}
+	if err != nil || n.Arranged == nil {
 		return a, err
 	}
 	all, err := n.Arranged()
