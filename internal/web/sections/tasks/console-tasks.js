@@ -108,6 +108,13 @@ export function mountConsoleView(slot, board) {
   const chosen = () => mind.engine ? {engine: mind.engine, model: mind.model || engines[mind.engine]?.model?.options?.[0]?.id || "", effort: mind.effort, mode: mind.mode || modes(mind.engine).now || ""} : {};
   // The permission modes of an engine, and the one that its work begins in when nothing is chosen.
   const modes = engine => state?.modes?.[engine] || {}, modeName = (engine, id) => modes(engine).options?.find(o => o.id === id)?.name;
+  // A retry moves from an ended or restored order to Now, where it may ask a question.
+  function retryBuild(b, fields) {
+    only = "";
+    return send(b, "build", {...fields, ...chosen()});
+  }
+  const restored = task => task.id.startsWith("place:");
+  const planned = () => (state?.tasks || []).filter(t => !restored(t));
   const works = id => (state?.functions || []).find(f => f.id === id)?.ready !== false;
 
   // ---- the box for new work. Its words stay while everything else is drawn anew.
@@ -136,7 +143,7 @@ export function mountConsoleView(slot, board) {
     field.hidden = askActs.hidden = reviews;
     plan.hidden = !can("plan");
     build.hidden = !can("build");
-    change.hidden = !can("change") || !state?.tasks?.length;
+    change.hidden = !can("change") || !planned().length;
     change.disabled = !field.value.trim() || !works("plan");
     design.hidden = !can("design");
     add.hidden = !can("add");
@@ -211,10 +218,12 @@ export function mountConsoleView(slot, board) {
         lane("unread", "Not reviewed", rest.filter(r => !r.reviewed && ready(r)).map(run)),
         lane("runs", "Earlier versions", rest.filter(r => r.reviewed && older(r)).map(run))].filter(l => l.items.length);
     }
-    return [lane("now", offline ? "Before disconnection" : "Now", live.map(job)), lane("ended", "Ended last", ended.slice(0, 3).map(job)),
+    const plan = planned(), task = t => ({kind: "task", id: "task:" + t.id, task: t});
+    return [lane("now", offline ? "Before disconnection" : "Now", live.map(job)), lane("ended", "Ended last", ended.filter((j, i) => i < 3 || j.retry === "build" && ["left", "stopped"].includes(j.state)).map(job)),
+      lane("orders", "Orders from last time", (state.tasks || []).filter(restored).map(task)),
       lane("you", "Waits for you", rest.filter(waitsFor).map(run)),
-      lane("goal", "What it is for", [state.goal && {kind: "goal", id: "goal", goal: state.goal, tasks: (state.tasks || []).length}]),
-      lane("plan", "Plan", [...(state.tasks || []).map(t => ({kind: "task", id: "task:" + t.id, task: t})), can("text") && {kind: "text", id: "+text"}]),
+      lane("goal", "What it is for", [state.goal && {kind: "goal", id: "goal", goal: state.goal, tasks: plan.length}]),
+      lane("plan", "Plan", [...plan.map(task), can("text") && {kind: "text", id: "+text"}]),
       lane("own", "Changed outside a task", can("own") ? (state.own || []).map(o => ({kind: "own", id: "own:" + o.id, own: o})) : []),
       lane("project", "The project", [can("check") && {kind: "check", id: "check", check: state.check, command: state.command, on: live.some(j => j.kind === "check" && j.task === "+branch")},
         (state.advice?.engine || state.advice?.minutes > 0) && {kind: "advice", id: "advice", advice: state.advice},
@@ -233,6 +242,10 @@ export function mountConsoleView(slot, board) {
 
   const facts = {
     task({task}) {
+      if (restored(task)) return {mark: "wait", name: task.title, why: task.do, acts: [
+        can("build") && {text: "Try again", first: true, off: !works("build"), run: b => retryBuild(b, {id: task.id})},
+        can("remove") && {text: "Remove", quiet: true, run: b => send(b, "remove", {id: task.id})}
+      ].filter(Boolean)};
       // Work that was taken in is not offered again, unless the task was changed since.
       const built = (state.runs || []).find(r => r.state === "accepted" && r.task && r.task === task.id && r.do === task.do);
       const named = ids => (ids || []).map(id => (state.tasks || []).find(t => t.id === id)).filter(Boolean).map(t => "“" + (t.title || t.do) + "”").join(", ");
@@ -318,7 +331,9 @@ export function mountConsoleView(slot, board) {
         if (job.kind === "review") retry = job.task === "+plan" ? "reviewplan" : job.own ? "reviewown" : "review";
         if (job.kind === "check") retry = "check";
         const id = job.own || retry === "build" ? job.task : job.run;
-        if (retry && can(retry)) acts.push({text: job.state === "left" ? "Order it again" : "Try again", quiet: job.state === "left", run: b => send(b, retry, {id, text: job.order, ...chosen()})});
+        if (retry && can(retry)) acts.push({text: job.state === "left" ? "Order it again" : "Try again", quiet: job.state === "left", run: b => retry === "build"
+          ? retryBuild(b, {id, previous: job.id, text: job.order})
+          : send(b, retry, {id, text: job.order, ...chosen()})});
       }
       // It has not started: it is not allowed yet, or has no free place.
       const waits = running && job.waits, paused = waits && run?.paused;
@@ -605,7 +620,7 @@ export function mountConsoleView(slot, board) {
   function orderOf(box, mine) {
     const kept = make("div", "ct-acts", null, {role: "group", "aria-label": "Files it keeps to"}), found = make("div", "ct-acts", null, {role: "group", "aria-label": "Files of the project"});
     const search = make("input", "ct-field", null, {type: "search", "aria-label": "Find a file for this task", placeholder: "Find a file for this task"}), said = make("p", "cd-note", null, {role: "status"});
-    const others = (state.tasks || []).filter(t => t.id !== mine.task), waits = make("div", "ct-acts", null, {role: "group", "aria-label": "Starts after"});
+    const others = planned().filter(t => t.id !== mine.task), waits = make("div", "ct-acts", null, {role: "group", "aria-label": "Starts after"});
     let asks = 0, timer = null;
     const drop = path => { mine.files = mine.files.filter(f => f !== path); draw(); };
     function draw() {
