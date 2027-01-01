@@ -67,7 +67,7 @@ func (p *Page) openFolder(folder string) any {
 	if err != nil {
 		return refused(err)
 	}
-	p.check()
+	p.Check()
 	p.changed()
 	return map[string]any{"status": "done", "then": then}
 }

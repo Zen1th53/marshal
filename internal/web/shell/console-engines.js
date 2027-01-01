@@ -54,3 +54,11 @@ export function lacking(worker, can = {}) {
         can.check ? {name: worker.checking ? "Looking…" : "Check it again", action: "check", off: !!worker.checking} : null;
   return {name, line, act, state: absent ? "not installed" : out ? "not signed in" : "cannot be used now"};
 }
+
+// Checks name the program, replies name its provider, and failed jobs
+// keep only the vendor link. Team decides whether an install is available.
+export function installation(workers, name, address) {
+  const worker = workers?.find(w => w.canInstall && (address ? w.button?.address === address : engineName(w.provider) === engineName(name)));
+  const lack = worker && lacking(worker);
+  if (lack?.act?.action === "install") return {engine: worker.provider, line: lack.line, ...lack.act};
+}

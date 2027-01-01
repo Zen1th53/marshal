@@ -358,7 +358,20 @@ function createConsoleThread() {
     }};
   }
 
-  // The one button that helps against a failure: it opens a Web address.
+  function installing() {
+    const row = node("li", "ct-time ct-help"), said = node("span", "ct-said"), press = node("button", "ct-open");
+    press.type = "button";
+    said.setAttribute("role", "status");
+    row.append(said, press);
+    return {row, text: () => row.textContent, render(text, state, grows, data) {
+      label(said, text);
+      label(press, data.name);
+      press.disabled = data.off;
+      press.onclick = () => createConsoleThread.team?.(press, "install", {engine: data.engine});
+    }};
+  }
+
+  // A Web address that helps against a failure.
   function help() {
     const row = node("li", "ct-time ct-help");
     const open = node("a", "ct-open");
@@ -379,7 +392,7 @@ function createConsoleThread() {
     press.type = "button";
     said.setAttribute("role", "status");
     press.addEventListener("click", event => {
-      if (!(event?.detail > 1)) createConsoleThread.signIn?.(press, of.state === "running" ? "stop" : "signinto", {engine: of.engine, account: of.account});
+      if (!(event?.detail > 1)) createConsoleThread.team?.(press, of.state === "running" ? "stop" : "signinto", {engine: of.engine, account: of.account});
     });
     row.append(said, press);
     return {row, text: () => row.textContent, render(text, state, grows, data) {
@@ -388,7 +401,7 @@ function createConsoleThread() {
       label(said, {running: "Finish the sign-in in the browser page that has opened.", done: "You are signed in to " + name + (of.beside ? ". It answers again from your next message on." : ". Send your message again."), failed: of.why}[of.state] || "");
       said.hidden = !said.textContent;
       label(press, of.state === "running" ? "Stop the sign-in" : of.state === "failed" ? "Try the sign-in again" : "Sign in to " + name);
-      press.hidden = of.state === "done" || !createConsoleThread.signIn;
+      press.hidden = of.state === "done" || !createConsoleThread.team;
     }};
   }
 
@@ -811,7 +824,7 @@ function createConsoleThread() {
     if (focused) focused.focus({preventScroll: true});
   }
 
-  function update(snapshot) {
+  function update(snapshot, workers) {
     const next = new Map();
     toolClocks = [];
     let lane;
@@ -861,7 +874,11 @@ function createConsoleThread() {
         const key = JSON.stringify([turn.id, null, "signin"]);
         put(key, {view: rows.get(key) || signing(), kind: "time", text: turn.signIn.state || "", state: "", data: turn.signIn});
       }
-      if (turn.button) {
+      const install = turn.missing && globalThis.consoleNames?.installation?.(workers, turn.engine);
+      if (install && createConsoleThread.team) {
+        const key = JSON.stringify([turn.id, null, "install"]);
+        put(key, {view: rows.get(key) || installing(), kind: "time", text: install.line, state: "", data: install});
+      } else if (turn.button) {
         const key = JSON.stringify([turn.id, null, "help"]);
         put(key, {view: rows.get(key) || help(), kind: "time", text: turn.button.title, state: "", data: turn.button.address});
       }

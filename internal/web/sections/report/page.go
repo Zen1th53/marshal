@@ -234,7 +234,7 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 	if p.needs.Version != nil {
 		p.version = p.needs.Version()
 	}
-	p.check()
+	p.Check()
 	p.crashed()
 	p.askSent()
 	if p.needs.NewVersion != nil || p.needs.Crashed != nil {
@@ -392,7 +392,8 @@ func (p *Page) beside(on, repeat *bool, f func()) {
 	}()
 }
 
-func (p *Page) check() {
+// Check refreshes the first-use checks after a change on this computer.
+func (p *Page) Check() {
 	if p.needs.FirstUse == nil {
 		return
 	}
@@ -519,7 +520,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 			return refused(err)
 		}
 	case action == "check" && n.FirstUse != nil:
-		p.check()
+		p.Check()
 	case action == "folder" && n.OpenFolder != nil:
 		return p.openFolder(q.ID)
 	case action == "moved" && n.Moved != nil && n.AnswerMoved != nil:
@@ -532,7 +533,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		if err := n.SaveIdentity(p.ctx, name, email); err != nil {
 			return refused(err)
 		}
-		p.check()
+		p.Check()
 	case action == "look" && n.LookForUpdate != nil:
 		p.lookForUpdate()
 	case action == "install" && n.InstallUpdate != nil:

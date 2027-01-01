@@ -536,7 +536,7 @@
       return;
     }
     if (!firstHost) firstHost = firstModule.mountFirst(host, {press: pressPlace, get: evGet, feedback: feedback});
-    firstHost.update(install, !!downAt);
+    firstHost.update(install, !!downAt, f?.workers);
   }
 
   // What waits for the user in other places. One press opens the place.
@@ -934,7 +934,7 @@
         readConsoleToolOutput(evGet, frame?.conversation?.id, block, turn);
       createConsoleThread.now = boardNow;
       createConsoleThread.held = function () { return pressing; };
-      createConsoleThread.signIn = f.act ? function (button, action, fields) { return pressPlace(button, "team", action, fields); } : null;
+      createConsoleThread.team = f.act ? function (button, action, fields) { return pressPlace(button, "team", action, fields); } : null;
       // What went wrong is written into the report. Nothing is sent by this.
       createConsoleThread.report = frame?.places?.install?.can?.report ? function (why) { goSection("report", "The reply ended early: " + why); } : null;
       conversation = mountConsoleConversation($("console-thread"), dock, {

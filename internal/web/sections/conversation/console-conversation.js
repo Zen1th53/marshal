@@ -132,7 +132,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     if (frame) {
       view.turns = frame.thread?.turns;
       view.thread.element.hidden = view.composer.element.hidden = !project;
-      if (project) view.thread.update(frame.thread);
+      if (project) view.thread.update(frame.thread, frame.workers);
     } else {
       view.thread.lost();
     }
