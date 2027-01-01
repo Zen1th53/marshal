@@ -59,7 +59,16 @@ func TestRepositoryPrograms(t *testing.T) {
 			}
 			write("file", "changed and longer\n")
 			t.Setenv("MARK_DIR", dir)
-			write("mark", "#!/bin/sh\necho ran >> \"$MARK_DIR/ran\"\ncat\n")
+			command := "cat"
+			if tc.name == "process" {
+				path, err := filepath.Abs("testdata/filter.py")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("TEST_FILTER", path)
+				command = `exec python3 "$TEST_FILTER"`
+			}
+			write("mark", "#!/bin/sh\necho ran >> \"$MARK_DIR/ran\"\n"+command+"\n")
 			setup("config", "include.path", "extra")
 			branch := "main"
 			if tc.name == "worktree" {
@@ -70,7 +79,8 @@ func TestRepositoryPrograms(t *testing.T) {
 			if tc.name == "hook" {
 				setup("config", "hook.mark.event", "post-index-change")
 			}
-			if strings.HasPrefix(tc.key, "filter.") && tc.name != "worktree" {
+			filter := strings.HasPrefix(tc.key, "filter.")
+			if filter && tc.name != "worktree" {
 				setup("config", "filter.Mixed.case.required", "true")
 			}
 			args := strings.Fields(tc.args)
@@ -78,7 +88,10 @@ func TestRepositoryPrograms(t *testing.T) {
 				args = append(args, filepath.Join(t.TempDir(), "worker"), "HEAD")
 			}
 			out, says, code := Run(t.Context(), dir, args...)
-			if _, err := os.Stat(filepath.Join(dir, "ran")); !os.IsNotExist(err) {
+			_, err := os.Stat(filepath.Join(dir, "ran"))
+			if filter && err != nil {
+				t.Errorf("%s did not run %s: %v", tc.args, tc.key, err)
+			} else if !filter && !os.IsNotExist(err) {
 				t.Errorf("%s ran %s", tc.args, tc.key)
 			}
 			if tc.name == "worktree" {

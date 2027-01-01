@@ -48,11 +48,17 @@ func CommitTree(ctx context.Context, git Git, folder string, made, changed []str
 			return err
 		}
 	}
-	if _, _, code := git(ctx, folder, append([]string{"--literal-pathspecs", "add", "--"}, files...)...); code != 0 {
+	if _, says, code := git(ctx, folder, append([]string{"--literal-pathspecs", "add", "--"}, files...)...); code != 0 {
+		if strings.HasPrefix(says, "Git could not find the filter program ") {
+			return errors.New(says)
+		}
 		return errors.New("Git could not stage the agreed tree files.")
 	}
 	args := []string{"--literal-pathspecs", "commit", "--only", "--quiet", "--no-verify", "--no-gpg-sign", "-m", CommitTitle, "--"}
-	if _, _, code := git(ctx, folder, append(args, files...)...); code != 0 {
+	if _, says, code := git(ctx, folder, append(args, files...)...); code != 0 {
+		if strings.HasPrefix(says, "Git could not find the filter program ") {
+			return errors.New(says)
+		}
 		return errors.New("Git could not commit the agreed tree files.")
 	}
 	return nil

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -58,7 +59,7 @@ func start(ctx context.Context, dir string, more []string, input string, args []
 		case "diff", "diff-tree", "log", "show":
 			flags = append(flags, "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty")
 		case "status":
-			// A nested repository has its own config and filter names.
+			// A nested repository has its own configuration.
 			flags = append(flags, "--ignore-submodules=dirty")
 		case "worktree":
 			// Marshal's add ends in <path> <commit>. The new gitdir and
@@ -90,9 +91,6 @@ func overrides(flags []string, names string) ([]string, bool) {
 		field := key[last+1:]
 		value := ""
 		switch {
-		case section == "filter" && (field == "clean" || field == "smudge" || field == "process"):
-		case section == "filter" && field == "required":
-			value = "false"
 		case section == "hook" && field == "command":
 			key = key[:last] + ".enabled"
 			value = "false"
@@ -163,9 +161,22 @@ func run(ctx context.Context, dir string, more []string, input string, args []st
 	case errors.Is(err, exec.ErrNotFound):
 		return "", "Git is not installed on this computer.", -1
 	case errors.As(err, &exit):
-		return out.text.String(), says.text.String(), exit.ExitCode()
+		return out.text.String(), diagnostic(says.text.String()), exit.ExitCode()
 	}
 	return out.text.String(), err.Error(), -1
+}
+
+// Git runs a bare program directly and a command with arguments through a
+// shell. Keep the missing program's name without showing the command line.
+var missingProgram = regexp.MustCompile(`(?m)(?:^error: cannot run |: |^)([a-zA-Z0-9_./+-]+): (?:No such file or directory|command not found|not found)$`)
+
+func diagnostic(says string) string {
+	if strings.Contains(says, "clean filter ") || strings.Contains(says, "smudge filter ") {
+		if match := missingProgram.FindStringSubmatch(says); match != nil {
+			return "Git could not find the filter program " + match[1] + "."
+		}
+	}
+	return says
 }
 
 // surroundings are Marshal's own variables without those that point git to

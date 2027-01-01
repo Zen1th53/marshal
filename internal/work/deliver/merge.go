@@ -390,6 +390,9 @@ func rebased(ctx context.Context, git Git, top, branch string) bool {
 }
 
 func refused(says string) error {
+	if strings.HasPrefix(says, "Git could not find the filter program ") {
+		return errors.New(says)
+	}
 	if strings.Contains(says, "No space left on device") {
 		return errors.New("Git could not finish the merge because the disk is full.")
 	}
