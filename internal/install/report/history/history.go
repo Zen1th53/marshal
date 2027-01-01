@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -33,12 +32,12 @@ func Add(folder string, e Entry) error {
 	if err := os.MkdirAll(folder, 0700); err != nil {
 		return err
 	}
-	dir, err := os.Open(folder)
+	dir, err := openLock(folder)
 	if err != nil {
 		return err
 	}
 	defer dir.Close()
-	if err = syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+	if err = lockExclusive(dir); err != nil {
 		return err
 	}
 	all, err := read(folder)

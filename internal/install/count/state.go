@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 )
 
@@ -34,12 +33,12 @@ func (c Counter) locked(use func(*state, func() error) error) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return unavailable
 	}
-	f, err := os.Open(dir)
+	f, err := openLock(dir)
 	if err != nil {
 		return unavailable
 	}
 	defer f.Close()
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX) != nil {
+	if lockExclusive(f) != nil {
 		return unavailable
 	}
 	path := filepath.Join(dir, "choice.json")

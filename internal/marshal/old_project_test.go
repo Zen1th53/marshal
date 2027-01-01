@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -117,7 +116,7 @@ func (o oldProject) opens() (end func()) {
 	o.t.Helper()
 	lock, err := os.OpenFile(o.state("runtime-owner.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err == nil {
-		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
+		err = exclusive(lock)
 	}
 	if err != nil {
 		o.t.Fatal(err)

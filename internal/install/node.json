@@ -1,6 +1,7 @@
 {
   "address": "install",
   "does": "Getting Marshal and keeping it current.",
+  "imports": ["golang.org/x/sys"],
   "children": [
     "setup",
     "update",

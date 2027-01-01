@@ -143,7 +143,7 @@ func resolve(folder string) (string, error) {
 		}
 		asked = cwd + string(filepath.Separator) + folder
 	}
-	folder, err := filepath.EvalSymlinks(asked)
+	folder, err := resolveLinks(asked)
 	if err != nil {
 		return "", unusable(asked, err)
 	}

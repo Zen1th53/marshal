@@ -32,7 +32,7 @@ func Make() (folder string, remove func(), err error) {
 	// Locked before it has its name, so that nobody sees it without its lock. Where no
 	// lock can be had, the folder does without, and Clear judges it by its age.
 	release := func() {}
-	if f, err := os.OpenFile(filepath.Join(folder, made), os.O_CREATE|os.O_RDWR, 0o600); err == nil {
+	if f, err := temporaryFile(folder); err == nil {
 		if lock(f) == nil && os.Rename(f.Name(), filepath.Join(folder, held)) == nil {
 			release = func() { f.Close() }
 		} else {
@@ -40,7 +40,7 @@ func Make() (folder string, remove func(), err error) {
 			os.Remove(f.Name())
 		}
 	}
-	return folder, func() { os.RemoveAll(folder); release() }, nil
+	return folder, func() { removeFolder(folder, release) }, nil
 }
 
 const (

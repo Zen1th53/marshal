@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -44,7 +43,7 @@ func TestStartClearsWhatAKilledMarshalLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	if err := exclusive(lock); err != nil {
 		t.Fatal(err)
 	}
 	r, p := playedHere(t, filepath.Join(t.TempDir(), "walk.play"))

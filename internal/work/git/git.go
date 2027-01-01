@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -71,7 +70,7 @@ func (l *limited) Write(p []byte) (int, error) {
 }
 
 func run(ctx context.Context, dir string, more []string, input string, args []string) (string, string, int) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitCommand(ctx, args)
 	cmd.Dir = dir
 	cmd.Env = append(surroundings(), more...)
 	if input != "" {
@@ -79,8 +78,6 @@ func run(ctx context.Context, dir string, more []string, input string, args []st
 	}
 	var out, says limited
 	cmd.Stdout, cmd.Stderr = &out, &says
-	// A git that is asked to end removes its lock files. A killed one leaves them.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
 	err := cmd.Run()
 	var exit *exec.ExitError

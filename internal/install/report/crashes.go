@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/install/report/crash"
@@ -231,12 +230,12 @@ func (r *Reporter) choice() (string, error) {
 // Serialize the preference check and change across windows and processes.
 // Release the directory before delivery so that other windows can refresh.
 func (r *Reporter) claim(p pending, choice string) (*os.File, string, error) {
-	dir, err := os.Open(filepath.Dir(p.trace.File))
+	dir, err := openLock(filepath.Dir(p.trace.File))
 	if err != nil {
 		return nil, "", err
 	}
 	defer dir.Close()
-	if err = syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+	if err = lockExclusive(dir); err != nil {
 		return nil, "", err
 	}
 	current, err := r.choice()

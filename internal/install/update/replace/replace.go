@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -61,7 +60,7 @@ func (t *Target) Prepare() (*Place, error) {
 	if err != nil {
 		return nil, Changed
 	}
-	if syscall.Flock(int(old.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	if lockExclusive(old) != nil {
 		old.Close()
 		return nil, errors.New("Marshal could not lock the installed program for updating.")
 	}
