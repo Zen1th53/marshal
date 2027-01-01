@@ -184,7 +184,7 @@ func inTerminalShown(t *testing.T, folder, state string, made func(*engines.Head
 	ctx, stop := context.WithCancel(context.Background())
 	go func() {
 		defer close(left)
-		left <- program{state: state, heads: func() *heads {
+		left <- program{ask: trustForTest, state: state, heads: func() *heads {
 			h, e := newHeads(), engines.New()
 			e.StartWith(func(program string, _ []string, _ string, _ []string) (engines.Process, error) {
 				return nil, errors.New("nothing may start here: " + program)

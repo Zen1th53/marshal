@@ -30,7 +30,7 @@ func (r Reader) openCode(st saved, only string) (list []source, turns map[string
 	if !holds(path) {
 		return nil, nil, false, nil
 	}
-	if st.refused(path) {
+	if st.refused(path) || r.exact && !r.outside(path) {
 		return nil, nil, true, nil
 	}
 	until := r.lastUsed()

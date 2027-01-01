@@ -1,0 +1,5 @@
+{
+  "address": "web/trust",
+  "does": "Asks whether to open a folder and takes one answer.",
+  "children": []
+}

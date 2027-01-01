@@ -263,3 +263,20 @@ func (s Store) file(kind, key string) string {
 func name(text string) string {
 	return digest([]byte(text))
 }
+
+// HasWork excludes browser keys left by a folder switch.
+func (s Store) HasWork() bool {
+	dirs, _ := os.ReadDir(s.Dir)
+	for _, dir := range dirs {
+		if !dir.IsDir() || dir.Name() == name("web") {
+			continue
+		}
+		files, _ := os.ReadDir(filepath.Join(s.Dir, dir.Name()))
+		for _, file := range files {
+			if file.Type().IsRegular() && filepath.Ext(file.Name()) == suffix {
+				return true
+			}
+		}
+	}
+	return false
+}

@@ -26,7 +26,7 @@ func (w *wood) inTerminal() *glass {
 	ctx, stop := context.WithCancel(context.Background())
 	go func() {
 		defer close(left)
-		left <- program{state: w.state, heads: func() *heads {
+		left <- program{ask: trustForTest, state: w.state, heads: func() *heads {
 			h, e := newHeads(), engines.New()
 			e.StartWith(serveHere)
 			h.engines = e

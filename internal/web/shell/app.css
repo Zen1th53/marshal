@@ -389,3 +389,9 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
   mask-image:linear-gradient(to top left,#000,transparent 62%);
 }
 #console-dots[hidden] { display:none; }
+
+#folder-trust { max-width: 32rem; margin: 15vh auto 0; padding: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+#folder-trust p { margin-top: 12px; color: var(--muted); }
+#folder-path { display: block; margin: 20px 0; padding: 12px; background: var(--bg); border-radius: var(--radius-sm); font: 14px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+#folder-trust div { display: flex; flex-wrap: wrap; gap: 10px; }
+#folder-yes { background: var(--accent); color: var(--bg); border-color: transparent; font-weight: 600; }

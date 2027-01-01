@@ -85,7 +85,9 @@ func start(stdout io.Writer) error {
 		go readStop(os.Stdin, stop)
 	}
 	show := func(ctx context.Context, r *root, again bool) error { return r.show(ctx, again, stdout) }
-	return program{state: state, port: port, heads: newHeads, show: show}.run(ctx)
+	confirmed := os.Getenv("MARSHAL_TRUSTED_FOLDER")
+	os.Unsetenv("MARSHAL_TRUSTED_FOLDER")
+	return program{ask: askTrust(port, stdout), confirmed: confirmed, state: state, port: port, heads: newHeads, show: show}.run(ctx)
 }
 
 // show shows the windows until ctx ends or the user leaves.
@@ -111,7 +113,7 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	var browse func(string) error
 	if os.Getenv("MARSHAL_WEB_OPEN") != "0" {
 		browse = openBrowser
-		if now, _ := r.settings.Values(); now.OpenWeb && !again { // the values are good also with an error; a page that is open opens again by itself
+		if now, _ := r.settings.Values(); now.OpenWeb && !again && !r.askedTrust { // the values are good also with an error; a page that is open opens again by itself
 			if link, err := r.window.Link(); err == nil {
 				_ = browse(link) // without a browser Marshal works all the same
 			}
@@ -123,12 +125,17 @@ func (r *root) show(ctx context.Context, again bool, stdout io.Writer) error {
 	if r.terminal.Run(window) == nil {
 		return nil
 	}
+	// The question already gave this page a link.
+	if r.askedTrust {
+		<-ctx.Done()
+		return nil
+	}
 	// There is no terminal to show a window in: only the Web window is served.
 	link, err := r.window.Link()
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Marshal is open at %s\nThis link opens one page, within five minutes.\nClosing Marshal stops the work that is running.\n", link)
+	tellLink(stdout, link)
 	<-ctx.Done()
 	return nil
 }

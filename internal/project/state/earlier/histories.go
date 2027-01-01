@@ -131,7 +131,7 @@ func (r Reader) allowed(e engine, st saved) (files []string, refused bool, err e
 		return nil, true, nil
 	}
 	for _, file := range all {
-		if st.refused(file) {
+		if st.refused(file) || r.exact && !r.outside(file) {
 			refused = true
 			continue
 		}
@@ -149,6 +149,9 @@ func nameOf(file string) string {
 func (r Reader) heldHere(folder string) bool {
 	if folder == "" {
 		return false
+	}
+	if r.exact {
+		return folder == r.Folder || folder == r.path("marshal")
 	}
 	if resolved, err := filepath.EvalSymlinks(folder); err == nil {
 		folder = resolved

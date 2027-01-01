@@ -24,7 +24,7 @@ func living(t *testing.T, folder, state string) (starts <-chan *root) {
 	shown, over := make(chan *root, 9), make(chan error, 1)
 	ctx, stop := context.WithCancel(context.Background())
 	go func() {
-		over <- program{state: state, heads: func() *heads {
+		over <- program{ask: trustForTest, state: state, heads: func() *heads {
 			h := newHeads()
 			h.engines = &playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}
 			return h
