@@ -188,7 +188,7 @@ one of them. When they do not agree, one click decides.
 [Two models](docs/two-models.md)
 
 Marshal's **Auto** workflow and **Security** section are locked (**Soon**) and not enabled in
-1.1.3. Engines can still offer their own permission modes, including Auto.
+1.1.4. Engines can still offer their own permission modes, including Auto.
 
 ## Features
 
@@ -211,7 +211,7 @@ Marshal's **Auto** workflow and **Security** section are locked (**Soon**) and n
 
 ## Scale and accuracy
 
-A wider multi-repository accuracy benchmark has not been run on Marshal 1.1.3 yet. The figures
+A wider multi-repository accuracy benchmark has not been run on Marshal 1.1.4 yet. The figures
 below come from real engines on Linux (`amd64`) on 27 December 2026, with pre-release builds of
 1.1.0. They show what happened in these runs, not a rate to expect. In those
 builds a sideways import was refused; since 1.1.1 it is sent back to be fixed.
@@ -296,12 +296,12 @@ Set these variables before `sh` to customise installation.
 | Variable | Effect | Default |
 | --- | --- | --- |
 | `MARSHAL_INSTALL_DIR` | Folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | Release tag to install, for example `v1.1.3` | Latest release |
+| `MARSHAL_VERSION` | Release tag to install, for example `v1.1.4` | Latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | Leave shell startup files alone and print the `PATH` line instead | Edit the file |
 
 ### Privacy and reports
 
-Marshal 1.1.3 sends **no usage telemetry**. Only optional **problem reports** and **crash
+Marshal 1.1.4 sends **no usage telemetry**. Only optional **problem reports** and **crash
 reports** can leave your computer, and only on release builds after you say yes (source and
 prerelease builds have no default report destination).
 
@@ -324,7 +324,7 @@ prerelease builds have no default report destination).
 - [Getting started](docs/getting-started.md) · [Installing by hand](docs/install.md) · [The two windows](docs/windows.md)
 - [Tree style](docs/tree.md) · [Project map](docs/map.md) · [Memory](docs/memory.md) · [Two models](docs/two-models.md)
 - [Engines and permissions](docs/engines.md) · [Workers](docs/workers.md) · [Settings](docs/settings.md) · [Troubleshooting](docs/troubleshooting.md)
-- [Changelog](docs/CHANGELOG.md) · [Release notes](docs/releases/1.1.2.md) · [Codebase tree rules](TREE.md)
+- [Changelog](docs/CHANGELOG.md) · [Release notes](docs/releases/1.1.4.md) · [Codebase tree rules](TREE.md)
 
 ## Contributing
 
