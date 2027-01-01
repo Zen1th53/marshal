@@ -1,6 +1,9 @@
 package engines
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // Needs is what this branch gets from outside.
 type Needs struct {
@@ -25,6 +28,9 @@ const (
 
 // Engine is one engine that Marshal can use.
 type Engine struct {
+	// Install is available only for a missing engine. Call it on a press, then Check.
+	Install func(ctx context.Context, say func(string)) error `json:"-"`
+
 	Name  string // for Order and ModelsOf: "claude", "codex", "antigravity"
 	Title string // for the screen: "Claude Code", "Codex", "Antigravity"
 	Found bool   // the engine's own program is on this computer

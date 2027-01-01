@@ -54,7 +54,7 @@ func (p *Page) signTo(engine, id string) any {
 		p.signed[who] = s
 		p.mu.Unlock()
 	}
-	return p.begin(engine, true, func(ctx context.Context) error {
+	return p.begin(engine, "signin", func(ctx context.Context) error {
 		stands(Signing{State: "running"})
 		p.changed()
 		err := p.needs.SignInTo(ctx, engine, id)
@@ -72,8 +72,9 @@ func (p *Page) signTo(engine, id string) any {
 
 // busy is what is being done with one engine.
 type busy struct {
-	signing bool
-	cancel  context.CancelFunc
+	signing  bool
+	progress string
+	cancel   context.CancelFunc
 }
 
 // New makes the page.
@@ -175,6 +176,12 @@ func (p *Page) Workers(left func(engine string) int) []any {
 		b := p.busy[e.ID]
 		one := fields{"provider": e.ID, "signedIn": e.SignedIn == Yes, "reason": e.Why, "leftPct": left(e.ID), "facts": facts,
 			"ways": append([]Way{}, e.Ways...), "button": e.Button, "checking": b != nil && !b.signing, "signing": b != nil && b.signing}
+		if e.Installed == No && e.Install != nil {
+			one["canInstall"] = true
+		}
+		if b != nil && b.progress != "" {
+			one["reason"] = b.progress
+		}
 		if e.Installed != Unknown {
 			one["installed"] = e.Installed == Yes
 		}
@@ -209,13 +216,26 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	at := slices.IndexFunc(p.engines, func(e Engine) bool { return e.ID == q.Engine })
 	b := p.busy[q.Engine]
 	known := at >= 0
+	var install func(context.Context, func(string)) error
+	if known && p.engines[at].Installed == No {
+		install = p.engines[at].Install
+	}
 	ways := known && slices.ContainsFunc(p.engines[at].Ways, func(w Way) bool { return w.ID == q.Way })
 	p.mu.Unlock()
 	switch {
+	case action == "install" && install != nil:
+		return p.begin(q.Engine, action, func(ctx context.Context) error {
+			return install(ctx, func(line string) {
+				p.mu.Lock()
+				p.busy[q.Engine].progress = line
+				p.mu.Unlock()
+				p.changed()
+			})
+		})
 	case action == "check" && p.needs.Check != nil && known:
-		return p.begin(q.Engine, false, func(context.Context) error { return nil })
+		return p.begin(q.Engine, action, func(context.Context) error { return nil })
 	case action == "signin" && p.needs.SignIn != nil && ways:
-		return p.begin(q.Engine, true, func(ctx context.Context) error { return p.needs.SignIn(ctx, q.Engine, q.Way) })
+		return p.begin(q.Engine, action, func(ctx context.Context) error { return p.needs.SignIn(ctx, q.Engine, q.Way) })
 	case action == "signinto" && p.needs.SignInTo != nil && q.Engine != "":
 		return p.signTo(q.Engine, q.Account)
 	case action == "stop" && b != nil:
@@ -226,7 +246,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 }
 
 // begin does one thing with an engine beside the page and looks at it afterwards.
-func (p *Page) begin(engine string, signing bool, do func(context.Context) error) any {
+func (p *Page) begin(engine, action string, do func(context.Context) error) any {
 	ctx, cancel := context.WithCancel(p.ctx)
 	p.mu.Lock()
 	if p.busy[engine] != nil || p.ctx.Err() != nil {
@@ -234,7 +254,7 @@ func (p *Page) begin(engine string, signing bool, do func(context.Context) error
 		cancel()
 		return refused("This is being done already.")
 	}
-	p.busy[engine] = &busy{signing, cancel}
+	p.busy[engine] = &busy{signing: action == "signin", cancel: cancel}
 	p.running.Add(1)
 	p.mu.Unlock()
 	go func() {
@@ -244,13 +264,13 @@ func (p *Page) begin(engine string, signing bool, do func(context.Context) error
 		stopped := ctx.Err() != nil
 		var now Engine
 		err := failed
-		looked := !stopped && p.needs.Check != nil
+		looked := !stopped && p.needs.Check != nil && (action != "install" || failed == nil)
 		if looked {
 			now, err = p.needs.Check(ctx, engine)
 		}
 		p.mu.Lock()
 		delete(p.busy, engine)
-		if looked && err == nil {
+		if looked && (err == nil || action == "install" && now.Installed == Yes) {
 			now.ID = engine
 			p.keep(now)
 		}
@@ -263,7 +283,7 @@ func (p *Page) begin(engine string, signing bool, do func(context.Context) error
 		}
 		p.mu.Unlock()
 		p.changed()
-		if signing && failed == nil && !stopped {
+		if action != "check" && failed == nil && !stopped {
 			p.changes()
 			if !looked {
 				p.Again()

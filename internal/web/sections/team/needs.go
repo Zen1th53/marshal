@@ -51,6 +51,9 @@ const (
 
 // Engine is how one engine stands on this computer.
 type Engine struct {
+	// Install is the press offered for a missing engine. Progress ends on return.
+	Install func(ctx context.Context, say func(string)) error `json:"-"`
+
 	ID        string // "claude", "codex", "antigravity" (also as "agy")
 	Installed Known
 	SignedIn  Known
