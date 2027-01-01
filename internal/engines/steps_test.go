@@ -219,3 +219,49 @@ func TestAddWithoutConfirmation(t *testing.T) {
 	for range reply {
 	}
 }
+
+func TestActiveHelpers(t *testing.T) {
+	next := make(chan struct{})
+	h, _ := headWith(t, "claude", func(f *fake, stop <-chan struct{}) object {
+		for _, call := range []struct{ id, name, parent, status string }{
+			{"h", "Agent", "", "pending"},
+			{"a", "Read", "h", "pending"},
+			{"h", "Agent", "", "completed"},
+			{"b", "Read", "h", "pending"},
+			{"a", "Read", "h", "completed"},
+			{"b", "Read", "h", "completed"},
+			{"c", "Read", "h", "pending"},
+		} {
+			kind := "tool_call"
+			if call.status == "completed" {
+				kind = "tool_call_update"
+			}
+			f.update(kind, object{"toolCallId": call.id, "title": call.name, "status": call.status, "rawInput": object{"file_path": "/a", "prompt": "Read"}, "_meta": object{"claudeCode": object{"toolName": call.name, "parentToolUseId": call.parent}}})
+			select {
+			case <-next:
+			case <-stop:
+				return object{"stopReason": "cancelled"}
+			}
+		}
+		return object{"stopReason": "end_turn"}
+	})
+	s := start(t, h, "claude")
+	want := []int{1, 1, 1, 1, 1, 0, 1, 0}
+	for e := range h.Send(t.Context(), s, Message{Text: "Go."}) {
+		if e.Kind != KindActivity {
+			continue
+		}
+		if len(want) == 0 || h.ActiveHelpers() != want[0] {
+			t.Fatalf("%+v: %d helpers, remaining counts %v", e.Activity, h.ActiveHelpers(), want)
+		}
+		want = want[1:]
+		if len(want) > 1 {
+			next <- struct{}{}
+		} else if len(want) == 1 {
+			close(next)
+		}
+	}
+	if len(want) != 0 || h.ActiveHelpers() != 0 {
+		t.Fatalf("after reply: %d helpers, missing %v", h.ActiveHelpers(), want)
+	}
+}

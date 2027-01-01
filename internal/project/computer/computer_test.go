@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -85,7 +86,7 @@ func TestWarnings(t *testing.T) {
 func TestLook(t *testing.T) {
 	w := &Watcher{folder: t.TempDir(), heat: func(context.Context) string { return "nominal" }}
 	r := w.Look(t.Context())
-	if !r.LoadKnown || !r.TicksKnown || !r.MemoryKnown || !r.DiskKnown || r.Threads < 1 ||
+	if r.LoadKnown != (runtime.GOOS != "windows") || !r.TicksKnown || !r.MemoryKnown || !r.DiskKnown || r.Threads < 1 ||
 		r.MemoryFree == 0 || r.MemoryFree > r.MemoryTotal || r.DiskFree > r.DiskTotal || r.Heat != "nominal" {
 		t.Errorf("%+v", r)
 	}

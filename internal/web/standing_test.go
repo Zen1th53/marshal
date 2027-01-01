@@ -50,8 +50,9 @@ func standing(asked *atomic.Int32, signed chan string) web.Needs {
 			}
 		},
 	}
+	needs.Computer.Helpers = func() int { return 3 }
 	needs.Computer.Read = func(context.Context) (web.Reading, error) {
-		return web.Reading{Processor: number(31), Temperature: number(97), Hot: true, Source: "the system",
+		return web.Reading{Load: number(4.25), Threads: 16, Processor: number(31), Temperature: number(97), Hot: true, Source: "the system",
 			Memory: &web.Space{Used: 32e9, Total: 64e9}, Disk: &web.Space{Used: 9e11, Total: 1e12}}, nil
 	}
 	return needs
@@ -125,7 +126,7 @@ func TestLimitsTeamAndComputer(t *testing.T) {
 	if asked.Load() != before+1 {
 		t.Error("the press on Refresh limits went nowhere")
 	}
-	open("team", "Codex does not start.", "At its limit")
+	open("team", "Codex does not start.", "At its limit", "0 workers", "3 active helpers reported", "1-minute load 4.25 on 16 logical cores", "32 GB memory free", "100 GB free on the project drive")
 	b.run(`press(document.querySelector("#console-section"), "Check it again: Claude")`)
 	b.calm()
 }

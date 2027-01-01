@@ -169,9 +169,10 @@ export function mountConsoleView(slot, board) {
   function paint() {
     if (!frame) { body.replaceChildren(waiting("line", 4)); return; }
     const m = frame.marshal || {}, workers = frame.workers || [], lanes = frame.lanes?.items || [];
+    const load = frame.console?.status?.load;
     if (body.firstElementChild?.classList.contains("pl-waiting")) body.replaceChildren();
     if (!m.provider && !workers.length) {
-      head.say("");
+      head.say(load || "");
       rows(bands, [], x => x, () => null);
       if (!body.querySelector(".pl-scene")) body.replaceChildren(scene(art(), "No engine found yet", "Marshal works with Claude, Codex and Antigravity. As soon as it finds one of them on this computer, it stands here with what it can do."));
       return;
@@ -180,7 +181,7 @@ export function mountConsoleView(slot, board) {
     const building = lanes.filter(l => !l.reviewing).length, reviewing = lanes.length - building;
     const here = workers.filter(w => w.canInstall || standing(frame, w.provider, now).id !== "absent"), absent = workers.filter(w => !here.includes(w));
     const signin = here.filter(w => standing(frame, w.provider, now).id === "signin").map(w => engineName(w.provider));
-    head.say([frame.answering && "The Marshal is answering.", lanes.length ? [building && building + (building === 1 ? " builds" : " build"), reviewing && reviewing + (reviewing === 1 ? " reviews" : " review")].filter(Boolean).join(", ") + "." : frame.answering ? "" : "Nobody works right now.",
+    head.say([load, frame.answering && "The Marshal is answering.", lanes.length ? [building && building + (building === 1 ? " builds" : " build"), reviewing && reviewing + (reviewing === 1 ? " reviews" : " review")].filter(Boolean).join(", ") + "." : frame.answering || load ? "" : "Nobody works right now.",
       signin.length ? signin.join(" and ") + (signin.length > 1 ? " need" : " needs") + " you to sign in." : ""].filter(Boolean).join(" "));
 
     paintSkills();

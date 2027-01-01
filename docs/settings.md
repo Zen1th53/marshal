@@ -19,7 +19,7 @@ You can view the history of changes and restore the defaults for one setting or 
 | Setting | What it does | At first |
 |---|---|---|
 | Workers use | The engine, model and effort of workers. | As the conversation |
-| Workers at the same time | How many work at once; the others wait for a place. | What this computer carries |
+| Workers at the same time | Choose a number to make extra workers wait. Engines can also start their own helpers. | No limit |
 | Workers of one engine at the same time | The same for one engine, so that its limit lasts longer. | No limit of its own |
 | Longest time for a worker | After it a worker is stopped. Its work is kept. | The usual time |
 | Tell me when a worker is silent for | When you are told that a worker may hang. It is not stopped. | The usual time |

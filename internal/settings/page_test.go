@@ -113,6 +113,9 @@ func TestNavigation(t *testing.T) {
 
 func TestSettingsOptions(t *testing.T) {
 	p := newPage(t)
+	if s, _ := p.find("workers-at-once"); s.Words != "No limit (default)" {
+		t.Errorf("default worker count: %s", s.Words)
+	}
 	groups, err := p.h.List(t.Context())
 	p.must(err)
 	if len(groups) != 4 {

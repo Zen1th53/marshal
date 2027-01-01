@@ -65,6 +65,9 @@ func TestKeptReportIsNotSent(t *testing.T) {
 // The page's "This computer" has what else this computer tells of itself, and no figure that
 // was not measured.
 func TestOtherDisksAndCards(t *testing.T) {
+	if r := toWebReading(project.Computer{LoadKnown: true, Load: [3]float64{4.25}, Threads: 16}); r.Load == nil || *r.Load != 4.25 || r.Threads != 16 {
+		t.Errorf("load: %+v", r)
+	}
 	all := toWebReading(project.Computer{
 		Disks: []project.ComputerDisk{{Place: "/", Total: 100, Free: 40, Project: true}, {Place: "/films", Total: 10, Free: 4, System: true, GoCache: true}},
 		Cards: []project.GraphicsCard{{Name: "Card", Busy: 30, BusyKnown: true, Celsius: 9}}, Drives: []project.DriveHeat{{Celsius: 41}},
