@@ -32,10 +32,84 @@ func With(index string) func(ctx context.Context, dir string, args ...string) (o
 }
 
 func start(ctx context.Context, dir string, more []string, input string, args []string) (out, says string, code int) {
-	// Hooks are left out: a worker shares the repository with the user and could
-	// have written one, and a hook may wait for somebody at a keyboard.
-	flags := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false"}
+	// The repository can supply commands even for status and reading a diff.
+	flags := []string{"--no-pager", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false",
+		"-c", "core.fsmonitor=false", "-c", "submodule.recurse=false", "-c", "status.submoduleSummary=false",
+		"-c", "log.showSignature=false", "-c", "commit.gpgSign=false", "-c", "merge.verifySignatures=false",
+		"-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "credential.helper="}
+	// Ask Git itself to resolve includes, conditional includes and worktree
+	// settings. Read only names. Never proceed with an incomplete list.
+	probe := append(flags, "config", "--includes", "--null", "--name-only", "--list")
+	names, says, code := run(ctx, dir, more, "", probe)
+	if code != 0 {
+		return "", says, code
+	}
+	flags, ok := overrides(flags, names)
+	if !ok {
+		return "", "Git could not safely override a repository setting.", -1
+	}
+	if len(args) > 0 && args[0] == "--literal-pathspecs" {
+		flags = append(flags, args[0])
+		args = args[1:]
+	}
+	if len(args) > 0 {
+		flags = append(flags, args[0])
+		switch args[0] {
+		case "diff", "diff-tree", "log", "show":
+			flags = append(flags, "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty")
+		case "status":
+			// A nested repository has its own config and filter names.
+			flags = append(flags, "--ignore-submodules=dirty")
+		case "worktree":
+			// Marshal's add ends in <path> <commit>. The new gitdir and
+			// branch can activate different includeIf rules. Read those
+			// settings before populating the empty index.
+			if len(args) >= 4 && args[1] == "add" {
+				flags = append(flags, "add", "--no-checkout")
+				out, says, code = run(ctx, dir, more, input, append(flags, args[2:]...))
+				if code != 0 {
+					return out, says, code
+				}
+				return Run(ctx, args[len(args)-2], "read-tree", "-m", "-u", "HEAD")
+			}
+		}
+		args = args[1:]
+	}
 	return run(ctx, dir, more, input, append(flags, args...))
+}
+
+// Subsection names are case-sensitive and may contain dots. Use -c even
+// on older Git versions that silently ignore GIT_CONFIG_COUNT.
+func overrides(flags []string, names string) ([]string, bool) {
+	for key := range strings.SplitSeq(names, "\x00") {
+		section, _, _ := strings.Cut(key, ".")
+		last := strings.LastIndexByte(key, '.')
+		if last <= len(section) {
+			continue
+		}
+		field := key[last+1:]
+		value := ""
+		switch {
+		case section == "filter" && (field == "clean" || field == "smudge" || field == "process"):
+		case section == "filter" && field == "required":
+			value = "false"
+		case section == "hook" && field == "command":
+			key = key[:last] + ".enabled"
+			value = "false"
+		case section == "branch" && field == "mergeoptions":
+			// Do not let a branch request a different strategy or signing.
+		case section == "merge" && field == "driver":
+			// Report a conflict rather than silently accept a custom merge.
+			value = "exit 1"
+		default:
+			continue
+		}
+		if strings.Contains(key, "=") { // -c splits at the first equals sign.
+			return nil, false
+		}
+		flags = append(flags, "-c", key+"="+value)
+	}
+	return flags, true
 }
 
 // Nameless reports whether git refuses to make a commit in dir because it does not know
@@ -107,5 +181,6 @@ func surroundings() []string {
 			env = append(env, entry)
 		}
 	}
-	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=",
+		"GIT_EDITOR=false", "GIT_SEQUENCE_EDITOR=false", "GIT_SSH_COMMAND=false", "GIT_ASKPASS=false", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 }
