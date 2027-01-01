@@ -20,6 +20,7 @@ import (
 // root is the running program: the heads, the open project and the Web window.
 type root struct {
 	*heads
+	askedTrust bool
 	place      string // where everything of this user is kept
 	opened     *project.Project
 	mapped     *architecture.Project // nil when this folder cannot have a map
@@ -65,9 +66,9 @@ type root struct {
 // openAfter opens the project of o, connects the branches and serves the Web window. state is
 // where everything is kept, or empty for the project branch's own place. Nothing is
 // connected before the project is held by this Marshal alone.
-func openAfter(h *heads, o opening, state string, port int) (*root, error) {
+func (p program) openAfter(ctx context.Context, h *heads, o opening) (*root, error) {
+	state, port := p.state, p.port
 	r := &root{heads: h, previous: o.previous, talks: newTalks(), again: make(chan after, 1), quit: make(chan struct{}), computer: computer{there: make(chan struct{})}, quiet: 20 * time.Second}
-	r.life, r.end = context.WithCancel(context.Background())
 	if state != "" {
 		h.project.KeepIn(state)
 	}
@@ -75,6 +76,12 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 	if r.place, err = h.project.Place(); err != nil {
 		return nil, err
 	}
+	if !o.again {
+		if err := h.project.ImportTrust(); err != nil {
+			return nil, err
+		}
+	}
+	r.life, r.end = context.WithCancel(context.Background())
 	if r.opened, r.here = o.held.project, o.held.presence; r.here == nil {
 		if r.opened, err = h.project.Open(o.folder); err == nil {
 			r.here, err = r.opened.Enter()
@@ -83,6 +90,23 @@ func openAfter(h *heads, o opening, state string, port int) (*root, error) {
 			defer r.end()
 			return nil, r.whyNotOpened(err)
 		}
+	}
+	yes, err := h.project.Admit(r.opened, func() (bool, error) {
+		if !o.again && p.confirmed == r.opened.Folder {
+			return true, nil
+		}
+		return p.ask(ctx, r, o.again)
+	})
+	if err != nil || !yes || ctx.Err() != nil {
+		if err == nil {
+			err = errDeclined
+		}
+		if o.back != "" && ctx.Err() == nil {
+			r.keepBrowsers(o.back)
+		}
+		r.here.Leave()
+		r.end()
+		return r, err
 	}
 	r.before.records = r.opened
 	r.readPlaceOrders()

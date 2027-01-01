@@ -18,9 +18,11 @@ import (
 
 // program is what stays the same over such a start.
 type program struct {
-	state string // where everything is kept, or empty; see open
-	port  int
-	heads func() *heads
+	ask       func(context.Context, *root, bool) (bool, error)
+	confirmed string
+	state     string // where everything is kept, or empty; see open
+	port      int
+	heads     func() *heads
 	// show shows the windows until ctx ends or the user leaves. again says that this is
 	// not the first start.
 	show func(ctx context.Context, r *root, again bool) error
@@ -64,7 +66,13 @@ func (p program) run(ctx context.Context) error {
 
 // once is one start until its end. It returns the next one, or nil.
 func (p program) once(ctx context.Context, o opening) (*opening, error) {
-	r, err := openAfter(p.heads(), o, p.state, p.port)
+	r, err := p.openAfter(ctx, p.heads(), o)
+	if err == errDeclined {
+		if o.back == "" || ctx.Err() != nil {
+			return nil, nil
+		}
+		return &opening{folder: o.back, again: true, previous: r.previous}, nil
+	}
 	if err != nil {
 		if o.back == "" {
 			return nil, err

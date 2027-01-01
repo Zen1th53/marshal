@@ -1570,10 +1570,35 @@
       body: JSON.stringify(body)});
   }
   // ---- render ------------------------------------------------------------------
+  function askTrust(f) {
+    show("console-shell", false);
+    if (!$("folder-trust").hidden) return;
+    setText("folder-question", f.question);
+    setText("folder-reason", f.reason);
+    setText("folder-yes", f.yes);
+    setText("folder-no", f.no);
+    setText("folder-path", f.trustFolder);
+    show("folder-trust", true);
+    var yes = $("folder-yes"), no = $("folder-no");
+    function choose(trust) {
+      yes.disabled = no.disabled = true;
+      setText("folder-answer", trust ? "Opening the folder…" : "The folder was not opened.");
+      postJSON("/api/do", {trust: trust}).then(function (reply) {
+        if (reply.d.status !== "done") throw new Error();
+      }).catch(function () {
+        setText("folder-answer", "Marshal could not take the answer. Try again.");
+        yes.disabled = no.disabled = false;
+      });
+    }
+    yes.onclick = function () { choose(true); };
+    no.onclick = function () { choose(false); };
+  }
+
   // byItself: the owner did nothing that this drawing answers, so it can wait
   // for the end of a press.
   function render(f, byItself) {
     if (!f) return;
+    if (f.trustFolder) return askTrust(f);
     if (byItself && pressing) { frameWaits = true; return; }
     window.consoleNames?.learnModels(Object.values(f.settings?.engines || {}).flatMap(e => e.model?.options || []), f.conversation?.facts?.model?.options || []);
     displayed = f;
@@ -1751,6 +1776,7 @@
 
   var retrying = false; // the stream ended, and the page tries again by itself
   function live(state) {
+    if (frame?.trustFolder) return;
     if (state === "down") {
       updateConsoleAttention(null);
       renderConsole(frame);
@@ -1818,6 +1844,7 @@
     live("live");
     render(f, true);
 
+    if (f.trustFolder) return;
     // Only accepted frames advance the visit, never clock redraws.
     if (returnModule) updateReturn();
     else if (!returnLoading) {

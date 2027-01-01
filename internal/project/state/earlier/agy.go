@@ -18,7 +18,7 @@ func agyFiles(r Reader, dir string, st saved) ([]string, error) {
 	if err != nil || len(files) == 0 {
 		return nil, err
 	}
-	if st.refused(list) {
+	if st.refused(list) || r.exact && !r.outside(list) {
 		return nil, errRefused
 	}
 	here := map[string]bool{}

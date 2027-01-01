@@ -4,7 +4,8 @@
   "children": [
     "shell",
     "sections",
-    "motion"
+    "motion",
+    "trust"
   ],
   "imports": [
     "golang.org/x/sys",

@@ -16,6 +16,7 @@ func openBrowser(address string) error {
 		opener = "open"
 	}
 	cmd := exec.Command(opener, address)
+	cmd.Dir = "/" // A folder waiting for trust must not be the opener's working folder.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return err

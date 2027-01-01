@@ -16,6 +16,7 @@ import (
 // Project is the handle of one opened folder. It may be used from several
 // goroutines. Only one Marshal may Enter a project at a time.
 type Project struct {
+	sign   string
 	ID     string // stays the same for this folder
 	Folder string // absolute, symbolic links resolved
 	Name   string // for a title: the folder's own name
@@ -89,7 +90,8 @@ func (h *Head) Open(folder string) (*Project, error) {
 	}
 	home := filepath.Join(dir, p.ID)
 	opened := &Project{
-		ID: p.ID, Folder: p.Folder, Name: filepath.Base(p.Folder),
+		sign: p.Sign,
+		ID:   p.ID, Folder: p.Folder, Name: filepath.Base(p.Folder),
 		records:  state.Store{Dir: filepath.Join(home, "records")},
 		sessions: state.Store{Dir: filepath.Join(home, "sessions")},
 		figures:  state.Store{Dir: filepath.Join(home, "figures")},

@@ -212,7 +212,7 @@ func settingsOfGit(t *testing.T, more string) {
 
 // open is a first start.
 func open(h *heads, folder, state string, port int) (*root, error) {
-	return openAfter(h, opening{folder: folder}, state, port)
+	return (program{state: state, port: port, ask: trustForTest}).openAfter(context.Background(), h, opening{folder: folder})
 }
 
 // beginWith opens a project that has code already: the first message in an empty folder is

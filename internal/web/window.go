@@ -228,5 +228,7 @@ func (w *Window) Closing() { w.server.Closing() }
 // Close stops running replies, ends every open page and frees the port.
 func (w *Window) Close() {
 	w.server.Close()
-	w.pages.Close()
+	if w.pages != nil {
+		w.pages.Close()
+	}
 }
