@@ -12,7 +12,9 @@ import (
 func TestWindowsGit(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	if err := os.WriteFile(filepath.Join(dir, "git.cmd"), []byte("@echo %~6\r\n"), 0600); err != nil {
+	// Skip the options Marshal adds and echo the last argument.
+	script := "@echo off\r\n:next\r\nif not [%2]==[] (shift & goto next)\r\necho %~1\r\n"
+	if err := os.WriteFile(filepath.Join(dir, "git.cmd"), []byte(script), 0600); err != nil {
 		t.Fatal(err)
 	}
 	out, says, code := Run(t.Context(), dir, "show", "two words")
