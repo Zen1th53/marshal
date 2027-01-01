@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type transport func(*http.Request) (*http.Response, error)
@@ -29,6 +30,9 @@ func TestInstall(t *testing.T) {
 	gz.Close()
 	sum := sha512.Sum512(archive.Bytes())
 	client := http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if deadline, ok := r.Context().Deadline(); ok && time.Until(deadline) < 26*time.Minute {
+			t.Fatal("too little time for the download")
+		}
 		var body io.Reader = bytes.NewReader(archive.Bytes())
 		if strings.HasSuffix(r.URL.Path, ".json") {
 			body = strings.NewReader(fmt.Sprintf(`{"url":"https://storage.googleapis.com/antigravity-public/antigravity-cli/test.tar.gz","sha512":"%x"}`, sum))

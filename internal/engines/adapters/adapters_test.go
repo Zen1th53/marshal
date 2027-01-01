@@ -291,7 +291,7 @@ func TestInstallProgram(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer l.Release()
-		if !strings.HasPrefix(l.Env[0], "CLAUDE_CODE_EXECUTABLE="+prefix) {
+		if !strings.HasPrefix(l.Env[0], "CLAUDE_CODE_EXECUTABLE="+filepath.Clean(prefix)+string(filepath.Separator)) {
 			t.Fatal(l.Env)
 		}
 	}

@@ -27,7 +27,7 @@ var invalid = errors.New("Antigravity download failed verification")
 // Install writes only to a new staging directory. Never run installer scripts
 // or use archive paths as local filenames.
 func Install(ctx context.Context, client http.Client, path string) error {
-	client.Timeout = 10 * time.Minute
+	client.Timeout = time.Hour
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	get := func(url string) (io.ReadCloser, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)

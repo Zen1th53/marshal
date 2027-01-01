@@ -31,13 +31,14 @@ func (f *Failure) Error() string { return f.Why }
 
 // Install downloads one version. The error is a *Failure or the end of ctx.
 func Install(ctx context.Context, run Run, o Order) error {
-	limited, cancel := context.WithTimeout(ctx, installLimit)
-	defer cancel()
 	// Only the explicit engine install should bring in native programs.
-	optional := "--omit=optional"
+	// They can be hundreds of megabytes on a slow connection.
+	limit, optional := installLimit, "--omit=optional"
 	if o.Program {
-		optional = "--include=optional"
+		limit, optional = time.Hour, "--include=optional"
 	}
+	limited, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
 	args := []string{"install", "--prefix", o.Folder,
 		"--save-exact", optional, "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error",
 		// Left alone, npm waits 70 seconds between its tries.
