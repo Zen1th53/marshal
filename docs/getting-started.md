@@ -1,5 +1,7 @@
 # Getting started
 
+From 2.0.0 Marshal is a desktop app with Git, Node.js and npm inside: see [The desktop app](app.md). This page is about the terminal program, which is deprecated and will be removed; what it says about the first conversation holds for the app too.
+
 ## What you need
 
 - **macOS or Linux** on `amd64` or `arm64`. (For Windows through WSL2 see [install.md](install.md); nobody has tried this version there.)
@@ -29,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | 
 | Variable | Effect | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | Folder for the `marshal` binary | `~/.local/bin` |
-| `MARSHAL_VERSION` | Release tag to install (for example `v1.1.3`) | Latest release |
+| `MARSHAL_VERSION` | Release tag to install (for example `v2.0.0`) | Latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | Do not edit your shell startup file | Add to `PATH` |
 
 To download and check a release yourself, or to build Marshal from its source, see [Installing by hand](install.md).
