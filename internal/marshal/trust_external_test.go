@@ -30,7 +30,7 @@ func (e markedEngine) OpenTelling(ctx context.Context, o engines.Order, say func
 func TestFirstFolderWaits(t *testing.T) {
 	git := gitHere(t)
 	alone(t)
-	folder, state := t.TempDir(), t.TempDir()
+	folder, state := realDir(t), t.TempDir()
 	repository(t, git, folder)
 	t.Chdir(folder)
 	t.Setenv("MARSHAL_WEB_OPEN", "0")

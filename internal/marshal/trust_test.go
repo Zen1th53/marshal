@@ -14,7 +14,7 @@ import (
 
 func TestTrustStaysAtTheFolder(t *testing.T) {
 	alone(t)
-	state, parent := t.TempDir(), t.TempDir()
+	state, parent := t.TempDir(), realDir(t)
 	first := filepath.Join(parent, "shop")
 	if err := os.Mkdir(first, 0700); err != nil {
 		t.Fatal(err)
@@ -56,13 +56,24 @@ func TestTrustStaysAtTheFolder(t *testing.T) {
 	}
 }
 
+// realDir is a temporary folder by its real path, as Marshal names a folder. On macOS the
+// temporary folders are behind a link.
+func realDir(t *testing.T) string {
+	t.Helper()
+	folder, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return folder
+}
+
 func trustForTest(context.Context, *root, bool) (bool, error) { return true, nil }
 
 // An archive can include the old .marshal folder. Only the user's own saved
 // session can show that this was a folder they used with 1.x.
 func TestEarlierFolderTrust(t *testing.T) {
 	alone(t)
-	state, folder := t.TempDir(), t.TempDir()
+	state, folder := t.TempDir(), realDir(t)
 	t.Chdir(folder)
 	o := oldProject{t: t, folder: folder}
 	o.write(o.state("marshal-chat-tail.json"), `{"messages":[{"role":"owner","text":"Tidy the shop"}]}`)
@@ -96,7 +107,7 @@ func (s startLines) Write(b []byte) (int, error) { s <- string(b); return len(b)
 func TestPageAsksOnSwitch(t *testing.T) {
 	alone(t)
 	t.Setenv("MARSHAL_WEB_OPEN", "0")
-	state, first, second := t.TempDir(), t.TempDir(), t.TempDir()
+	state, first, second := t.TempDir(), realDir(t), realDir(t)
 	t.Chdir(first)
 	known := project.New()
 	known.KeepIn(state)
