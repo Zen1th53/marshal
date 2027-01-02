@@ -254,7 +254,7 @@ Run `marshal` for the click-driven terminal window, and click **Open in browser*
 local Web window on `127.0.0.1` behind a one-use link. Both stay live on one Marshal: answering
 a permission card, keeping a memory, or accepting a worker in one settles it in the other. A
 second `marshal` in the same folder refuses and prints the running Web link.
-[The two windows](docs/windows.md)
+[The window](docs/windows.md)
 
 <table>
   <tr>
@@ -334,7 +334,7 @@ prerelease builds have no default report destination).
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md) · [Installing by hand](docs/install.md) · [The two windows](docs/windows.md)
+- [Getting started](docs/getting-started.md) · [Installing by hand](docs/install.md) · [The window](docs/windows.md)
 - [Tree style](docs/tree.md) · [Project map](docs/map.md) · [Memory](docs/memory.md) · [Two models](docs/two-models.md)
 - [Engines and permissions](docs/engines.md) · [Workers](docs/workers.md) · [Settings](docs/settings.md) · [Troubleshooting](docs/troubleshooting.md)
 - [Changelog](docs/CHANGELOG.md) · [Release notes](docs/releases/2.0.0.md) · [Codebase tree rules](TREE.md)

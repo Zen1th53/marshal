@@ -1,6 +1,6 @@
 # Engines, models, effort and permission modes
 
-Marshal talks to coding agents only over **ACP** (the Agent Client Protocol). It does not use tmux, and it does not read an engine's terminal screen.
+Marshal talks to coding agents only over **ACP** (the Agent Client Protocol).
 
 ## Supported engines
 
@@ -18,12 +18,11 @@ To hide an engine you do not use, turn it off in **Settings → Engines Marshal 
 
 ![The model window: engines at the top, the models of Claude Code, how hard it thinks, and the button for a second model](img/models.png)
 
-- **Web window:** click the model name in the bottom row of the message box. Choose an engine at the top and then a model. **+ Add a model that advises** opens the choices for a [second model](two-models.md). Use **Search models…** and the **Thinking** slider when they appear.
-- **Terminal window:** click **Model and effort** under a reply or inside **Actions**.
+Click the model name in the bottom row of the message box. Choose an engine at the top and then a model. **+ Add a model that advises** opens the choices for a [second model](two-models.md). Use **Search models…** and the **Thinking** slider when they appear.
 
-Your choice applies to the current conversation, and the next new conversation in this project starts with the same model, in both windows and after a restart. Workers, plans and the map do not follow it. A change in Settings takes its place. To set what every new conversation starts with (globally or only in one project), change **Settings → A new conversation starts with**.
+Your choice applies to the current conversation, and the next new conversation in this project starts with the same model, also after a restart. Workers, plans and the map do not follow it. A change in Settings takes its place. To set what every new conversation starts with (globally or only in one project), change **Settings → A new conversation starts with**.
 
-Right after startup, Marshal asks the installed engines for their current model lists; this can take some seconds, a little longer in the terminal window. You can still type and send right away using the default.
+Right after startup, Marshal asks the installed engines for their current model lists; this can take some seconds. You can still type and send right away using the default.
 
 ## Permission modes
 
@@ -31,8 +30,7 @@ Each engine names its own permission modes. An engine’s **Auto** mode controls
 
 ![The permission modes of Claude Code](img/permission-modes.png)
 
-- **Web window:** click the permission mode beside the model name in the message box.
-- **Terminal window:** open **Actions → Permissions**.
+Click the permission mode beside the model name in the message box.
 - If an engine does not take the mode you chose, Marshal says in which mode it is and does not send your message. Choose a mode and send it again.
 - **Defaults:** set the starting mode per engine in **Settings → Permissions for new conversations and workers**.
 
@@ -78,6 +76,6 @@ Engines and workers run as your own user account. What an engine can do without 
 
 ## Accounts and limits
 
-- Open **Team** on the Web (or **Actions → Engines and limits** in the terminal) to check whether each engine is ready, signed in, or busy.
-- Open **Limits** on the Web (or **Actions → Engines and limits** in the terminal) to see remaining usage windows and reset times. Antigravity counts its limits for groups of models and does not tell Marshal what is left in them. If a reading from the last 30 minutes is saved on this computer, Marshal shows it and says that it is a saved one. Otherwise you see a limit only once it is used up: which group it is and, if Antigravity tells it, when it resets. Models of other groups stay usable. At the message box you see only the group of the model you talk with.
+- Open **Team** to check whether each engine is ready, signed in, or busy.
+- Open **Limits** to see remaining usage windows and reset times. Antigravity counts its limits for groups of models and does not tell Marshal what is left in them. If a reading from the last 30 minutes is saved on this computer, Marshal shows it and says that it is a saved one. Otherwise you see a limit only once it is used up: which group it is and, if Antigravity tells it, when it resets. Models of other groups stay usable. At the message box you see only the group of the model you talk with.
 - If you have more than one account set up for an engine on your computer, **Settings → Account of an engine** appears so you can choose which account new conversations and workers use. If the chosen account is not on this computer any more, Marshal sends nothing with another one by itself: a conversation asks which account or engine should answer, and a worker waits until you give it another account.

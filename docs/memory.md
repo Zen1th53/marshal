@@ -8,14 +8,14 @@ Memories are stored in Marshal's own state folder outside your project files.
 
 ## What happens to a proposal
 
-When an engine proposes a memory, Marshal immediately saves its title and text as a pending proposal. Both windows show a card with two choices.
+When an engine proposes a memory, Marshal immediately saves its title and text as a pending proposal. A card shows two choices.
 
 - Click **Keep** to add it to shared project memory. With recall on, new conversations receive a limited selection and workers receive memories relevant to their task.
 - Click **Drop** to discard the proposal. It is only not kept: the conversation in which it was said is passed on as before.
 
-## Managing memories on the Web
+## Managing memories
 
-Open **Memory** in the Web window.
+Open **Memory**.
 
 - **Add a memory:** write a memory yourself at any time.
 - **Search and filter:** search by text or filter by kind (such as **Decision**).
@@ -36,7 +36,7 @@ The same thing can have been said in other words, in another language or by the 
 - Bringing back a saved copy from before does not bring the forgotten memory back.
 
 - Orders and reports of work from before are not told to engines either.
-- Where earlier messages of a conversation are left out, a line in both windows says so.
+- Where earlier messages of a conversation are left out, a line says so.
 - Your other kept memories are still told, also when they share words with the forgotten one.
 
 Two things can still carry the words:
@@ -44,20 +44,16 @@ Two things can still carry the words:
 - **The standing requirements in Tasks** go with every plan and every worker, as you wrote them. If the forgotten fact stands there, take it out yourself.
 - **Your files and the history of Git.** An engine that works in the project can read both.
 
-**A kept memory that says only what you forgot** is not told to engines. Both windows name it. To have it told again, click **Tell engines again** beside it, or open it, change its words and save it.
+**A kept memory that says only what you forgot** is not told to engines. The **Memory** page names it. To have it told again, click **Tell engines again** beside it, or open it, change its words and save it.
 
 **A fact that you forgot can be kept again.** When it is proposed once more and you click **Keep**, engines are told it from then on.
 
-## Moving memories between projects on the Web
+## Moving memories between projects
 
 You can export a project's memory and import it into another project or share it with a teammate:
 
 - Click **Save the memory as a file** to export your kept memories.
 - Click **Take memories from a file** in another project to pick a memory file. What you have already is marked **Is here already**. All others are chosen at first; click **Keep it** on one to leave it out. Then click **Keep ... memories**.
-
-## In the terminal
-
-Open **Actions → Memory**. Use **Write one down** to add a memory, **Change it** to edit one or **What happened to it → Bring this text back** to restore earlier wording. Open **Forgotten ones, files and engines** for sharing and transfers. To import, choose **Take memories from a file**, select the memories and click **Keep the marked ones**.
 
 ## Turning recall off
 

@@ -2,14 +2,14 @@
 
 This guide describes Marshal 2.0.0.
 
-Open the desktop app and choose a project folder. Inside Marshal, choose actions by clicking. The terminal program (`marshal` in a project folder) is deprecated and will be removed.
+Open the desktop app and choose a project folder. Inside Marshal, choose actions by clicking.
 
 ## Start here
 
 - [The desktop app](app.md) — download it, open it, the question about trust, engines by one button, closing and updating.
-- [Getting started](getting-started.md) — install Marshal, see what is missing, sign in to an engine, and hold your first conversation.
+- [Getting started](getting-started.md) — download and open the app, install and sign in to an engine, and hold your first conversation.
 - [Installing by hand, removing, and Windows (WSL2)](install.md) — download a release by hand, build it from the source, or remove Marshal.
-- [The two windows](windows.md) — how the Web window and the terminal window work together, and what each one shows.
+- [The window](windows.md) — the sections, the message box, waiting messages, and what happens when you close and start again.
 
 ## Daily work
 
