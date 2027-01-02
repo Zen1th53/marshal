@@ -65,9 +65,10 @@ func TestStrays(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
 	k, _ := b.load(b.build("Say hello").ID)
 	home := filepath.Dir(k.Path)
-	b.git("worktree", "add", "-q", "-b", "foreign", filepath.Join(home, "foreign"))
-	b.git("worktree", "add", "-q", "--detach", filepath.Join(home, "stray"))
-	b.git("worktree", "add", "-q", "--detach", filepath.Join(home, "fresh"))
+	// Marshal's own form of the command: the path, then the commit.
+	b.git("worktree", "add", "-q", "-b", "foreign", filepath.Join(home, "foreign"), "HEAD")
+	b.git("worktree", "add", "-q", "--detach", filepath.Join(home, "stray"), "HEAD")
+	b.git("worktree", "add", "-q", "--detach", filepath.Join(home, "fresh"), "HEAD")
 	old := time.Now().Add(-48 * time.Hour)
 	os.Chtimes(filepath.Join(home, "foreign"), old, old)
 	os.Chtimes(filepath.Join(home, "stray"), old, old)
