@@ -1,6 +1,6 @@
 # Settings
 
-Open **Settings** in either window. Most settings apply to all projects unless you choose
+Open **Settings**. Most settings apply to all projects unless you choose
 **Only in this project** where offered. **Test command of this project** always applies
 only to the current project. You can enter your own test command.
 You can view the history of changes and restore the defaults for one setting or all of them.
@@ -30,10 +30,8 @@ You can view the history of changes and restore the defaults for one setting or 
 | Setting | What it does | At first |
 |---|---|---|
 | Appearance | Dark, light or as the system. | As the system |
-| Navigation in the Web window | A menu behind the M, or a rail of icons. | Menu from the M |
-| Arrangement of the status line | For the bottom bar of the terminal window. A ready choice of its items: Usual, Little, Repository or Everything. | Usual |
+| Navigation in the Web window | A rail of icons, or a menu behind the M. | Icon rail |
 | Status line | The single items of that bar: which are shown, and in which order. | The usual items |
-| Movement in the terminal window | Whether signs move there. | Yes |
 
 ## Marshal
 
@@ -41,13 +39,12 @@ You can view the history of changes and restore the defaults for one setting or 
 |---|---|---|
 | Engines Marshal may use | One that is off is neither offered nor used. | All |
 | Account of an engine | Which of your accounts it works with, from the next conversation or worker on. It is on the page only when an engine has more than one. | The usual one |
-| Open the Web window when Marshal starts | Whether a browser opens by itself. | No |
-| Call me when I look elsewhere | Whether the terminal calls you when a reply is done or a question waits. | Yes |
+| Call me when I look elsewhere | Whether Marshal calls you when a reply is done or a question waits. | Yes |
 | Warn me when the computer is hot | Whether Marshal warns you. If the computer tells its temperature in degrees, you also choose from which temperature on (80 to 95 °C) and over which time it is measured (10 to 60 seconds). Marshal only warns; it holds no work back. | Yes |
 | Look for a newer Marshal | Whether it asks for one by itself. With No it does so only when you click. | Yes |
 | Send crash reports | Ask each time, always or never. When it asks, you see what is in the report before it goes. | Ask each time |
 
-**Remove Marshal from this computer** stands at the end of the page and asks once. It does nothing while work runs here or while Marshal is open in another project. From your confirmation on, no window takes new work; if the removal fails, both say why and take work again. At the end the page says that Marshal was removed. See [what it removes and what stays](install.md#removing-marshal).
+**Remove Marshal from this computer** stands at the end of the page and asks once. It does nothing while work runs here or while Marshal is open in another project. From your confirmation on, Marshal takes no new work; if the removal fails, it says why and takes work again. At the end the page says that Marshal was removed. See [what it removes and what stays](install.md#removing-marshal).
 
 ## A setting that Marshal does not know
 
@@ -57,13 +54,11 @@ When a saved choice comes from a newer Marshal or cannot be understood, Settings
 
 ![The end of the Settings page: updates, crash reports, saved copies, and the question before Marshal is removed](img/settings.png)
 
-**Saved copies** backs up and restores conversations, memory and the map for this project. Your repository files stay as they are. On the Web, scroll to the bottom of **Settings**.
+**Saved copies** backs up and restores conversations, memory and the map for this project. Your repository files stay as they are. Scroll to the bottom of **Settings**.
 
 - Click **Save a copy now** to make a snapshot.
 - On any saved copy, click **Bring it back** (Marshal saves a safety copy of your current state first), **Check it**, **Save it as a file**, or **Remove**. What you have [forgotten](memory.md) since the copy was made stays forgotten.
 - Click **Add a copy from a file** to import a snapshot file.
-
-In the terminal, open **Actions → Help and updates → Saved copies of what Marshal keeps**. Select a copy for **Bring it back**, **Is it whole?**, **Save it as a file, for another disk or computer** or **Remove it**.
 
 A build that you made yourself has no address for reports and does not update itself.
 
@@ -73,9 +68,7 @@ These variables of the environment count for the Marshal that is started with th
 
 | Variable | What it does |
 |---|---|
-| `MARSHAL_WEB_OPEN=0` | Opens no browser, whatever the setting says. |
 | `MARSHAL_WEB_ADDR=127.0.0.1:8080` | Serves the page at this port. Other addresses than this computer's own are refused. |
 | `MARSHAL_STATE_DIR=<folder>` | Keeps everything in this folder. |
 | `MARSHAL_NO_UPDATE_CHECK=1` | Asks for no newer version by itself. |
 | `MARSHAL_CLOUD_ENDPOINT=off` | Sends no report, and neither looks for a newer version nor downloads one. |
-| `MARSHAL_REDUCED_MOTION=1` | Moves nothing in the terminal window. |

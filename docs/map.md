@@ -1,8 +1,6 @@
 # The map of your project
 
-The **Architecture** page in the Web window draws a map of your project's parts and how they depend on each other, directly from your source code.
-
-*(The drawn map is in the Web window only. The terminal lists its parts and connections under **Actions → Architecture → Open the map**.)*
+The **Architecture** page draws a map of your project's parts and how they depend on each other, directly from your source code.
 
 ![A draft map of the project go-task/task, drawn from its code](img/map.png)
 
@@ -22,7 +20,7 @@ Marshal reads real import statements from your source files in:
 
 An engine helps group those files into readable **parts** and **areas**, while the file lists and connections come straight from the code. **Every import between two parts is a connection on the map.** Where the files of one Go package stand in two parts, they use each other without an import; the map may not show such a use.
 
-Some parts depend on each other without an import: a script starts a program, a package contains it, a page asks a server. When the engine names such a connection it is kept as a kind of its own. On the page it is a **dotted line**, and its details say **Stated, not proved by the code**. In the terminal it stands in a list of its own, **Said by the engine, not found in the code**. If the engine names a connection between two parts in the same language and the code has no such import, it is left out. You can also ask for a connection without an import when you change the map. A connection that Marshal leaves out is named with the reason when the drawing ends.
+Some parts depend on each other without an import: a script starts a program, a package contains it, a page asks a server. When the engine names such a connection it is kept as a kind of its own. On the page it is a **dotted line**, and its details say **Stated, not proved by the code**. If the engine names a connection between two parts in the same language and the code has no such import, it is left out. You can also ask for a connection without an import when you change the map. A connection that Marshal leaves out is named with the reason when the drawing ends.
 
 Code in a language whose imports Marshal does not read is on the map too, without lines of its own; the map says how many such files there are and of which kinds. Files whose imports could not all be followed are named.
 

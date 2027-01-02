@@ -2,7 +2,7 @@
 
 Marshal can keep the code it builds in the shape of a tree: one root and branches below it. A branch is a folder that does one thing. The root uses its branches; a branch never uses the one beside it. A small file, `node.json`, in each new branch says what the branch is for; this guide calls it the card of the branch. (A branch of the tree is a folder. The Git branch of a worker is something else.)
 
-You decide whether a project is built this way. **Until you say so, engines are told nothing about trees and build exactly as in any other project.** Each choice is one click on a card, in the Web window or in the terminal.
+You decide whether a project is built this way. **Until you say so, engines are told nothing about trees and build exactly as in any other project.** Each choice is one click on a card.
 
 Marshal follows imports in Go, Python, JavaScript, TypeScript, Vue and Svelte. What it cannot follow it lists as unknown.
 
@@ -42,7 +42,7 @@ Your old code stays where it is, whichever you choose.
 
 ## Growing a branch
 
-On **Architecture**, write what the new branch should do under **What should the branch do?** and click **Grow a branch**. In the terminal, click **Grow a branch** under **Actions → Architecture**. Marshal proposes its name and its place. Files and folders that you name in the order decide where it belongs. If more than one place fits, it asks which one is meant, with a button for each and **Not now**; the one it recommends comes first. **Grow this branch** makes it, commits it and starts a worker in it. **Not now** makes nothing.
+On **Architecture**, write what the new branch should do under **What should the branch do?** and click **Grow a branch**. Marshal proposes its name and its place. Files and folders that you name in the order decide where it belongs. If more than one place fits, it asks which one is meant, with a button for each and **Not now**; the one it recommends comes first. **Grow this branch** makes it, commits it and starts a worker in it. **Not now** makes nothing.
 
 When the model you talk with, or a plan, wants to put work into a branch that is not there, Marshal asks you first with the same two buttons.
 
@@ -53,10 +53,10 @@ When the model you talk with, or a plan, wants to put work into a branch that is
 - **One worker in a branch at a time.** A second order for the same branch waits until the first result is accepted or declined, and says so. It then begins with the files as they are.
 - **A worker's result is checked.** If it changed files outside its branch, or its code reaches into a branch beside it, Marshal sends it back once by itself. You see one line, for example “Sent back to be fixed: basket/index.js, line 1 points sideways to lists.”, and **Stop** beside it.
 - **Then you decide.** If the result still breaks a rule, the card lists each place with file and line, and you choose with one click: **Accept** merges it as it is, and the map keeps a note of the break; **Fix again** sends it back once more, with words of yours if you want; **Decline** puts it aside. The folder of a branch that was grown for this work goes too when nothing else was put into it.
-- **Your order decides.** Files and folders that you name in the order belong to that work, wherever they are. If Marshal sent the work back and something that you ordered was taken out, the card says so. **Send it back, I ordered it** on the Web asks for it again; in the terminal use **Send it back with a word**. Breaks that were in your old code before are shown and stop nothing.
+- **Your order decides.** Files and folders that you name in the order belong to that work, wherever they are. If Marshal sent the work back and something that you ordered was taken out, the card says so. **Send it back, I ordered it** asks for it again. Breaks that were in your old code before are shown and stop nothing.
 - **A change in a branch beside it** that a worker asks for is named on its card before you accept. Marshal does not make that change by itself. Order it as well, or a part of the work may do nothing.
 - **What Marshal could not follow** is shown as unclear, and you decide with the usual **Accept** or **Decline**.
-- **A place you chose on the map** goes to the worker with your words. If the files there change before the result is merged, Marshal says **This place changed. Choose it again.** On the **Architecture** page click the part and then **Ask the Marshal about this**. In the terminal click **Open the map** and then the part. After that accept the work. If the work changed since the refusal, for example by a review, Marshal says so instead: look at it and choose the place once more.
+- **A place you chose on the map** goes to the worker with your words. If the files there change before the result is merged, Marshal says **This place changed. Choose it again.** On the **Architecture** page click the part and then **Ask the Marshal about this**. After that accept the work. If the work changed since the refusal, for example by a review, Marshal says so instead: look at it and choose the place once more.
 
 The check looks at the result. Nothing holds a worker inside its branch while it runs: the worker has its own copy of the project, and only an accepted result reaches your branch.
 
@@ -66,7 +66,7 @@ New code is often used by nothing yet. When a worker says that files outside its
 
 ![Finished work that asks: Connect the branch or Keep separate](img/tree-connect.png)
 
-- **Connect the branch:** an engine writes the card of the folder above and the smallest call that uses the new code, in the worker's copy. If the branch gives a function other inputs, it also changes the calls that would not compile any more, and the card names those files. While it writes, neither window offers to merge the work.
+- **Connect the branch:** an engine writes the card of the folder above and the smallest call that uses the new code, in the worker's copy. If the branch gives a function other inputs, it also changes the calls that would not compile any more, and the card names those files. While it writes, Marshal does not offer to merge the work.
 - **Keep separate:** nothing outside the branch is changed, and you can accept the work as it is.
 - **Choose again** brings the two buttons back until you accept. Pressed while the engine still writes, it stops the engine.
 

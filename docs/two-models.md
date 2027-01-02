@@ -15,14 +15,13 @@ Any ready engine can **lead**. Only **Claude Code** and **Codex** can be the **s
 
 ## Adding, changing and removing the second model
 
-- **Web window:** click the name of the model at the message box, then **+ Add a model that advises**, and choose one; the suggested one is marked. Its name then stands beside the lead's at the message box. Click it to change it, or the **×** beside it to remove it. The model window also has **Swap**.
-- **Terminal window:** open **Model and effort**, click **Add a second model** and pick the engine, model and effort. To remove it, return to **Model and effort** and click **Remove** beside **The second**.
+Click the name of the model at the message box, then **+ Add a model that advises**, and choose one; the suggested one is marked. Its name then stands beside the lead's at the message box. Click it to change it, or the **×** beside it to remove it. The model window also has **Swap**.
 
 You can pair two models from the same engine (for example Claude Opus and Claude Sonnet, or Claude Haiku and Claude Sonnet) or models from two different engines (for example Claude Code and Codex). Your pairing and who leads are saved with the conversation across restarts.
 
 ## Talking with the adviser, or to just one
 
-Once there is a second model, a button beside **Send** says who gets your message: **with the adviser**. Click it to choose. It is the same in both windows. Your choice stays until you change it; only **discuss with the adviser** counts for one message, and then the choice from before is back.
+Once there is a second model, a button beside **Send** says who gets your message: **with the adviser**. Click it to choose. Your choice stays until you change it; only **discuss with the adviser** counts for one message, and then the choice from before is back.
 
 - **with the adviser** — the lead does what you ask, and the adviser advises it. You read all of it.
 - **discuss with the adviser** — the same, but for this message the two discuss it before anything is changed: the lead first tells the adviser whether it agrees, what it will do and what it has against the advice.
@@ -52,7 +51,7 @@ That the adviser agrees is its opinion, not a test. Work that was given to worke
 
 If the adviser cannot be reached or takes too long, its column says why and the lead goes on alone. When you forget a memory while a reply runs, Marshal keeps back what could still hold it, and a line says so.
 
-Each reply has its own **Stop** button for as long as the discussion lasts, also while that model only waits. **■** on the Web or **Stop** in the terminal stops both. A Stop counts only for the reply it was shown with, never for the next one.
+Each reply has its own **Stop** button for as long as the discussion lasts, also while that model only waits. **■** stops both. A Stop counts only for the reply it was shown with, never for the next one.
 
 ## Acting on an objection and swapping roles
 
