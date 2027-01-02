@@ -38,8 +38,4 @@ Close the window. Marshal ends cleanly with the work saved, and interrupted work
 
 ## Updating
 
-Download the new release and open it in place of the old one. The update on Marshal's own page is for the terminal program; on macOS it can break the installed app.
-
-## The terminal program
-
-The terminal window is deprecated and will be removed. Until then `install.sh` still installs it; see [Getting started](getting-started.md).
+Download the new release and open it in place of the old one. Do not use the update on Marshal's own page in the app; on macOS it can break the installed app.
